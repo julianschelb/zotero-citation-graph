@@ -10,6 +10,11 @@
 			<html:input id="cg-s2-key" type="password" style="flex: 1" preference="extensions.zotero.citationgraph.s2ApiKey"/>
 		</hbox>
 		<hbox align="center">
+			<label value="OpenAlex API key (optional):" control="cg-oa-key"/>
+			<html:input id="cg-oa-key" type="password" style="flex: 1" preference="extensions.zotero.citationgraph.openalexApiKey"/>
+		</hbox>
+		<description style="white-space: pre-wrap">Without a key, OpenAlex gives all users of your network a small shared daily budget (about 100 title searches). A free key from openalex.org/settings/api has its own, ten times larger one.</description>
+		<hbox align="center">
 			<label value="E-mail for OpenAlex's polite pool (optional):" control="cg-mailto"/>
 			<html:input id="cg-mailto" type="text" style="flex: 1" preference="extensions.zotero.citationgraph.openalexMailto"/>
 		</hbox>

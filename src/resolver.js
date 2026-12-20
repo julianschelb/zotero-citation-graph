@@ -20,6 +20,8 @@ var CitationGraphResolver = {
 	S2_FIELDS: "paperId,title,year,citationCount,externalIds,references.paperId,references.title,references.year,references.externalIds",
 	OA_BATCH: 40,
 	S2_BATCH: 50,
+	RETRY_DELAYS: [2000, 5000, 12000],   // pauses before the retries of a throttled or failed request
+	RETRY_AFTER_MAX: 30,                 // a longer Retry-After (seconds) means "come back later", not "wait"
 
 	_cache: null,
 	_stamp: 0,           // bumped on every cache change; indexes compare against it
@@ -97,6 +99,15 @@ var CitationGraphResolver = {
 		return !!(e && (e.openalex || e.s2));
 	},
 
+	/** True if the item still needs a lookup: never looked up, found nowhere, or a service that is
+	 *  switched on did not answer the last time (as opposed to answering "unknown paper"). */
+	needsFetch(item) {
+		let e = this.entry(item);
+		if (!e || !(e.openalex || e.s2)) return true;
+		let failed = e.failed || {};
+		return !!(failed.openalex || (failed.s2 && this.pref("useSemanticScholar", true)));
+	},
+
 	/** Items of a library that have a cache entry (resolved or attempted). */
 	cachedItems(libraryID) {
 		let items = [];
@@ -143,22 +154,62 @@ var CitationGraphResolver = {
 	},
 
 	// ------------------------------------------------------------------ HTTP
+	/** A URL as it may appear in a log or an error message: without the API key. */
+	redact(url) {
+		return String(url).replace(/([?&]api_key=)[^&]+/, "$1***");
+	},
+
+	/**
+	 * Request returning the parsed JSON body, or null for 404. A throttled (429) or failed (5xx)
+	 * request is repeated a few times after a short pause; when the service asks for a long pause
+	 * (a used-up daily budget) or keeps failing, the error thrown carries `.status`, so that the
+	 * caller can leave the service alone for the rest of the run.
+	 *
+	 * successCodes:false keeps Zotero.HTTP from retrying by itself: it would sleep for whatever
+	 * Retry-After says, even if that is several hours.
+	 */
 	async getJSON(url, options = {}) {
 		let headers = Object.assign({ Accept: "application/json" }, options.headers || {});
-		let xhr = await Zotero.HTTP.request(options.method || "GET", url, {
-			headers,
-			body: options.body,
-			responseType: "json",
-			timeout: 60000,
-			successCodes: false,
-			errorDelayIntervals: [2000, 5000, 15000],
-			errorDelayMax: 90000
-		});
-		if (xhr.status === 404) return null;
-		if (xhr.status < 200 || xhr.status >= 300) {
-			throw new Error(`HTTP ${xhr.status} for ${url}`);
+		for (let attempt = 0; ; attempt++) {
+			let xhr = await Zotero.HTTP.request(options.method || "GET", url, {
+				headers,
+				body: options.body,
+				responseType: "json",
+				timeout: 60000,
+				successCodes: false
+			});
+			if (xhr.status === 404) return null;
+			if (xhr.status >= 200 && xhr.status < 300) return xhr.response;
+			let retryAfter = parseInt(xhr.getResponseHeader ? xhr.getResponseHeader("Retry-After") : "");
+			let retryable = (xhr.status === 429 || xhr.status >= 500) && !(retryAfter > this.RETRY_AFTER_MAX);
+			if (retryable && attempt < this.RETRY_DELAYS.length) {
+				await this.sleep(retryAfter > 0 ? retryAfter * 1000 : this.RETRY_DELAYS[attempt]);
+				continue;
+			}
+			let error = new Error(`HTTP ${xhr.status} for ${this.redact(url)}`);
+			error.status = xhr.status;
+			throw error;
 		}
-		return xhr.response;
+	},
+
+	/** Per-run circuit breaker of one service. A request that was still throttled (429) or failing
+	 *  (5xx) after its retries means the service is out for now; so do three other errors in a row
+	 *  (no network, timeouts). Once open, the service is not asked again in this run. */
+	breaker() {
+		return {
+			open: false,
+			throttled: false,
+			failures: 0,
+			ok() {
+				this.failures = 0;
+			},
+			fail(error) {
+				this.failures++;
+				let status = (error && error.status) || 0;
+				if (status === 429) this.throttled = true;
+				if (status === 429 || status >= 500 || this.failures >= 3) this.open = true;
+			}
+		};
 	},
 
 	sleep(ms) {
@@ -170,6 +221,8 @@ var CitationGraphResolver = {
 		for (let [k, v] of Object.entries(params)) url.searchParams.set(k, v);
 		let mailto = this.pref("openalexMailto", "");
 		if (mailto) url.searchParams.set("mailto", mailto);
+		let key = this.pref("openalexApiKey", "");
+		if (key) url.searchParams.set("api_key", key);
 		return url.href;
 	},
 
@@ -207,13 +260,27 @@ var CitationGraphResolver = {
 		};
 	},
 
-	/** Resolve a set of items in OpenAlex: batched DOI lookup, then one title search per item
-	 *  (fallback for items without DOI and source of alias IDs for the arXiv/venue duplicates). */
+	/**
+	 * Resolve a set of items in OpenAlex: batched DOI lookup, then one title search per item. The
+	 * title search finds the items the DOI lookup did not, and collects the IDs of duplicate records
+	 * (arXiv version, venue version) so that a reference to either one matches. A title search costs
+	 * ten times a DOI batch against OpenAlex's daily budget, so the items that depend on it go first.
+	 *
+	 * @returns {{ works: Map, failed: Set, throttled: boolean }} works by item ID; the IDs of the
+	 *     items whose lookup ended in an error rather than in an answer; whether OpenAlex throttled us
+	 */
 	async resolveOpenAlex(items, metas, report) {
-		let works = new Map();   // itemID -> work
-		let withDOI = items.filter(it => metas.get(it.id).doi);
+		let works = new Map();
+		let failed = new Set();
+		let state = this.breaker();
+		// "," and "|" are operators of the filter syntax: such a DOI would break the whole batch
+		let withDOI = items.filter(it => /^[^,|]+$/.test(metas.get(it.id).doi));
 		for (let i = 0; i < withDOI.length; i += this.OA_BATCH) {
 			let chunk = withDOI.slice(i, i + this.OA_BATCH);
+			if (state.open) {
+				for (let it of chunk) failed.add(it.id);
+				continue;
+			}
 			let filter = "doi:" + chunk.map(it => metas.get(it.id).doi).join("|");
 			let byDOI = new Map();
 			try {
@@ -222,9 +289,12 @@ var CitationGraphResolver = {
 					let work = this._oaWork(w);
 					if (work.doi) byDOI.set(work.doi, work);
 				}
+				state.ok();
 			}
 			catch (e) {
 				Zotero.logError(e);
+				state.fail(e);
+				for (let it of chunk) failed.add(it.id);
 			}
 			for (let it of chunk) {
 				let w = byDOI.get(metas.get(it.id).doi);
@@ -233,11 +303,16 @@ var CitationGraphResolver = {
 			report(`OpenAlex: ${Math.min(i + this.OA_BATCH, withDOI.length)} of ${withDOI.length} DOIs looked up`);
 			await this.sleep(150);
 		}
+		let searchable = items.filter(it => metas.get(it.id).title);
+		let queue = [...searchable.filter(it => !works.has(it.id)), ...searchable.filter(it => works.has(it.id))];
 		let n = 0;
-		for (let it of items) {
+		for (let it of queue) {
 			n++;
+			if (state.open) {
+				if (!works.has(it.id)) failed.add(it.id);
+				continue;
+			}
 			let meta = metas.get(it.id);
-			if (!meta.title) continue;
 			let query = meta.title.replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 200);
 			if (!query) continue;
 			try {
@@ -257,20 +332,24 @@ var CitationGraphResolver = {
 					works.set(it.id, work);
 				}
 				if (work) {
+					failed.delete(it.id);
 					for (let m of matches) {
 						if (!work.ids.includes(m.id)) work.ids.push(m.id);
 						if (!work.referenced_works.length && m.referenced_works.length) work.referenced_works = m.referenced_works;
 						if (!work.abstract && m.abstract) work.abstract = m.abstract;
 					}
 				}
+				state.ok();
 			}
 			catch (e) {
 				Zotero.logError(e);
+				state.fail(e);
+				if (!works.has(it.id)) failed.add(it.id);
 			}
-			report(`OpenAlex: ${n} of ${items.length} titles searched`);
+			report(`OpenAlex: ${n} of ${queue.length} titles searched`);
 			await this.sleep(150);
 		}
-		return works;
+		return { works, failed, throttled: state.throttled };
 	},
 
 	// ------------------------------------------------------------------ Semantic Scholar
@@ -291,10 +370,17 @@ var CitationGraphResolver = {
 		};
 	},
 
-	async s2Batch(ids) {
-		let out = new Map();
+	/** Papers for a list of Semantic Scholar IDs ("DOI:…", paper IDs): what was found, and the IDs
+	 *  whose request failed. */
+	async s2Batch(ids, state) {
+		let found = new Map();
+		let failed = new Set();
 		for (let i = 0; i < ids.length; i += this.S2_BATCH) {
 			let chunk = ids.slice(i, i + this.S2_BATCH);
+			if (state.open) {
+				for (let id of chunk) failed.add(id);
+				continue;
+			}
 			try {
 				let res = await this.getJSON(`${this.S2}/paper/batch?fields=${encodeURIComponent(this.S2_FIELDS)}`, {
 					method: "POST",
@@ -302,26 +388,34 @@ var CitationGraphResolver = {
 					body: JSON.stringify({ ids: chunk })
 				});
 				(res || []).forEach((p, j) => {
-					if (p && p.paperId) out.set(chunk[j], this._s2Paper(p));
+					if (p && p.paperId) found.set(chunk[j], this._s2Paper(p));
 				});
+				state.ok();
 			}
 			catch (e) {
 				Zotero.logError(e);
+				state.fail(e);
+				for (let id of chunk) failed.add(id);
 			}
 			await this.sleep(this.s2Pause);
 		}
-		return out;
+		return { found, failed };
 	},
 
+	/** @returns {{ papers: Map, failed: Set, throttled: boolean }} as resolveOpenAlex() */
 	async resolveSemanticScholar(items, metas, report) {
-		let papers = new Map();   // itemID -> paper
+		let papers = new Map();
+		let failed = new Set();
+		let state = this.breaker();
 		let withDOI = items.filter(it => metas.get(it.id).doi);
 		if (withDOI.length) {
 			report(`Semantic Scholar: looking up ${withDOI.length} DOIs`);
-			let found = await this.s2Batch(withDOI.map(it => "DOI:" + metas.get(it.id).doi));
+			let s2ID = it => "DOI:" + metas.get(it.id).doi;
+			let batch = await this.s2Batch(withDOI.map(s2ID), state);
 			for (let it of withDOI) {
-				let p = found.get("DOI:" + metas.get(it.id).doi);
+				let p = batch.found.get(s2ID(it));
 				if (p) papers.set(it.id, p);
+				else if (batch.failed.has(s2ID(it))) failed.add(it.id);
 			}
 		}
 		let missing = items.filter(it => !papers.has(it.id) && metas.get(it.id).title);
@@ -329,6 +423,10 @@ var CitationGraphResolver = {
 		let n = 0;
 		for (let it of missing) {
 			n++;
+			if (state.open) {
+				failed.add(it.id);
+				continue;
+			}
 			let meta = metas.get(it.id);
 			let query = meta.title.replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 150);
 			try {
@@ -340,21 +438,30 @@ var CitationGraphResolver = {
 					return sameTitle && (!meta.year || !p.year || Math.abs(p.year - meta.year) <= 2);
 				});
 				if (hit) foundByTitle.push([it, hit.paperId]);
+				state.ok();
 			}
 			catch (e) {
 				Zotero.logError(e);
+				state.fail(e);
+				failed.add(it.id);
 			}
 			report(`Semantic Scholar: ${n} of ${missing.length} titles searched`);
 			await this.sleep(this.s2Pause);
 		}
 		if (foundByTitle.length) {
-			let found = await this.s2Batch(foundByTitle.map(([, id]) => id));
+			let batch = await this.s2Batch(foundByTitle.map(([, id]) => id), state);
 			for (let [it, id] of foundByTitle) {
-				let p = found.get(id);
-				if (p) papers.set(it.id, p);
+				let p = batch.found.get(id);
+				if (p) {
+					papers.set(it.id, p);
+					failed.delete(it.id);
+				}
+				else if (batch.failed.has(id)) {
+					failed.add(it.id);
+				}
 			}
 		}
-		return papers;
+		return { papers, failed, throttled: state.throttled };
 	},
 
 	// ------------------------------------------------------------------ driver
@@ -364,37 +471,49 @@ var CitationGraphResolver = {
 	 * @param {Object} [options]
 	 * @param {boolean} [options.force] - re-fetch items that are already resolved
 	 * @param {Function} [options.progress] - progress(fraction 0..1, text)
-	 * @returns {Promise<{ attempted: number, resolved: number }>}
+	 * @returns {Promise<{ attempted: number, resolved: number, incomplete: number, throttled: string[] }>}
+	 *     incomplete: items for which a service did not answer (they are looked up again by the next
+	 *     fetch); throttled: the services that limited the requests
 	 */
 	async resolveItems(items, { force = false, progress = null } = {}) {
 		await this.load();
-		let todo = items.filter(it => it.isRegularItem() && !it.deleted && (force || !this.isResolved(it)));
-		if (!todo.length) return { attempted: 0, resolved: 0 };
+		let todo = items.filter(it => it.isRegularItem() && !it.deleted && (force || this.needsFetch(it)));
+		if (!todo.length) return { attempted: 0, resolved: 0, incomplete: 0, throttled: [] };
 		let metas = new Map(todo.map(it => [it.id, this.meta(it)]));
 		let stage = 0;
-		let stages = this.pref("useSemanticScholar", true) ? 2 : 1;
+		let useS2 = !!this.pref("useSemanticScholar", true);
+		let stages = useS2 ? 2 : 1;
 		let report = (text) => {
 			if (progress) progress(Math.min(0.95, (stage + 0.5) / stages), text);
 		};
 
-		let works = await this.resolveOpenAlex(todo, metas, report);
+		let oa = await this.resolveOpenAlex(todo, metas, report);
 		stage = 1;
-		let papers = new Map();
-		if (stages === 2) {
-			papers = await this.resolveSemanticScholar(todo, metas, report);
+		let s2 = { papers: new Map(), failed: new Set(), throttled: false };
+		if (useS2) {
+			s2 = await this.resolveSemanticScholar(todo, metas, report);
 		}
 
-		let resolved = 0;
+		let resolved = 0, incomplete = 0;
 		for (let it of todo) {
 			let meta = metas.get(it.id);
+			let old = this.entry(it) || {};
+			// A service that did not answer (or is switched off) keeps what an earlier lookup found
+			let openalex = oa.works.get(it.id) || (oa.failed.has(it.id) && old.openalex) || null;
+			let paper = s2.papers.get(it.id) || ((s2.failed.has(it.id) || !useS2) && old.s2) || null;
 			let entry = {
 				title: meta.title,
 				doi: meta.doi,
 				year: meta.year,
-				openalex: works.get(it.id) || null,
-				s2: papers.get(it.id) || null,
+				openalex,
+				s2: paper,
 				updated: new Date().toISOString()
 			};
+			let failed = { openalex: oa.failed.has(it.id) && !openalex, s2: s2.failed.has(it.id) && !paper };
+			if (failed.openalex || failed.s2) {
+				entry.failed = failed;
+				incomplete++;
+			}
 			if (entry.openalex || entry.s2) resolved++;
 			this._cache.items[this.idOf(it)] = entry;
 		}
@@ -402,7 +521,10 @@ var CitationGraphResolver = {
 		this._libraryIndex.clear();
 		await this.save();
 		if (progress) progress(1, `${resolved} of ${todo.length} items found`);
-		return { attempted: todo.length, resolved };
+		let throttled = [];
+		if (oa.throttled) throttled.push("OpenAlex");
+		if (s2.throttled) throttled.push("Semantic Scholar");
+		return { attempted: todo.length, resolved, incomplete, throttled };
 	},
 
 	// ------------------------------------------------------------------ edges

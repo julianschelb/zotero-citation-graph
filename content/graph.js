@@ -118,7 +118,10 @@
 			this.gAxis = this.root.append("g").attr("class", "yearaxis");
 			this.gLinks = this.root.append("g");
 			this.gNodes = this.root.append("g");
-			this.zoom = d3.zoom().scaleExtent([0.2, 4]).on("zoom", e => this.root.attr("transform", e.transform));
+			this.zoom = d3.zoom().scaleExtent([0.2, 4]).on("zoom", (e) => {
+				if (e.sourceEvent) this.userZoomed = true;          // wheel or drag, not fit()
+				this.root.attr("transform", e.transform);
+			});
 			this.svg.call(this.zoom).on("dblclick.zoom", null);
 			this.svg.on("click", () => {
 				if (this.state.pinned) {
@@ -132,9 +135,18 @@
 			this.linkForce = d3.forceLink().id(d => d.id);
 			this.bindControls();
 			window.addEventListener("resize", () => {
-				this.measure();
-				if (this.graph) this.layout();
+				clearTimeout(this.resizeTimer);
+				this.resizeTimer = setTimeout(() => this.resized(), 120);
 			});
+		},
+
+		// The window, a splitter or the tab changed the size of the canvas. Only the timeline depends on
+		// the width; in the force layout every item stays where it is (and where it was dragged to).
+		resized() {
+			this.measure();
+			if (!this.graph) return;
+			if (this.state.layout === "timeline") this.layoutTimeline(this.visible());
+			else if (!this.userZoomed) this.fit(true);
 		},
 
 		bindControls() {
@@ -167,6 +179,7 @@
 			}
 			catch (e) {
 				this.host.log(`fetch failed: ${e}`);
+				if (this.graph) this.renderHeader();           // puts the button's label back
 			}
 			this.el.fetch.disabled = false;
 		},
@@ -195,25 +208,42 @@
 		},
 
 		setGraph(graph) {
-			const pinnedID = this.state.pinned ? this.state.pinned.id : null;
-			const oldPos = new Map(this.nodes.map(n => [n.id, { x: n.x, y: n.y }]));
+			// Same items, years, groups and links as before — a status tag changed, or a re-fetch found
+			// nothing new: update the data in place, so that no item moves and the zoom stays.
+			const signature = JSON.stringify([graph.nodes.map(n => [n.id, n.year, n.group]), graph.edges.map(e => [e.source, e.target])]);
+			const same = signature === this.signature && this.nodes.length > 0;
+			this.signature = signature;
 			this.graph = graph;
-			this.nodes = graph.nodes.map(n => Object.assign({}, n, oldPos.get(n.id) || {}));
-			this.byID = new Map(this.nodes.map(n => [n.id, n]));
-			this.links = graph.edges.filter(e => this.byID.has(e.source) && this.byID.has(e.target))
-				.map(e => ({ source: this.byID.get(e.source), target: this.byID.get(e.target), via: e.via }));
-			this.builtOnBy = new Map(this.nodes.map(n => [n.id, []]));
-			this.buildsOn = new Map(this.nodes.map(n => [n.id, []]));
-			this.links.forEach((l) => { this.builtOnBy.get(l.source.id).push(l); this.buildsOn.get(l.target.id).push(l); });
-			this.state.pinned = pinnedID ? this.byID.get(pinnedID) || null : null;
-			this.state.active = this.state.pinned;
+			if (same) {
+				graph.nodes.forEach(n => Object.assign(this.byID.get(n.id), n));
+				const via = new Map(graph.edges.map(e => [e.source + "|" + e.target, e.via]));
+				this.links.forEach((l) => { l.via = via.get(l.source.id + "|" + l.target.id) || l.via; });
+			}
+			else {
+				const pinnedID = this.state.pinned ? this.state.pinned.id : null;
+				const oldPos = new Map(this.nodes.map(n => [n.id, { x: n.x, y: n.y }]));
+				this.nodes = graph.nodes.map(n => Object.assign({}, n, oldPos.get(n.id) || {}));
+				this.byID = new Map(this.nodes.map(n => [n.id, n]));
+				this.links = graph.edges.filter(e => this.byID.has(e.source) && this.byID.has(e.target))
+					.map(e => ({ source: this.byID.get(e.source), target: this.byID.get(e.target), via: e.via }));
+				this.builtOnBy = new Map(this.nodes.map(n => [n.id, []]));
+				this.buildsOn = new Map(this.nodes.map(n => [n.id, []]));
+				this.links.forEach((l) => { this.builtOnBy.get(l.source.id).push(l); this.buildsOn.get(l.target.id).push(l); });
+				this.state.pinned = pinnedID ? this.byID.get(pinnedID) || null : null;
+				this.state.active = this.state.pinned;
+			}
 			this.state.hidden = new Set([...this.state.hidden].filter(g => graph.groups.some(x => x.name === g)));
 			this.el.notice.hidden = true;
 			this.renderHeader();
 			this.renderLegend();
 			this.renderPanel(this.state.pinned);
-			this.measure();
-			this.rebuild();
+			if (same) {
+				this.style();
+			}
+			else {
+				this.measure();
+				this.rebuild();
+			}
 			if (!this.nodes.length) this.showNotice("No items", "This collection has no regular items.");
 			else if (!this.links.length && graph.unresolved === this.nodes.length) this.showNotice("No citation data yet", "Click “Fetch citations” to look the items up in OpenAlex and Semantic Scholar.");
 		},
@@ -272,7 +302,7 @@
 			ne.call(d3.drag()
 				.on("start", (e, d) => { if (this.state.layout === "timeline") return; if (!e.active) this.sim.alphaTarget(0.25).restart(); d.fx = d.x; d.fy = d.y; })
 				.on("drag", (e, d) => { if (this.state.layout === "timeline") { d.x = e.x; d.y = e.y; this.tick(); return; } d.fx = e.x; d.fy = e.y; })
-				.on("end", (e, d) => { if (this.state.layout === "timeline") return; if (!e.active) this.sim.alphaTarget(0); }));
+				.on("end", (e) => { if (this.state.layout === "timeline") return; if (!e.active) this.sim.alphaTarget(0); }));
 			ne.on("mouseenter", (e, d) => { if (!this.state.pinned) { this.state.active = d; this.paint(); this.renderPanel(d); } })
 				.on("mouseleave", () => { if (!this.state.pinned) { this.state.active = null; this.paint(); this.renderPanel(null); } })
 				.on("click", (e, d) => { e.stopPropagation(); this.pin(this.state.pinned === d ? null : d); });
@@ -296,6 +326,7 @@
 		},
 
 		layout() {
+			this.layouts = (this.layouts || 0) + 1;
 			const vn = this.visible(), vl = this.visibleLinks();
 			if (this.state.layout === "timeline") { this.layoutTimeline(vn); return; }
 			this.svg.classed("timeline", false);
@@ -375,6 +406,7 @@
 			let x0, x1, y0, y1;
 			if (this.state.layout === "timeline" && this.timelineBox) ({ x0, x1, y0, y1 } = this.timelineBox);
 			else { x0 = d3.min(vn, n => n.x) - 90; x1 = d3.max(vn, n => n.x) + 90; y0 = d3.min(vn, n => n.y) - 40; y1 = d3.max(vn, n => n.y) + 60; }
+			this.userZoomed = false;
 			const k = Math.min(1.6, 0.96 * Math.min(this.W / (x1 - x0), this.H / (y1 - y0)));
 			const t = d3.zoomIdentity.translate(this.W / 2 - k * (x0 + x1) / 2, this.H / 2 - k * (y0 + y1) / 2).scale(k);
 			if (immediate) this.svg.call(this.zoom.transform, t);
@@ -467,7 +499,11 @@
 				e.target.disabled = true;
 				e.target.textContent = "Fetching…";
 				try { this.setGraph(JSON.parse(await this.host.fetchItem(n.id))); }
-				catch (err) { this.host.log(`fetchItem failed: ${err}`); }
+				catch (err) {
+					this.host.log(`fetchItem failed: ${err}`);
+					e.target.disabled = false;
+					e.target.textContent = n.resolved ? "Re-fetch" : "Fetch citations";
+				}
 			};
 			const sel = panel.querySelector("#status");
 			if (sel) sel.onchange = async () => {
@@ -482,6 +518,8 @@
 	const Ego = {
 		host: null,
 		graph: null,
+		seq: 0,
+		width: 0,
 
 		async start(host) {
 			this.host = host;
@@ -489,20 +527,35 @@
 			app.hidden = false;
 			document.getElementById("boot").hidden = true;
 			app.className = "ego";
-			try {
-				this.graph = JSON.parse(await host.getGraph());
-				this.render();
+			if (!this.bound) {
+				this.bound = true;
+				// The layout depends on the width of the pane: one list when narrow, three columns when wide
+				window.addEventListener("resize", () => {
+					clearTimeout(this.resizeTimer);
+					this.resizeTimer = setTimeout(() => { if (this.graph && app.clientWidth !== this.width) this.render(); }, 120);
+				});
 			}
-			catch (e) {
-				host.log(`ego load failed: ${e}`);
-				app.innerHTML = `<div class="empty">Could not build the citation view: ${esc(String(e))}</div>`;
-			}
+			await this.load();
 		},
 
 		async refresh() {
-			if (!this.host) return;
-			this.graph = JSON.parse(await this.host.getGraph());
-			this.render();
+			if (this.host) await this.load();
+		},
+
+		// Selecting items in quick succession starts several loads: only the answer to the last one is shown
+		async load() {
+			const seq = ++this.seq;
+			try {
+				const graph = JSON.parse(await this.host.getGraph());
+				if (seq !== this.seq) return;
+				this.graph = graph;
+				this.render();
+			}
+			catch (e) {
+				if (seq !== this.seq) return;
+				this.host.log(`ego load failed: ${e}`);
+				document.getElementById("app").innerHTML = `<div class="empty">Could not build the citation view: ${esc(String(e))}</div>`;
+			}
 		},
 
 		render() {
@@ -515,7 +568,8 @@
 			sortY(citesList);
 			sortY(citedBy);
 			const rows = Math.max(citesList.length, citedBy.length, 1);
-			const rowH = 30, topPad = 26, W = Math.max(240, app.clientWidth || 320);
+			this.width = app.clientWidth;
+			const rowH = 30, topPad = 26, W = Math.max(240, this.width || 320);
 			let H = topPad + rows * rowH + 10;
 			const head = g.resolved
 				? `<span>Cites <b>${citesList.length}</b> · cited by <b>${citedBy.length}</b> in this library</span><span class="spacer"></span><button class="btn" id="open">Full graph</button>`
@@ -526,8 +580,18 @@
 			if (fetchBtn) fetchBtn.onclick = async () => {
 				fetchBtn.disabled = true;
 				fetchBtn.textContent = "Fetching…";
-				try { this.graph = JSON.parse(await this.host.fetch(false)); this.render(); }
-				catch (e) { this.host.log(`ego fetch failed: ${e}`); }
+				const seq = ++this.seq;
+				try {
+					const graph = JSON.parse(await this.host.fetch(false));
+					if (seq !== this.seq) return;
+					this.graph = graph;
+					this.render();
+				}
+				catch (e) {
+					this.host.log(`ego fetch failed: ${e}`);
+					fetchBtn.disabled = false;
+					fetchBtn.textContent = "Fetch";
+				}
 			};
 			const svg = d3.select("#ego-svg");
 			const defs = svg.append("defs");
@@ -592,7 +656,8 @@
 					svg.append("text").attr("class", "col-title").attr("x", colX.mid).attr("y", midY - 20).attr("text-anchor", "middle").text("no citation links to other items of this library");
 				}
 			}
-			this.host.setHeight(H + 64);
+			// As tall as the content: the footer wraps to more lines in a narrow pane
+			this.host.setHeight(Math.ceil(app.lastElementChild.getBoundingClientRect().bottom) + 6);
 		}
 	};
 
@@ -602,7 +667,8 @@
 	window.CitationGraphPage = {
 		mode,
 		start: host => page.start(host),
-		refresh: () => page.refresh()
+		refresh: () => page.refresh(),
+		stats: () => ({ layouts: page.layouts || 0 })        // for the self-test: how often the layout was computed
 	};
 
 	// Inside Zotero the page runs as content in a <browser> of the privileged main window, so the

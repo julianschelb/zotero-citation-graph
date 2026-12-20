@@ -4,7 +4,7 @@ A Zotero plugin that draws the citation network **of your own library**: which o
 
 The edges are real citations: each item is looked up in [OpenAlex](https://openalex.org) and [Semantic Scholar](https://www.semanticscholar.org), their reference lists are fetched, and every reference that points at another item of your library becomes an arrow. Nothing leaves your machine except the title/DOI lookups; nothing in your library is modified.
 
-> Status: **0.1.0, first version.** Built and end-to-end tested against Zotero 10.0.1 (the plugin's self-test creates items, fetches their citations, opens the tab and renders the pane section in a throwaway profile); it also declares compatibility from Zotero 7. Please report what breaks.
+> Status: **0.1.0, first version.** Built and end-to-end tested against Zotero 10.0.1 (the plugin's self-test creates items, fetches their citations, opens the tab and renders the pane section in a throwaway profile); it needs Zotero 8 or later (the menus use the menu API that Zotero 8 introduced). Please report what breaks.
 
 ![The graph of a collection in a Zotero tab](docs/screenshot-tab.png)
 
@@ -20,7 +20,7 @@ The edges are real citations: each item is looked up in [OpenAlex](https://opena
 | **Detail panel** (hover / click to pin) | Title, authors, venue, abstract, your Zotero notes, *Builds on* / *Built on by* lists (click to navigate), *Select in Zotero*, DOI, fetch, status tag. |
 | **Item pane → "Citations" section** | The selected paper in the middle, the library items it cites on the left, the items citing it on the right. Click a node to select that item. Header buttons open the full graph or fetch the item. |
 | **Fetching** | *Tools → Citation Graph → Fetch Citations…*, the collection or item context menus, the *Fetch citations* button in the graph, or the section button. A progress window shows what is happening; results are cached in `<Zotero data directory>/citation-graph/cache.json`, so a rebuild only fetches new items. |
-| **Settings** (Zotero → Settings → Citation Graph) | Semantic Scholar on/off and API key, OpenAlex polite-pool e-mail, status tag prefix and values, whether Zotero's own *Related* links are drawn, section height, clear cache. |
+| **Settings** (Zotero → Settings → Citation Graph) | Semantic Scholar on/off and API key, OpenAlex API key and e-mail, status tag prefix and values, whether Zotero's own *Related* links are drawn, section height, clear cache. |
 
 The graph can also be built for a whole library or for the currently selected items (*Tools → Citation Graph → Show Graph for Selected Items*).
 
@@ -31,6 +31,8 @@ The graph can also be built for a whole library or for the currently selected it
 3. Select a collection, then *Tools → Citation Graph → Fetch Citations for Selected Collection or Library…*. Wait for the progress window, then *Show Graph…*.
 
 Fetching speed: OpenAlex answers batches of DOIs at once; Semantic Scholar's public API allows about one request per second, so a collection of 50 items takes roughly a minute, mostly for items without a DOI. A free [Semantic Scholar API key](https://www.semanticscholar.org/product/api) removes most of the waiting.
+
+**API keys are optional but worth it.** Without a key, OpenAlex gives all users behind one IP address a small shared daily budget (about 100 title searches), and Semantic Scholar often answers "too many requests". The plugin retries a throttled request a few times, then leaves that service alone for the rest of the run, tells you so in the progress window, and looks the affected items up again at the next fetch — nothing already cached is lost. A free [OpenAlex key](https://openalex.org/settings/api) has its own, ten times larger budget.
 
 ## How the edges are found
 
@@ -47,6 +49,8 @@ A missing arrow can mean a missing or unresolved reference list rather than a mi
 git clone https://github.com/julianschelb/zotero-citation-graph
 cd zotero-citation-graph
 npm run check      # syntax check of every script
+npm test           # unit tests (resolver, throttling, selection) against a mock of the Zotero API
+npm run lint       # ESLint (after `npm install`)
 npm run build      # build/citation-graph-<version>.xpi + updates.json (needs the `zip` CLI)
 ```
 
@@ -83,7 +87,7 @@ Bump `version` in `manifest.json` and `package.json`, update `CHANGELOG.md`, tag
 
 ## Privacy
 
-Lookups send titles and DOIs of the items you fetch to api.openalex.org and api.semanticscholar.org. The optional e-mail and API key are sent only to the respective service. The cache stays in your Zotero data directory.
+Lookups send titles and DOIs of the items you fetch to api.openalex.org and api.semanticscholar.org. The optional e-mail and API keys are sent only to the respective service. The cache stays in your Zotero data directory.
 
 ## License
 

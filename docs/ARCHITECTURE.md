@@ -25,7 +25,7 @@ Three parts, two of them privileged.
 
 ## The host API
 
-The page never touches Zotero objects. It is served from `resource://citationgraph/` (registered in `bootstrap.js`) so it runs with an ordinary content principal, and it talks to the plugin by `postMessage` on its own window: the plugin listens there, answers `{cg:"call", id, method, args}` with `{cgReply:id, ok, result|error}`, and sends `{cg:"start"}` / `{cg:"refresh"}` when the page should (re)load. Graph data crosses as JSON strings:
+The page never touches Zotero objects. It is served from `resource://citationgraph/` (registered in `bootstrap.js`) so it runs with an ordinary content principal, and it talks to the plugin by `postMessage` on its own window. The plugin listens on the page's `<browser>` element in the capture phase — every event for the content window passes through it, and the listener survives reloads of the page. The page posts `{cg:"ready"}` when its script has run; the plugin answers `{cg:"start"}` as soon as a host is attached (and again whenever the host changes, e.g. another item in the item pane), answers `{cg:"call", id, method, args}` with `{cgReply:id, ok, result|error}`, and sends `{cg:"refresh"}` to every open page when the data behind it changed (a fetch, a cleared cache, a status tag). Graph data crosses as JSON strings:
 
 | method | returns |
 |---|---|
@@ -62,7 +62,7 @@ A *scope* names the items of a graph: a collection (all descendants), a library 
 
 ## Cache
 
-`cache.json` maps `"<libraryID>/<itemKey>"` to the OpenAlex work (ID, alias IDs, DOI, year, citation count, `referenced_works`, abstract, venue, authors) and the Semantic Scholar paper (ID, external IDs, citation count, references with paperId/DOI/title/year). `buildEdges()` indexes the items of a graph by all of these identifiers and walks the reference lists. The per-library edge set used by the ego view is memoised until the cache changes.
+`cache.json` maps `"<libraryID>/<itemKey>"` to the OpenAlex work (ID, alias IDs, DOI, year, citation count, `referenced_works`, abstract, venue, authors) and the Semantic Scholar paper (ID, external IDs, citation count, references with paperId/DOI/title/year). An entry also records which service did not answer the last time (`failed: { openalex, s2 }`, as opposed to answering "unknown paper"): `needsFetch()` sends such items to the next fetch, and a failed lookup never replaces data an earlier one found. `buildEdges()` indexes the items of a graph by all of these identifiers and walks the reference lists. The per-library edge set used by the ego view is memoised until the cache changes.
 
 ## Session restore
 

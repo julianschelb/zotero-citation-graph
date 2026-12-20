@@ -5,7 +5,7 @@
  * scope with loadSubScript so that the plugin object survives between calls.
  */
 
-/* global Components, Services, Zotero, CitationGraph */
+/* global Components, Services, Zotero */
 
 var CitationGraph;
 var CitationGraphResolver;

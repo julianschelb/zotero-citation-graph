@@ -1,6 +1,9 @@
 import js from "@eslint/js";
 import globals from "globals";
 
+// The files name their globals in /* global */ comments as well, so only real redeclarations count
+const noRedeclare = ["error", { builtinGlobals: false }];
+
 export default [
 	js.configs.recommended,
 	{
@@ -17,11 +20,25 @@ export default [
 				CitationGraph: "writable", CitationGraphResolver: "writable", CitationGraphPrefs: "writable"
 			}
 		},
-		rules: { "no-unused-vars": ["warn", { args: "none" }], "no-empty": ["error", { allowEmptyCatch: true }] }
+		rules: {
+			// The plugin objects and the bootstrap hooks are declared here and used by Zotero
+			"no-unused-vars": ["warn", {
+				args: "none",
+				caughtErrors: "none",
+				varsIgnorePattern: "^(CitationGraph\\w*|install|uninstall|startup|shutdown|onMainWindowLoad|onMainWindowUnload)$"
+			}],
+			"no-redeclare": noRedeclare,
+			"no-empty": ["error", { allowEmptyCatch: true }]
+		}
+	},
+	{
+		files: ["prefs.js"],
+		languageOptions: { sourceType: "script", globals: { pref: "readonly" } }
 	},
 	{
 		files: ["content/graph.js"],
-		languageOptions: { sourceType: "script", globals: { ...globals.browser, d3: "readonly" } }
+		languageOptions: { sourceType: "script", globals: { ...globals.browser, d3: "readonly" } },
+		rules: { "no-redeclare": noRedeclare }
 	},
 	{
 		files: ["scripts/**/*.mjs", "eslint.config.js"],
