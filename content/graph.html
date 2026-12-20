@@ -4,20 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Citation Graph</title>
-<link rel="stylesheet" href="graph.css">
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
-<div id="app" class="app" hidden></div>
-<div id="boot" class="boot">Loading citation graph…</div>
+<div id="app" class="app" hidden>
+	<header class="toolbar" id="toolbar" role="toolbar"></header>
+	<div class="main">
+		<aside class="sidebar" id="sidebar"></aside>
+		<main class="stage" id="stage"></main>
+	</div>
+	<footer class="statusbar" id="statusbar"></footer>
+</div>
+<div id="boot" class="boot">Loading…</div>
 <script src="lib/d3.min.js"></script>
-<script src="graph.js"></script>
-<script>
-	// Outside Zotero (development): ?dev loads a sample host with example data.
-	if (location.search.includes("dev")) {
-		var s = document.createElement("script");
-		s.src = "../dev/sample-host.js";
-		document.body.appendChild(s);
-	}
-</script>
+<script src="analysis.js"></script>
+<script src="viewport.js"></script>
+<script src="graphview.js"></script>
+<script src="deskview.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

@@ -1,0 +1,36 @@
+/* Citation Graph — what the plugin adds to Zotero's own window. Loaded into the main window, so
+   Zotero's style variables apply directly. */
+
+/* the icon of the tab and of the toolbar button */
+.icon-item-type[data-item-type="citation-graph"] {
+	background: url("icons/section16.svg") no-repeat center/contain;
+	-moz-context-properties: fill, fill-opacity;
+	fill: var(--fill-secondary);
+}
+#citation-graph-tb {
+	list-style-image: url("icons/toolbar20.svg");
+	-moz-context-properties: fill, fill-opacity;
+	fill: currentColor;
+}
+
+/* the tab: canvas | splitter | item pane */
+.citation-graph-tab { min-width: 0; min-height: 0; }
+.citation-graph-tab > browser { min-width: 320px; }
+.citation-graph-pane { min-width: 320px; background: var(--material-sidepane); }
+.citation-graph-pane-deck { min-width: 0; }
+.citation-graph-pane-message { color: var(--fill-secondary); padding: 24px; text-align: center; }
+
+/* the "Citations" section of the item pane: rows like those of Zotero's Related section */
+.citation-graph-section { display: flex; flex-direction: column; gap: 2px; }
+.citation-graph-section .cg-subhead { color: var(--fill-secondary); padding-inline-start: 16px; padding-block: 2px; }
+.citation-graph-section .row { display: flex; gap: 4px; align-items: flex-start; padding-inline-start: 12px; }
+[zoteroUIDensity="comfortable"] .citation-graph-section .row { padding-block: 2px; }
+.citation-graph-section .box { display: flex; align-items: flex-start; gap: 4px; padding-inline: 4px; border-radius: 5px; flex: 1; overflow: hidden; }
+.citation-graph-section .box:hover { background-color: var(--fill-quinary); }
+.citation-graph-section .box:focus-visible { outline: none; box-shadow: 0 0 0 var(--width-focus-border) var(--color-focus-border) inset; }
+.citation-graph-section .icon { flex: none; margin-block: 1px; }
+.citation-graph-section .label { display: flex; flex-direction: column; min-width: 0; }
+.citation-graph-section .cg-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.citation-graph-section .cg-meta { color: var(--fill-secondary); }
+.citation-graph-section .cg-note { color: var(--fill-secondary); padding: 2px 16px; }
+.citation-graph-section .cg-lookup { align-self: flex-start; margin: 4px 16px; }

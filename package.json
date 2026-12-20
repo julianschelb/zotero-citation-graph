@@ -6,10 +6,9 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "check": "node --check bootstrap.js && node --check src/plugin.js && node --check src/resolver.js && node --check content/graph.js && node --check content/preferences.js",
+    "check": "node --check bootstrap.js && node --check src/plugin.js && node --check src/resolver.js && node --check src/model.js && node --check src/desk.js && node --check content/app.js && node --check content/analysis.js && node --check content/viewport.js && node --check content/graphview.js && node --check content/deskview.js && node --check content/preferences.js && node --check dev/runner.js && node --check dev/scenarios/selftest.js && node --check dev/scenarios/lookup.js",
     "lint": "eslint .",
-    "test": "node scripts/test.mjs",
-    "preview": "echo 'open content/graph.html?dev#full (or #ego) in a browser'"
+    "test": "node scripts/test.mjs"
   },
   "repository": {
     "type": "git",

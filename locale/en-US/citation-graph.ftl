@@ -4,34 +4,59 @@
 citation-graph-tools-submenu =
     .label = Citation Graph
 citation-graph-menu-open-selection =
-    .label = Show Graph for Selected Collection or Library
+    .label = Show Graph of Selected Collection or Library
 citation-graph-menu-open-items =
-    .label = Show Graph for Selected Items
+    .label = Show Graph of Selected Items
 citation-graph-menu-fetch-selection =
-    .label = Fetch Citations for Selected Collection or Library…
+    .label = Look Up Citations of Selected Collection or Library…
 citation-graph-menu-fetch-items =
-    .label = Fetch Citations for Selected Items…
+    .label = Look Up Citations of Selected Items…
 citation-graph-menu-clear-cache =
-    .label = Clear Citation Cache…
+    .label = Delete Stored Citation Data…
 citation-graph-menu-preferences =
     .label = Citation Graph Settings…
 
-## Collection and item context menus
+## Collection and item context menus, toolbar
 citation-graph-collection-open =
     .label = Show Citation Graph
 citation-graph-collection-fetch =
-    .label = Fetch Citations…
+    .label = Look Up Citations…
 citation-graph-item-open =
     .label = Show Citation Graph of Selected Items
 citation-graph-item-fetch =
-    .label = Fetch Citations for Selected Items…
+    .label = Look Up Citations of Selected Items…
+citation-graph-toolbar-open =
+    .tooltiptext = Show Citation Graph of This Collection
+
+## The tab's item pane
+citation-graph-pane-none = { $count } items in this view
+citation-graph-pane-several = { $count } items selected
 
 ## Item pane section
 citation-graph-section-header =
     .label = Citations
 citation-graph-section-sidenav =
-    .tooltiptext = Citation graph
+    .tooltiptext = Citations
 citation-graph-section-button-open =
-    .tooltiptext = Open the full citation graph
+    .tooltiptext = Show in the Citation Graph of Its Collection
 citation-graph-section-button-fetch =
-    .tooltiptext = Fetch citations for this item
+    .tooltiptext = Look Up the Citations of This Item
+citation-graph-section-cites = Builds on ({ $count })
+citation-graph-section-cited-by = Built on by ({ $count })
+citation-graph-section-unknown = The citations of this item have not been looked up yet.
+citation-graph-section-incomplete = The last lookup of this item got no answer. It will be tried again.
+citation-graph-section-lookup = Look Up Citations
+citation-graph-section-footer = { $references } references and { $citations } citations known ({ $sources }, { $date }). Only items of your library are listed.
+citation-graph-section-summary = { $cites } · { $citedBy }
+
+## Looking up citations
+citation-graph-progress-title = Citation Graph
+citation-graph-progress-start = Looking up { $count } items…
+citation-graph-progress-done = { $found } of { $count } items found
+citation-graph-progress-nothing = All items had been looked up already
+citation-graph-progress-not-found = { $count } items are in neither OpenAlex nor Semantic Scholar. They stay in the view, without links of their own.
+citation-graph-progress-throttled = { $services } limited the number of requests: { $count } items are incomplete and will be looked up again next time. An API key (Settings → Citation Graph) raises the limit.
+citation-graph-progress-incomplete = A service did not answer: { $count } items are incomplete and will be looked up again next time.
+citation-graph-progress-failed = Failed: { $error }
+citation-graph-clear-confirm = Delete the stored citation data of { $count } items and all page thumbnails? Nothing in your library is changed.
+citation-graph-export-title = Export

@@ -1,0 +1,167 @@
+/* End-to-end self-test, offline: the sample library of dev/sample-library.json is created with its
+ * citation data, then the plugin is used the way a person would use it — the tab, Zotero's item
+ * pane beside it, the three views, the desk with links, notes and groups, what is kept between
+ * sessions, the item-pane section, a status tag. Report: <data dir>/citation-graph/dev/report.json
+ *
+ * Optional pref extensions.zotero.citationgraph.devPDFs: a folder with "<index>.pdf" files to attach
+ * to the sample items, so that the desk has real pages to show.
+ */
+
+/* global Zotero, CitationGraph, CitationGraphModel, CitationGraphDesk */
+/* exported scenario */
+
+async function scenario(dev) {
+	let plugin = dev.plugin;
+	let pdfDir = String(CitationGraph.pref("devPDFs", "")) || null;
+	await dev.resize(1440, 900);
+	let { collection, items, pdfs } = await dev.seed({ pdfDir });
+	dev.ok("seed", { items: items.length, pdfs });
+	let scope = { type: "collection", id: collection.id };
+	let gector = items.find(it => /GECToR/.test(it.getField("title")));
+	let malmi = items.find(it => /Encode, Tag, Realize/.test(it.getField("title")));
+	let tab, app;
+	let entry = () => [...plugin._tabs.values()].pop();
+
+	await dev.step("model", async () => {
+		let graph = await CitationGraphModel.build(scope);
+		let r = graph.relations;
+		if (graph.nodes.length !== 49 || r.citation.length < 100) throw new Error(`${graph.nodes.length} papers, ${r.citation.length} citations`);
+		if (!r.coauthor.length || !r.coupling.length || !graph.missing) throw new Error("a relation is empty");
+		return { citations: r.citation.length, coauthor: r.coauthor.length, coupling: r.coupling.length, missing: graph.missing };
+	});
+
+	await dev.step("tab", async () => {
+		await plugin.openGraph(scope);
+		tab = await dev.until(() => dev.tab(), 8000, "the tab");
+		await dev.until(() => tab.doc.querySelectorAll("svg.graph [data-item]").length === 49, 15000, "49 papers in the graph");
+		app = tab.page.CitationGraphPage.app;
+		await plugin.openGraph(scope);
+		if (plugin._tabs.size !== 1) throw new Error(`${plugin._tabs.size} tabs for one collection`);
+		if (tab.doc.querySelectorAll("#papers .paper").length !== 49) throw new Error("the paper list is incomplete");
+		await dev.shot("selftest-graph");
+		return { uri: tab.doc.documentURI, principal: tab.doc.nodePrincipal.origin };
+	});
+
+	await dev.step("selection shows in Zotero's item pane", async () => {
+		dev.call(tab, "select", [String(gector.id)], { centre: true });
+		await dev.until(() => entry().details.item && entry().details.item.id === gector.id && entry().deck.selectedPanel === entry().details, 6000, "the item pane");
+		await dev.wait(800);
+		if (!tab.doc.querySelector(`svg.graph [data-item="${gector.id}"].selected`)) throw new Error("the paper is not marked in the graph");
+		let lit = tab.doc.querySelectorAll("svg.graph .link.in, svg.graph .link.out").length;
+		if (lit !== 9) throw new Error(`${lit} links of the selected paper are highlighted, expected 9`);
+		await dev.shot("selftest-selected");
+		return { highlighted: lit };
+	});
+
+	await dev.step("filter", async () => {
+		await dev.type(tab, "#search", "neubig");
+		let shown = tab.doc.querySelectorAll("#papers .paper").length;
+		if (shown !== 3) throw new Error(`${shown} papers match "neubig", expected 3`);
+		await dev.type(tab, "#search", "");
+		return { matches: shown };
+	});
+
+	await dev.step("colour by topic", async () => {
+		await dev.call(tab, "command", "colour", "topic");
+		await dev.wait(400);
+		let topics = tab.doc.querySelectorAll(".sec.colour .group").length;
+		if (topics < 3) throw new Error(`${topics} topics`);
+		let names = [...tab.doc.querySelectorAll(".sec.colour .group .main-text")].map(e => e.textContent);
+		await dev.call(tab, "command", "colour", "group");
+		return names;
+	});
+
+	await dev.step("timeline", async () => {
+		await dev.call(tab, "command", "view", "timeline");
+		await dev.until(() => tab.doc.querySelectorAll("svg.graph.timeline [data-item]").length === 49, 6000, "the timeline");
+		await dev.wait(500);
+		await dev.shot("selftest-timeline");
+		return { lanes: tab.doc.querySelectorAll(".lane").length };
+	});
+
+	await dev.step("desk", async () => {
+		await dev.call(tab, "command", "view", "desk");
+		await dev.until(() => tab.doc.querySelectorAll(".card").length === 49, 6000, "49 cards");
+		let frames = tab.doc.querySelectorAll(".frame").length;
+		if (frames !== 9) throw new Error(`${frames} groups on a new desk, expected the 9 subcollections`);
+		let pages = 0;
+		if (pdfs) {
+			await dev.until(() => tab.doc.querySelectorAll(".card img").length >= Math.min(pdfs, 10), 30000, "page images");
+			pages = tab.doc.querySelectorAll(".card img").length;
+		}
+		await dev.wait(600);
+		await dev.shot("selftest-desk");
+		return { frames, pages };
+	});
+
+	if (pdfs) {
+		await dev.step("turning pages", async () => {
+			let withPDF = items.find(it => tab.doc.querySelector(`.card[data-item="${it.id}"] img`));
+			let card = tab.doc.querySelector(`.card[data-item="${withPDF.id}"]`);
+			let first = card.querySelector("img").src;
+			card.querySelector(".next").click();
+			await dev.until(() => card.querySelector("img") && card.querySelector("img").src !== first && /^2 \/ \d+/.test(card.querySelector(".pn").textContent), 20000, "page 2");
+			return card.querySelector(".pn").textContent;
+		});
+	}
+
+	await dev.step("desk: link, note, group, arrange, undo", async () => {
+		let desk = app.views.desk;
+		let id = desk.addLink(String(gector.id), String(malmi.id), dev.into(tab, { label: "extends" }));
+		if (!id || tab.doc.querySelectorAll(".world .link.manual").length !== 1) throw new Error("the link was not drawn");
+		if (tab.doc.querySelector(".linklabel").textContent !== "extends") throw new Error("the link has no label");
+		await dev.call(tab, "command", "desk", "note");
+		tab.doc.activeElement.blur();
+		if (tab.doc.querySelectorAll(".note").length !== 1) throw new Error("no note");
+		await dev.call(tab, "command", "arrange", "topic");
+		await dev.wait(700);
+		let topicFrames = tab.doc.querySelectorAll(".frame").length;
+		await dev.shot("selftest-desk-topics");
+		await dev.call(tab, "command", "desk", "undo");
+		await dev.wait(600);
+		let back = tab.doc.querySelectorAll(".frame").length;
+		if (back !== 9) throw new Error(`undo left ${back} groups`);
+		return { topicFrames, links: app.state.desk.links.length, notes: app.state.desk.notes.length };
+	});
+
+	await dev.step("kept between sessions", async () => {
+		await dev.wait(900);                                   // the state is written half a second after the last change
+		let stored = JSON.parse(await CitationGraphDesk.load(CitationGraphModel.scopeKey(scope)));
+		if (stored.view !== "desk" || stored.desk.links.length !== 1 || stored.desk.notes.length !== 1) throw new Error("the stored state is incomplete");
+		let before = JSON.stringify(stored.desk.cards[gector.key]);
+		plugin._tabs.values().next().value.win.Zotero_Tabs.close(tab.id);
+		await dev.wait(400);
+		if (plugin._tabs.size) throw new Error("the tab did not close");
+		if (String(plugin.pref("openTabs", "")) !== "[]") throw new Error("a closed tab is still remembered");
+		await plugin.openGraph(scope);
+		tab = await dev.until(() => dev.tab(), 8000, "the tab again");
+		await dev.until(() => tab.doc.querySelectorAll(".card").length === 49, 10000, "the desk again");
+		app = tab.page.CitationGraphPage.app;
+		if (JSON.stringify(app.state.desk.cards[gector.key]) !== before) throw new Error("a card moved");
+		if (tab.doc.querySelectorAll(".world .link.manual").length !== 1) throw new Error("the link is gone");
+		return { view: app.state.view, remembered: String(plugin.pref("openTabs", "")) };
+	});
+
+	await dev.step("section in the library", async () => {
+		await dev.selectCollection(collection);
+		await dev.selectItem(gector);
+		let body = await dev.until(() => {
+			let b = dev.win.document.querySelector("#zotero-item-pane .citation-graph-section");
+			return b && b.querySelectorAll(".row").length ? b : null;
+		}, 10000, "the Citations section");
+		let rows = body.querySelectorAll(".row").length;
+		if (rows !== 9) throw new Error(`${rows} rows, expected 3 + 6`);
+		await dev.shot("selftest-section");
+		return { rows, heads: [...body.querySelectorAll(".cg-subhead")].map(e => e.textContent) };
+	});
+
+	await dev.step("a status tag reaches the open view without moving anything", async () => {
+		let layouts = tab.page.CitationGraphPage.stats().layouts;
+		await plugin.setStatus(gector.id, "tested");
+		await dev.until(() => app.byID.get(String(gector.id)).status === "tested", 6000, "the status in the page");
+		if (plugin.statusOf(Zotero.Items.get(gector.id)) !== "tested") throw new Error("the tag was not set");
+		if (tab.page.CitationGraphPage.stats().layouts !== layouts) throw new Error("the view was laid out again");
+	});
+
+	if (CitationGraph.pref("devQuit", false)) dev.quit();
+}

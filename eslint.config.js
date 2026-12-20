@@ -10,14 +10,15 @@ export default [
 		ignores: ["content/lib/**", "build/**", "dev/sample-host.js"]
 	},
 	{
-		files: ["bootstrap.js", "src/**/*.js", "content/preferences.js"],
+		files: ["bootstrap.js", "src/**/*.js", "content/preferences.js", "dev/runner.js"],
 		languageOptions: {
 			sourceType: "script",
 			globals: {
 				...globals.browser,
 				Zotero: "readonly", Services: "readonly", IOUtils: "readonly", PathUtils: "readonly",
 				ChromeUtils: "readonly", Components: "readonly",
-				CitationGraph: "writable", CitationGraphResolver: "writable", CitationGraphPrefs: "writable"
+				CitationGraph: "writable", CitationGraphResolver: "writable", CitationGraphModel: "writable",
+				CitationGraphDesk: "writable", CitationGraphPrefs: "writable", Localization: "readonly"
 			}
 		},
 		rules: {
@@ -36,12 +37,21 @@ export default [
 		languageOptions: { sourceType: "script", globals: { pref: "readonly" } }
 	},
 	{
-		files: ["content/graph.js"],
-		languageOptions: { sourceType: "script", globals: { ...globals.browser, d3: "readonly" } },
-		rules: { "no-redeclare": noRedeclare }
+		// the page of a tab: plain scripts sharing a few globals
+		files: ["content/app.js", "content/analysis.js", "content/viewport.js", "content/graphview.js", "content/deskview.js"],
+		languageOptions: {
+			sourceType: "script",
+			globals: { ...globals.browser, d3: "readonly", module: "readonly", CGAnalysis: "readonly", CGViewport: "readonly", CGGraphView: "readonly", CGDeskView: "readonly" }
+		},
+		rules: { "no-redeclare": noRedeclare, "no-unused-vars": ["warn", { args: "none", caughtErrors: "none" }] }
 	},
 	{
-		files: ["scripts/**/*.mjs", "eslint.config.js"],
+		files: ["dev/scenarios/*.js"],
+		languageOptions: { sourceType: "script", globals: { Zotero: "readonly", CitationGraph: "readonly", CitationGraphResolver: "readonly", CitationGraphModel: "readonly" } },
+		rules: { "no-redeclare": noRedeclare, "no-unused-vars": ["warn", { args: "none", varsIgnorePattern: "^scenario$" }] }
+	},
+	{
+		files: ["scripts/**/*.mjs", "dev/**/*.mjs", "eslint.config.js"],
 		languageOptions: { sourceType: "module", globals: globals.node }
 	}
 ];

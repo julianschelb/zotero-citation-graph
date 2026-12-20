@@ -16,7 +16,7 @@ var CitationGraphResolver = {
 	CACHE_VERSION: 1,
 	OPENALEX: "https://api.openalex.org",
 	S2: "https://api.semanticscholar.org/graph/v1",
-	OA_SELECT: "id,doi,title,publication_year,cited_by_count,referenced_works,abstract_inverted_index,primary_location,authorships",
+	OA_SELECT: "id,doi,title,publication_year,cited_by_count,referenced_works,abstract_inverted_index,primary_location,authorships,primary_topic",
 	S2_FIELDS: "paperId,title,year,citationCount,externalIds,references.paperId,references.title,references.year,references.externalIds",
 	OA_BATCH: 40,
 	S2_BATCH: 50,
@@ -256,7 +256,8 @@ var CitationGraphResolver = {
 			referenced_works: w.referenced_works || [],
 			abstract,
 			venue: (((w.primary_location || {}).source) || {}).display_name || null,
-			authors: (w.authorships || []).map(a => (a.author || {}).display_name).filter(Boolean)
+			authors: (w.authorships || []).map(a => (a.author || {}).display_name).filter(Boolean),
+			topic: w.primary_topic ? { name: w.primary_topic.display_name, subfield: (w.primary_topic.subfield || {}).display_name || null, field: (w.primary_topic.field || {}).display_name || null } : null
 		};
 	},
 
@@ -527,13 +528,43 @@ var CitationGraphResolver = {
 		return { attempted: todo.length, resolved, incomplete, throttled };
 	},
 
+	/**
+	 * Title, authors and year of OpenAlex works that are not items of the library (the "often cited,
+	 * not in your library" list). One request per 50 works; what was learnt stays in the cache file.
+	 * @param {string[]} ids - OpenAlex work IDs
+	 * @returns {Promise<object[]>} one { id, title, year, authors, doi, venue, cited } per ID; title "" if unknown
+	 */
+	async lookupWorks(ids) {
+		await this.load();
+		let known = this._cache.works || (this._cache.works = {});
+		let todo = ids.filter(id => !known[id]);
+		for (let i = 0; i < todo.length; i += 50) {
+			let chunk = todo.slice(i, i + 50);
+			let filter = "openalex:" + chunk.map(id => id.replace(/^https?:\/\/openalex\.org\//i, "")).join("|");
+			let res = await this.getJSON(this.oaURL("/works", { filter, "per-page": 50, select: "id,doi,title,publication_year,cited_by_count,authorships,primary_location" }));
+			for (let w of (res && res.results) || []) {
+				known[w.id] = {
+					title: w.title || "",
+					year: w.publication_year || null,
+					doi: this.normDOI(w.doi),
+					cited: w.cited_by_count || 0,
+					authors: (w.authorships || []).slice(0, 3).map(a => (a.author || {}).display_name).filter(Boolean),
+					more: Math.max(0, (w.authorships || []).length - 3),
+					venue: (((w.primary_location || {}).source) || {}).display_name || ""
+				};
+			}
+		}
+		if (todo.length) await this.save();
+		return ids.map(id => Object.assign({ id, title: "" }, known[id] || {}));
+	},
+
 	// ------------------------------------------------------------------ edges
 	/**
 	 * Citation edges between the given items: { source: citedItemID, target: citingItemID, via: [...] }.
 	 * A reference is matched by OpenAlex ID (including the duplicates collected as aliases),
 	 * Semantic Scholar ID, DOI, or normalised title.
 	 */
-	buildEdges(items) {
+	buildEdges(items, { related = !!this.pref("includeRelated", true) } = {}) {
 		let oa = new Map(), s2 = new Map(), dois = new Map(), titles = new Map();
 		let metas = new Map();
 		for (let it of items) {
@@ -572,7 +603,7 @@ var CitationGraphResolver = {
 				if (t) add(it.id, t, "semanticscholar");
 			}
 		}
-		if (this.pref("includeRelated", true)) {
+		if (related) {
 			// Zotero's own "Related" links, directed from the older to the newer item
 			let ids = new Map(items.map(it => [it.key, it]));
 			for (let it of items) {

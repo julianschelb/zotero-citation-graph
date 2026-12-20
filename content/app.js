@@ -1,0 +1,881 @@
+/* Citation Graph — the page of a tab: toolbar, sidebar, status bar, and the state they share.
+ *
+ * The canvas itself is drawn by a view (graphview.js: graph and timeline, deskview.js: the desk).
+ * The plugin is reached through `host` (postMessage round trips, see the end of this file); menus
+ * are native menus opened by the plugin, and the paper selected here is shown by Zotero's own item
+ * pane beside the page.
+ */
+
+/* global CGAnalysis, CGGraphView, CGDeskView */
+
+(function () {
+	"use strict";
+
+	const $ = (sel, root = document) => root.querySelector(sel);
+	const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+	const PALETTE = ["--tag-blue", "--tag-orange", "--tag-green", "--tag-purple", "--tag-red", "--tag-teal", "--tag-yellow", "--tag-plum", "--tag-indigo", "--tag-magenta", "--tag-gray"];
+	const STATUS_COLOURS = ["--accent-green", "--accent-blue", "--accent-orange", "--tag-gray", "--tag-purple", "--tag-teal"];
+
+	// Icons: 20 × 20, drawn with the line weight of Zotero's toolbar icons
+	const ICONS = {
+		sidebar: "<rect x='2.5' y='3.5' width='15' height='13' rx='2'/><path d='M7.5 3.5v13'/>",
+		pane: "<rect x='2.5' y='3.5' width='15' height='13' rx='2'/><path d='M12.5 3.5v13'/>",
+		search: "<circle cx='8.5' cy='8.5' r='5'/><path d='m12.5 12.5 4.5 4.5'/>",
+		sliders: "<path d='M3 6h6m4 0h4M3 14h3m4 0h7'/><circle cx='11' cy='6' r='2'/><circle cx='8' cy='14' r='2'/>",
+		lookup: "<path d='M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M3.5 13v2.5a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V13'/>",
+		share: "<path d='M10 12.5V3m0 0L6.5 6.5M10 3l3.5 3.5M3.5 11v4.5a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V11'/>",
+		note: "<path d='M4 3.5h12v9l-4 4H4z'/><path d='M16 12.5h-4v4'/>",
+		frame: "<rect x='3' y='4' width='14' height='12' rx='2' stroke-dasharray='2.5 2'/>",
+		caret: "<path d='m1.5 3 2.5 2.5L6.5 3' />",
+		twisty: "<path d='m6 8 4 4 4-4'/>",
+		minus: "<path d='M5 10h10'/>",
+		plus: "<path d='M5 10h10M10 5v10'/>",
+		fit: "<path d='M3.5 7.5v-4h4M16.5 7.5v-4h-4M3.5 12.5v4h4M16.5 12.5v4h-4'/>",
+		close: "<path d='m6 6 8 8M14 6l-8 8'/>",
+		sort: "<path d='M4 6h12M6 10h8M8 14h4'/>",
+		left: "<path d='m12 5-5 5 5 5'/>",
+		right: "<path d='m8 5 5 5-5 5'/>",
+		arrange: "<rect x='3' y='3.5' width='5.5' height='5.5' rx='1'/><rect x='11.5' y='3.5' width='5.5' height='5.5' rx='1'/><rect x='3' y='11.5' width='5.5' height='5.5' rx='1'/><rect x='11.5' y='11.5' width='5.5' height='5.5' rx='1'/>",
+		undo: "<path d='M7 4 3.5 7.5 7 11'/><path d='M3.5 7.5H12a4.5 4.5 0 0 1 0 9H8'/>"
+	};
+	const icon = (name, cls = "") => `<svg class="i ${cls}" viewBox="${name === "caret" ? "0 0 8 8" : "0 0 20 20"}" aria-hidden="true">${ICONS[name]}</svg>`;
+
+	const T = {            // every string of the page in one place
+		views: { graph: "Graph", timeline: "Timeline", desk: "Desk" },
+		sidebar: "Show or Hide the Sidebar", pane: "Show or Hide the Item Pane",
+		display: "Display", lookup: "Look Up Citations", export: "Export", arrange: "Arrange",
+		addNote: "Add Note", addGroup: "Add Group", undo: "Undo",
+		filter: "Filter Papers", papers: "Papers", relations: "Relations",
+		colourBy: { group: "Collections", topic: "Topics", status: "Status" },
+		layers: { citation: "Citations", coauthor: "Shared Authors", coupling: "Similar References", related: "Related in Zotero", manual: "My Links" },
+		layerHints: {
+			citation: "An arrow points from a paper to a paper that builds on it.",
+			coauthor: "Papers with an author in common.",
+			coupling: "Papers that cite many of the same works, even if not each other.",
+			related: "Items you linked with Zotero's Related.",
+			manual: "Links you drew on the desk."
+		},
+		missing: "Often Cited, Not Here",
+		sorts: { cited: "Most Cited in This Collection", total: "Most Cited Overall", newest: "Newest First", oldest: "Oldest First", author: "Author", title: "Title" },
+		noStatus: "No Status", unconnected: "Unconnected"
+	};
+
+	// ================================================================== host (the plugin)
+	const pending = new Map();
+	let seq = 0;
+	const call = (method, ...args) => new Promise((resolve, reject) => {
+		const id = ++seq;
+		pending.set(id, { resolve, reject });
+		window.postMessage({ cg: "call", id, method, args }, "*");
+	});
+	const host = new Proxy({}, { get: (_, method) => (...args) => call(method, ...args) });
+
+	// ================================================================== the app
+	const App = {
+		host,
+		data: null,
+		settings: {},
+		state: null,
+		nodes: [],
+		byID: new Map(),
+		byKey: new Map(),
+		links: {},             // layer -> [{ s, t, source, target, kind, … }]
+		selected: new Set(),   // item IDs
+		view: null,
+		views: {},
+		topics: null,
+		suggestions: null,
+		started: false,
+
+		defaults() {
+			return {
+				version: 1,
+				view: "graph",
+				colorBy: "group",
+				sizeBy: "local",
+				labels: "author",
+				rings: false,
+				deskAll: false,
+				layers: { citation: true, coauthor: false, coupling: false, related: true, manual: true },
+				hidden: [],
+				sort: "cited",
+				sidebar: { open: window.innerWidth >= 760, sections: { papers: true, colour: true, relations: true, missing: false } },
+				selected: [],
+				graph: { positions: {}, transform: null },
+				timeline: { transform: null },
+				desk: { cards: {}, notes: [], frames: [], links: [], labels: [], transform: null, arranged: null }
+			};
+		},
+
+		// ---------------------------------------------------------------- start and data
+		async start() {
+			if (this.started) return this.refresh();
+			this.started = true;
+			try {
+				const [settings, stored, graph] = await Promise.all([host.getSettings(), host.getState(), host.getGraph()]);
+				this.settings = settings || {};
+				this.state = this.merge(this.defaults(), stored ? JSON.parse(stored) : {});
+				document.documentElement.style.setProperty("--font-size", this.settings.fontSize || "13px");
+				if (this.settings.fontFamily) document.body.style.fontFamily = this.settings.fontFamily;
+				document.documentElement.dataset.density = this.settings.density || "comfortable";
+				this.build();
+				this.setData(JSON.parse(graph), { first: true });
+				if (this.settings.focus) this.select([this.settings.focus], { centre: true });
+			}
+			catch (e) {
+				host.log(`start failed: ${e} ${e && e.stack}`);
+				$("#boot").textContent = `The view could not be built: ${e}`;
+			}
+		},
+
+		merge(base, over) {
+			for (const [k, v] of Object.entries(over || {})) {
+				if (v && typeof v === "object" && !Array.isArray(v) && base[k] && typeof base[k] === "object" && !Array.isArray(base[k])) this.merge(base[k], v);
+				else base[k] = v;
+			}
+			return base;
+		},
+
+		async refresh() {
+			if (!this.started || !this.state) return;
+			try {
+				this.setData(JSON.parse(await host.getGraph()));
+			}
+			catch (e) {
+				host.log(`refresh failed: ${e}`);
+			}
+		},
+
+		/** New data from the plugin. The structure is compared with what is shown: if only details
+		 *  changed (a status, a title), nothing on the canvas moves. */
+		setData(data, { first = false } = {}) {
+			const signature = JSON.stringify([data.nodes.map(n => [n.id, n.year, n.group, n.resolved, !!n.pdf]), Object.values(data.relations).map(l => l.length), data.relations.citation.map(e => [e.s, e.t])]);
+			const same = !first && signature === this.signature;
+			this.signature = signature;
+			this.data = data;
+			if (same) {
+				for (const n of data.nodes) Object.assign(this.byID.get(n.id), n);
+			}
+			else {
+				const old = this.byID;
+				this.nodes = data.nodes.map(n => Object.assign(old.get(n.id) || {}, n));
+				this.byID = new Map(this.nodes.map(n => [n.id, n]));
+				this.byKey = new Map(this.nodes.map(n => [n.key, n]));
+				this.topics = null;
+				this.buildLinks();
+			}
+			if (first) this.selected = new Set(this.state.selected.map(k => this.byKey.get(k)).filter(Boolean).map(n => n.id));
+			else this.selected = new Set([...this.selected].filter(id => this.byID.has(id)));
+			this.derive();
+			$("#app").hidden = false;
+			$("#boot").hidden = true;
+			this.renderSidebar();
+			this.renderStatus();
+			this.renderToolbarState();
+			if (first || !this.view) this.setView(this.state.view, { first: true });
+			else if (same) this.view.restyle();
+			else this.view.setData();
+			if (first && this.selected.size) host.select([...this.selected]);
+		},
+
+		buildLinks() {
+			this.links = {};
+			for (const [layer, list] of Object.entries(this.data.relations)) {
+				this.links[layer] = list.filter(e => this.byID.has(e.s) && this.byID.has(e.t))
+					.map(e => Object.assign({}, e, { kind: layer, source: this.byID.get(e.s), target: this.byID.get(e.t) }));
+			}
+			this.buildManualLinks();
+		},
+
+		/** The links drawn by hand on the desk are a relation like the others. */
+		buildManualLinks() {
+			this.links.manual = (this.state.desk.links || []).filter(l => this.byKey.has(l.a) && this.byKey.has(l.b))
+				.map(l => ({ kind: "manual", id: l.id, label: l.label || "", s: this.byKey.get(l.a).id, t: this.byKey.get(l.b).id, source: this.byKey.get(l.a), target: this.byKey.get(l.b), ref: l }));
+		},
+
+		/** Everything that follows from the data and the display options: counts, labels, groups, colours. */
+		derive() {
+			const cites = this.links.citation || [];
+			for (const n of this.nodes) {
+				n.local = 0;
+				n.builds = 0;
+				const who = n.first_author || (n.title || "").split(/\s+/).slice(0, 2).join(" ") || "—";
+				n.label = n.year ? `${who} ${n.year}` : who;
+			}
+			for (const l of cites) {
+				l.source.local++;
+				l.target.builds++;
+			}
+			if (this.state.colorBy === "topic" && !this.topics) this.topics = CGAnalysis.clusters(this.nodes, Object.assign({}, this.data.relations, { manual: this.links.manual }));
+			const groups = new Map();
+			const add = (key, name, colour) => {
+				if (!groups.has(key)) groups.set(key, { key, name, colour, count: 0 });
+				return groups.get(key);
+			};
+			if (this.state.colorBy === "topic") {
+				this.topics.clusters.forEach((c, i) => add(`t${c.index}`, c.label, c.label === T.unconnected ? "--tag-gray" : PALETTE[i % PALETTE.length]));
+				for (const n of this.nodes) n.g = `t${this.topics.of.get(n.id)}`;
+			}
+			else if (this.state.colorBy === "status") {
+				this.data.statuses.forEach((s, i) => add(`s:${s}`, s, STATUS_COLOURS[i % STATUS_COLOURS.length]));
+				for (const n of this.nodes) {
+					if (n.status && !groups.has(`s:${n.status}`)) add(`s:${n.status}`, n.status, "--tag-plum");
+					n.g = n.status ? `s:${n.status}` : "s-none";
+				}
+				add("s-none", T.noStatus, null);
+			}
+			else {
+				this.data.groups.forEach((g, i) => add(`g:${g}`, g, PALETTE[i % PALETTE.length]));
+				for (const n of this.nodes) n.g = `g:${n.group}`;
+			}
+			for (const n of this.nodes) {
+				const g = groups.get(n.g);
+				g.count++;
+				n.c = g.colour ? `var(${g.colour})` : "var(--fill-tertiary)";
+				const si = n.status ? this.data.statuses.indexOf(n.status) : -1;
+				n.s = n.status ? `var(${STATUS_COLOURS[(si < 0 ? 4 : si) % STATUS_COLOURS.length]})` : null;
+			}
+			this.groups = [...groups.values()].filter(g => g.count > 0);
+			const known = new Set(this.groups.map(g => g.key));
+			this.state.hidden = this.state.hidden.filter(k => known.has(k));
+			this.hidden = new Set(this.state.hidden);
+		},
+
+		isVisible(n) {
+			return !this.hidden.has(n.g);
+		},
+
+		visibleNodes() {
+			return this.nodes.filter(n => !this.hidden.has(n.g));
+		},
+
+		/** The links of the layers that are switched on, between visible papers. */
+		visibleLinks() {
+			const out = [];
+			for (const [layer, on] of Object.entries(this.state.layers)) {
+				if (!on) continue;
+				for (const l of this.links[layer] || []) if (this.isVisible(l.source) && this.isVisible(l.target)) out.push(l);
+			}
+			return out;
+		},
+
+		matches(n, q) {
+			if (!q) return true;
+			const hay = n._hay || (n._hay = [n.title, n.authors.join(" "), n.year, n.venue, (n.tags || []).join(" "), n.status || ""].join(" ").toLowerCase());
+			return q.split(/\s+/).every(w => hay.includes(w));
+		},
+
+		get query() {
+			return (this.el.search ? this.el.search.value : "").trim().toLowerCase();
+		},
+
+		// ---------------------------------------------------------------- selection
+		/**
+		 * @param {string[]} ids - item IDs
+		 * @param {Object} [options] - centre: bring the paper into view; add: toggle within the selection; quiet: do not tell the plugin
+		 */
+		select(ids, { centre = false, add = false } = {}) {
+			ids = ids.map(String).filter(id => this.byID.has(id));
+			if (add) {
+				for (const id of ids) {
+					if (this.selected.has(id)) this.selected.delete(id);
+					else this.selected.add(id);
+				}
+			}
+			else {
+				this.selected = new Set(ids);
+			}
+			this.state.selected = [...this.selected].map(id => this.byID.get(id).key);
+			host.select([...this.selected]);
+			this.paintList();
+			this.renderStatus();
+			if (this.view) {
+				this.view.selection();
+				if (centre && ids.length) this.view.centre(ids[0]);
+			}
+			this.save();
+		},
+
+		// ---------------------------------------------------------------- shell
+		build() {
+			this.el = { toolbar: $("#toolbar"), sidebar: $("#sidebar"), stage: $("#stage"), status: $("#statusbar") };
+			this.el.toolbar.innerHTML = `
+				<button class="tb" id="tb-sidebar" title="${T.sidebar}" aria-label="${T.sidebar}">${icon("sidebar")}</button>
+				<div class="views" role="group" aria-label="View">${Object.entries(T.views).map(([k, v]) => `<button data-view="${k}" aria-pressed="false">${v}</button>`).join("")}</div>
+				<span class="grow"></span>
+				<button class="tb text only-desk" id="tb-arrange" aria-haspopup="menu">${icon("arrange")}${T.arrange}${icon("caret", "caret")}</button>
+				<button class="tb only-desk" id="tb-note" title="${T.addNote}" aria-label="${T.addNote}">${icon("note")}</button>
+				<button class="tb only-desk" id="tb-frame" title="${T.addGroup}" aria-label="${T.addGroup}">${icon("frame")}</button>
+				<span class="sep only-desk"></span>
+				<button class="tb" id="tb-display" title="${T.display}" aria-label="${T.display}" aria-haspopup="menu">${icon("sliders")}${icon("caret", "caret")}</button>
+				<button class="tb" id="tb-lookup" title="${T.lookup}" aria-label="${T.lookup}">${icon("lookup")}<span class="badge" hidden></span></button>
+				<button class="tb" id="tb-export" title="${T.export}" aria-label="${T.export}" aria-haspopup="menu">${icon("share")}${icon("caret", "caret")}</button>
+				<span class="sep"></span>
+				<button class="tb" id="tb-pane" title="${T.pane}" aria-label="${T.pane}">${icon("pane")}</button>`;
+			this.el.sidebar.innerHTML = `
+				<div class="search">${icon("search")}<input id="search" type="text" placeholder="${T.filter}" aria-label="${T.filter}" spellcheck="false"><button class="tb clear" id="search-clear" hidden aria-label="Clear">${icon("close", "i16")}</button></div>
+				<div class="sections" id="sections"></div>`;
+			this.el.search = $("#search");
+			this.el.sections = $("#sections");
+			this.el.status.innerHTML = `<span class="msg" id="status-msg"></span><span class="grow"></span>
+				<button class="tb" id="zoom-out" title="Zoom Out" aria-label="Zoom Out">${icon("minus")}</button><span class="zoom" id="zoom-level">100%</span>
+				<button class="tb" id="zoom-in" title="Zoom In" aria-label="Zoom In">${icon("plus")}</button>
+				<button class="tb" id="zoom-fit" title="Zoom to Fit" aria-label="Zoom to Fit">${icon("fit")}</button>`;
+			this.el.tip = document.createElement("div");
+			this.el.tip.className = "tip";
+			this.el.tip.hidden = true;
+			this.el.stage.after(this.el.tip);
+			this.el.stage.parentNode.style.position = "relative";
+
+			for (const b of this.el.toolbar.querySelectorAll(".views button")) b.onclick = () => this.setView(b.dataset.view);
+			$("#tb-sidebar").onclick = () => this.command("sidebar");
+			$("#tb-pane").onclick = () => this.command("pane");
+			$("#tb-display").onclick = e => this.menu(e.currentTarget, this.displayMenu());
+			$("#tb-export").onclick = e => this.menu(e.currentTarget, this.exportMenu());
+			$("#tb-arrange").onclick = e => this.menu(e.currentTarget, this.arrangeMenu());
+			$("#tb-lookup").onclick = () => this.command("lookup");
+			$("#tb-note").onclick = () => this.command("desk:note");
+			$("#tb-frame").onclick = () => this.command("desk:frame");
+			$("#zoom-in").onclick = () => this.view && this.view.zoom(1.25);
+			$("#zoom-out").onclick = () => this.view && this.view.zoom(0.8);
+			$("#zoom-fit").onclick = () => this.view && this.view.fit(true);
+			this.el.search.addEventListener("input", () => this.filterChanged());
+			$("#search-clear").onclick = () => {
+				this.el.search.value = "";
+				this.filterChanged();
+				this.el.search.focus();
+			};
+			this.el.search.addEventListener("keydown", (e) => {
+				if (e.key === "Escape") {
+					this.el.search.value = "";
+					this.filterChanged();
+					this.focusStage();
+				}
+				else if (e.key === "ArrowDown" || e.key === "Enter") {
+					e.preventDefault();
+					const first = this.el.sections.querySelector(".paper");
+					if (first) {
+						first.focus();
+						this.select([first.dataset.item], { centre: true });
+					}
+				}
+			});
+			document.addEventListener("keydown", e => this.key(e));
+			document.addEventListener("contextmenu", e => e.preventDefault());
+			window.addEventListener("resize", () => {
+				clearTimeout(this._resize);
+				this._resize = setTimeout(() => this.view && this.view.resized(), 120);
+			});
+			this.el.sidebar.hidden = !this.state.sidebar.open;
+		},
+
+		focusStage() {
+			const target = this.el.stage.querySelector("[tabindex]");
+			if (target) target.focus();
+		},
+
+		setView(name, { first = false } = {}) {
+			if (!T.views[name]) name = "graph";
+			if (!first && name === this.state.view && this.view) return;
+			if (this.view) this.view.unmount();
+			this.state.view = name;
+			document.documentElement.dataset.view = name;
+			for (const b of this.el.toolbar.querySelectorAll(".views button")) b.setAttribute("aria-pressed", b.dataset.view === name ? "true" : "false");
+			this.hideTip();
+			this.el.stage.replaceChildren();
+			if (name === "desk") this.view = this.views.desk || (this.views.desk = new CGDeskView(this));
+			else this.view = this.views.graph || (this.views.graph = new CGGraphView(this));
+			this.view.mount(this.el.stage, name);
+			this.renderSidebar();
+			this.renderStatus();
+			if (!first) this.save();
+		},
+
+		renderToolbarState() {
+			const badge = $("#tb-lookup .badge");
+			const n = this.data.unresolved + this.data.incomplete;
+			badge.hidden = !n;
+			badge.textContent = n;
+			$("#tb-lookup").title = n ? `${T.lookup} (${n} without citation data)` : `${T.lookup} Again`;
+			$("#tb-pane").setAttribute("aria-pressed", this.settings.paneOpen ? "true" : "false");
+			$("#tb-sidebar").setAttribute("aria-pressed", this.state.sidebar.open ? "true" : "false");
+		},
+
+		// ---------------------------------------------------------------- sidebar
+		renderSidebar() {
+			if (!this.data) return;
+			const open = this.state.sidebar.sections;
+			const sec = (id, title, count, extra, body) => `
+				<section class="sec ${id}" data-sec="${id}" data-open="${open[id] !== false}">
+					<div class="head"><span class="title">${esc(title)}</span><span class="count">${count}</span><span class="grow"></span>${extra || ""}
+						<button class="tb" data-toggle="${id}" aria-label="Expand or Collapse ${esc(title)}" aria-expanded="${open[id] !== false}">${icon("twisty", "i16 twisty")}</button></div>
+					<div class="body">${body}</div>
+				</section>`;
+			const total = this.nodes.length;
+			const layers = Object.keys(T.layers).filter(k => (this.links[k] || []).length || k === "citation" || (k === "manual" && this.state.view === "desk"));
+			const lineSample = k => `<svg class="line" viewBox="0 0 22 10"><path class="link ${k}" d="M1 5h20"/></svg>`;
+			this.el.sections.innerHTML =
+				sec("papers", T.papers, `<span id="paper-count">${total}</span>`,
+					`<button class="tb" id="sort" title="Sort" aria-label="Sort" aria-haspopup="menu">${icon("sort", "i16")}</button>`,
+					`<div class="rowlist" id="papers" role="listbox" aria-label="${T.papers}"></div>`) + `<div class="lower">` +
+				sec("colour", T.colourBy[this.state.colorBy], this.groups.length,
+					`<button class="tb text" id="colour-by" aria-haspopup="menu" title="Colour the Papers By">Colour${icon("caret", "caret")}</button>`,
+					`<div class="rowlist">${this.groups.map(g => `<button class="r group${this.hidden.has(g.key) ? " off" : ""}" data-group="${esc(g.key)}" title="${esc(g.name)} — click to show or hide" aria-pressed="${!this.hidden.has(g.key)}">
+						<span class="dot${g.colour ? "" : " none"}" style="--c:var(${g.colour || "--fill-tertiary"})"></span><span class="main-text">${esc(g.name)}</span><span class="n">${g.count}</span></button>`).join("")}</div>${this.statusLegend()}`) +
+				sec("relations", T.relations, "", "",
+					`<div class="rowlist">${layers.map(k => `<label class="r layer" title="${esc(T.layerHints[k])}"><input type="checkbox" data-layer="${k}" ${this.state.layers[k] ? "checked" : ""}>${lineSample(k)}
+						<span class="main-text">${T.layers[k]}</span><span class="n">${(this.links[k] || []).length}</span></label>`).join("")}</div>
+					<div class="hint">${esc(T.layerHints.citation)}</div>`) +
+				sec("missing", T.missing, this.data.missing || "", "", `<div id="missing"></div>`) + `</div>`;
+			this.renderPapers();
+			this.renderMissing();
+			for (const b of this.el.sections.querySelectorAll("[data-toggle]")) {
+				b.onclick = () => {
+					const id = b.dataset.toggle, section = b.closest(".sec");
+					const now = section.dataset.open !== "true";
+					section.dataset.open = now;
+					b.setAttribute("aria-expanded", now);
+					this.state.sidebar.sections[id] = now;
+					this.save();
+				};
+			}
+			$("#sort").onclick = e => this.menu(e.currentTarget, Object.entries(T.sorts).map(([k, v]) => ({ id: `sort:${k}`, label: v, type: "radio", checked: this.state.sort === k })));
+			$("#colour-by").onclick = e => this.menu(e.currentTarget, Object.entries(T.colourBy).map(([k, v]) => ({ id: `colour:${k}`, label: v, type: "radio", checked: this.state.colorBy === k })));
+			for (const b of this.el.sections.querySelectorAll(".group")) {
+				b.onclick = () => this.command("group", b.dataset.group);
+				b.oncontextmenu = e => this.groupMenu(e, b.dataset.group);
+				b.onmouseenter = () => this.view && this.view.highlightGroup(b.dataset.group);
+				b.onmouseleave = () => this.view && this.view.highlightGroup(null);
+			}
+			for (const c of this.el.sections.querySelectorAll("[data-layer]")) c.onchange = () => this.command("layer", c.dataset.layer);
+		},
+
+		/** With "Show Status" on (and the colours used for something else), the rings need a key. */
+		statusLegend() {
+			if (!this.state.rings || this.state.colorBy === "status" || !this.nodes.some(n => n.status)) return "";
+			return `<div class="legend" title="Status is a Zotero tag: ${esc(this.data.statusPrefix)}…">${this.data.statuses.map((s, i) => `<span class="ringkey"><i style="--s:var(${STATUS_COLOURS[i % STATUS_COLOURS.length]})"></i>${esc(s)}</span>`).join("")}</div>`;
+		},
+
+		sorted(list) {
+			const by = {
+				cited: (a, b) => b.local - a.local || b.cited - a.cited,
+				total: (a, b) => b.cited - a.cited,
+				newest: (a, b) => (b.year || 0) - (a.year || 0),
+				oldest: (a, b) => (a.year || 9999) - (b.year || 9999),
+				author: (a, b) => a.label.localeCompare(b.label),
+				title: (a, b) => a.title.localeCompare(b.title)
+			}[this.state.sort] || (() => 0);
+			return list.slice().sort((a, b) => by(a, b) || a.label.localeCompare(b.label));
+		},
+
+		renderPapers() {
+			const q = this.query;
+			const list = this.sorted(this.visibleNodes().filter(n => this.matches(n, q)));
+			const metric = n => (this.state.sort === "total" ? n.cited.toLocaleString() : this.state.sort === "newest" || this.state.sort === "oldest" ? "" : n.local || "");
+			const metricTitle = this.state.sort === "total" ? "citations overall" : "papers of this collection that build on it";
+			$("#paper-count").textContent = q || this.hidden.size ? `${list.length} of ${this.nodes.length}` : this.nodes.length;
+			$("#papers").innerHTML = list.length ? list.map(n => `<button class="r paper" role="option" data-item="${n.id}" aria-selected="${this.selected.has(n.id)}" title="${esc(n.title)}\n${esc(n.authors.join("; "))}${n.year ? ` (${n.year})` : ""}">
+				<span class="dot" style="--c:${n.c}"></span><span class="main-text"><span class="who">${esc(n.label)}</span> <span class="sub">${esc(n.title)}</span></span><span class="n" title="${metric(n)} ${metricTitle}">${metric(n)}</span></button>`).join("")
+				: `<div class="hint">No paper matches “${esc(q)}”.</div>`;
+			this.matchCount = list.length;
+			for (const b of $("#papers").querySelectorAll(".paper")) {
+				b.onclick = e => this.select([b.dataset.item], { centre: true, add: e.metaKey || e.ctrlKey || e.shiftKey });
+				b.ondblclick = () => this.command("open", b.dataset.item);
+				b.oncontextmenu = e => this.paperMenu(e, b.dataset.item);
+				b.onkeydown = (e) => {
+					const next = e.key === "ArrowDown" ? b.nextElementSibling : e.key === "ArrowUp" ? b.previousElementSibling : null;
+					if (next) {
+						e.preventDefault();
+						next.focus();
+						this.select([next.dataset.item], { centre: true });
+					}
+					else if (e.key === "ArrowUp") {
+						e.preventDefault();
+						this.el.search.focus();
+					}
+					else if (e.key === "Enter") this.command("open", b.dataset.item);
+				};
+			}
+		},
+
+		paintList() {
+			for (const b of this.el.sections.querySelectorAll(".paper")) b.setAttribute("aria-selected", this.selected.has(b.dataset.item));
+			const first = this.el.sections.querySelector(".paper[aria-selected='true']");
+			if (first && document.activeElement !== first) first.scrollIntoView({ block: "nearest" });
+		},
+
+		filterChanged() {
+			$("#search-clear").hidden = !this.el.search.value;
+			this.renderPapers();
+			this.renderStatus();
+			if (this.view) this.view.selection();
+		},
+
+		renderMissing() {
+			const box = $("#missing");
+			if (!box) return;
+			if (!this.data.missing) {
+				box.innerHTML = `<div class="hint">${this.data.unresolved === this.nodes.length ? "Look up the citations first." : "Nothing that several papers here cite is missing from this collection."}</div>`;
+				return;
+			}
+			if (!this.suggestions) {
+				box.innerHTML = `<div class="hint">${this.data.missing} works are cited by several papers here, but are not in this collection.</div><button class="btn small" id="missing-load">Show Them</button>`;
+				$("#missing-load").onclick = async (e) => {
+					e.target.disabled = true;
+					e.target.textContent = "Looking up…";
+					try {
+						this.suggestions = JSON.parse(await host.suggestions());
+					}
+					catch (err) {
+						this.suggestions = null;
+						host.log(`suggestions failed: ${err}`);
+						box.querySelector(".hint").textContent = "The titles could not be looked up right now. Try again later.";
+					}
+					this.renderMissing();
+				};
+				return;
+			}
+			box.innerHTML = `<div class="rowlist">${this.suggestions.map((w, i) => `<div class="r two missing" data-i="${i}" title="Cited by ${w.count} papers of this collection — click to see them">
+				<span class="main-text"><b>${esc(w.title)}</b><span class="sub">${esc([(w.authors || []).join(", ") + (w.more ? " et al." : ""), w.year].filter(Boolean).join(" · "))}</span></span>
+				<span class="n">${w.count}</span></div>`).join("")}</div>`;
+			for (const row of box.querySelectorAll(".missing")) {
+				const w = this.suggestions[+row.dataset.i];
+				row.onclick = () => this.select(w.citedBy);
+				row.oncontextmenu = async (e) => {
+					e.preventDefault();
+					const id = await host.menu([
+						{ id: "add", label: "Add to This Collection", disabled: !w.doi },
+						{ id: "open", label: w.doi ? "Open in Browser" : "Open in OpenAlex" },
+						{ id: "citing", label: `Select the ${w.count} Papers That Cite It` }
+					], e.clientX, e.clientY);
+					if (id === "add") {
+						try {
+							await host.addWork(w.doi);
+							this.suggestions = this.suggestions.filter(x => x !== w);
+							this.renderMissing();
+						}
+						catch (err) {
+							host.log(`adding ${w.doi} failed: ${err}`);
+						}
+					}
+					else if (id === "open") host.openURL(w.doi ? `https://doi.org/${w.doi}` : w.id);
+					else if (id === "citing") this.select(w.citedBy);
+				};
+			}
+		},
+
+		// ---------------------------------------------------------------- status bar
+		renderStatus() {
+			const msg = $("#status-msg");
+			if (!msg || !this.data) return;
+			const cites = (this.links.citation || []).length;
+			const q = this.query;
+			let html;
+			if (this.selected.size === 1) {
+				const n = this.byID.get([...this.selected][0]);
+				html = `<b>${esc(n.label)}</b><span class="key" style="--k:var(--accent-orange)"></span>builds on ${n.builds}<span class="key" style="--k:var(--accent-blue)"></span>${n.local} build on it${n.cited ? ` · ${n.cited.toLocaleString()} citations overall` : ""}${n.resolved ? "" : " · no citation data yet"}`;
+			}
+			else if (this.selected.size > 1) {
+				html = `<b>${this.selected.size} papers selected</b>`;
+			}
+			else if (q) {
+				html = `<b>${this.matchCount}</b> of ${this.nodes.length} papers match “${esc(q)}”`;
+			}
+			else {
+				const without = this.data.unresolved + this.data.incomplete;
+				html = `${this.nodes.length} papers · ${cites} citation links` +
+					(without ? ` · ${without} without citation data <button class="link" id="status-lookup">Look Up</button>` : "");
+			}
+			msg.innerHTML = html;
+			const b = $("#status-lookup");
+			if (b) b.onclick = () => this.command("lookup");
+		},
+
+		setZoom(k) {
+			const el = $("#zoom-level");
+			if (el) el.textContent = `${Math.round(k * 100)}%`;
+		},
+
+		// ---------------------------------------------------------------- tooltip of a paper
+		showTip(n, x, y) {
+			const tip = this.el.tip;
+			tip.innerHTML = `<div class="t">${esc(n.title)}</div><div class="a">${esc(n.authors.slice(0, 4).join("; "))}${n.authors.length > 4 ? " et al." : ""}</div>
+				<div class="m">${esc([n.venue, n.year].filter(Boolean).join(" · "))}</div><div class="m">${n.resolved ? `${n.local} here build on it · builds on ${n.builds} here${n.cited ? ` · ${n.cited.toLocaleString()} citations overall` : ""}` : "No citation data yet"}${n.status ? ` · ${esc(n.status)}` : ""}</div>`;
+			tip.hidden = false;
+			const stage = this.el.stage.getBoundingClientRect(), main = this.el.stage.parentNode.getBoundingClientRect();
+			const w = tip.offsetWidth, h = tip.offsetHeight;
+			let left = x + 14, top = y + 16;
+			if (left + w > stage.right - 8) left = x - w - 12;
+			if (top + h > stage.bottom - 8) top = y - h - 12;
+			tip.style.left = `${Math.max(stage.left + 4, left) - main.left}px`;
+			tip.style.top = `${Math.max(stage.top + 4, top) - main.top}px`;
+		},
+
+		hideTip() {
+			if (this.el && this.el.tip) this.el.tip.hidden = true;
+		},
+
+		// ---------------------------------------------------------------- menus and commands
+		/** Opens a native menu under a button; the chosen entry is run as a command. */
+		async menu(button, items) {
+			const r = button.getBoundingClientRect();
+			button.classList.add("open");
+			const id = await host.menu(items, r.left, r.bottom + 2);
+			button.classList.remove("open");
+			if (id) this.command(...id.split(/:(.*)/s).slice(0, 2));
+		},
+
+		displayMenu() {
+			const s = this.state;
+			return [
+				{ id: "size:local", label: "Size: Citations in This Collection", type: "radio", group: "size", checked: s.sizeBy === "local" },
+				{ id: "size:global", label: "Size: Citations Overall", type: "radio", group: "size", checked: s.sizeBy === "global" },
+				{ separator: true },
+				{ id: "labels:author", label: "Label: Author and Year", type: "radio", group: "labels", checked: s.labels === "author" },
+				{ id: "labels:title", label: "Label: Title", type: "radio", group: "labels", checked: s.labels === "title" },
+				{ separator: true },
+				{ id: "rings", label: "Show Status", type: "checkbox", checked: s.rings },
+				{ id: "deskall", label: "On the Desk, Draw the Lines of All Papers", type: "checkbox", checked: s.deskAll },
+				{ separator: true },
+				{ id: "relayout", label: "Tidy Up the Graph Layout", disabled: s.view !== "graph" },
+				{ id: "settings", label: "Citation Graph Settings…" }
+			];
+		},
+
+		exportMenu() {
+			return [
+				{ id: "export:image", label: "Save the View as an Image…" },
+				{ id: "export:papers", label: "Export the Paper List (CSV)…" },
+				{ id: "export:links", label: "Export the Links (CSV)…" }
+			];
+		},
+
+		arrangeMenu() {
+			return [
+				{ id: "arrange:group", label: "By Subcollection" },
+				{ id: "arrange:topic", label: "By Topic" },
+				{ id: "arrange:year", label: "By Year" },
+				{ id: "arrange:depth", label: "By Line of Descent" },
+				{ separator: true },
+				{ id: "desk:undo", label: "Undo", disabled: !(this.views.desk && this.views.desk.canUndo()) }
+			];
+		},
+
+		async paperMenu(event, id) {
+			event.preventDefault();
+			if (!this.selected.has(id)) this.select([id]);
+			const ids = [...this.selected];
+			const n = this.byID.get(id);
+			const one = ids.length === 1;
+			const items = [
+				{ id: "library", label: "Show in Library", disabled: !one },
+				{ id: "open", label: "Open PDF", disabled: !one || !n.pdf },
+				{ id: "doi", label: "Open DOI in Browser", disabled: !one || !n.doi },
+				{ separator: true },
+				{ id: "neighbours", label: "Select Connected Papers", disabled: !one },
+				{ id: "lookup-these", label: one ? "Look Up Its Citations" : `Look Up the Citations of ${ids.length} Papers` },
+				{ separator: true },
+				{ label: `Status (Tag “${this.data.statusPrefix}…”)`, items: [
+					...this.data.statuses.map(s => ({ id: `status:${s}`, label: s, type: "radio", checked: one && n.status === s })),
+					{ separator: true },
+					{ id: "status:", label: "None", type: "radio", checked: one && !n.status }
+				] }
+			];
+			if (this.state.view === "desk" && this.view.paperMenu) items.push(...this.view.paperMenu(ids));
+			const choice = await host.menu(items, event.clientX, event.clientY);
+			if (!choice) return;
+			const [cmd, arg] = choice.split(/:(.*)/s);
+			if (cmd === "library") host.showInLibrary(id);
+			else if (cmd === "open") this.command("open", id);
+			else if (cmd === "doi") host.openURL(`https://doi.org/${n.doi}`);
+			else if (cmd === "neighbours") this.select([id, ...this.neighbours(id)]);
+			else if (cmd === "lookup-these") this.lookup(ids);
+			else if (cmd === "status") this.setData(JSON.parse(await host.setStatus(ids, arg || null)));
+			else this.command(cmd, arg);
+		},
+
+		async groupMenu(event, key) {
+			event.preventDefault();
+			const g = this.groups.find(x => x.key === key);
+			const ids = this.nodes.filter(n => n.g === key).map(n => n.id);
+			const choice = await host.menu([
+				{ id: "select", label: `Select These ${ids.length} Papers` },
+				{ id: "solo", label: "Show Only This Group" },
+				{ id: "all", label: "Show All Groups" },
+				{ separator: true },
+				{ id: "collection", label: "New Subcollection from These Papers…", disabled: this.state.colorBy !== "topic" || !this.data.collectionID }
+			], event.clientX, event.clientY);
+			if (choice === "select") this.select(ids);
+			else if (choice === "solo") this.setHidden(this.groups.filter(x => x.key !== key).map(x => x.key));
+			else if (choice === "all") this.setHidden([]);
+			else if (choice === "collection") {
+				try {
+					await host.makeCollection(g.name, ids);
+				}
+				catch (e) {
+					host.log(`makeCollection failed: ${e}`);
+				}
+			}
+		},
+
+		neighbours(id) {
+			const out = new Set();
+			for (const l of this.visibleLinks()) {
+				if (l.s === id) out.add(l.t);
+				else if (l.t === id) out.add(l.s);
+			}
+			return [...out];
+		},
+
+		setHidden(keys) {
+			this.state.hidden = keys;
+			this.hidden = new Set(keys);
+			this.renderSidebar();
+			this.renderStatus();
+			if (this.view) this.view.setData();
+			this.save();
+		},
+
+		/** Everything a button, a menu entry or a key can do. Also the entry point of the tests. */
+		async command(cmd, arg) {
+			const s = this.state;
+			switch (cmd) {
+				case "view": this.setView(arg); break;
+				case "sidebar":
+					s.sidebar.open = !s.sidebar.open;
+					this.el.sidebar.hidden = !s.sidebar.open;
+					this.renderToolbarState();
+					if (this.view) this.view.resized();
+					this.save();
+					break;
+				case "pane":
+					this.settings.paneOpen = await host.togglePane();
+					this.renderToolbarState();
+					break;
+				case "sort": s.sort = arg; this.renderPapers(); this.paintList(); this.save(); break;
+				case "colour":
+					s.colorBy = arg;
+					s.hidden = [];
+					this.derive();
+					this.renderSidebar();
+					if (this.view) this.view.setData();
+					this.save();
+					break;
+				case "group": this.setHidden(this.hidden.has(arg) ? s.hidden.filter(k => k !== arg) : [...s.hidden, arg]); break;
+				case "layer":
+					s.layers[arg] = !s.layers[arg];
+					this.renderSidebar();
+					if (this.view) this.view.setData({ keepLayout: true });
+					this.save();
+					break;
+				case "size": s.sizeBy = arg; if (this.view) this.view.restyle(); this.save(); break;
+				case "labels": s.labels = arg; if (this.view) this.view.restyle(); this.save(); break;
+				case "rings": s.rings = !s.rings; this.renderSidebar(); if (this.view) this.view.restyle(); this.save(); break;
+				case "deskall": s.deskAll = !s.deskAll; if (this.view) this.view.setData({ keepLayout: true }); this.save(); break;
+				case "relayout": if (this.views.graph && s.view === "graph") this.views.graph.relayout(); break;
+				case "settings": host.openSettings(); break;
+				case "lookup": await this.lookup(null); break;
+				case "open": {
+					const n = this.byID.get(String(arg));
+					if (!n) break;
+					if (n.pdf) host.openPDF(n.id, this.view && this.view.pageOf ? this.view.pageOf(n.id) : null);
+					else host.showInLibrary(n.id);
+					break;
+				}
+				case "export": await this.exportAs(arg); break;
+				case "arrange": if (this.views.desk && s.view === "desk") this.views.desk.arrange(arg); break;
+				case "desk": if (this.views.desk && s.view === "desk") this.views.desk.command(arg); break;
+				default: host.log(`unknown command ${cmd}`);
+			}
+		},
+
+		async lookup(ids) {
+			const button = $("#tb-lookup");
+			button.disabled = true;
+			try {
+				const answer = JSON.parse(ids ? await host.fetchItems(ids) : await host.fetch(!(this.data.unresolved + this.data.incomplete)));
+				this.suggestions = null;
+				this.setData(answer.graph);
+			}
+			catch (e) {
+				host.log(`lookup failed: ${e}`);
+			}
+			button.disabled = false;
+		},
+
+		async exportAs(what) {
+			const base = this.data.name.replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-") || "citation-graph";
+			const csv = rows => rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, "\"\"")}"`).join(",")).join("\n") + "\n";
+			if (what === "image") {
+				await host.exportImage(`${base}-${this.state.view}.png`);
+			}
+			else if (what === "papers") {
+				await host.exportText(`${base}-papers.csv`, csv([["Key", "Title", "Authors", "Year", "Venue", "DOI", "Group", "Status", "Cited in collection", "Builds on (in collection)", "Citations overall", "References known", "Citation data"],
+					...this.sorted(this.nodes).map(n => [n.key, n.title, n.authors.join("; "), n.year, n.venue, n.doi, n.group, n.status, n.local, n.builds, n.cited, n.refs, n.resolved ? "yes" : "no"])]));
+			}
+			else if (what === "links") {
+				const rows = [["Relation", "From (key)", "From", "To (key)", "To", "Detail"]];
+				for (const [layer, list] of Object.entries(this.links)) {
+					for (const l of list) rows.push([T.layers[layer], l.source.key, l.source.label, l.target.key, l.target.label, layer === "citation" ? `${l.target.label} cites ${l.source.label} (${(l.via || []).join("+")})` : layer === "coauthor" ? (l.names || []).join("; ") : layer === "coupling" ? `${l.n} shared references` : l.label || ""]);
+				}
+				await host.exportText(`${base}-links.csv`, csv(rows));
+			}
+		},
+
+		key(e) {
+			const typing = /^(INPUT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable;
+			if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+				e.preventDefault();
+				if (!this.state.sidebar.open) this.command("sidebar");
+				this.el.search.focus();
+				this.el.search.select();
+				return;
+			}
+			if (typing) return;
+			if (this.view && this.view.key && this.view.key(e)) {
+				e.preventDefault();
+				return;
+			}
+			if (e.target.closest && e.target.closest(".sidebar")) return;
+			if (e.key === "+" || e.key === "=") this.view.zoom(1.25);
+			else if (e.key === "-") this.view.zoom(0.8);
+			else if (e.key === "0") this.view.fit(true);
+			else if (e.key === "Escape") this.select([]);
+			else if (e.key === "Enter" && this.selected.size === 1) this.command("open", [...this.selected][0]);
+			else return;
+			e.preventDefault();
+		},
+
+		// ---------------------------------------------------------------- what is kept between sessions
+		save() {
+			clearTimeout(this._save);
+			this._save = setTimeout(() => {
+				host.saveState(JSON.stringify(this.state)).catch(e => host.log(`saving the view failed: ${e}`));
+			}, 500);
+		}
+	};
+
+	window.CitationGraphPage = {
+		app: App,
+		command: (cmd, arg) => App.command(cmd, arg),
+		select: (ids, options) => App.select(ids, options),
+		state: () => App.state,
+		stats: () => ({ papers: App.nodes.length, view: App.state && App.state.view, layouts: (App.views.graph && App.views.graph.layouts) || 0, selected: [...App.selected] })
+	};
+
+	window.addEventListener("message", (e) => {
+		const m = e.data;
+		if (!m || typeof m !== "object") return;
+		if (m.cgReply !== undefined) {
+			const p = pending.get(m.cgReply);
+			if (!p) return;
+			pending.delete(m.cgReply);
+			if (m.ok) p.resolve(m.result);
+			else p.reject(new Error(m.error || "host call failed"));
+		}
+		else if (m.cg === "start") App.start();
+		else if (m.cg === "refresh") App.refresh();
+		else if (m.cg === "select" && App.started && App.state) App.select(m.ids || [], { centre: !!m.centre });
+	});
+	window.postMessage({ cg: "ready" }, "*");
+})();

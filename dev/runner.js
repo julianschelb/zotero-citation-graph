@@ -1,0 +1,350 @@
+/* Citation Graph — developer tools: a scenario runner for a throwaway Zotero profile.
+ *
+ * Loaded by the plugin only from a checkout (the released .xpi has no dev/ folder) and only when
+ * one of two prefs is set:
+ *   extensions.zotero.citationgraph.selfTest     = true         runs dev/scenarios/selftest.js
+ *   extensions.zotero.citationgraph.devScenario  = /path/to.js  runs that file
+ *
+ * A scenario file defines `async function scenario(dev) { … }`. `dev` offers a seeded test library,
+ * screenshots of the main window, access to the plugin's pages, and a report: everything is written
+ * to <data dir>/citation-graph/dev/. NEVER run this against a profile with a real library: scenarios
+ * create collections and items.
+ */
+
+/* global Zotero, Services, IOUtils, PathUtils, Components, CitationGraph, CitationGraphResolver */
+/* eslint no-unused-vars: ["warn", { "varsIgnorePattern": "^CitationGraphDev$", "args": "none", "caughtErrors": "none" }] */
+
+"use strict";
+
+var CitationGraphDev = {
+	plugin: null,
+	report: null,
+
+	get win() {
+		return Zotero.getMainWindow();
+	},
+
+	get out() {
+		return PathUtils.join(CitationGraphResolver.dir, "dev");
+	},
+
+	async run(plugin, scenarioPath) {
+		this.plugin = plugin;
+		this.report = { scenario: scenarioPath || "selftest", started: new Date().toISOString(), steps: [] };
+		await IOUtils.makeDirectory(this.out, { ignoreExisting: true });
+		let scope = { Zotero, Services, IOUtils, PathUtils, CitationGraph, CitationGraphResolver };
+		let url = scenarioPath ? Services.io.newFileURI(Zotero.File.pathToFile(scenarioPath)).spec : plugin.rootURI + "dev/scenarios/selftest.js";
+		try {
+			Services.scriptloader.loadSubScript(url, scope);
+			await this.wait(2500);
+			await scope.scenario(this);
+		}
+		catch (e) {
+			this.fail("scenario", e);
+			Zotero.logError(e);
+		}
+		this.report.finished = new Date().toISOString();
+		await IOUtils.writeJSON(PathUtils.join(this.out, "report.json"), this.report);
+		plugin.log(`dev scenario finished: ${JSON.stringify(this.report).slice(0, 2000)}`);
+	},
+
+	// ------------------------------------------------------------------ report
+	ok(name, detail) {
+		this.report.steps.push({ name, ok: true, detail });
+	},
+
+	fail(name, error) {
+		this.report.steps.push({ name, ok: false, error: String((error && error.message) || error) });
+	},
+
+	/** Runs one step; a throw is recorded, not propagated, so the remaining steps still run. */
+	async step(name, fn) {
+		try {
+			let detail = await fn();
+			this.ok(name, detail === undefined ? null : detail);
+			return detail;
+		}
+		catch (e) {
+			this.fail(name, e);
+			Zotero.logError(e);
+			return undefined;
+		}
+	},
+
+	wait(ms) {
+		return new Promise(resolve => setTimeout(resolve, ms));
+	},
+
+	/** Waits until fn() is truthy (polling), returns its value; throws after the timeout. */
+	async until(fn, timeout = 15000, what = "condition") {
+		let end = Date.now() + timeout;
+		while (Date.now() < end) {
+			let value;
+			try {
+				value = await fn();
+			}
+			catch (e) {
+				value = null;
+			}
+			if (value) return value;
+			await this.wait(150);
+		}
+		throw new Error(`timed out waiting for ${what}`);
+	},
+
+	quit() {
+		Services.startup.quit(Services.startup.eForceQuit);
+	},
+
+	// ------------------------------------------------------------------ window and pages
+	async resize(width, height) {
+		this.win.resizeTo(width, height);
+		await this.wait(600);
+	},
+
+	/** PNG of the main window (chrome and in-process content; open menus are not part of it). */
+	async shot(name, { scale = 2 } = {}) {
+		let win = this.win;
+		let canvas = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+		let w = win.innerWidth, h = win.innerHeight;
+		canvas.width = Math.round(w * scale);
+		canvas.height = Math.round(h * scale);
+		let ctx = canvas.getContext("2d");
+		ctx.scale(scale, scale);
+		ctx.drawWindow(win, 0, 0, w, h, "rgb(255,255,255)", ctx.DRAWWINDOW_DRAW_VIEW | ctx.DRAWWINDOW_USE_WIDGET_LAYERS);
+		let bytes = atob(canvas.toDataURL("image/png").split(",")[1]);
+		let arr = new Uint8Array(bytes.length);
+		for (let i = 0; i < bytes.length; i++) arr[i] = bytes.charCodeAt(i);
+		let file = name.endsWith(".png") ? name : `${name}.png`;
+		await IOUtils.write(PathUtils.join(this.out, file), arr);
+		return file;
+	},
+
+	/** The newest graph tab: { id, iframe, win (content window), doc, page (its unwrapped window) }. */
+	tab() {
+		let entry = [...this.plugin._tabs.entries()].pop();
+		if (!entry) return null;
+		let [id, tab] = entry;
+		return this.frame(tab.iframe, id);
+	},
+
+	frame(iframe, id = null) {
+		return {
+			id,
+			iframe,
+			// Read on every use: the frame shows about:blank until the page has loaded
+			get win() {
+				return iframe.contentWindow;
+			},
+			get doc() {
+				return iframe.contentDocument;
+			},
+			get page() {
+				let win = iframe.contentWindow;
+				return win && (win.wrappedJSObject || win);
+			}
+		};
+	},
+
+	/** The item-pane sections that are in the window right now. */
+	sections() {
+		return [...this.win.document.querySelectorAll("browser.citation-graph-ego")].map(f => this.frame(f));
+	},
+
+	/** An object as the page can read it: a page has no access to objects of the privileged side. */
+	into(frame, value) {
+		return value && typeof value === "object" ? Components.utils.cloneInto(value, frame.win) : value;
+	},
+
+	/** Calls CitationGraphPage.<name>(…) of a page; objects are cloned into the page's compartment first. */
+	call(frame, name, ...args) {
+		return frame.page.CitationGraphPage[name](...args.map(a => this.into(frame, a)));
+	},
+
+	/** Synthesised mouse event on an element of a page. */
+	mouse(element, type = "click", init = {}) {
+		let win = element.ownerGlobal;
+		let rect = element.getBoundingClientRect();
+		let options = Object.assign({ bubbles: !/enter|leave/.test(type), cancelable: true, view: win, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }, init);
+		element.dispatchEvent(new win.MouseEvent(type, options));
+	},
+
+	async click(frame, selector) {
+		let element = await this.until(() => frame.doc.querySelector(selector), 8000, selector);
+		this.mouse(element, "click");
+		await this.wait(350);
+		return element;
+	},
+
+	async type(frame, selector, text) {
+		let input = await this.until(() => frame.doc.querySelector(selector), 8000, selector);
+		input.focus();
+		input.value = text;
+		input.dispatchEvent(new frame.win.Event("input", { bubbles: true }));
+		await this.wait(350);
+	},
+
+	async selectCollection(collection) {
+		this.win.Zotero_Tabs.select("zotero-pane");
+		await this.win.ZoteroPane.collectionsView.selectCollection(collection.id);
+		await this.wait(600);
+	},
+
+	async selectItem(item) {
+		await this.plugin.selectItem(item.id);
+		await this.wait(1200);
+		for (let details of this.win.document.querySelectorAll("item-details")) {
+			try {
+				if (details.scrollToPane) await details.scrollToPane(this.plugin._paneID, "instant");   // a section renders once it is in view
+			}
+			catch (e) {
+				// not every item-details is visible
+			}
+		}
+		await this.wait(1500);
+	},
+
+	// ------------------------------------------------------------------ test libraries
+	/**
+	 * Creates the sample collection of dev/sample-library.json (or another file of that shape):
+	 * a collection with one subcollection per group, the items, their status tags, the cache entries
+	 * (so no lookup is needed) and, from pdfDir, "<index>.pdf" as the attachment of item <index>.
+	 * @returns {{ collection: Zotero.Collection, items: Zotero.Item[], sample: object }}
+	 */
+	async seed({ path = null, pdfDir = null, cache = true, name = null, limit = 0 } = {}) {
+		let sample = path ? await IOUtils.readJSON(path) : JSON.parse(await Zotero.File.getContentsFromURLAsync(this.plugin.rootURI + "dev/sample-library.json"));
+		let specs = limit ? sample.items.slice(0, limit) : sample.items;
+		let libraryID = Zotero.Libraries.userLibraryID;
+		let collection = new Zotero.Collection();
+		collection.libraryID = libraryID;
+		collection.name = name || sample.name;
+		await collection.saveTx();
+		let sub = new Map();
+		for (let group of sample.groups) {
+			if (!specs.some(s => s.group === group)) continue;
+			let c = new Zotero.Collection();
+			c.libraryID = libraryID;
+			c.name = group;
+			c.parentID = collection.id;
+			await c.saveTx();
+			sub.set(group, c);
+		}
+		let items = [];
+		await Zotero.DB.executeTransaction(async () => {
+			for (let spec of specs) {
+				let type = /proceedings|conference|workshop|findings|\b(acl|emnlp|naacl|coling|iclr|neurips)\b/i.test(spec.venue || "") ? "conferencePaper"
+					: /arxiv/i.test(spec.doi || "") ? "preprint" : spec.type || "journalArticle";
+				let item = new Zotero.Item(type);
+				item.libraryID = libraryID;
+				let set = (field, value) => {
+					try {
+						if (value) item.setField(field, value);
+					}
+					catch (e) {
+						// not a field of this item type
+					}
+				};
+				set("title", spec.title);
+				set("date", spec.year ? String(spec.year) : "");
+				set("DOI", spec.doi);
+				set("abstractNote", spec.abstract);
+				set(type === "conferencePaper" ? "proceedingsTitle" : type === "preprint" ? "repository" : type === "book" ? "publisher" : "publicationTitle", spec.venue);
+				item.setCreators((spec.authors || []).map((a) => {
+					let [last, first] = a.split(", ");
+					return { lastName: last, firstName: first || "", creatorType: "author" };
+				}));
+				if (spec.status) item.addTag(`status:${spec.status}`);
+				for (let tag of spec.tags || []) item.addTag(tag);
+				item.setCollections([(sub.get(spec.group) || collection).id]);
+				await item.save();
+				items.push(item);
+			}
+		});
+		if (cache) {
+			await CitationGraphResolver.load();
+			items.forEach((item, i) => {
+				let spec = specs[i];
+				if (!spec.openalex) return;
+				CitationGraphResolver._cache.items[CitationGraphResolver.idOf(item)] = {
+					title: spec.title, doi: CitationGraphResolver.normDOI(spec.doi), year: spec.year || null,
+					openalex: spec.openalex, s2: null, updated: new Date().toISOString()
+				};
+			});
+			CitationGraphResolver._stamp++;
+			CitationGraphResolver._libraryIndex.clear();
+			await CitationGraphResolver.save();
+		}
+		let pdfs = 0;
+		if (pdfDir) {
+			for (let i = 0; i < items.length; i++) {
+				let file = PathUtils.join(pdfDir, `${i}.pdf`);
+				if (!(await IOUtils.exists(file))) continue;
+				await Zotero.Attachments.importFromFile({ file, parentItemID: items[i].id });
+				pdfs++;
+			}
+		}
+		return { collection, items, sample, pdfs };
+	},
+
+	/**
+	 * A large synthetic library for scale tests: n items in `collections` top-level collections,
+	 * with a citation structure (each item cites a few older ones, mostly of its own collection).
+	 */
+	async seedSynthetic({ n = 1500, collections = 12, name = "Scale test" } = {}) {
+		let libraryID = Zotero.Libraries.userLibraryID;
+		let rand = (() => {
+			let s = 42;
+			return () => (s = (s * 1664525 + 1013904223) % 4294967296) / 4294967296;
+		})();
+		let topics = ["Graph", "Neural", "Bayesian", "Latin", "Medieval", "Quantum", "Urban", "Marine", "Protein", "Climate", "Legal", "Music"];
+		let nouns = ["Models", "Inference", "Corpora", "Networks", "Annotation", "Dynamics", "Retrieval", "Alignment", "Estimation", "Editions"];
+		let names = ["Meyer", "Okafor", "Tanaka", "Rossi", "Novak", "Silva", "Haddad", "Larsen", "Kowalski", "Nguyen", "Fischer", "Dubois", "Ivanov", "Costa"];
+		let root = new Zotero.Collection();
+		root.libraryID = libraryID;
+		root.name = name;
+		await root.saveTx();
+		let colls = [];
+		for (let i = 0; i < collections; i++) {
+			let c = new Zotero.Collection();
+			c.libraryID = libraryID;
+			c.name = `${String(i + 1).padStart(2, "0")} ${topics[i % topics.length]} ${nouns[i % nouns.length]}`;
+			c.parentID = root.id;
+			await c.saveTx();
+			colls.push(c);
+		}
+		let items = [], groupOf = [];
+		await Zotero.DB.executeTransaction(async () => {
+			for (let i = 0; i < n; i++) {
+				let g = Math.floor(rand() * collections);
+				let item = new Zotero.Item("journalArticle");
+				item.libraryID = libraryID;
+				item.setField("title", `${topics[g % topics.length]} ${nouns[Math.floor(rand() * nouns.length)]} for ${nouns[Math.floor(rand() * nouns.length)]}: Study ${i + 1}`);
+				item.setField("date", String(1985 + Math.floor(40 * (i / n)) + Math.floor(rand() * 2)));
+				item.setCreators([{ lastName: names[Math.floor(rand() * names.length)], firstName: "A.", creatorType: "author" }, { lastName: names[Math.floor(rand() * names.length)], firstName: "B.", creatorType: "author" }]);
+				item.setCollections([colls[g].id]);
+				await item.save();
+				items.push(item);
+				groupOf.push(g);
+			}
+		});
+		await CitationGraphResolver.load();
+		items.forEach((item, i) => {
+			let refs = new Set();
+			let k = Math.floor(rand() * 5);
+			for (let tries = 0; refs.size < k && tries < 40 && i > 0; tries++) {
+				let j = Math.floor(rand() * i);
+				if (groupOf[j] === groupOf[i] || rand() < 0.12) refs.add(`https://openalex.org/T${j}`);
+			}
+			for (let x = 0; x < 6; x++) refs.add(`https://openalex.org/X${groupOf[i]}_${Math.floor(rand() * 30)}`);
+			CitationGraphResolver._cache.items[CitationGraphResolver.idOf(item)] = {
+				title: item.getField("title"), doi: "", year: null,
+				openalex: { id: `https://openalex.org/T${i}`, ids: [`https://openalex.org/T${i}`], doi: "", referenced_works: [...refs], cited_by_count: Math.floor(rand() * 400) },
+				s2: null, updated: new Date().toISOString()
+			};
+		});
+		CitationGraphResolver._stamp++;
+		CitationGraphResolver._libraryIndex.clear();
+		await CitationGraphResolver.save();
+		return { collection: root, items };
+	}
+};

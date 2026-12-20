@@ -1,0 +1,140 @@
+/* Citation Graph — pan and zoom of a canvas, shared by the graph and the desk.
+ *
+ * Two fingers on a trackpad move the canvas, a pinch (or Ctrl/Cmd + wheel) zooms at the pointer,
+ * a mouse wheel zooms, dragging the background moves. The transform is { x, y, k }: a point p of
+ * the world is drawn at p * k + (x, y).
+ */
+
+(function () {
+	"use strict";
+
+	class Viewport {
+		/**
+		 * @param {Element} element - receives the wheel and background events
+		 * @param {Function} onChange - called with the transform whenever it changes
+		 * @param {Object} [options] - { min, max: zoom limits; isBackground(event): whether a press starts a pan }
+		 */
+		constructor(element, onChange, { min = 0.08, max = 4, isBackground = () => true } = {}) {
+			this.element = element;
+			this.onChange = onChange;
+			this.min = min;
+			this.max = max;
+			this.t = { x: 0, y: 0, k: 1 };
+			this.moved = false;                               // the user changed the view since the last fit()
+			this._wheel = (e) => {
+				e.preventDefault();
+				const r = element.getBoundingClientRect();
+				const px = e.clientX - r.left, py = e.clientY - r.top;
+				// A mouse wheel sends whole lines or large steps without a horizontal part; a trackpad sends small ones
+				const mouseWheel = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY));
+				if (e.ctrlKey || e.metaKey || mouseWheel) {
+					const unit = e.deltaMode === 1 ? 0.08 : e.ctrlKey ? 0.01 : 0.0022;
+					this.zoomAt(px, py, Math.exp(-e.deltaY * unit));
+				}
+				else {
+					this.set({ x: this.t.x - e.deltaX, y: this.t.y - e.deltaY, k: this.t.k });
+				}
+				this.moved = true;
+			};
+			this._down = (e) => {
+				if (e.button !== 0 && e.button !== 1) return;
+				if (e.button === 0 && (!isBackground(e) || e.shiftKey)) return;
+				const start = { x: e.clientX, y: e.clientY, tx: this.t.x, ty: this.t.y };
+				let dragged = false;
+				const move = (ev) => {
+					const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
+					if (!dragged && Math.hypot(dx, dy) < 3) return;
+					dragged = true;
+					element.classList.add("panning");
+					this.set({ x: start.tx + dx, y: start.ty + dy, k: this.t.k });
+					this.moved = true;
+				};
+				const up = () => {
+					window.removeEventListener("pointermove", move);
+					window.removeEventListener("pointerup", up);
+					element.classList.remove("panning");
+					this.panned = dragged;                        // lets the click that follows know it was a drag
+					setTimeout(() => { this.panned = false; }, 0);
+				};
+				window.addEventListener("pointermove", move);
+				window.addEventListener("pointerup", up);
+			};
+			element.addEventListener("wheel", this._wheel, { passive: false });
+			element.addEventListener("pointerdown", this._down);
+		}
+
+		destroy() {
+			this.element.removeEventListener("wheel", this._wheel);
+			this.element.removeEventListener("pointerdown", this._down);
+			cancelAnimationFrame(this._raf);
+		}
+
+		set(t) {
+			this.t = { x: t.x, y: t.y, k: Math.max(this.min, Math.min(this.max, t.k)) };
+			this.onChange(this.t);
+		}
+
+		zoomAt(px, py, factor) {
+			const k = Math.max(this.min, Math.min(this.max, this.t.k * factor));
+			const f = k / this.t.k;
+			this.set({ x: px - (px - this.t.x) * f, y: py - (py - this.t.y) * f, k });
+		}
+
+		/** Zoom in or out around the centre of the element (buttons, keys). */
+		zoomBy(factor) {
+			const r = this.element.getBoundingClientRect();
+			this.animate(this.scaled(r.width / 2, r.height / 2, factor));
+			this.moved = true;
+		}
+
+		scaled(px, py, factor) {
+			const k = Math.max(this.min, Math.min(this.max, this.t.k * factor));
+			const f = k / this.t.k;
+			return { x: px - (px - this.t.x) * f, y: py - (py - this.t.y) * f, k };
+		}
+
+		/** World point under a point of the element. */
+		toWorld(px, py) {
+			return { x: (px - this.t.x) / this.t.k, y: (py - this.t.y) / this.t.k };
+		}
+
+		/** Show a box of the world as large as it fits, at most at 100 %. */
+		fit(box, { animate = false, padding = 40, maxZoom = 1 } = {}) {
+			const r = this.element.getBoundingClientRect();
+			const w = Math.max(1, box.x1 - box.x0), h = Math.max(1, box.y1 - box.y0);
+			const k = Math.max(this.min, Math.min(maxZoom, (r.width - 2 * padding) / w, (r.height - 2 * padding) / h));
+			const t = { x: r.width / 2 - k * (box.x0 + box.x1) / 2, y: r.height / 2 - k * (box.y0 + box.y1) / 2, k };
+			this.moved = false;
+			if (animate) this.animate(t);
+			else this.set(t);
+		}
+
+		/** Bring a world point to the centre, zooming in if it would be too small to read. */
+		centre(x, y, { minZoom = 0 } = {}) {
+			const r = this.element.getBoundingClientRect();
+			const k = Math.max(this.t.k, minZoom);
+			this.animate({ x: r.width / 2 - k * x, y: r.height / 2 - k * y, k });
+			this.moved = true;
+		}
+
+		/** True if a world box is fully inside the element. */
+		shows(box, margin = 20) {
+			const r = this.element.getBoundingClientRect();
+			const { x, y, k } = this.t;
+			return box.x0 * k + x >= margin && box.x1 * k + x <= r.width - margin && box.y0 * k + y >= margin && box.y1 * k + y <= r.height - margin;
+		}
+
+		animate(to, ms = 220) {
+			cancelAnimationFrame(this._raf);
+			const from = this.t, start = performance.now();
+			const step = (now) => {
+				const p = Math.min(1, (now - start) / ms), e = 1 - Math.pow(1 - p, 3);
+				this.set({ x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, k: from.k + (to.k - from.k) * e });
+				if (p < 1) this._raf = requestAnimationFrame(step);
+			};
+			this._raf = requestAnimationFrame(step);
+		}
+	}
+
+	window.CGViewport = Viewport;
+})();

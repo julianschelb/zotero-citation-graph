@@ -9,6 +9,8 @@
 
 var CitationGraph;
 var CitationGraphResolver;
+var CitationGraphModel;
+var CitationGraphDesk;
 
 function log(msg) {
 	Zotero.debug("Citation Graph: " + msg);
@@ -31,8 +33,9 @@ async function startup({ id, version, rootURI }) {
 	else {
 		resProto.setSubstitution("citationgraph", contentURI);
 	}
-	Services.scriptloader.loadSubScript(rootURI + "src/resolver.js");
-	Services.scriptloader.loadSubScript(rootURI + "src/plugin.js");
+	for (let file of ["resolver", "model", "desk", "plugin"]) {
+		Services.scriptloader.loadSubScript(`${rootURI}src/${file}.js`);
+	}
 	await CitationGraph.startup({ id, version, rootURI });
 }
 
@@ -49,6 +52,8 @@ function shutdown() {
 	CitationGraph?.shutdown();
 	CitationGraph = undefined;
 	CitationGraphResolver = undefined;
+	CitationGraphModel = undefined;
+	CitationGraphDesk = undefined;
 	try {
 		Services.io.getProtocolHandler("resource").QueryInterface(Components.interfaces.nsISubstitutingProtocolHandler).setSubstitution("citationgraph", null);
 	}
