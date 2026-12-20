@@ -13,7 +13,7 @@
 
 	const $ = (sel, root = document) => root.querySelector(sel);
 	const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
-	const PALETTE = ["--tag-blue", "--tag-orange", "--tag-green", "--tag-purple", "--tag-red", "--tag-teal", "--tag-yellow", "--tag-plum", "--tag-indigo", "--tag-magenta", "--tag-gray"];
+	const PALETTE = ["--tag-blue", "--tag-orange", "--tag-green", "--tag-red", "--tag-purple", "--tag-yellow", "--tag-teal", "--tag-magenta", "--tag-gray", "--tag-plum", "--tag-indigo"];
 	const STATUS_COLOURS = ["--accent-green", "--accent-blue", "--accent-orange", "--tag-gray", "--tag-purple", "--tag-teal"];
 
 	// Icons: 20 × 20, drawn with the line weight of Zotero's toolbar icons
@@ -40,23 +40,42 @@
 	};
 	const icon = (name, cls = "") => `<svg class="i ${cls}" viewBox="${name === "caret" ? "0 0 8 8" : "0 0 20 20"}" aria-hidden="true">${ICONS[name]}</svg>`;
 
+	const SHORTCUTS = [
+		"Cmd/Ctrl+F — filter the items",
+		"1, 2, 3 — Graph, Timeline, Desk",
+		"Arrow keys — walk from item to item (Shift adds to the selection)",
+		"Enter — open the PDF (or show the item in the library)",
+		"M or the Menu key — the menu of the selected items (status, show in library, …)",
+		"L — link the two selected items",
+		"Escape — clear the selection",
+		"+  −  0 — zoom in, zoom out, fit",
+		"",
+		"On the desk",
+		"Alt+Arrow keys — move the selected sheets (with Shift: further)",
+		"Page Down / Page Up — turn the pages of the selected item",
+		"N — new note    G — group the selected sheets",
+		"Delete — remove the selected note, group or own link",
+		"Cmd/Ctrl+Z — undo"
+	].join("\n");
+
 	const T = {            // every string of the page in one place
 		views: { graph: "Graph", timeline: "Timeline", desk: "Desk" },
 		sidebar: "Show or Hide the Sidebar", pane: "Show or Hide the Item Pane",
 		display: "Display", lookup: "Look Up Citations", export: "Export", arrange: "Arrange",
 		addNote: "Add Note", addGroup: "Add Group", undo: "Undo",
-		filter: "Filter Papers", papers: "Papers", relations: "Relations",
+		filter: "Filter Items", papers: "Items", relations: "Relations",
 		colourBy: { group: "Collections", topic: "Topics", status: "Status" },
-		layers: { citation: "Citations", coauthor: "Shared Authors", coupling: "Similar References", related: "Related in Zotero", manual: "My Links" },
+		layers: { citation: "Citations", coauthor: "Shared Authors", coupling: "Shared References", related: "Related in Zotero", manual: "My Links" },
 		layerHints: {
-			citation: "An arrow points from a paper to a paper that builds on it.",
-			coauthor: "Papers with an author in common.",
-			coupling: "Papers that cite many of the same works, even if not each other.",
+			citation: "An arrow points from a work to a work that builds on it (cites it).",
+			coauthor: "Works with an author in common.",
+			coupling: "Works that cite many of the same works, even if they do not cite each other.",
 			related: "Items you linked with Zotero's Related.",
 			manual: "Links you drew on the desk."
 		},
 		missing: "Often Cited, Not Here",
-		sorts: { cited: "Most Cited in This Collection", total: "Most Cited Overall", newest: "Newest First", oldest: "Oldest First", author: "Author", title: "Title" },
+		sorts: { cited: "Most Cited Here", total: "Most Cited Overall", newest: "Newest First", oldest: "Oldest First", author: "Author", title: "Title" },
+		sortHints: { cited: "The number says how many items of this view build on (cite) the item.", total: "The number is the item's citation count in the catalogues.", newest: "", oldest: "", author: "", title: "" },
 		noStatus: "No Status", unconnected: "Unconnected"
 	};
 
@@ -94,7 +113,7 @@
 				colorBy: "group",
 				sizeBy: "local",
 				labels: "author",
-				rings: false,
+				rings: true,
 				deskAll: false,
 				layers: { citation: true, coauthor: false, coupling: false, related: true, manual: true },
 				hidden: [],
@@ -176,6 +195,7 @@
 			else if (same) this.view.restyle();
 			else this.view.setData();
 			if (first && this.selected.size) host.select([...this.selected]);
+			if (first) this.loadIcons();
 		},
 
 		buildLinks() {
@@ -308,10 +328,8 @@
 				<button class="tb only-desk" id="tb-frame" title="${T.addGroup}" aria-label="${T.addGroup}">${icon("frame")}</button>
 				<span class="sep only-desk"></span>
 				<button class="tb" id="tb-display" title="${T.display}" aria-label="${T.display}" aria-haspopup="menu">${icon("sliders")}${icon("caret", "caret")}</button>
-				<button class="tb" id="tb-lookup" title="${T.lookup}" aria-label="${T.lookup}">${icon("lookup")}<span class="badge" hidden></span></button>
-				<button class="tb" id="tb-export" title="${T.export}" aria-label="${T.export}" aria-haspopup="menu">${icon("share")}${icon("caret", "caret")}</button>
-				<span class="sep"></span>
-				<button class="tb" id="tb-pane" title="${T.pane}" aria-label="${T.pane}">${icon("pane")}</button>`;
+				<button class="tb text" id="tb-lookup" hidden>${T.lookup}<span class="badge"></span></button>
+				<button class="tb" id="tb-export" title="${T.export}" aria-label="${T.export}" aria-haspopup="menu">${icon("share")}${icon("caret", "caret")}</button>`;
 			this.el.sidebar.innerHTML = `
 				<div class="search">${icon("search")}<input id="search" type="text" placeholder="${T.filter}" aria-label="${T.filter}" spellcheck="false"><button class="tb clear" id="search-clear" hidden aria-label="Clear">${icon("close", "i16")}</button></div>
 				<div class="sections" id="sections"></div>`;
@@ -329,7 +347,6 @@
 
 			for (const b of this.el.toolbar.querySelectorAll(".views button")) b.onclick = () => this.setView(b.dataset.view);
 			$("#tb-sidebar").onclick = () => this.command("sidebar");
-			$("#tb-pane").onclick = () => this.command("pane");
 			$("#tb-display").onclick = e => this.menu(e.currentTarget, this.displayMenu());
 			$("#tb-export").onclick = e => this.menu(e.currentTarget, this.exportMenu());
 			$("#tb-arrange").onclick = e => this.menu(e.currentTarget, this.arrangeMenu());
@@ -406,12 +423,11 @@
 		},
 
 		renderToolbarState() {
-			const badge = $("#tb-lookup .badge");
-			const n = this.data.unresolved + this.data.incomplete;
-			badge.hidden = !n;
-			badge.textContent = n;
-			$("#tb-lookup").title = n ? `${T.lookup} (${n} without citation data)` : `${T.lookup} Again`;
-			$("#tb-pane").setAttribute("aria-pressed", this.settings.paneOpen ? "true" : "false");
+			// Only shown while there is something to look up: items never looked up, or left unanswered
+			const n = this.nodes.filter(x => !x.resolved && !x.notFound).length;
+			$("#tb-lookup").hidden = !n;
+			$("#tb-lookup .badge").textContent = n;
+			$("#tb-lookup").title = `${n} of the ${this.nodes.length} items have not been looked up yet`;
 			$("#tb-sidebar").setAttribute("aria-pressed", this.el.sidebar.hidden ? "false" : "true");
 		},
 
@@ -430,16 +446,18 @@
 			const lineSample = k => `<svg class="line" viewBox="0 0 22 10"><path class="link ${k}" d="M1 5h20"/></svg>`;
 			this.el.sections.innerHTML =
 				sec("papers", T.papers, `<span id="paper-count">${total}</span>`,
-					`<button class="tb" id="sort" title="Sort" aria-label="Sort" aria-haspopup="menu">${icon("sort", "i16")}</button>`,
+					`<button class="tb text" id="sort" title="${esc(T.sortHints[this.state.sort] || "Sort")}" aria-haspopup="menu">${T.sorts[this.state.sort] || "Sort"}${icon("caret", "caret")}</button>`,
 					`<div class="rowlist" id="papers" role="listbox" aria-label="${T.papers}"></div>`) + `<div class="lower">` +
-				sec("colour", T.colourBy[this.state.colorBy], this.groups.length,
-					`<button class="tb text" id="colour-by" aria-haspopup="menu" title="Colour the Papers By">Colour${icon("caret", "caret")}</button>`,
+				sec("colour", "Colour", "",
+					`<button class="tb text" id="colour-by" aria-haspopup="menu" title="What the colours stand for">${T.colourBy[this.state.colorBy]}${icon("caret", "caret")}</button>`,
 					`<div class="rowlist">${this.groups.map(g => `<button class="r group${this.hidden.has(g.key) ? " off" : ""}" data-group="${esc(g.key)}" title="${esc(g.name)} — click to show or hide" aria-pressed="${!this.hidden.has(g.key)}">
-						<span class="dot${g.colour ? "" : " none"}" style="--c:var(${g.colour || "--fill-tertiary"})"></span><span class="main-text">${esc(g.name)}</span><span class="n">${g.count}</span></button>`).join("")}</div>${this.statusLegend()}`) +
+						<span class="dot${g.colour ? "" : " none"}" style="--c:var(${g.colour || "--fill-tertiary"})"></span><span class="main-text">${esc(g.name)}</span><span class="n">${g.count}</span></button>`).join("")}</div>
+					<div class="hint">${this.state.view === "desk" ? "The coloured edge of a sheet shows its group." : this.state.sizeBy === "local" ? "A bigger dot: more items here build on it." : "A bigger dot: more citations overall."}${this.nodes.some(n => !n.resolved) ? " A hollow dot: no citation data for it." : ""}</div>`) +
 				sec("relations", T.relations, "", "",
 					`<div class="rowlist">${layers.map(k => `<label class="r layer" title="${esc(T.layerHints[k])}"><input type="checkbox" data-layer="${k}" ${this.state.layers[k] ? "checked" : ""}>${lineSample(k)}
 						<span class="main-text">${T.layers[k]}</span><span class="n">${(this.links[k] || []).length}</span></label>`).join("")}</div>
-					<div class="hint">${esc(T.layerHints.citation)}</div>`) +
+					${this.state.view === "desk" ? `<label class="r layer" title="Otherwise the lines of the selected items only, so that the pages stay readable"><input type="checkbox" id="desk-all" ${this.state.deskAll ? "checked" : ""}><span class="main-text">Draw them for all items</span></label>` : ""}
+					<div class="hint">${esc(T.layerHints.citation)}${this.state.view === "desk" && !this.state.deskAll ? " On the desk, lines are drawn for the items you select." : ""}</div>`) +
 				sec("missing", T.missing, this.data.missing || "", "", `<div id="missing"></div>`) + `</div>`;
 			this.renderPapers();
 			this.renderMissing();
@@ -462,12 +480,7 @@
 				b.onmouseleave = () => this.view && this.view.highlightGroup(null);
 			}
 			for (const c of this.el.sections.querySelectorAll("[data-layer]")) c.onchange = () => this.command("layer", c.dataset.layer);
-		},
-
-		/** With "Show Status" on (and the colours used for something else), the rings need a key. */
-		statusLegend() {
-			if (!this.state.rings || this.state.colorBy === "status" || !this.nodes.some(n => n.status)) return "";
-			return `<div class="legend" title="Status is a Zotero tag: ${esc(this.data.statusPrefix)}…">${this.data.statuses.map((s, i) => `<span class="ringkey"><i style="--s:var(${STATUS_COLOURS[i % STATUS_COLOURS.length]})"></i>${esc(s)}</span>`).join("")}</div>`;
+			if ($("#desk-all")) $("#desk-all").onchange = () => this.command("deskall");
 		},
 
 		sorted(list) {
@@ -489,8 +502,8 @@
 			const metricTitle = this.state.sort === "total" ? "citations overall" : "papers of this collection that build on it";
 			$("#paper-count").textContent = q || this.hidden.size ? `${list.length} of ${this.nodes.length}` : this.nodes.length;
 			$("#papers").innerHTML = list.length ? list.map(n => `<button class="r paper" role="option" data-item="${n.id}" aria-selected="${this.selected.has(n.id)}" title="${esc(n.title)}\n${esc(n.authors.join("; "))}${n.year ? ` (${n.year})` : ""}">
-				<span class="dot" style="--c:${n.c}"></span><span class="main-text"><span class="who">${esc(n.label)}</span> <span class="sub">${esc(n.title)}</span></span><span class="n" title="${metric(n)} ${metricTitle}">${metric(n)}</span></button>`).join("")
-				: `<div class="hint">No paper matches “${esc(q)}”.</div>`;
+				<span class="dot${n.resolved ? "" : " hollow"}" style="--c:${n.c}"></span>${this.typeIcon(n)}<span class="main-text"><span class="who">${esc(n.label)}</span> <span class="sub">${esc(n.title)}</span></span>${n.status && this.state.rings ? `<span class="st" style="--s:${n.s}" title="Status: ${esc(n.status)}"></span>` : ""}<span class="n" title="${n.resolved ? `${metric(n)} ${metricTitle}` : n.notFound ? "Not found in the catalogues" : "Not looked up yet"}">${n.resolved ? metric(n) : "–"}</span></button>`).join("")
+				: `<div class="hint">No item matches “${esc(q)}”.</div>`;
 			this.matchCount = list.length;
 			for (const b of $("#papers").querySelectorAll(".paper")) {
 				b.onclick = e => this.select([b.dataset.item], { centre: true, add: e.metaKey || e.ctrlKey || e.shiftKey });
@@ -509,6 +522,24 @@
 					}
 					else if (e.key === "Enter") this.command("open", b.dataset.item);
 				};
+			}
+		},
+
+		/** Zotero's own icon of the item type, so that a row reads like a row of the item list. */
+		typeIcon(n) {
+			const set = this.icons && this.icons[n.type];
+			if (!set) return "";
+			return `<img class="ti" alt="" src="${matchMedia("(prefers-color-scheme: dark)").matches ? set.dark : set.light}">`;
+		},
+
+		async loadIcons() {
+			try {
+				this.icons = await host.itemIcons([...new Set(this.nodes.map(n => n.type))]);
+				this.renderPapers();
+				this.paintList();
+			}
+			catch (e) {
+				this.icons = null;
 			}
 		},
 
@@ -533,7 +564,7 @@
 				return;
 			}
 			if (!this.suggestions) {
-				box.innerHTML = `<div class="hint">${this.data.missing} works are cited by several papers here, but are not in this collection.</div><button class="btn small" id="missing-load">Show Them</button>`;
+				box.innerHTML = `<div class="hint">${this.data.missing} works are cited by several items here, but are not in this collection. Showing them looks their titles up in OpenAlex.</div><button class="btn small" id="missing-load">Show Them</button>`;
 				$("#missing-load").onclick = async (e) => {
 					e.target.disabled = true;
 					e.target.textContent = "Looking up…";
@@ -550,8 +581,8 @@
 				return;
 			}
 			box.innerHTML = `<div class="rowlist">${this.suggestions.map((w, i) => `<div class="r two missing" data-i="${i}" title="Cited by ${w.count} papers of this collection — click to see them">
-				<span class="main-text"><b>${esc(w.title)}</b><span class="sub">${esc([(w.authors || []).join(", ") + (w.more ? " et al." : ""), w.year].filter(Boolean).join(" · "))}</span></span>
-				<span class="n">${w.count}</span></div>`).join("")}</div>`;
+				<span class="main-text"><span class="ttl">${esc(w.title)}</span><span class="sub">${esc([(w.authors || []).map(a => a.split(" ").pop()).join(", ") + (w.more ? " et al." : ""), w.year].filter(Boolean).join(" · "))}</span></span>
+				<span class="n">${w.count}</span></div>`).join("")}</div><div class="hint">The number says how many items here cite the work. Right-click a work to add it.</div>`;
 			for (const row of box.querySelectorAll(".missing")) {
 				const w = this.suggestions[+row.dataset.i];
 				row.onclick = () => this.select(w.citedBy);
@@ -560,7 +591,7 @@
 					const id = await host.menu([
 						{ id: "add", label: "Add to This Collection", disabled: !w.doi },
 						{ id: "open", label: w.doi ? "Open in Browser" : "Open in OpenAlex" },
-						{ id: "citing", label: `Select the ${w.count} Papers That Cite It` }
+						{ id: "citing", label: `Select the ${w.count} Items That Cite It` }
 					], e.clientX, e.clientY);
 					if (id === "add") {
 						try {
@@ -587,22 +618,36 @@
 			let html;
 			if (this.selected.size === 1) {
 				const n = this.byID.get([...this.selected][0]);
-				html = `<b>${esc(n.label)}</b><span class="key" style="--k:var(--accent-orange)"></span>builds on ${n.builds}<span class="key" style="--k:var(--accent-blue)"></span>${n.local} build on it${n.cited ? ` · ${n.cited.toLocaleString()} citations overall` : ""}${n.resolved ? "" : " · no citation data yet"}`;
+				const data = n.resolved ? `<span class="key" style="--k:var(--accent-orange)"></span>builds on ${n.builds}<span class="key" style="--k:var(--accent-blue)"></span>${n.local} build on it${n.cited ? ` · ${n.cited.toLocaleString()} citations overall` : ""}`
+					: n.notFound ? " · not found in the catalogues: no links of its own" : " · not looked up yet";
+				html = `<b>${esc(n.label)}</b>${data}${n.editable ? ` · <button class="link" id="status-menu" aria-haspopup="menu">Status: ${esc(n.status || "none")}</button>` : ""}`;
 			}
 			else if (this.selected.size > 1) {
-				html = `<b>${this.selected.size} papers selected</b>`;
+				html = `<b>${this.selected.size} items selected</b>`;
 			}
 			else if (q) {
-				html = `<b>${this.matchCount}</b> of ${this.nodes.length} papers match “${esc(q)}”`;
+				html = `<b>${this.matchCount}</b> of ${this.nodes.length} items match “${esc(q)}”`;
 			}
 			else {
-				const without = this.data.unresolved + this.data.incomplete;
-				html = `${this.nodes.length} papers · ${cites} citation links` +
-					(without ? ` · ${without} without citation data <button class="link" id="status-lookup">Look Up</button>` : "");
+				const pending = this.nodes.filter(x => !x.resolved && !x.notFound).length, unknown = this.nodes.filter(x => x.notFound).length;
+				const lists = this.nodes.filter(x => x.refs > 0).length;
+				html = `${this.nodes.length} items · ${cites} citation links` +
+					(lists && lists < this.nodes.length ? ` · <span title="An item whose own reference list is not known can be cited here, but shows nothing it builds on.">reference lists known for ${lists}</span>` : "") +
+					(pending ? ` · ${pending} not looked up yet <button class="link" id="status-lookup">Look Up</button>` : "") +
+					(unknown ? ` · <span title="Books, older works and works without a DOI are often not in the catalogues. They stay in the view; link them by hand.">${unknown} not found in the catalogues</span>` : "");
 			}
 			msg.innerHTML = html;
 			const b = $("#status-lookup");
 			if (b) b.onclick = () => this.command("lookup");
+			const sm = $("#status-menu");
+			if (sm) sm.onclick = async () => {
+				const n = this.byID.get([...this.selected][0]), r = sm.getBoundingClientRect();
+				const choice = await host.menu([...this.data.statuses.map(s => ({ id: `status:${s}`, label: s, type: "radio", checked: n.status === s })), { separator: true },
+					{ id: "status:", label: "None", type: "radio", checked: !n.status }, { separator: true }, { id: "settings", label: "Use Your Own Words…" }], r.left, r.top - 8);
+				if (!choice) return;
+				if (choice === "settings") host.openSettings();
+				else this.setData(JSON.parse(await host.setStatus([n.id], choice.split(/:(.*)/s)[1] || null)));
+			};
 		},
 
 		setZoom(k) {
@@ -614,7 +659,7 @@
 		showTip(n, x, y) {
 			const tip = this.el.tip;
 			tip.innerHTML = `<div class="t">${esc(n.title)}</div><div class="a">${esc(n.authors.slice(0, 4).join("; "))}${n.authors.length > 4 ? " et al." : ""}</div>
-				<div class="m">${esc([n.venue, n.year].filter(Boolean).join(" · "))}</div><div class="m">${n.resolved ? `${n.local} here build on it · builds on ${n.builds} here${n.cited ? ` · ${n.cited.toLocaleString()} citations overall` : ""}` : "No citation data yet"}${n.status ? ` · ${esc(n.status)}` : ""}</div>`;
+				<div class="m">${esc([n.venue, n.year].filter(Boolean).join(" · "))}</div><div class="m">${n.resolved ? `${n.local} here build on it · builds on ${n.builds} here${n.cited ? ` · ${n.cited.toLocaleString()} citations overall` : ""}` : n.notFound ? "Not found in the catalogues" : "Not looked up yet"}${n.status ? ` · ${esc(n.status)}` : ""}</div>${n.abstract ? `<div class="ab">${esc(n.abstract.slice(0, 260))}${n.abstract.length > 260 ? "…" : ""}</div>` : ""}`;
 			tip.hidden = false;
 			const stage = this.el.stage.getBoundingClientRect(), main = this.el.stage.parentNode.getBoundingClientRect();
 			const w = tip.offsetWidth, h = tip.offsetHeight;
@@ -642,16 +687,18 @@
 		displayMenu() {
 			const s = this.state;
 			return [
-				{ id: "size:local", label: "Size: Citations in This Collection", type: "radio", group: "size", checked: s.sizeBy === "local" },
+				{ id: "size:local", label: "Size: Cited by Items Here", type: "radio", group: "size", checked: s.sizeBy === "local" },
 				{ id: "size:global", label: "Size: Citations Overall", type: "radio", group: "size", checked: s.sizeBy === "global" },
 				{ separator: true },
 				{ id: "labels:author", label: "Label: Author and Year", type: "radio", group: "labels", checked: s.labels === "author" },
 				{ id: "labels:title", label: "Label: Title", type: "radio", group: "labels", checked: s.labels === "title" },
 				{ separator: true },
-				{ id: "rings", label: "Show Status", type: "checkbox", checked: s.rings },
-				{ id: "deskall", label: "On the Desk, Draw the Lines of All Papers", type: "checkbox", checked: s.deskAll },
+				{ id: "rings", label: "Show Status in the List and on the Desk", type: "checkbox", checked: s.rings },
+				{ id: "deskall", label: "On the Desk, Draw the Lines of All Items", type: "checkbox", checked: s.deskAll },
 				{ separator: true },
 				{ id: "relayout", label: "Tidy Up the Graph Layout", disabled: s.view !== "graph" },
+				{ id: "lookup-all", label: "Look Up All Citations Again" },
+				{ id: "keys", label: "Keyboard Shortcuts" },
 				{ id: "settings", label: "Citation Graph Settings…" }
 			];
 		},
@@ -659,7 +706,7 @@
 		exportMenu() {
 			return [
 				{ id: "export:image", label: "Save the View as an Image…" },
-				{ id: "export:papers", label: "Export the Paper List (CSV)…" },
+				{ id: "export:papers", label: "Export the Item List (CSV)…" },
 				{ id: "export:links", label: "Export the Links (CSV)…" }
 			];
 		},
@@ -671,6 +718,7 @@
 				{ id: "arrange:year", label: "By Year" },
 				{ id: "arrange:depth", label: "By Line of Descent" },
 				{ separator: true },
+				{ id: "arrange:own", label: "Back to My Own Arrangement", disabled: !this.state.desk.own },
 				{ id: "desk:undo", label: "Undo", disabled: !(this.views.desk && this.views.desk.canUndo()) }
 			];
 		},
@@ -686,13 +734,16 @@
 				{ id: "open", label: "Open PDF", disabled: !one || !n.pdf },
 				{ id: "doi", label: "Open DOI in Browser", disabled: !one || !n.doi },
 				{ separator: true },
-				{ id: "neighbours", label: "Select Connected Papers", disabled: !one },
-				{ id: "lookup-these", label: one ? "Look Up Its Citations" : `Look Up the Citations of ${ids.length} Papers` },
+				{ id: "neighbours", label: "Select Connected Items", disabled: !one },
+				{ id: "link", label: "Link These Two Items", disabled: ids.length !== 2 },
+				{ id: "lookup-these", label: one ? "Look Up Its Citations" : `Look Up the Citations of ${ids.length} Items` },
 				{ separator: true },
 				{ label: `Status (Tag “${this.data.statusPrefix}…”)`, items: [
 					...this.data.statuses.map(s => ({ id: `status:${s}`, label: s, type: "radio", checked: one && n.status === s })),
 					{ separator: true },
-					{ id: "status:", label: "None", type: "radio", checked: one && !n.status }
+					{ id: "status:", label: "None", type: "radio", checked: one && !n.status },
+					{ separator: true },
+					{ id: "settings", label: "Use Your Own Words…" }
 				] }
 			];
 			if (this.state.view === "desk" && this.view.paperMenu) items.push(...this.view.paperMenu(ids));
@@ -703,6 +754,7 @@
 			else if (cmd === "open") this.command("open", id);
 			else if (cmd === "doi") host.openURL(`https://doi.org/${n.doi}`);
 			else if (cmd === "neighbours") this.select([id, ...this.neighbours(id)]);
+			else if (cmd === "link") this.addLink(ids[0], ids[1]);
 			else if (cmd === "lookup-these") this.lookup(ids);
 			else if (cmd === "status") this.setData(JSON.parse(await host.setStatus(ids, arg || null)));
 			else this.command(cmd, arg);
@@ -713,11 +765,11 @@
 			const g = this.groups.find(x => x.key === key);
 			const ids = this.nodes.filter(n => n.g === key).map(n => n.id);
 			const choice = await host.menu([
-				{ id: "select", label: `Select These ${ids.length} Papers` },
+				{ id: "select", label: `Select These ${ids.length} Items` },
 				{ id: "solo", label: "Show Only This Group" },
 				{ id: "all", label: "Show All Groups" },
 				{ separator: true },
-				{ id: "collection", label: "New Subcollection from These Papers…", disabled: this.state.colorBy !== "topic" || !this.data.collectionID }
+				{ id: "collection", label: "New Subcollection from These Items", disabled: this.state.colorBy !== "topic" || !this.data.collectionID }
 			], event.clientX, event.clientY);
 			if (choice === "select") this.select(ids);
 			else if (choice === "solo") this.setHidden(this.groups.filter(x => x.key !== key).map(x => x.key));
@@ -730,6 +782,26 @@
 					host.log(`makeCollection failed: ${e}`);
 				}
 			}
+		},
+
+		/** A link drawn by hand between two items: made in any view, kept with the desk, shown as "My Links". */
+		addLink(fromID, toID, label = "") {
+			const a = this.byID.get(String(fromID)), b = this.byID.get(String(toID));
+			if (!a || !b || a === b) return null;
+			const links = this.state.desk.links;
+			let link = links.find(l => (l.a === a.key && l.b === b.key) || (l.a === b.key && l.b === a.key));
+			if (!link) {
+				if (this.views.desk) this.views.desk.pushUndo();
+				link = { id: Math.random().toString(36).slice(2, 10), a: a.key, b: b.key, label };
+				links.push(link);
+				this.state.layers.manual = true;
+				this.buildManualLinks();
+				this.topics = null;
+				this.renderSidebar();
+				if (this.view) this.view.setData({ keepLayout: true });
+				this.save();
+			}
+			return link.id;
 		},
 
 		neighbours(id) {
@@ -767,7 +839,7 @@
 					this.settings.paneOpen = await host.togglePane();
 					this.renderToolbarState();
 					break;
-				case "sort": s.sort = arg; this.renderPapers(); this.paintList(); this.save(); break;
+				case "sort": s.sort = arg; this.renderSidebar(); this.paintList(); this.save(); break;
 				case "colour":
 					s.colorBy = arg;
 					s.hidden = [];
@@ -786,10 +858,12 @@
 				case "size": s.sizeBy = arg; if (this.view) this.view.restyle(); this.save(); break;
 				case "labels": s.labels = arg; if (this.view) this.view.restyle(); this.save(); break;
 				case "rings": s.rings = !s.rings; this.renderSidebar(); if (this.view) this.view.restyle(); this.save(); break;
-				case "deskall": s.deskAll = !s.deskAll; if (this.view) this.view.setData({ keepLayout: true }); this.save(); break;
+				case "deskall": s.deskAll = !s.deskAll; this.renderSidebar(); if (this.view) this.view.setData({ keepLayout: true }); this.save(); break;
 				case "relayout": if (this.views.graph && s.view === "graph") this.views.graph.relayout(); break;
 				case "settings": host.openSettings(); break;
+				case "keys": host.showText("Keyboard Shortcuts", SHORTCUTS); break;
 				case "lookup": await this.lookup(null); break;
+				case "lookup-all": await this.lookup(null, true); break;
 				case "open": {
 					const n = this.byID.get(String(arg));
 					if (!n) break;
@@ -804,11 +878,11 @@
 			}
 		},
 
-		async lookup(ids) {
+		async lookup(ids, again = false) {
 			const button = $("#tb-lookup");
 			button.disabled = true;
 			try {
-				const answer = JSON.parse(ids ? await host.fetchItems(ids) : await host.fetch(!(this.data.unresolved + this.data.incomplete)));
+				const answer = JSON.parse(ids ? await host.fetchItems(ids) : await host.fetch(again));
 				this.suggestions = null;
 				this.setData(answer.graph);
 			}
@@ -851,8 +925,22 @@
 				e.preventDefault();
 				return;
 			}
+			const menuKey = e.key === "ContextMenu" || (e.shiftKey && e.key === "F10") || (e.key.toLowerCase() === "m" && !e.metaKey && !e.ctrlKey);
+			if (menuKey && this.selected.size) {
+				// The menu of the selected items, for those who do not right-click
+				const id = [...this.selected].pop(), at = (this.view.anchor && this.view.anchor(id)) || { x: 300, y: 200 };
+				this.paperMenu({ preventDefault() {}, clientX: at.x, clientY: at.y }, id);
+				e.preventDefault();
+				return;
+			}
 			if (e.target.closest && e.target.closest(".sidebar")) return;
-			if (e.key === "+" || e.key === "=") this.view.zoom(1.25);
+			if (!e.metaKey && !e.ctrlKey && !e.altKey && ["1", "2", "3"].includes(e.key)) this.setView(["graph", "timeline", "desk"][+e.key - 1]);
+			else if (e.key.toLowerCase() === "l" && !e.metaKey && !e.ctrlKey && this.selected.size === 2) {
+				const [a, b] = [...this.selected];
+				if (this.state.view === "desk") this.views.desk.addLink(a, b, { edit: true });
+				else this.addLink(a, b);
+			}
+			else if (e.key === "+" || e.key === "=") this.view.zoom(1.25);
 			else if (e.key === "-") this.view.zoom(0.8);
 			else if (e.key === "0") this.view.fit(true);
 			else if (e.key === "Escape") this.select([]);

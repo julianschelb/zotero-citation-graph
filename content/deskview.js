@@ -13,7 +13,7 @@
 
 	const CW = 160, PH = 214, CH = 268;            // card width, page height, card height incl. caption
 	const NS = "http://www.w3.org/2000/svg";
-	const PALETTE = ["--tag-blue", "--tag-orange", "--tag-green", "--tag-purple", "--tag-red", "--tag-teal", "--tag-yellow", "--tag-plum", "--tag-indigo", "--tag-magenta", "--tag-gray"];
+	const PALETTE = ["--tag-blue", "--tag-orange", "--tag-green", "--tag-red", "--tag-purple", "--tag-yellow", "--tag-teal", "--tag-magenta", "--tag-gray", "--tag-plum", "--tag-indigo"];
 	const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
 	const uid = () => Math.random().toString(36).slice(2, 10);
 	const ARROW = { left: "<path d='m12 5-5 5 5 5'/>", right: "<path d='m8 5 5 5-5 5'/>" };
@@ -149,11 +149,12 @@
 			this.root.tabIndex = 0;
 			this.root.setAttribute("role", "application");
 			this.root.setAttribute("aria-label", "Desk with the papers of this collection");
-			this.root.innerHTML = `<div class="world"><div class="frames"></div><svg class="links"><defs><marker id="desk-arrow" viewBox="0 -4 8 8" refX="7.2" refY="0" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,-3.4L8,0L0,3.4Z" fill="context-stroke"/></marker></defs><g class="lines"></g></svg><div class="cardlayer"></div><div class="notes"></div><div class="linklabels"></div></div>`;
+			this.root.innerHTML = `<div class="world"><div class="frames"></div><svg class="links"><defs><marker id="desk-arrow" viewBox="0 -4 8 8" refX="7.2" refY="0" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,-3.4L8,0L0,3.4Z" fill="context-stroke"/></marker></defs><g class="lines"></g></svg><div class="cardlayer"></div><svg class="links top"><g class="lines"></g></svg><div class="notes"></div><div class="linklabels"></div></div>`;
 			stage.appendChild(this.root);
 			this.world = this.root.firstChild;
-			[this.elFrames, this.svg, this.elCards, this.elNotes, this.elLabels] = this.world.children;
+			[this.elFrames, this.svg, this.elCards, this.svgTop, this.elNotes, this.elLabels] = this.world.children;
 			this.gLines = this.svg.querySelector(".lines");
+			this.gTop = this.svgTop.querySelector(".lines");                 // links drawn by hand lie on the sheets, like string
 			this.cards = new Map();
 			this.viewport = new CGViewport(this.root, t => this.transformed(t), { isBackground: e => this.isBackground(e.target), min: 0.06, max: 5 });
 			this.root.addEventListener("pointerdown", e => this.backgroundDown(e));
@@ -188,6 +189,7 @@
 			const placed = Object.keys(desk.cards).length;
 			if (!placed && this.nodes.length) {
 				this.applyArrangement(this.arrangement("group"), { animate: false });   // a first desk: sorted by subcollection
+				desk.arranged = "group";
 			}
 			else {
 				// Papers that came into the collection since: laid out in a row below everything else
@@ -487,7 +489,9 @@
 			const sel = app.selected, all = app.state.deskAll;
 			this.links = app.visibleLinks().filter(l => this.cards.has(l.s) && this.cards.has(l.t) && (all || l.kind === "manual" || sel.has(l.s) || sel.has(l.t)));
 			this.gLines.replaceChildren();
+			this.gTop.replaceChildren();
 			this.elLabels.replaceChildren();
+			const placed = [];                                 // the labels of own links must not cover each other
 			for (const l of this.links) {
 				const a = this.centreOf(l.source), b = this.centreOf(l.target);
 				const p0 = this.edgePoint(l.source, b.x, b.y), p1 = this.edgePoint(l.target, a.x, a.y, l.kind === "citation" ? 8 : 5);
@@ -499,7 +503,7 @@
 				path.setAttribute("class", `link ${l.kind}`);
 				path.setAttribute("d", d);
 				if (l.kind === "citation") path.setAttribute("marker-end", "url(#desk-arrow)");
-				this.gLines.appendChild(path);
+				(l.kind === "manual" ? this.gTop : this.gLines).appendChild(path);
 				l._p = path;
 				if (l.kind !== "manual") continue;
 				const hit = document.createElementNS(NS, "path");
@@ -510,14 +514,20 @@
 					this.pick({ type: "link", id: l.id });
 				});
 				hit.addEventListener("dblclick", () => this.editLinkLabel(l.id));
-				this.gLines.appendChild(hit);
+				this.gTop.appendChild(hit);
 				const label = document.createElement("div");
 				label.className = "linklabel";
 				label.dataset.link = l.id;
 				label.hidden = !l.label;
 				label.textContent = l.label;
-				label.style.left = `${(p0.x + 2 * mx + p1.x) / 4}px`;
-				label.style.top = `${(p0.y + 2 * my + p1.y) / 4}px`;
+				const lx = (p0.x + 2 * mx + p1.x) / 4, half = (7.2 * (l.label || "").length + 20) / 2;
+				let ly = (p0.y + 2 * my + p1.y) / 4;
+				if (l.label) {
+					while (placed.some(b => Math.abs(b.x - lx) < b.half + half && Math.abs(b.y - ly) < 22)) ly += 24;
+					placed.push({ x: lx, y: ly, half });
+				}
+				label.style.left = `${lx}px`;
+				label.style.top = `${ly}px`;
 				label.addEventListener("pointerdown", (e) => {
 					e.stopPropagation();
 					this.pick({ type: "link", id: l.id });
@@ -549,7 +559,7 @@
 			e.preventDefault();
 			const line = document.createElementNS(NS, "path");
 			line.setAttribute("class", "link manual");
-			this.gLines.appendChild(line);
+			this.gTop.appendChild(line);
 			const r = this.root.getBoundingClientRect();
 			let target = null;
 			const over = ev => {
@@ -581,22 +591,11 @@
 		}
 
 		addLink(fromID, toID, { edit = false, label = "" } = {}) {
-			const a = this.app.byID.get(fromID), b = this.app.byID.get(toID);
-			if (!a || !b || a === b) return null;
-			const existing = this.desk.links.find(l => (l.a === a.key && l.b === b.key) || (l.a === b.key && l.b === a.key));
-			if (existing) {
-				this.pick({ type: "link", id: existing.id });
-				if (edit) this.editLinkLabel(existing.id);
-				return existing.id;
-			}
-			this.pushUndo();
-			const link = { id: uid(), a: a.key, b: b.key, label };
-			this.desk.links.push(link);
-			this.app.state.layers.manual = true;
-			this.linksChanged();
-			this.pick({ type: "link", id: link.id });
-			if (edit) this.editLinkLabel(link.id);
-			return link.id;
+			const id = this.app.addLink(fromID, toID, label);
+			if (!id) return null;
+			this.pick({ type: "link", id });
+			if (edit) this.editLinkLabel(id);
+			return id;
 		}
 
 		linksChanged() {
@@ -876,8 +875,7 @@
 		paperMenu(ids) {
 			return [
 				{ separator: true },
-				{ id: "desk:link", label: "Link These Two Papers", disabled: ids.length !== 2 },
-				{ id: "desk:frame", label: ids.length > 1 ? "Group These Papers" : "Put in a New Group" }
+				{ id: "desk:frame", label: ids.length > 1 ? "Group These Items" : "Put in a New Group" }
 			];
 		}
 
@@ -894,9 +892,12 @@
 					columns = years.map(y => ({ title: y ? String(y) : "No Year", ids: ids(nodes.filter(n => (n.year || 0) === y)) }));
 				}
 				else {
-					const depth = CGAnalysis.depths(nodes, app.data.relations.citation);
+					// A paper that neither builds on another one here nor is built on is no starting point of anything
+					const linked = nodes.filter(n => n.local || n.builds), loose = nodes.filter(n => !n.local && !n.builds);
+					const depth = CGAnalysis.depths(linked, app.data.relations.citation);
 					const max = Math.max(0, ...depth.values());
-					columns = Array.from({ length: max + 1 }, (_, d) => ({ title: d === 0 ? "Starting Points" : `Step ${d}`, ids: ids(nodes.filter(n => depth.get(n.id) === d).sort((a, b) => b.local - a.local)) }));
+					columns = Array.from({ length: max + 1 }, (_, d) => ({ title: d === 0 ? "Starting Points" : d === 1 ? "Build on Them" : `Step ${d + 1}`, ids: ids(linked.filter(n => depth.get(n.id) === d).sort((a, b) => b.local - a.local)) }));
+					if (loose.length) columns.push({ title: "No Links Here", ids: ids(loose) });
 				}
 				const { positions, labels } = CGAnalysis.columns(columns, { w: CW, h: CH });
 				return { positions, frames: [], labels: labels.map(l => Object.assign({ id: uid() }, l)) };
@@ -923,7 +924,18 @@
 				if (p) desk.cards[n.key] = Object.assign(desk.cards[n.key] || {}, { x: Math.round(p.x), y: Math.round(p.y) });
 				if (desk.cards[n.key]) delete desk.cards[n.key].fresh;
 			}
-			// Groups and headings of an earlier arrangement go; what the user made stays
+			// Groups and headings of an earlier arrangement go; what the user made stays, but steps aside:
+			// notes and own groups that would lie under the new arrangement are lined up to its right
+			const xs = [...positions.values()].map(p => p.x), ys = [...positions.values()].map(p => p.y);
+			const box = { x0: Math.min(...xs) - 30, y0: Math.min(...ys) - 80, x1: Math.max(...xs) + CW + 30, y1: Math.max(...ys) + CH + 30 };
+			const under = o => positions.size && o.x < box.x1 && o.x + (o.w || 180) > box.x0 && o.y < box.y1 && o.y + (o.h || 90) > box.y0;
+			let asideY = box.y0 + 80;
+			for (const o of [...desk.notes, ...desk.frames.filter(f => !f.auto)]) {
+				if (!under(o)) continue;
+				o.x = Math.round(box.x1 + 40);
+				o.y = Math.round(asideY);
+				asideY += (o.h || 110) + 24;
+			}
 			desk.frames = desk.frames.filter(f => !f.auto).concat(frames);
 			desk.labels = labels;
 			if (!animate || !this.world) return;
@@ -931,7 +943,9 @@
 			for (const n of this.nodes) this.place(n);
 			for (const el of this.elCards.querySelectorAll(".new")) el.hidden = true;
 			this.renderFrames();
+			this.renderNotes();
 			this.gLines.replaceChildren();
+			this.gTop.replaceChildren();
 			this.elLabels.replaceChildren();
 			setTimeout(() => {
 				this.world.classList.remove("moving");
@@ -942,9 +956,28 @@
 			this.app.save();
 		}
 
+		/** Sorts the desk. An arrangement made by hand is put aside first and can be brought back, also tomorrow. */
 		arrange(by) {
+			const d = this.desk;
 			this.pushUndo();
-			this.desk.arranged = by;
+			if (by === "own") {
+				if (!d.own) return;
+				Object.assign(d, JSON.parse(JSON.stringify(d.own)));
+				d.arranged = null;
+				this.world.classList.add("moving");
+				this.setData();
+				setTimeout(() => this.world.classList.remove("moving"), 380);
+				this.fit(true);
+				this.app.save();
+				return;
+			}
+			if (!d.arranged && Object.keys(d.cards).length) d.own = JSON.parse(JSON.stringify({ cards: d.cards, notes: d.notes, frames: d.frames, labels: d.labels || [] }));
+			d.arranged = by;
+			// The line of descent is told by the citations: draw them all for it
+			if (by === "depth" && this.app.state.layers.citation && !this.app.state.deskAll) {
+				this.app.state.deskAll = true;
+				this.app.renderSidebar();
+			}
 			this.applyArrangement(this.arrangement(by));
 		}
 
@@ -1057,9 +1090,37 @@
 				this.flip(cur, e.key === "PageDown" ? 1 : -1);
 				return true;
 			}
+			if (!mod && !e.altKey && e.key.toLowerCase() === "n") {
+				this.command("note");
+				return true;
+			}
+			if (!mod && !e.altKey && e.key.toLowerCase() === "g" && this.app.selected.size) {
+				this.command("frame");
+				return true;
+			}
 			const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-			if (!dir || mod || e.altKey || !this.nodes.length) return false;
+			if (!dir || mod || !this.nodes.length) return false;
 			if (document.activeElement !== this.root && document.activeElement !== document.body) return false;
+			if (e.altKey) {
+				// Alt + arrow keys move the selected sheets, for those who do not drag
+				const step = e.shiftKey ? 120 : 24;
+				const chosen = [...this.app.selected].map(id => this.app.byID.get(id)).filter(n => this.cards.has(n.id));
+				if (!chosen.length) return true;
+				if (!this._nudged || Date.now() - this._nudged > 1200) this.pushUndo();
+				this._nudged = Date.now();
+				for (const n of chosen) {
+					const p = this.pos(n);
+					p.x += dir[0] * step;
+					p.y += dir[1] * step;
+					delete p.fresh;
+					this.place(n);
+				}
+				this.desk.arranged = null;
+				this.renderLinks();
+				this.renderFrames();
+				this.app.save();
+				return true;
+			}
 			let next = null;
 			if (!cur || !this.cards.has(cur.id)) {
 				next = this.nodes.slice().sort((a, b) => this.pos(a).y - this.pos(b).y || this.pos(a).x - this.pos(b).x)[0];
@@ -1079,8 +1140,16 @@
 					}
 				}
 			}
-			if (next) this.app.select([next.id], { centre: true });
+			if (next) this.app.select([next.id], { centre: true, add: e.shiftKey });
 			return true;
+		}
+
+		/** Where an item is on the screen: for a menu opened from the keyboard. */
+		anchor(id) {
+			const card = this.cards.get(id);
+			if (!card) return null;
+			const r = card.getBoundingClientRect();
+			return { x: r.left + r.width / 2, y: r.top + Math.min(r.height / 2, 60) };
 		}
 	}
 

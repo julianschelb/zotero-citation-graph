@@ -106,7 +106,7 @@
 			}
 			this.style();
 			const empty = !this.nodes.length;
-			const noData = !empty && app.data.unresolved === app.nodes.length && !this.links.length;
+			const noData = !empty && !this.links.length && app.nodes.every(n => !n.resolved && !n.notFound);
 			this.showNotice(empty ? "none" : noData ? "nodata" : null);
 			if (keepLayout && this.nodes.every(n => Number.isFinite(n.x))) {
 				this.draw();
@@ -172,10 +172,10 @@
 			const app = this.app;
 			this.notice.hidden = !kind;
 			if (kind === "none") {
-				this.notice.innerHTML = `<h2>No Papers</h2><p>${app.hidden.size ? "Every group is hidden. Click a group in the sidebar to show it again." : "This collection has no items yet."}</p>`;
+				this.notice.innerHTML = `<h2>No Items</h2><p>${app.hidden.size ? "Every group is hidden. Click a group in the sidebar to show it again." : "This collection has no items yet."}</p>`;
 			}
 			else if (kind === "nodata") {
-				this.notice.innerHTML = `<h2>No Citation Data Yet</h2><p>To see which of these ${app.nodes.length} papers build on which, their reference lists have to be looked up once. This sends their titles and DOIs to OpenAlex and Semantic Scholar, two open catalogues of scholarly works. Nothing in your library is changed.</p><button class="btn primary">Look Up Citations</button>`;
+				this.notice.innerHTML = `<h2>Which of These Build on Which?</h2><p>To draw that, the reference lists of these ${app.nodes.length} items have to be looked up once. Their titles are sent to two open catalogues of scholarly works (OpenAlex and Semantic Scholar); nothing in your library is changed.</p><p>Books and older works are often not in these catalogues. They stay in the view, and you can link them by hand.</p><button class="btn primary">Look Up Citations</button>`;
 				this.notice.querySelector("button").onclick = () => app.command("lookup");
 			}
 		}
@@ -191,7 +191,9 @@
 		}
 
 		style() {
-			const rings = this.app.state.rings && this.app.state.colorBy !== "status";
+			// Status is shown where there is room for a word (the list, the cards of the desk) and by
+			// "Colour: Status"; a second colour code around every dot would only blur the first one
+			const rings = false;
 			for (const n of this.nodes) {
 				const g = n._g, r = this.radius(n);
 				n._r = r;
@@ -357,9 +359,10 @@
 			lanes.forEach(({ g, top: t, h }) => {
 				const lane = el("g", { class: "lane" }, this.gLanes);
 				el("rect", { x: 8, y: t, width: total - 16, height: h, rx: 6 }, lane);
-				const text = el("text", { x: 18, y: t + 18 }, lane);
+				const dot = el("circle", { cx: 22, cy: t + 14, r: 5 }, lane);
+				if (g.colour) dot.style.setProperty("--c", `var(${g.colour})`);
+				const text = el("text", { x: 34, y: t + 18 }, lane);
 				text.textContent = g.name;
-				if (g.colour) text.style.fill = `var(${g.colour})`;
 			});
 			this.gAxis.replaceChildren();
 			for (const y of years) {
@@ -388,7 +391,8 @@
 			this._z = z;
 			for (const n of this.nodes) {
 				n._g.setAttribute("transform", `translate(${n.x * k},${n.y * k}) scale(${z})`);
-				n._g.children[3].setAttribute("transform", tl ? `translate(${n._r + 7},4)` : `translate(0,${n._r + 4 + 11 / z}) scale(${1 / z})`);
+				if (tl) n._g.children[3].setAttribute("transform", `translate(${n._r + 7},4)`);
+				else this.placeLabel(n, n._where || "below");
 			}
 			for (const l of this.links) {
 				const s = l.source, t = l.target;
@@ -421,24 +425,55 @@
 			this._thin = setTimeout(() => this.thin(), 90);
 		}
 
-		/** Graph: labels have a fixed size on screen, so when zoomed out not all of them fit. The ones of
-		 *  the selection, its neighbours and the most cited papers win; a label never covers another. */
+		/**
+		 * Graph: labels have a fixed size on screen, so when zoomed out not all of them fit. A label goes
+		 * under its dot, or above, right or left of it if that place is taken; it never covers another
+		 * label or a dot. The selection, its neighbours and the most cited papers choose first.
+		 */
 		thin() {
 			if (this.mode !== "graph" || !this.nodes) return;
-			const { x, y, k } = this.viewport.t;
+			const { x, y, k } = this.viewport.t, z = this._z || 1;
 			const app = this.app;
 			const near = new Set();
 			for (const id of app.selected) for (const m of app.neighbours(id)) near.add(m);
 			const order = this.nodes.slice().sort((a, b) => this.rank(b, near) - this.rank(a, near));
-			const kept = [];
+			const taken = this.nodes.map((n) => {
+				const cx = n.x * k + x, cy = n.y * k + y, r = n._r * z + 1;
+				return { x0: cx - r, x1: cx + r, y0: cy - r, y1: cy + r, n };
+			});
+			const hits = (box, self) => taken.some(b => b.n !== self && box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0);
 			for (const n of order) {
-				const w = 6.7 * n._label.length + 6, cx = n.x * k + x, top = n.y * k + y + n._r * (this._z || 1) + 3;
-				const box = { x0: cx - w / 2, x1: cx + w / 2, y0: top, y1: top + (app.selected.has(n.id) ? 30 : 15) };
+				const w = 6.7 * n._label.length + 4, h = app.selected.has(n.id) ? 29 : 15;
+				const cx = n.x * k + x, cy = n.y * k + y, r = n._r * z;
+				const places = [
+					["below", { x0: cx - w / 2, x1: cx + w / 2, y0: cy + r + 2, y1: cy + r + 2 + h }],
+					["above", { x0: cx - w / 2, x1: cx + w / 2, y0: cy - r - 3 - h, y1: cy - r - 3 }],
+					["right", { x0: cx + r + 4, x1: cx + r + 4 + w, y0: cy - h / 2, y1: cy + h / 2 }],
+					["left", { x0: cx - r - 4 - w, x1: cx - r - 4, y0: cy - h / 2, y1: cy + h / 2 }]
+				];
 				const forced = app.selected.has(n.id) || n === this.hover;
-				const clash = !forced && kept.some(b => box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0);
-				n._g.classList.toggle("nolabel", clash);
-				if (!clash) kept.push(box);
+				let place = places.find(([, box]) => !hits(box, n));
+				if (!place && forced) place = places[0];
+				n._g.classList.toggle("nolabel", !place);
+				if (!place) continue;
+				taken.push(Object.assign({ n: null }, place[1]));
+				this.placeLabel(n, place[0]);
 			}
+		}
+
+		/** Puts the label of a paper under, above, right or left of its dot. */
+		placeLabel(n, where) {
+			const lab = n._g.children[3], z = this._z || 1, r = n._r;
+			n._where = where;
+			lab.setAttribute("class", `lab ${where}`);
+			const lines = lab.children[1].textContent && this.app.selected.has(n.id) ? 2 : 1;
+			const at = {
+				below: [0, r + 4 + 11 / z],
+				above: [0, -r - (lines === 2 ? 20 : 7) / z],
+				right: [r + 5 / z, 4 / z],
+				left: [-r - 5 / z, 4 / z]
+			}[where];
+			lab.setAttribute("transform", `translate(${at[0]},${at[1]}) scale(${1 / z})`);
 		}
 
 		rank(n, near) {
@@ -497,7 +532,7 @@
 				return;
 			}
 			const r = this.svg.getBoundingClientRect();
-			this.viewport.fit(this.bounds(), { animate, maxZoom: 1.6, padding: Math.max(36, Math.min(90, Math.min(r.width, r.height) * 0.12)) });
+			this.viewport.fit(this.bounds(), { animate, maxZoom: 1.6, padding: Math.max(64, Math.min(100, Math.min(r.width, r.height) * 0.13)) });   // room for the labels at the rim
 		}
 
 		zoom(factor) {
@@ -540,8 +575,16 @@
 					}
 				}
 			}
-			if (next) this.app.select([next.id], { centre: true });
+			if (next) this.app.select([next.id], { centre: true, add: e.shiftKey });
 			return true;
+		}
+
+		/** Where an item is on the screen: for a menu opened from the keyboard. */
+		anchor(id) {
+			const n = this.app.byID.get(id);
+			if (!n || !n._g || !n._g.isConnected) return null;
+			const r = n._g.getBoundingClientRect();
+			return { x: r.left + r.width / 2, y: r.top + Math.min(r.height, 20) };
 		}
 	}
 

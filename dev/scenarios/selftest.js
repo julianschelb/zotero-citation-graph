@@ -46,6 +46,8 @@ async function scenario(dev) {
 		dev.call(tab, "select", [String(gector.id)], { centre: true });
 		await dev.until(() => entry().details.item && entry().details.item.id === gector.id && entry().deck.selectedPanel === entry().details, 6000, "the item pane");
 		await dev.wait(800);
+		let section = await dev.until(() => entry().details.querySelector(".citation-graph-section .row[data-item]"), 8000, "the Citations section in the tab's item pane");
+		if (!section) throw new Error("no Citations section in the tab");
 		if (!tab.doc.querySelector(`svg.graph [data-item="${gector.id}"].selected`)) throw new Error("the paper is not marked in the graph");
 		let lit = tab.doc.querySelectorAll("svg.graph .link.in, svg.graph .link.out").length;
 		if (lit !== 9) throw new Error(`${lit} links of the selected paper are highlighted, expected 9`);
@@ -147,19 +149,22 @@ async function scenario(dev) {
 		await dev.selectItem(gector);
 		let body = await dev.until(() => {
 			let b = dev.win.document.querySelector("#zotero-item-pane .citation-graph-section");
-			return b && b.querySelectorAll(".row").length ? b : null;
+			return b && b.querySelectorAll(".row[data-item]").length ? b : null;
 		}, 10000, "the Citations section");
-		let rows = body.querySelectorAll(".row").length;
+		let rows = body.querySelectorAll(".row[data-item]").length;
 		if (rows !== 9) throw new Error(`${rows} rows, expected 3 + 6`);
+		if (!body.querySelector(".cg-more")) throw new Error("the references outside the library are not offered");
 		await dev.shot("selftest-section");
 		return { rows, heads: [...body.querySelectorAll(".cg-subhead")].map(e => e.textContent) };
 	});
 
 	await dev.step("a status tag reaches the open view without moving anything", async () => {
 		let layouts = tab.page.CitationGraphPage.stats().layouts;
-		await plugin.setStatus(gector.id, "tested");
-		await dev.until(() => app.byID.get(String(gector.id)).status === "tested", 6000, "the status in the page");
-		if (plugin.statusOf(Zotero.Items.get(gector.id)) !== "tested") throw new Error("the tag was not set");
+		await plugin.setStatus(gector.id, "reading");
+		await dev.until(() => app.byID.get(String(gector.id)).status === "reading", 6000, "the status in the page");
+		if (plugin.statusOf(Zotero.Items.get(gector.id)) !== "reading") throw new Error("the tag was not set");
+		let offered = [...app.data.statuses];
+		if (!offered.includes("to read") || !offered.includes("adopted")) throw new Error(`status words offered: ${offered.join(", ")}`);
 		if (tab.page.CitationGraphPage.stats().layouts !== layouts) throw new Error("the view was laid out again");
 	});
 

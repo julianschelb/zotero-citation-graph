@@ -6,7 +6,7 @@ A Zotero plugin for seeing how the papers of a collection relate to each other. 
 - **Timeline** — the same, laid out by year, one lane per subcollection.
 - **Desk** — every paper a sheet showing a page of its PDF, to be arranged, grouped, linked and annotated by hand.
 
-The paper you select is shown in **Zotero's own item pane** beside the canvas, editable as in the library. Everything looks and behaves like the rest of Zotero: its toolbar and sidebar style, its menus, its item icons, light and dark.
+The paper you select is shown in **Zotero's own item pane** beside the canvas, editable as in the library, opening on what it builds on and what builds on it. Everything looks and behaves like the rest of Zotero: its toolbar and sidebar style, its menus, its item icons, light and dark.
 
 ![The graph of a collection, one paper selected](docs/screenshot-graph.png)
 
@@ -20,30 +20,30 @@ The paper you select is shown in **Zotero's own item pane** beside the canvas, e
 
 **A sidebar that answers the first questions.**
 
-- *Papers* — a list of the papers, sorted by how many papers of the collection build on them (or by citations overall, year, author, title). Type in *Filter Papers* (Cmd/Ctrl+F) to narrow it by title, author, year, venue or tag; the canvas dims everything else.
-- *Collections / Topics / Status* — what the colours mean. Colour by subcollection, by **topic** (clusters found from who cites whom and who cites the same works, named by the terms that set them apart) or by your status tag. Click a row to hide that group.
-- *Relations* — which lines are drawn: citations, **shared authors**, **similar references** (papers that cite many of the same works even if not each other), Zotero's *Related*, and the links you drew yourself.
+- *Items* — a list of the papers, sorted by how many papers of the collection build on them (or by citations overall, year, author, title). Type in *Filter Items* (Cmd/Ctrl+F) to narrow it by title, author, year, venue or tag; the canvas dims everything else.
+- *Colour* — what the colours mean: the subcollections, **topics** (clusters found from who cites whom and who cites the same works, named by the terms that set them apart) or your status tag. Click a row to hide that group.
+- *Relations* — which lines are drawn: citations, **shared authors**, **shared references** (papers that cite many of the same works even if not each other), Zotero's *Related*, and the links you drew yourself.
 - *Often Cited, Not Here* — works that several papers of the collection cite and that are not in it, most cited first. Right-click one to add it to the collection.
 
-**The graph and the timeline.** Dots are sized by how many papers of the collection build on them. Selecting a paper lights its links — orange to what it builds on, blue to what builds on it — and fades the rest. Labels say *Author Year*; when zoomed out, the most cited papers keep their labels. The graph is laid out once and then stays as it is: a paper remains where it is, or where you dragged it.
+**The graph and the timeline.** Dots are sized by how many papers of the collection build on them. Selecting a paper lights its links — orange to what it builds on, blue to what builds on it — and fades the rest. Labels say *Author Year*; when zoomed out, the most cited papers keep their labels. The graph is laid out once and then stays as it is: a paper remains where it is, or where you dragged it. A hollow dot is a paper the catalogues do not know; the status line says for how many papers a reference list is known.
 
 ![The timeline](docs/screenshot-timeline.png)
 
 **The desk.** A card per paper with a page of its PDF (a paper without a PDF gets a first page set from its metadata). On a card you can turn the pages; double-click opens the PDF in Zotero's reader at that page.
 
 - Move cards freely; Shift+drag selects several.
-- Drag the green handle of a card onto another card to **link** the two, and type a label for the link.
+- Drag the round handle of a card onto another card to **link** the two — a pencil line that lies on the sheets — and type a label for it. (Two selected papers can be linked in any view: *L*.)
 - Add **notes** and named **groups**; a group moves with the papers in it.
-- *Arrange* sorts the desk by subcollection, by topic, by year or by line of descent (what builds on what, step by step) — as a starting point that you then change by hand. Undo with Cmd/Ctrl+Z.
-- The relations the data knows are drawn for the papers you select, over your own arrangement.
+- *Arrange* sorts the desk by subcollection, by topic, by year or by line of descent (what builds on what, step by step). Your own arrangement is put aside and comes back with *Back to My Own Arrangement*; Cmd/Ctrl+Z undoes a step.
+- The relations the data knows are drawn for the papers you select, over your own arrangement — or for all papers, if you tick that.
 
 ![The desk in dark mode, one paper selected](docs/screenshot-desk-dark.png)
 
-**In the library.** The item pane has a *Citations* section for the selected item: the items of your library it builds on and those that build on it, as rows like the ones of *Related*.
+**In the library.** The item pane has a *Citations* section for the selected item: the items of your library it builds on and those that build on it, as rows like the ones of *Related*, and on request the titles of its references that are not in your library.
 
 <img src="docs/screenshot-item-pane.png" alt="The Citations section of the item pane" width="360">
 
-**Also:** a status tag per paper (your own words, set in the settings) from a paper's context menu; export of the view as an image and of the papers and links as CSV; keyboard operation (arrow keys walk from paper to paper, Enter opens, Escape deselects, + − 0 zoom, Page Up/Down turn pages on the desk).
+**Also:** a status per paper, stored as a Zotero tag — *to read, reading, read* or your own words (Settings → Citation Graph), set from the status line or a paper's menu; export of the view as an image and of the papers and links as CSV; keyboard operation throughout (arrow keys walk from paper to paper, *M* opens the menu of the selection, *1 2 3* switch the view, Alt+arrow keys move sheets on the desk; the full list is in the display menu).
 
 ## Install
 

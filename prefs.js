@@ -3,7 +3,7 @@
 // Settings → Citation Graph.
 
 pref("extensions.zotero.citationgraph.statusTagPrefix", "status:");
-pref("extensions.zotero.citationgraph.statusValues", "adopted, tested, open, background");
+pref("extensions.zotero.citationgraph.statusValues", "to read, reading, read");
 pref("extensions.zotero.citationgraph.useSemanticScholar", true);
 pref("extensions.zotero.citationgraph.s2ApiKey", "");
 pref("extensions.zotero.citationgraph.openalexApiKey", "");

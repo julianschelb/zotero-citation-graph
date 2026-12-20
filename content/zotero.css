@@ -3,12 +3,12 @@
 
 /* the icon of the tab and of the toolbar button */
 .icon-item-type[data-item-type="citation-graph"] {
-	background: url("icons/section16.svg") no-repeat center/contain;
+	background: url("icons/glyph16.svg") no-repeat center/contain;
 	-moz-context-properties: fill, fill-opacity;
 	fill: var(--fill-secondary);
 }
 #citation-graph-tb {
-	list-style-image: url("icons/toolbar20.svg");
+	list-style-image: url("icons/glyph20.svg");
 	-moz-context-properties: fill, fill-opacity;
 	fill: currentColor;
 }
@@ -17,6 +17,7 @@
 .citation-graph-tab { min-width: 0; min-height: 0; }
 .citation-graph-tab > browser { min-width: 320px; }
 .citation-graph-pane { min-width: 320px; background: var(--material-sidepane); }
+.citation-graph-tab > item-pane-sidenav { flex: none; }
 .citation-graph-pane-deck { min-width: 0; }
 .citation-graph-pane-message { color: var(--fill-secondary); padding: 24px; text-align: center; }
 
@@ -34,3 +35,4 @@
 .citation-graph-section .cg-meta { color: var(--fill-secondary); }
 .citation-graph-section .cg-note { color: var(--fill-secondary); padding: 2px 16px; }
 .citation-graph-section .cg-lookup { align-self: flex-start; margin: 4px 16px; }
+.citation-graph-section .cg-more .label { color: var(--accent-blue); }

@@ -99,8 +99,14 @@ var CitationGraphModel = {
 	},
 
 	// ------------------------------------------------------------------ status tags
-	statusValues() {
-		return String(this.pref("statusValues", "adopted, tested, open, background")).split(",").map(s => s.trim()).filter(Boolean);
+	/** The status words offered: the ones set in the settings, then any other the given items already carry. */
+	statusValues(items = []) {
+		let values = String(this.pref("statusValues", "to read, reading, read")).split(",").map(s => s.trim()).filter(Boolean);
+		for (let it of items) {
+			let status = this.statusOf(it);
+			if (status && !values.includes(status)) values.push(status);
+		}
+		return values;
 	},
 
 	statusPrefix() {
@@ -199,6 +205,7 @@ var CitationGraphModel = {
 			tags: item.getTags().map(t => t.tag).filter(t => !t.startsWith(prefix)),
 			editable: item.isEditable(),
 			resolved: R.isResolved(item),
+			notFound: !R.isResolved(item) && !!e.updated && !e.failed,   // looked up, and neither catalogue knows it
 			incomplete: !!e.failed,
 			lookedUp: e.updated || null,
 			cited: Math.max(oa.cited_by_count || 0, s2.citationCount || 0),
@@ -357,7 +364,7 @@ var CitationGraphModel = {
 			libraryID,
 			collectionID,
 			groups,
-			statuses: this.statusValues(),
+			statuses: this.statusValues(items),
 			statusPrefix: this.statusPrefix(),
 			nodes,
 			relations: {
@@ -388,7 +395,14 @@ var CitationGraphModel = {
 		let byYear = (a, b) => (R.meta(a).year || 0) - (R.meta(b).year || 0) || a.getField("title").localeCompare(b.getField("title"));
 		let entry = R.entry(item) || {};
 		let oa = entry.openalex || {}, s2 = entry.s2 || {};
+		// The references that are no item of the library, by their OpenAlex IDs
+		let own = new Set();
+		for (let it of pool) {
+			let e = R.entry(it);
+			if (e && e.openalex) for (let id of e.openalex.ids || [e.openalex.id]) own.add(id);
+		}
 		return {
+			outside: (oa.referenced_works || []).filter(id => !own.has(id)),
 			cites: cites.sort(byYear),
 			citedBy: citedBy.sort(byYear),
 			resolved: R.isResolved(item),

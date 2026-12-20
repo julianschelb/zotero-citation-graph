@@ -48,6 +48,9 @@ citation-graph-section-incomplete = The last lookup of this item got no answer. 
 citation-graph-section-lookup = Look Up Citations
 citation-graph-section-footer = { $references } references and { $citations } citations known ({ $sources }, { $date }). Only items of your library are listed.
 citation-graph-section-summary = { $cites } · { $citedBy }
+citation-graph-section-outside = { $count } more references are not in your library — show them
+citation-graph-section-outside-loading = Looking up the titles…
+citation-graph-section-outside-head = Not in your library ({ $count })
 
 ## Looking up citations
 citation-graph-progress-title = Citation Graph
