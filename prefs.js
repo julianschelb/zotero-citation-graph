@@ -9,7 +9,6 @@ pref("extensions.zotero.citationgraph.s2ApiKey", "");
 pref("extensions.zotero.citationgraph.openalexApiKey", "");
 pref("extensions.zotero.citationgraph.openalexMailto", "");
 pref("extensions.zotero.citationgraph.includeRelated", true);
-pref("extensions.zotero.citationgraph.egoHeight", 260);
 pref("extensions.zotero.citationgraph.selfTest", false);   // developers only, see README
 pref("extensions.zotero.citationgraph.devScenario", "");    // developers only: a scenario file for dev/runner.js
 pref("extensions.zotero.citationgraph.devPDFs", "");        // developers only: a folder of PDFs for the sample library

@@ -13,7 +13,7 @@ var CitationGraphPrefs = {
 		let label = document.getElementById("cg-cache-info");
 		if (!plugin || !label) return;
 		let resolver = plugin.resolver();
-		label.value = `${resolver.size} item(s) in the cache · ${resolver.path}`;
+		label.value = `Citation data of ${resolver.size} items · ${resolver.dir}`;
 	},
 
 	async clearCache() {

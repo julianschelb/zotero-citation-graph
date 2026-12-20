@@ -574,7 +574,8 @@ var CitationGraph = {
 		details.tabID = tab.id;
 		details.tabType = "library";
 		details.sidenav = sidenav;
-		let open = this.pref("paneOpen", true) !== false;
+		// In a narrow window the canvas needs the room: the pane starts closed there
+		let open = this.pref("paneOpen", true) !== false && win.innerWidth >= 1100;
 		pane.collapsed = !open;
 		splitter.setAttribute("state", open ? "" : "collapsed");
 		// Remember the width the user dragged the pane to
@@ -619,7 +620,7 @@ var CitationGraph = {
 		let show = open === null ? entry.pane.collapsed : !!open;
 		entry.pane.collapsed = !show;
 		entry.splitter.setAttribute("state", show ? "" : "collapsed");
-		this.setPref("paneOpen", show);
+		if (entry.win.innerWidth >= 1100) this.setPref("paneOpen", show);   // what a narrow window forces is not a preference
 		return show;
 	},
 

@@ -1,7 +1,7 @@
 {
   "name": "zotero-citation-graph",
-  "version": "0.1.0",
-  "description": "Zotero plugin: citation graphs of a collection, a subcollection or a single paper, from OpenAlex and Semantic Scholar reference lists.",
+  "version": "0.2.0",
+  "description": "Zotero plugin: how the papers of a collection relate \u2014 citation graph, timeline and a desk of papers.",
   "private": true,
   "type": "module",
   "scripts": {

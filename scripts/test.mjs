@@ -53,11 +53,15 @@ const Zotero = {
 	},
 	CreatorTypes: { getPrimaryIDForType: () => 1 }
 };
-const context = vm.createContext({ Zotero, IOUtils: {}, PathUtils: { join: (...p) => p.join("/") }, setTimeout, URL, console });
+const context = vm.createContext({ Zotero, IOUtils: {}, PathUtils: { join: (...p) => p.join("/") }, setTimeout, clearTimeout, URL, console, window: {} });
 vm.runInContext(readFileSync(join(root, "src/resolver.js"), "utf8"), context, { filename: "resolver.js" });
-vm.runInContext(readFileSync(join(root, "src/plugin.js"), "utf8"), context, { filename: "plugin.js" });
+for (const file of ["src/model.js", "src/plugin.js", "content/analysis.js"]) {
+	vm.runInContext(readFileSync(join(root, file), "utf8"), context, { filename: file.split("/").pop() });
+}
 const R = context.CitationGraphResolver;
 const P = context.CitationGraph;
+const M = context.CitationGraphModel;
+const A = context.window.CGAnalysis;
 R.sleep = async () => {};                        // no waiting between requests or before retries
 R.save = async () => {};                         // no cache file
 
@@ -213,5 +217,87 @@ await test("topLevel: attachments stand for their parent, empty slots and duplic
 	assert.deepEqual([...P.topLevel([false, pdf, gector, pie, loose, undefined])].map(i => i.id), [1, 2]);
 	assert.equal(P.scopeForItems([false]), null);
 	assert.deepEqual([...P.scopeForItems([pie, pdf]).itemIDs], [1, 2]);
+});
+
+// ---------------------------------------------------------------- model: relations beyond citations
+const author = (lastName, firstName, fieldMode = 0) => ({ lastName, firstName, fieldMode, creatorTypeID: 1 });
+await test("authorKey: one key per person, whatever the accents, initials or name order", () => {
+	assert.equal(M.authorKey(author("Müller", "Anna")), "muller|a");
+	assert.equal(M.authorKey(author("Muller", "A.")), "muller|a");
+	assert.equal(M.authorKey(author("Anna Müller", "", 1)), "muller|a");
+	assert.notEqual(M.authorKey(author("Müller", "Bernd")), M.authorKey(author("Müller", "Anna")));
+});
+await test("coauthorEdges: papers that share an author", () => {
+	const a = new MockItem({ id: 21, key: "CCCC0021", creators: [author("Malmi", "Eric"), author("Severyn", "Aliaksei")] });
+	const b = new MockItem({ id: 22, key: "CCCC0022", creators: [author("Mallinson", "Jonathan"), author("Malmi", "E."), author("Severyn", "A.")] });
+	const c = new MockItem({ id: 23, key: "CCCC0023", creators: [author("Brown", "Peter")] });
+	const edges = M.coauthorEdges([a, b, c]);
+	assert.equal(edges.length, 1);
+	assert.deepEqual([edges[0].s, edges[0].t, edges[0].n, [...edges[0].names].sort().join()], ["21", "22", 2, "Malmi,Severyn"]);
+});
+await test("couplingEdges and missingWorks: what reference lists have in common", () => {
+	const mk = (id, refs) => {
+		const it = new MockItem({ id, key: `DDDD00${id}`, fields: { title: `Paper number ${id} about something`, date: "2020" } });
+		R._cache.items[`1/DDDD00${id}`] = { openalex: { id: `https://openalex.org/L${id}`, ids: [`https://openalex.org/L${id}`], referenced_works: refs.map(r => `https://openalex.org/${r}`) }, s2: null };
+		return it;
+	};
+	const p1 = mk(31, ["X1", "X2", "X3", "X4", "L33"]), p2 = mk(32, ["X1", "X2", "X3", "X9"]), p3 = mk(33, ["X7", "X8"]), p4 = mk(34, []);
+	const coupling = M.couplingEdges([p1, p2, p3, p4]);
+	assert.equal(coupling.length, 1);
+	assert.deepEqual([coupling[0].s, coupling[0].t, coupling[0].n], ["31", "32", 3]);
+	assert.ok(Math.abs(coupling[0].w - 3 / Math.sqrt(5 * 4)) < 0.001);
+	const missing = M.missingWorks([p1, p2, p3, p4]);
+	assert.deepEqual([...missing.map(m => `${m.id.split("/").pop()}:${m.count}`)].sort(), ["X1:2", "X2:2", "X3:2"], "cited twice and not an item; L33 is an item, X4 is cited once");
+});
+await test("relatedEdges: Zotero's Related links, each pair once", () => {
+	assert.deepEqual([...M.relatedEdges([gector, pie, laser]).map(e => `${e.s}-${e.t}`)], ["1-3"]);
+});
+
+// ---------------------------------------------------------------- analysis: clusters, depth, arrangements
+await test("louvain: two groups joined by one link are two communities", () => {
+	const clique = (ids) => ids.flatMap((a, i) => ids.slice(i + 1).map(b => ({ s: a, t: b, w: 1 })));
+	const comm = [...A.louvain(9, [...clique([0, 1, 2, 3, 4]), ...clique([5, 6, 7, 8]), { s: 4, t: 5, w: 1 }])];
+	assert.deepEqual(comm, [0, 0, 0, 0, 0, 1, 1, 1, 1]);
+	assert.deepEqual([...A.louvain(3, [])], [0, 1, 2], "no links: every node alone");
+});
+await test("clusters: topics with names from the titles; unlinked papers are gathered", () => {
+	const nodes = [
+		["a", "Word alignment with hidden Markov models"], ["b", "Neural word alignment without parallel data"], ["c", "Supervised word alignment by span prediction"],
+		["d", "Grammatical error correction as tagging"], ["e", "Grammatical error correction with large language models"], ["f", "Evaluating grammatical error correction"],
+		["g", "The Hungarian method"], ["h", "A study of butterflies"]
+	].map(([id, title]) => ({ id, title, abstract: "" }));
+	const citation = [["a", "b"], ["a", "c"], ["b", "c"], ["d", "e"], ["d", "f"], ["e", "f"]].map(([s, t]) => ({ s, t }));
+	const { of, clusters } = A.clusters(nodes, { citation });
+	assert.equal(clusters.length, 3);
+	assert.equal(of.get("a"), of.get("c"));
+	assert.notEqual(of.get("a"), of.get("d"));
+	assert.equal(of.get("g"), of.get("h"));
+	const label = id => clusters.find(c => c.index === of.get(id)).label;
+	assert.match(label("a"), /Word Alignment/);
+	assert.match(label("d"), /Grammatical Error|Error Correction/);
+	assert.equal(label("g"), "Unconnected");
+});
+await test("depths: how far down the line of descent a paper sits", () => {
+	const nodes = [{ id: "a", year: 1990 }, { id: "b", year: 2000 }, { id: "c", year: 2010 }, { id: "d", year: 2010 }, { id: "e", year: 1980 }];
+	const depth = A.depths(nodes, [{ s: "a", t: "b" }, { s: "b", t: "c" }, { s: "a", t: "c" }, { s: "c", t: "a" }]);
+	assert.deepEqual([...["a", "b", "c", "d", "e"].map(id => depth.get(id))], [0, 1, 2, 0, 0], "the citation of the newer by the older paper is ignored");
+});
+await test("blocks: every card has its own place inside its block, blocks keep their order", () => {
+	const groups = [{ title: "A", ids: ["1", "2", "3", "4", "5"] }, { title: "empty", ids: [] }, { title: "B", ids: ["6"] }, { title: "C", ids: ["7", "8", "9"] }];
+	const { positions, frames } = A.blocks(groups, { w: 160, h: 268, aspect: 1.5 });
+	assert.deepEqual([...frames.map(f => f.title)], ["A", "B", "C"]);
+	assert.equal(positions.size, 9);
+	const cells = new Set([...positions.values()].map(p => `${p.x},${p.y}`));
+	assert.equal(cells.size, 9);
+	for (const [id, p] of positions) {
+		const f = frames[["1", "2", "3", "4", "5"].includes(id) ? 0 : id === "6" ? 1 : 2];
+		assert.ok(p.x >= f.x && p.x + 160 <= f.x + f.w && p.y >= f.y && p.y + 268 <= f.y + f.h, `card ${id} lies in its block`);
+	}
+	for (let i = 0; i < frames.length; i++) {
+		for (let j = i + 1; j < frames.length; j++) {
+			const a = frames[i], b = frames[j];
+			assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, "blocks do not overlap");
+		}
+	}
 });
 console.log(`\n${n} tests passed`);

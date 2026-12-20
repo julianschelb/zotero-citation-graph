@@ -1,69 +1,104 @@
 # Architecture
 
-Three parts, two of them privileged.
+Two sides: privileged code inside Zotero, and an unprivileged page that draws.
 
 ```
-┌──────────────────────── Zotero (privileged) ────────────────────────┐
-│ bootstrap.js  ──loadSubScript──▶ src/resolver.js, src/plugin.js      │
-│                                                                      │
-│ plugin.js   registers  Tools/context menus   (Zotero.MenuManager)    │
-│                        "Citations" section   (Zotero.ItemPaneManager)│
-│                        settings pane         (Zotero.PreferencePanes)│
-│             opens      a tab of type "citationgraph" (Zotero_Tabs)   │
-│             builds     graph JSON from Zotero items + resolver cache │
-│                                                                      │
-│ resolver.js OpenAlex / Semantic Scholar lookups (Zotero.HTTP)        │
-│             cache.json in the data directory (IOUtils)               │
-│             buildEdges(): references → arrows between items          │
-└──────────────┬──────────────────────────────────────┬────────────────┘
-               │ <browser> (tab)                       │ <browser> (item pane body)
-      ┌────────▼────────┐                     ┌────────▼────────┐
-      │ graph.html#full │                     │ graph.html#ego  │
-      │ graph.js: Full  │                     │ graph.js: Ego   │
-      └─────────────────┘                     └─────────────────┘
+┌──────────────────────────── Zotero (privileged) ─────────────────────────────┐
+│ bootstrap.js ──loadSubScript──▶ src/resolver.js, model.js, desk.js, plugin.js │
+│                                                                               │
+│ plugin.js    registers  menus (Zotero.MenuManager), a toolbar button,         │
+│                         the "Citations" section (Zotero.ItemPaneManager),     │
+│                         the settings pane (Zotero.PreferencePanes),           │
+│                         a Notifier observer (the views follow the library)    │
+│              opens      a tab of type "citationgraph" (Zotero_Tabs) holding   │
+│                         ┌──────────────────────┬───┬────────────────────────┐ │
+│                         │ <browser> the page   │ ┃ │ <item-details> +       │ │
+│                         │ (canvas, unprivileged)│ ┃ │ <item-pane-sidenav>:   │ │
+│                         │                      │ ┃ │ Zotero's own item pane │ │
+│                         └──────────────────────┴───┴────────────────────────┘ │
+│ model.js     papers, groups and relations of a scope, from Zotero items and   │
+│              the cache: citations, shared authors, Related, similar references│
+│ resolver.js  OpenAlex / Semantic Scholar lookups (Zotero.HTTP), cache.json,   │
+│              matching references to items                                     │
+│ desk.js      one JSON file of view state per scope; PDF bytes; page thumbnails│
+└───────────────────────────────────┬───────────────────────────────────────────┘
+                                    │ postMessage (the "host" API)
+             ┌──────────────────────▼───────────────────────┐
+             │ content/graph.html  — resource://citationgraph │
+             │ app.js       toolbar, sidebar, status, state   │
+             │ graphview.js graph and timeline (SVG, d3-force)│
+             │ deskview.js  the desk (HTML cards, pdf.js)     │
+             │ analysis.js  clusters, names, arrangements     │
+             └────────────────────────────────────────────────┘
 ```
+
+## Why the page is unprivileged
+
+The page is served from `resource://citationgraph/` (registered in `bootstrap.js`) and shown in a `<browser type="content">`, so it runs with an ordinary content principal: it cannot touch Zotero, files or the network on its own. That matters because it parses PDFs. It is given the PDF bytes of an attachment and the source of the pdf.js that ships with Zotero (a content page cannot import across `resource:` origins, so it imports the source from a blob), renders the pages itself, and hands back JPEG thumbnails, which the plugin checks before writing them to disk.
 
 ## The host API
 
-The page never touches Zotero objects. It is served from `resource://citationgraph/` (registered in `bootstrap.js`) so it runs with an ordinary content principal, and it talks to the plugin by `postMessage` on its own window. The plugin listens on the page's `<browser>` element in the capture phase — every event for the content window passes through it, and the listener survives reloads of the page. The page posts `{cg:"ready"}` when its script has run; the plugin answers `{cg:"start"}` as soon as a host is attached (and again whenever the host changes, e.g. another item in the item pane), answers `{cg:"call", id, method, args}` with `{cgReply:id, ok, result|error}`, and sends `{cg:"refresh"}` to every open page when the data behind it changed (a fetch, a cleared cache, a status tag). Graph data crosses as JSON strings:
+The page posts to its own window; the plugin listens on the page's `<browser>` element in the capture phase — every event for the content window passes through it, and the listener survives reloads. The page posts `{cg:"ready"}` when its script has run; the plugin answers `{cg:"start"}` once a host is attached, answers every `{cg:"call", id, method, args}` with `{cgReply:id, ok, result|error}`, sends `{cg:"refresh"}` when the data behind a page changed (a lookup, a status tag, any change of the library), and `{cg:"select", ids}` when a paper is chosen elsewhere (a row of the *Citations* section inside the tab's item pane). Only own methods of the host object can be called.
 
-| method | returns |
+| method | does |
 |---|---|
-| `getGraph()` | graph JSON for the tab's scope, or the ego graph of the section's item |
-| `fetch(force)` | resolves the scope's (or the item's) citations with a progress window, then the new graph |
-| `fetchItem(id)` | resolves one item, then the new graph |
-| `selectItem(id)` | selects the item in the library tab |
-| `setStatus(id, status)` | replaces the item's status tag, then the new graph |
-| `openFull()` | (ego only) opens the tab for the item's first collection |
-| `openURL(url)` | opens a link in the system browser |
-| `setHeight(px)` | (ego only) resizes the section's iframe |
+| `getGraph()` | the papers and relations of the tab's scope, as a JSON string |
+| `getSettings()` | font, density, platform of the main window; an item to focus |
+| `getState()` / `saveState(json)` | the view state of the scope (see below) |
+| `fetch(force)` / `fetchItems(ids)` | looks citations up with a progress window; returns the summary and the new graph |
+| `select(ids)` | shows the selection in the tab's item pane |
+| `showInLibrary(id)`, `openPDF(id, pageIndex)`, `openURL(url)` | leave the tab (only `http(s)` links are opened) |
+| `setStatus(ids, status)` | replaces the status tag; returns the new graph |
+| `menu(items, x, y)` | opens a native menu over the page; resolves with the chosen id |
+| `togglePane(open)` | shows or hides the item pane |
+| `itemIcons(types)` | Zotero's item-type icons as data URLs |
+| `thumb(id, page)`, `saveThumb(id, page, bytes)`, `pdf(id)`, `pdfLib()` | the desk's page images |
+| `suggestions()`, `addWork(doi)` | works cited often and not in the collection; add one with Zotero's own lookup |
+| `makeCollection(name, ids)` | a subcollection from a topic |
+| `exportImage(name)`, `exportText(name, text)` | save a picture of the page or a CSV through a file dialog |
 
-## Graph JSON
+Menus are built by the plugin as native `<menupopup>`s from a plain description, so the page never draws a menu itself. The item pane is the same `<item-details>` element Zotero uses in the library and next to the reader; the plugin sets its `item` and calls `render()`.
+
+## Graph data
 
 ```jsonc
 {
-  "mode": "full" | "ego",
-  "name": "…", "scope": { "type": "collection" | "library" | "items", … },
-  "groups":   [{ "name": "20 Tagging and Insertion", "color": "#2563a8" }],
-  "statuses": ["adopted", "tested", "open", "background"],
-  "nodes": [{ "id": "1234", "key": "ABCD1234", "title": "…", "authors": ["Last, First"], "first_author": "Last",
-              "year": 2020, "venue": "…", "doi": "…", "abstract": "…", "notes": ["…"], "group": "…",
-              "status": "adopted", "editable": true, "resolved": true,
-              "citations": { "openalex": 404, "semanticscholar": 410 }, "refs_found": { "openalex": 23, "semanticscholar": 28 } }],
-  "edges": [{ "source": "1234", "target": "5678", "via": ["openalex", "semanticscholar"] }],   // 5678 cites 1234
-  "unresolved": 3,
-  "focus": "1234"            // ego only
+  "name": "…", "key": "1-CABCD1234", "scope": { "type": "collection" | "library" | "items", … },
+  "groups": ["20 Tagging and Insertion", …],                 // the subcollections, in order
+  "statuses": ["adopted", "tested", "open", "background"], "statusPrefix": "status:",
+  "nodes": [{ "id": "1234", "key": "ABCD1234", "type": "conferencePaper", "title": "…", "authors": ["Last, First"],
+              "first_author": "Last", "year": 2020, "venue": "…", "doi": "…", "abstract": "…", "group": "…",
+              "status": "adopted", "tags": ["…"], "resolved": true, "incomplete": false,
+              "cited": 404, "refs": 28, "pdf": { "id": "1300", "key": "…" } }],
+  "relations": {
+    "citation": [{ "s": "1234", "t": "5678", "via": ["openalex", "semanticscholar"] }],   // 5678 builds on 1234
+    "coauthor": [{ "s": "…", "t": "…", "n": 2, "names": ["Malmi", "Severyn"] }],
+    "related":  [{ "s": "…", "t": "…" }],
+    "coupling": [{ "s": "…", "t": "…", "n": 7, "w": 0.31 }]                              // 7 shared references, cosine 0.31
+  },
+  "unresolved": 3, "incomplete": 0, "missing": 30
 }
 ```
 
-## Scopes and groups
+The page compares the structure of new data with what it shows: if only details changed (a status, a title), nothing on the canvas moves.
 
-A *scope* names the items of a graph: a collection (all descendants), a library (all top-level regular items) or a list of item IDs. Colours come from the immediate subcollections of the collection (items placed directly in it get the collection's own colour) and, for a library or a selection, from the top-level collections.
+## Scopes, groups, topics
 
-## Cache
+A *scope* names the items of a view: a collection (all descendants), a library (all top-level regular items) or a list of item IDs. Groups are the immediate subcollections of the collection (items placed directly in it get the collection's own name) and, for a library or a selection, the top-level collections. Topics are computed in the page (`analysis.js`): Louvain community detection on the citations, the similar-reference pairs, shared authors and hand-drawn links, each with its own weight; a cluster is named by the two terms that are frequent in its titles and abstracts and rare in the others.
 
-`cache.json` maps `"<libraryID>/<itemKey>"` to the OpenAlex work (ID, alias IDs, DOI, year, citation count, `referenced_works`, abstract, venue, authors) and the Semantic Scholar paper (ID, external IDs, citation count, references with paperId/DOI/title/year). An entry also records which service did not answer the last time (`failed: { openalex, s2 }`, as opposed to answering "unknown paper"): `needsFetch()` sends such items to the next fetch, and a failed lookup never replaces data an earlier one found. `buildEdges()` indexes the items of a graph by all of these identifiers and walks the reference lists. The per-library edge set used by the ego view is memoised until the cache changes.
+## What is stored
+
+Everything lives in `<Zotero data directory>/citation-graph/`:
+
+- `cache.json` — per item (`"<libraryID>/<itemKey>"`) the OpenAlex work (ID, alias IDs, DOI, year, citation count, `referenced_works`, abstract, venue, topic) and the Semantic Scholar paper (ID, external IDs, citation count, references). An entry also records which service did not answer the last time (`failed`), so that such items are looked up again and a failed lookup never replaces data an earlier one found. `works` keeps the titles of works looked up for *Often Cited, Not Here*.
+- `desks/<scope key>.json` — the state of a tab: the view, the display options, the graph positions (by item key), and the desk: card positions and pages, notes, groups, column headings, hand-drawn links. Written half a second after the last change.
+- `thumbnails/<libraryID>-<attachmentKey>-p<page>.jpg` — page images of the desk.
+- `status.json` — what the last start registered; `dev/` — reports and screenshots of scenario runs.
 
 ## Session restore
 
-Zotero persists open tabs and restores them at startup, but has no restore hook for plugin tab types; an unknown type would abort the restoration of the remaining tabs. The plugin therefore removes its tabs from the saved session state after Zotero initialises, registers a no-op restore hook in every main window, and closes its tabs on shutdown.
+Zotero persists open tabs and restores them at startup, but has no restore hook for plugin tab types; an unknown type would abort the restoration of the remaining tabs. The plugin therefore removes its tabs from the saved session state after Zotero initialises (and registers a no-op restore hook in every main window as a second line of defence), keeps its own list of open scopes in a preference, and reopens them, unselected, once the UI is ready.
+
+## Tests
+
+`npm test` runs the resolver, the model and the analysis against a mock of the Zotero API. `dev/runner.js` runs scenarios in a real Zotero with a throwaway profile: `dev/scenarios/selftest.js` (offline, on the sample library) and `dev/scenarios/lookup.js` (three real papers, needs the network).

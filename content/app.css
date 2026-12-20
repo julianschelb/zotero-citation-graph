@@ -95,7 +95,9 @@ svg.i16 { width: 16px; height: 16px; }
 .sec.papers { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .sec.papers[data-open="false"] { flex: none; }
 .sec.papers > .body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
-.lower { flex: 0 1 auto; max-height: 66%; overflow-y: auto; scrollbar-width: thin; border-top: var(--material-border-quarternary); padding-bottom: 4px; }
+.sec.papers[data-open="true"] { min-height: 118px; }
+.lower { flex: 0 1 auto; max-height: 72%; overflow-y: auto; scrollbar-width: thin; border-top: var(--material-border-quarternary); padding-bottom: 4px; }
+.sec.papers[data-open="false"] + .lower { flex: 1 1 0; max-height: none; }
 .lower .r { min-height: calc(var(--row) - 4px); }
 .sec { border-top: var(--material-border-quarternary); }
 .sec:first-child { border-top: 0; }
@@ -207,11 +209,11 @@ svg.graph.panning { cursor: grabbing; }
 .linklabel.sel, .world > svg.links .link.manual.sel { border-color: var(--accent-blue); stroke: var(--accent-blue); }
 .frame { position: absolute; border-radius: 10px; background: color-mix(in srgb, var(--c, #888) 9%, transparent); border: 1px solid color-mix(in srgb, var(--c, #888) 35%, transparent); }
 .frame.sel { border-color: var(--accent-blue); box-shadow: 0 0 0 1px var(--accent-blue); }
-.frame .ft { position: absolute; left: 0; right: 0; top: 0; height: 34px; padding: 8px 12px 0; font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fill-primary); cursor: grab; }
+.frame .ft { position: absolute; left: 0; right: 0; top: 0; height: 46px; line-height: 46px; padding: 0 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fill-primary); cursor: grab; }
 .frame .ft .cnt { font-weight: 400; color: var(--fill-secondary); margin-inline-start: 6px; }
 .frame .ft[contenteditable="true"] { cursor: text; -moz-user-select: text; user-select: text; outline: none; }
 .frame .grip { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; }
-.collabel { position: absolute; height: 28px; font-weight: 600; font-size: 14px; color: var(--fill-secondary); border-bottom: 1px solid var(--fill-quarternary); }
+.collabel { position: absolute; height: 40px; line-height: 40px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fill-secondary); border-bottom: 1px solid var(--fill-quarternary); }
 .card { position: absolute; width: 160px; border-radius: 4px; }
 .card .page { position: relative; width: 160px; height: 214px; background: var(--paper); color: var(--paper-ink); border-radius: 2px; box-shadow: var(--paper-shadow); overflow: hidden; }
 .card .page img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; -moz-user-drag: none; pointer-events: none; }
@@ -250,9 +252,8 @@ svg.graph.panning { cursor: grabbing; }
 .note:empty::before { content: attr(data-placeholder); opacity: .55; }
 .rubber { position: absolute; border: 1px solid var(--accent-blue); background: var(--accent-blue10); pointer-events: none; z-index: 30; }
 /* zoomed out: who wrote it stays legible (about 8 px on screen), the rest steps back */
-.card .cap .who { font-size: max(13px, calc(8.5px / var(--k, 1))); }
-.frame .ft { font-size: max(14px, calc(11px / var(--k, 1))); height: max(34px, calc(24px / var(--k, 1))); }
-.collabel { font-size: max(14px, calc(11px / var(--k, 1))); height: max(28px, calc(20px / var(--k, 1))); }
+.card .cap .who { font-size: clamp(13px, calc(8.5px / var(--k, 1)), 32px); }
+.frame .ft, .collabel { font-size: clamp(14px, calc(11px / var(--k, 1)), 28px); }
 .small .card .cap .ttl { display: none; }
 .far .card .flip, .far .card .handle, .far .card .status { display: none; }
 .veryfar .card .cap { display: none; }

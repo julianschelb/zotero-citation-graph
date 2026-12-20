@@ -1,6 +1,39 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-12-20
+
+The view was rebuilt to look and behave like a part of Zotero, and gained a third view, the desk. The changes follow two rounds of a simulated usability study with six personas (first-time user, large-library user, systematic reviewer, humanities scholar, spatial thinker, keyboard and small-screen user).
+
+Looks like Zotero
+
+- The tab holds the canvas and, beside it, **Zotero's own item pane** for the selected paper — editable, with all its sections. The custom detail panel is gone.
+- One toolbar in Zotero's style (Graph · Timeline · Desk), native menus, a sidebar, a status line. The headline, the legend rows, the hint box, the help panel and the footer paragraph are gone.
+- The *Citations* section of the item pane is drawn into the pane with the rows and item icons of Zotero's *Related* section instead of an embedded page.
+- A button in the toolbar above the item list; the tab is named after the collection and has its own icon.
+- Colours, type and density follow Zotero's style tokens, in light and dark.
+
+Understanding a collection
+
+- A **list of the papers** in the sidebar, ranked by how many papers of the collection build on them (or by citations overall, year, author, title), with a filter that reports how many match.
+- **Relations** as layers: citations, shared authors, similar reference lists (bibliographic coupling), Zotero's *Related*, links drawn by hand.
+- **Topics**: clusters from those relations, named by the terms that set them apart; colour or arrange by them, or turn one into a subcollection.
+- **Often Cited, Not Here**: works that several papers cite and the collection lacks, with their titles, to add with one command.
+- Labels read *Author Year* at a fixed size; when zoomed out the most cited papers keep theirs. The selected paper's links are orange (builds on) and blue (built on by), explained in the status line.
+- Timeline: laid out for the width of the window; runs of years without a paper are left out and marked.
+- A collection without citation data says so in plain words and offers the lookup; the lookup reports what was not found.
+
+The desk
+
+- Every paper a card with a page of its PDF, rendered locally by the PDF engine that ships with Zotero and cached; pages can be turned on the card; a paper without a PDF gets a first page set from its metadata.
+- Cards are moved freely, linked by hand (with labels), grouped in named frames, annotated with notes; *Arrange* by subcollection, topic, year or line of descent; undo.
+- The relations the data knows are drawn for the selected papers over the arrangement.
+
+Kept and connected
+
+- The view, the options, the positions in the graph and everything on the desk are kept per collection; open tabs come back after a restart; the views follow changes of the library.
+- Export of the view as an image and of the papers and links as CSV.
+- Keyboard: Cmd/Ctrl+F, arrow keys from paper to paper, Enter, Escape, + − 0, Page Up/Down on the desk.
+- In a narrow window the sidebar and the item pane step aside by themselves.
 
 Fixes
 

@@ -661,7 +661,7 @@
 			for (const l of this.desk.labels || []) {
 				const el = document.createElement("div");
 				el.className = "collabel";
-				Object.assign(el.style, { left: `${l.x}px`, top: `${l.y}px`, width: `${l.w}px` });
+				Object.assign(el.style, { left: `${l.x}px`, top: `${l.y}px`, width: `${Math.max(l.w, 160)}px` });
 				el.textContent = l.title;
 				this.elFrames.appendChild(el);
 			}
@@ -853,7 +853,7 @@
 				let frame;
 				if (chosen.length) {
 					const b = this.bounds(chosen);
-					frame = { id: uid(), x: b.x0 - 20, y: b.y0 - 54, w: b.x1 - b.x0 + 40, h: b.y1 - b.y0 + 74, title: "New Group" };
+					frame = { id: uid(), x: b.x0 - 16, y: b.y0 - 62, w: b.x1 - b.x0 + 32, h: b.y1 - b.y0 + 78, title: "New Group" };
 				}
 				else {
 					frame = { id: uid(), x: Math.round(centre.x - 220), y: Math.round(centre.y - 170), w: 440, h: 340, title: "New Group" };

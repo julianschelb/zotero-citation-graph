@@ -247,7 +247,7 @@
 	 * @param {object} size - { w, h: card; gap: between cards; pad, head: of a block; between: blocks; aspect }
 	 * @returns {{ positions: Map<string, {x, y}>, frames: { title, x, y, w, h }[] }} frames in the order of the non-empty groups
 	 */
-	A.blocks = function (groups, { w = 160, h = 268, gap = 18, pad = 20, head = 34, between = 44, aspect = 1.4 } = {}) {
+	A.blocks = function (groups, { w = 160, h = 268, gap = 18, pad = 20, head = 46, between = 44, aspect = 1.4 } = {}) {
 		const filled = groups.filter(g => g.ids.length);
 		let best = null;
 		for (let rows = 1; rows <= 8; rows++) {
@@ -292,7 +292,7 @@
 	}
 
 	/** One column per key (a year, a depth), the cards of a column stacked; columns left to right. */
-	A.columns = function (columns, { w = 160, h = 268, gap = 18, head = 34, wrap = 6 } = {}) {
+	A.columns = function (columns, { w = 160, h = 268, gap = 18, head = 52, wrap = 6 } = {}) {
 		const positions = new Map(), labels = [];
 		let x = 0;
 		for (const col of columns) {

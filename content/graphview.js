@@ -382,10 +382,13 @@
 		// ---------------------------------------------------------------- drawing
 		draw() {
 			const k = this.scaled ? 1 : this.viewport.t.k;
+			// Zoomed far out there is not enough room for full-size dots: they shrink to half, the labels do not
+			const z = this.scaled ? 1 : Math.min(1, Math.max(0.5, k / 0.55));
 			const tl = this.mode === "timeline";
+			this._z = z;
 			for (const n of this.nodes) {
-				n._g.setAttribute("transform", `translate(${n.x * k},${n.y * k})`);
-				n._g.children[3].setAttribute("transform", tl ? `translate(${n._r + 7},4)` : `translate(0,${n._r + 15})`);
+				n._g.setAttribute("transform", `translate(${n.x * k},${n.y * k}) scale(${z})`);
+				n._g.children[3].setAttribute("transform", tl ? `translate(${n._r + 7},4)` : `translate(0,${n._r + 4 + 11 / z}) scale(${1 / z})`);
 			}
 			for (const l of this.links) {
 				const s = l.source, t = l.target;
@@ -393,8 +396,8 @@
 				const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1;
 				const ux = dx / len, uy = dy / len;
 				const bend = Math.min(22, len * 0.14) * (l.kind === "citation" ? 1 : -1);
-				const end = t._r + (l.kind === "citation" ? 4 : 1);
-				const sx = x0 + ux * (s._r + 1), sy = y0 + uy * (s._r + 1), tx = x1 - ux * end, ty = y1 - uy * end;
+				const end = t._r * z + (l.kind === "citation" ? 4 : 1);
+				const sx = x0 + ux * (s._r * z + 1), sy = y0 + uy * (s._r * z + 1), tx = x1 - ux * end, ty = y1 - uy * end;
 				l._p.setAttribute("d", `M${sx},${sy} Q${(sx + tx) / 2 - uy * bend},${(sy + ty) / 2 + ux * bend} ${tx},${ty}`);
 			}
 		}
@@ -429,7 +432,7 @@
 			const order = this.nodes.slice().sort((a, b) => this.rank(b, near) - this.rank(a, near));
 			const kept = [];
 			for (const n of order) {
-				const w = 6.7 * n._label.length + 6, cx = n.x * k + x, top = n.y * k + y + n._r + 3;
+				const w = 6.7 * n._label.length + 6, cx = n.x * k + x, top = n.y * k + y + n._r * (this._z || 1) + 3;
 				const box = { x0: cx - w / 2, x1: cx + w / 2, y0: top, y1: top + (app.selected.has(n.id) ? 30 : 15) };
 				const forced = app.selected.has(n.id) || n === this.hover;
 				const clash = !forced && kept.some(b => box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0);
@@ -493,7 +496,8 @@
 				else this.viewport.set(t);
 				return;
 			}
-			this.viewport.fit(this.bounds(), { animate, maxZoom: 1.6, padding: 90 });
+			const r = this.svg.getBoundingClientRect();
+			this.viewport.fit(this.bounds(), { animate, maxZoom: 1.6, padding: Math.max(36, Math.min(90, Math.min(r.width, r.height) * 0.12)) });
 		}
 
 		zoom(factor) {

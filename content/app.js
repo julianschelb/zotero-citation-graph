@@ -364,9 +364,23 @@
 			document.addEventListener("contextmenu", e => e.preventDefault());
 			window.addEventListener("resize", () => {
 				clearTimeout(this._resize);
-				this._resize = setTimeout(() => this.view && this.view.resized(), 120);
+				this._resize = setTimeout(() => {
+					this.fitSidebar();
+					if (this.view) this.view.resized();
+				}, 120);
 			});
-			this.el.sidebar.hidden = !this.state.sidebar.open;
+			this.fitSidebar();
+		},
+
+		/** The sidebar needs room: on a narrow page it steps aside by itself and comes back when there is space. */
+		fitSidebar() {
+			const narrow = window.innerWidth < 600;
+			if (narrow !== this._narrow) {
+				this._narrow = narrow;
+				this._forced = false;
+			}
+			this.el.sidebar.hidden = !(this.state.sidebar.open && (!narrow || this._forced));
+			if (this.data) this.renderToolbarState();
 		},
 
 		focusStage() {
@@ -398,7 +412,7 @@
 			badge.textContent = n;
 			$("#tb-lookup").title = n ? `${T.lookup} (${n} without citation data)` : `${T.lookup} Again`;
 			$("#tb-pane").setAttribute("aria-pressed", this.settings.paneOpen ? "true" : "false");
-			$("#tb-sidebar").setAttribute("aria-pressed", this.state.sidebar.open ? "true" : "false");
+			$("#tb-sidebar").setAttribute("aria-pressed", this.el.sidebar.hidden ? "false" : "true");
 		},
 
 		// ---------------------------------------------------------------- sidebar
@@ -742,9 +756,10 @@
 			switch (cmd) {
 				case "view": this.setView(arg); break;
 				case "sidebar":
-					s.sidebar.open = !s.sidebar.open;
-					this.el.sidebar.hidden = !s.sidebar.open;
-					this.renderToolbarState();
+					if (this._narrow && s.sidebar.open && this.el.sidebar.hidden) this._forced = true;   // hidden for lack of room: show it anyway
+					else s.sidebar.open = !s.sidebar.open;
+					if (!s.sidebar.open) this._forced = false;
+					this.fitSidebar();
 					if (this.view) this.view.resized();
 					this.save();
 					break;
