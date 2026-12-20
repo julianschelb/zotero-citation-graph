@@ -1,6 +1,6 @@
 # Simulated usability study
 
-Two rounds, six personas each. A persona was played by an independent agent that saw only what a user sees — screenshots of the plugin running in Zotero with a 49-paper test library, and a description of the menus and keys that screenshots cannot show — and walked through the same tasks: get a first picture, find the key paper, see what a paper builds on, find an author's papers, see the development over time, set a status, deal with a collection without links, come back the next day, and (round 2) use the desk.
+Two rounds, six personas each. Each persona was played by an independent simulated participant (a language model) that saw only what a user sees — screenshots of the plugin running in Zotero with a 49-paper test library, and a description of the menus and keys that screenshots cannot show — and walked through the same tasks: get a first picture, find the key paper, see what a paper builds on, find an author's papers, see the development over time, set a status, deal with a collection without links, come back the next day, and (round 2) use the desk.
 
 Simulated participants find inconsistencies, unclear wording and missing functions reliably; they do not replace people using the plugin on their own libraries. Treat the results as hypotheses.
 
