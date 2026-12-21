@@ -9,16 +9,20 @@ var CitationGraphPrefs = {
 	},
 
 	updateCacheInfo() {
-		let plugin = Zotero.CitationGraph;
-		let label = document.getElementById("cg-cache-info");
-		if (!plugin || !label) return;
-		let resolver = plugin.resolver();
+		const plugin = Zotero.CitationGraph;
+		const label = document.getElementById("cg-cache-info");
+		if (!plugin || !label) {
+			return;
+		}
+		const resolver = plugin.resolver();
 		label.value = `Citation data of ${resolver.size} items · ${resolver.dir}`;
 	},
 
 	async clearCache() {
-		let plugin = Zotero.CitationGraph;
-		if (!plugin) return;
+		const plugin = Zotero.CitationGraph;
+		if (!plugin) {
+			return;
+		}
 		await plugin.clearCache();
 		this.updateCacheInfo();
 	}

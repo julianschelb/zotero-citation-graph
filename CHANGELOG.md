@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 — 2026-12-21
+
+- Improved code readability and structure across the plugin and its views without intentionally changing features.
+- Updated architecture and code conventions for contributors.
+
 ## 0.2.0 — 2026-12-20
 
 The view was rebuilt to look and behave like a part of Zotero, and gained a third view, the desk. The changes follow two rounds of a simulated usability study with six personas (first-time user, large-library user, systematic reviewer, humanities scholar, spatial thinker, keyboard and small-screen user); see docs/USER-STUDY.md.

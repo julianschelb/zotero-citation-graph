@@ -23,13 +23,14 @@
 			this.moved = false;                               // the user changed the view since the last fit()
 			this._wheel = (e) => {
 				e.preventDefault();
-				const r = element.getBoundingClientRect();
-				const px = e.clientX - r.left, py = e.clientY - r.top;
+				const bounds = element.getBoundingClientRect();
+				const pointerX = e.clientX - bounds.left;
+				const pointerY = e.clientY - bounds.top;
 				// A mouse wheel sends whole lines or large steps without a horizontal part; a trackpad sends small ones
 				const mouseWheel = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY));
 				if (e.ctrlKey || e.metaKey || mouseWheel) {
 					const unit = e.deltaMode === 1 ? 0.08 : e.ctrlKey ? 0.01 : 0.0022;
-					this.zoomAt(px, py, Math.exp(-e.deltaY * unit));
+					this.zoomAt(pointerX, pointerY, Math.exp(-e.deltaY * unit));
 				}
 				else {
 					this.set({ x: this.t.x - e.deltaX, y: this.t.y - e.deltaY, k: this.t.k });
@@ -75,22 +76,20 @@
 		}
 
 		zoomAt(px, py, factor) {
-			const k = Math.max(this.min, Math.min(this.max, this.t.k * factor));
-			const f = k / this.t.k;
-			this.set({ x: px - (px - this.t.x) * f, y: py - (py - this.t.y) * f, k });
+			this.set(this.scaled(px, py, factor));
 		}
 
 		/** Zoom in or out around the centre of the element (buttons, keys). */
 		zoomBy(factor) {
-			const r = this.element.getBoundingClientRect();
-			this.animate(this.scaled(r.width / 2, r.height / 2, factor));
+			const bounds = this.element.getBoundingClientRect();
+			this.animate(this.scaled(bounds.width / 2, bounds.height / 2, factor));
 			this.moved = true;
 		}
 
 		scaled(px, py, factor) {
-			const k = Math.max(this.min, Math.min(this.max, this.t.k * factor));
-			const f = k / this.t.k;
-			return { x: px - (px - this.t.x) * f, y: py - (py - this.t.y) * f, k };
+			const scale = Math.max(this.min, Math.min(this.max, this.t.k * factor));
+			const ratio = scale / this.t.k;
+			return { x: px - (px - this.t.x) * ratio, y: py - (py - this.t.y) * ratio, k: scale };
 		}
 
 		/** World point under a point of the element. */
@@ -126,11 +125,17 @@
 
 		animate(to, ms = 220) {
 			cancelAnimationFrame(this._raf);
-			const from = this.t, start = performance.now();
+			const from = this.t;
+			const start = performance.now();
 			const step = (now) => {
-				const p = Math.min(1, (now - start) / ms), e = 1 - Math.pow(1 - p, 3);
-				this.set({ x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, k: from.k + (to.k - from.k) * e });
-				if (p < 1) this._raf = requestAnimationFrame(step);
+				const progress = Math.min(1, (now - start) / ms);
+				const eased = 1 - Math.pow(1 - progress, 3);
+				this.set({
+					x: from.x + (to.x - from.x) * eased,
+					y: from.y + (to.y - from.y) * eased,
+					k: from.k + (to.k - from.k) * eased
+				});
+				if (progress < 1) this._raf = requestAnimationFrame(step);
 			};
 			this._raf = requestAnimationFrame(step);
 		}

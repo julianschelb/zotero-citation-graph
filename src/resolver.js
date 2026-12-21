@@ -130,6 +130,19 @@ var CitationGraphResolver = {
 		return (doi || "").trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, "").replace(/^doi:\s*/i, "").toLowerCase();
 	},
 
+	/** Prepare a title for a catalogue's search endpoint. */
+	searchTitle(title, maxLength) {
+		return title.replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, maxLength);
+	},
+
+	/** Match a search result conservatively: titles must agree and known years must be close. */
+	matchesTitleAndYear(meta, title, year) {
+		const expected = this.normTitle(meta.title);
+		const actual = this.normTitle(title);
+		const yearsMatch = !meta.year || !year || Math.abs(year - meta.year) <= 2;
+		return !!actual && actual === expected && yearsMatch;
+	},
+
 	meta(item) {
 		let doi = "";
 		try {
@@ -236,28 +249,32 @@ var CitationGraphResolver = {
 	},
 
 	// ------------------------------------------------------------------ OpenAlex
-	_oaWork(w) {
+	_oaWork(work) {
 		let abstract = null;
-		let inv = w.abstract_inverted_index;
-		if (inv) {
-			let pos = [];
-			for (let [word, positions] of Object.entries(inv)) {
-				for (let p of positions) pos[p] = word;
+		const invertedIndex = work.abstract_inverted_index;
+		if (invertedIndex) {
+			const words = [];
+			for (const [word, positions] of Object.entries(invertedIndex)) {
+				for (const position of positions) words[position] = word;
 			}
-			abstract = pos.filter(Boolean).join(" ");
+			abstract = words.filter(Boolean).join(" ");
 		}
 		return {
-			id: w.id,
-			ids: [w.id],
-			doi: this.normDOI(w.doi),
-			title: w.title || w.display_name || "",
-			year: w.publication_year || null,
-			cited_by_count: w.cited_by_count || 0,
-			referenced_works: w.referenced_works || [],
+			id: work.id,
+			ids: [work.id],
+			doi: this.normDOI(work.doi),
+			title: work.title || work.display_name || "",
+			year: work.publication_year || null,
+			cited_by_count: work.cited_by_count || 0,
+			referenced_works: work.referenced_works || [],
 			abstract,
-			venue: (((w.primary_location || {}).source) || {}).display_name || null,
-			authors: (w.authorships || []).map(a => (a.author || {}).display_name).filter(Boolean),
-			topic: w.primary_topic ? { name: w.primary_topic.display_name, subfield: (w.primary_topic.subfield || {}).display_name || null, field: (w.primary_topic.field || {}).display_name || null } : null
+			venue: work.primary_location?.source?.display_name || null,
+			authors: (work.authorships || []).map(authorship => (authorship.author || {}).display_name).filter(Boolean),
+			topic: work.primary_topic ? {
+				name: work.primary_topic.display_name,
+				subfield: work.primary_topic.subfield?.display_name || null,
+				field: work.primary_topic.field?.display_name || null
+			} : null
 		};
 	},
 
@@ -314,18 +331,15 @@ var CitationGraphResolver = {
 				continue;
 			}
 			let meta = metas.get(it.id);
-			let query = meta.title.replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+			let query = this.searchTitle(meta.title, 200);
 			if (!query) continue;
 			try {
 				let res = await this.getJSON(this.oaURL("/works", { search: query, "per-page": 12, select: this.OA_SELECT }));
-				let nt = this.normTitle(meta.title);
 				let matches = [];
 				for (let w of (res && res.results) || []) {
-					let ct = this.normTitle(w.title || w.display_name);
-					if (!ct) continue;
-					let sameTitle = ct === nt;
-					let yearOK = !meta.year || !w.publication_year || Math.abs(w.publication_year - meta.year) <= 2;
-					if (sameTitle && yearOK) matches.push(this._oaWork(w));
+					if (this.matchesTitleAndYear(meta, w.title || w.display_name, w.publication_year)) {
+						matches.push(this._oaWork(w));
+					}
 				}
 				let work = works.get(it.id);
 				if (!work && matches.length) {
@@ -429,17 +443,11 @@ var CitationGraphResolver = {
 				continue;
 			}
 			let meta = metas.get(it.id);
-			let query = meta.title.replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 150);
+			let query = this.searchTitle(meta.title, 150);
 			if (!query) continue;
 			try {
 				let res = await this.getJSON(`${this.S2}/paper/search?query=${encodeURIComponent(query)}&fields=paperId,title,year&limit=5`, { headers: this.s2Headers() });
-				let nt = this.normTitle(meta.title);
-				let hit = ((res && res.data) || []).find((p) => {
-					let ct = this.normTitle(p.title);
-					if (!ct || !nt) return false;
-					let sameTitle = ct === nt;
-					return sameTitle && (!meta.year || !p.year || Math.abs(p.year - meta.year) <= 2);
-				});
+				let hit = ((res && res.data) || []).find(p => this.matchesTitleAndYear(meta, p.title, p.year));
 				if (hit) foundByTitle.push([it, hit.paperId]);
 				state.ok();
 			}
@@ -480,32 +488,32 @@ var CitationGraphResolver = {
 	 */
 	async resolveItems(items, { force = false, progress = null } = {}) {
 		let cache = await this.load();
-		let todo = items.filter(it => it.isRegularItem() && !it.deleted && (force || this.needsFetch(it)));
-		if (!todo.length) return { attempted: 0, resolved: 0, incomplete: 0, throttled: [] };
-		let metas = new Map(todo.map(it => [it.id, this.meta(it)]));
+		let pendingItems = items.filter(it => it.isRegularItem() && !it.deleted && (force || this.needsFetch(it)));
+		if (!pendingItems.length) return { attempted: 0, resolved: 0, incomplete: 0, throttled: [] };
+		let metadataByItem = new Map(pendingItems.map(it => [it.id, this.meta(it)]));
 		let stage = 0;
-		let useS2 = !!this.pref("useSemanticScholar", true);
-		let stages = useS2 ? 2 : 1;
+		let useSemanticScholar = !!this.pref("useSemanticScholar", true);
+		let stages = useSemanticScholar ? 2 : 1;
 		let report = (text) => {
 			if (progress) progress(Math.min(0.95, (stage + 0.5) / stages), text);
 		};
 
-		let oa = await this.resolveOpenAlex(todo, metas, report);
+		let openAlexResult = await this.resolveOpenAlex(pendingItems, metadataByItem, report);
 		if (this._cache !== cache) throw new Error("Citation cache was cleared during lookup");
 		stage = 1;
-		let s2 = { papers: new Map(), failed: new Set(), throttled: false };
-		if (useS2) {
-			s2 = await this.resolveSemanticScholar(todo, metas, report);
+		let semanticResult = { papers: new Map(), failed: new Set(), throttled: false };
+		if (useSemanticScholar) {
+			semanticResult = await this.resolveSemanticScholar(pendingItems, metadataByItem, report);
 		}
 		if (this._cache !== cache) throw new Error("Citation cache was cleared during lookup");
 
 		let resolved = 0, incomplete = 0;
-		for (let it of todo) {
-			let meta = metas.get(it.id);
+		for (let it of pendingItems) {
+			let meta = metadataByItem.get(it.id);
 			let old = this.entry(it) || {};
 			// A service that did not answer (or is switched off) keeps what an earlier lookup found
-			let openalex = oa.works.get(it.id) || (oa.failed.has(it.id) && old.openalex) || null;
-			let paper = s2.papers.get(it.id) || ((s2.failed.has(it.id) || !useS2) && old.s2) || null;
+			let openalex = openAlexResult.works.get(it.id) || (openAlexResult.failed.has(it.id) && old.openalex) || null;
+			let paper = semanticResult.papers.get(it.id) || ((semanticResult.failed.has(it.id) || !useSemanticScholar) && old.s2) || null;
 			let entry = {
 				title: meta.title,
 				doi: meta.doi,
@@ -514,10 +522,10 @@ var CitationGraphResolver = {
 				s2: paper,
 				updated: new Date().toISOString()
 			};
-			let failed = { openalex: oa.failed.has(it.id), s2: useS2 ? s2.failed.has(it.id) : !!old.failed?.s2 };
+			let failed = { openalex: openAlexResult.failed.has(it.id), s2: useSemanticScholar ? semanticResult.failed.has(it.id) : !!old.failed?.s2 };
 			if (failed.openalex || failed.s2) {
 				entry.failed = failed;
-				if (failed.openalex || (useS2 && failed.s2)) incomplete++;
+				if (failed.openalex || (useSemanticScholar && failed.s2)) incomplete++;
 			}
 			if (entry.openalex || entry.s2) resolved++;
 			this._cache.items[this.idOf(it)] = entry;
@@ -525,11 +533,11 @@ var CitationGraphResolver = {
 		this._stamp++;
 		this._libraryIndex.clear();
 		await this.save();
-		if (progress) progress(1, `${resolved} of ${todo.length} items found`);
+		if (progress) progress(1, `${resolved} of ${pendingItems.length} items found`);
 		let throttled = [];
-		if (oa.throttled) throttled.push("OpenAlex");
-		if (s2.throttled) throttled.push("Semantic Scholar");
-		return { attempted: todo.length, resolved, incomplete, throttled };
+		if (openAlexResult.throttled) throttled.push("OpenAlex");
+		if (semanticResult.throttled) throttled.push("Semantic Scholar");
+		return { attempted: pendingItems.length, resolved, incomplete, throttled };
 	},
 
 	/**
@@ -570,42 +578,47 @@ var CitationGraphResolver = {
 	 * Semantic Scholar ID, DOI, or normalised title.
 	 */
 	buildEdges(items, { related = !!this.pref("includeRelated", true) } = {}) {
-		let oa = new Map(), s2 = new Map(), dois = new Map(), titles = new Map();
-		let metas = new Map();
-		for (let it of items) {
-			let meta = this.meta(it);
-			metas.set(it.id, meta);
-			let e = this.entry(it);
-			if (meta.doi) dois.set(meta.doi, it.id);
-			if (e && e.openalex) {
-				for (let a of e.openalex.ids || [e.openalex.id]) oa.set(a, it.id);
-				if (e.openalex.doi) dois.set(e.openalex.doi, it.id);
+		const byOpenAlexID = new Map();
+		const bySemanticScholarID = new Map();
+		const byDOI = new Map();
+		const byTitle = new Map();
+		const metadata = new Map();
+		for (const item of items) {
+			const meta = this.meta(item);
+			const entry = this.entry(item);
+			metadata.set(item.id, meta);
+			if (meta.doi) byDOI.set(meta.doi, item.id);
+			if (entry && entry.openalex) {
+				for (const id of entry.openalex.ids || [entry.openalex.id]) byOpenAlexID.set(id, item.id);
+				if (entry.openalex.doi) byDOI.set(entry.openalex.doi, item.id);
 			}
-			if (e && e.s2) {
-				s2.set(e.s2.id, it.id);
-				let d = this.normDOI((e.s2.externalIds || {}).DOI || "");
-				if (d) dois.set(d, it.id);
+			if (entry && entry.s2) {
+				bySemanticScholarID.set(entry.s2.id, item.id);
+				const doi = this.normDOI((entry.s2.externalIds || {}).DOI || "");
+				if (doi) byDOI.set(doi, item.id);
 			}
-			let t = this.normTitle(meta.title);
-			if (t.length >= 20) titles.set(t, it.id);
+			const title = this.normTitle(meta.title);
+			if (title.length >= 20) byTitle.set(title, item.id);
 		}
-		let edges = new Map();
-		let add = (citing, cited, via) => {
+		const edges = new Map();
+		const add = (citing, cited, via) => {
 			if (citing === cited) return;
-			let k = `${cited}>${citing}`;
-			if (!edges.has(k)) edges.set(k, { source: cited, target: citing, via: new Set() });
-			edges.get(k).via.add(via);
+			const key = `${cited}>${citing}`;
+			if (!edges.has(key)) edges.set(key, { source: cited, target: citing, via: new Set() });
+			edges.get(key).via.add(via);
 		};
-		for (let it of items) {
-			let e = this.entry(it);
-			if (!e) continue;
-			for (let r of (e.openalex && e.openalex.referenced_works) || []) {
-				let t = oa.get(r);
-				if (t) add(it.id, t, "openalex");
+		for (const item of items) {
+			const entry = this.entry(item);
+			if (!entry) continue;
+			for (const reference of (entry.openalex && entry.openalex.referenced_works) || []) {
+				const cited = byOpenAlexID.get(reference);
+				if (cited) add(item.id, cited, "openalex");
 			}
-			for (let r of (e.s2 && e.s2.references) || []) {
-				let t = s2.get(r.paperId) || (r.doi && dois.get(this.normDOI(r.doi))) || titles.get(this.normTitle(r.title));
-				if (t) add(it.id, t, "semanticscholar");
+			for (const reference of (entry.s2 && entry.s2.references) || []) {
+				const cited = bySemanticScholarID.get(reference.paperId)
+					|| (reference.doi && byDOI.get(this.normDOI(reference.doi)))
+					|| byTitle.get(this.normTitle(reference.title));
+				if (cited) add(item.id, cited, "semanticscholar");
 			}
 		}
 		if (related) {
@@ -622,8 +635,9 @@ var CitationGraphResolver = {
 				for (let key of related) {
 					let other = ids.get(key);
 					if (!other) continue;
-					let ya = metas.get(it.id).year || 0, yb = metas.get(other.id).year || 0;
-					if (ya < yb || (ya === yb && it.id < other.id)) add(other.id, it.id, "related");
+					const itemYear = metadata.get(it.id).year || 0;
+					const otherYear = metadata.get(other.id).year || 0;
+					if (itemYear < otherYear || (itemYear === otherYear && it.id < other.id)) add(other.id, it.id, "related");
 					else add(it.id, other.id, "related");
 				}
 			}

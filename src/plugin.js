@@ -515,19 +515,26 @@ var CitationGraph = {
 	 * @param {string} [options.focus] - an item to select and centre in the view
 	 */
 	async openGraph(scope, { select = true, focus = null } = {}) {
-		if (!scope) return null;
-		let key = JSON.stringify(scope);
+		if (!scope) {
+			return null;
+		}
+		const key = JSON.stringify(scope);
+		// A second request waits for the first tab to finish opening, then reuses it.
 		if (this._opening.has(key)) {
 			await this._opening.get(key);
 			return this.openGraph(scope, { select, focus });
 		}
-		for (let [tabID, open] of this._tabs) {
-			if (open.key !== key) continue;
+		for (const [tabID, open] of this._tabs) {
+			if (open.key !== key) {
+				continue;
+			}
 			if (select) {
-				open.win.Zotero_Tabs.select(tabID);           // one tab per collection: show the one that exists
+				open.win.Zotero_Tabs.select(tabID);
 				open.win.focus();
 			}
-			if (focus) this.post(open.iframe, { cg: "select", ids: [focus], centre: true });
+			if (focus) {
+				this.post(open.iframe, { cg: "select", ids: [focus], centre: true });
+			}
 			return tabID;
 		}
 		let opening = this.createGraphTab(scope, key, { select, focus });
@@ -619,24 +626,26 @@ var CitationGraph = {
 			if (width > 0) this.setPref("paneWidth", width);
 		});
 		let entry = { win, iframe, scope, pane, splitter, deck, details, message, text, sidenav, selected: [] };
-		// A window that gets narrow gives the room of the pane to the canvas, and gives it back when it widens
-		entry.onResize = () => {
-			let narrow = win.innerWidth < 1100;
-			if (narrow && !pane.collapsed) {
-				entry.autoClosed = true;
-				this.togglePane(entry, false);
-			}
-			else if (!narrow && entry.autoClosed) {
-				entry.autoClosed = false;
-				this.togglePane(entry, true);
-			}
-		};
+		entry.onResize = () => this.resizeTabPane(entry);
 		win.addEventListener("resize", entry.onResize);
 		// The rail's own first button shows and hides the pane (in the library Zotero's <item-pane> does that)
 		sidenav.addEventListener("command", (event) => {
 			if (event.target && event.target.dataset && event.target.dataset.action === "toggle-pane") this.togglePane(entry);
 		});
 		return entry;
+	},
+
+	/** Give the canvas more space in a narrow window; restore the pane when it widens. */
+	resizeTabPane(entry) {
+		let narrow = entry.win.innerWidth < 1100;
+		if (narrow && !entry.pane.collapsed) {
+			entry.autoClosed = true;
+			this.togglePane(entry, false);
+		}
+		else if (!narrow && entry.autoClosed) {
+			entry.autoClosed = false;
+			this.togglePane(entry, true);
+		}
 	},
 
 	/** Zotero's item pane shows the paper selected on the canvas; a line of text when it is none or several. */
@@ -726,22 +735,30 @@ var CitationGraph = {
 	 * {cg:"call", id, method, args} for every host call; the answer is {cgReply:id, ok, result|error}.
 	 */
 	async handleMessage(event, frame) {
-		let m = event.data;
-		if (!m || typeof m !== "object" || (m.cg !== "call" && m.cg !== "ready")) return;
-		let doc = frame.contentDocument;
-		if (!doc || !String(doc.documentURI).startsWith("resource://citationgraph/")) return;
-		if (m.cg === "ready") {
-			frame._cgReady = true;
-			if (frame._cgHost) this.post(frame, { cg: "start" });
+		const message = event.data;
+		if (!message || typeof message !== "object" || (message.cg !== "call" && message.cg !== "ready")) {
 			return;
 		}
-		let host = frame._cgHost;
-		let reply = { cgReply: m.id, ok: false };
+		const document = frame.contentDocument;
+		if (!document || !String(document.documentURI).startsWith("resource://citationgraph/")) {
+			return;
+		}
+		if (message.cg === "ready") {
+			frame._cgReady = true;
+			if (frame._cgHost) {
+				this.post(frame, { cg: "start" });
+			}
+			return;
+		}
+		const host = frame._cgHost;
+		let reply = { cgReply: message.id, ok: false };
 		try {
-			let method = String(m.method);
-			if (!host || !Object.hasOwn(host, method) || typeof host[method] !== "function") throw new Error(`unknown host method ${method}`);
-			let result = await host[method](...(m.args || []));
-			reply = { cgReply: m.id, ok: true, result: result === undefined ? null : result };
+			const method = String(message.method);
+			if (!host || !Object.hasOwn(host, method) || typeof host[method] !== "function") {
+				throw new Error(`unknown host method ${method}`);
+			}
+			const result = await host[method](...(message.args || []));
+			reply = { cgReply: message.id, ok: true, result: result === undefined ? null : result };
 		}
 		catch (e) {
 			reply.error = String((e && e.message) || e);
@@ -759,45 +776,46 @@ var CitationGraph = {
 		}
 	},
 
+	/** Add menu entries and their nested submenus to a native popup. */
+	buildMenuItems(doc, parent, items, group, onChoose) {
+		for (let item of items || []) {
+			if (item.separator) {
+				parent.appendChild(doc.createXULElement("menuseparator"));
+				continue;
+			}
+			if (item.items) {
+				let menu = doc.createXULElement("menu");
+				menu.setAttribute("label", String(item.label));
+				let submenu = doc.createXULElement("menupopup");
+				this.buildMenuItems(doc, submenu, item.items, String(item.label), onChoose);
+				menu.appendChild(submenu);
+				parent.appendChild(menu);
+				continue;
+			}
+			let entry = doc.createXULElement("menuitem");
+			entry.setAttribute("label", String(item.label));
+			if (item.type === "checkbox" || item.type === "radio") {
+				entry.setAttribute("type", item.type);
+				if (item.type === "radio") entry.setAttribute("name", String(item.group || group || "g"));
+				if (item.checked) entry.setAttribute("checked", "true");
+			}
+			if (item.disabled) entry.setAttribute("disabled", "true");
+			entry.addEventListener("command", () => onChoose(String(item.id)));
+			parent.appendChild(entry);
+		}
+	},
+
 	/**
 	 * Opens a native menu over a page and resolves with the id of the chosen entry, or null.
 	 * items: [{ id, label, type: "checkbox"|"radio", checked, disabled } | { separator: true } | { label, items: […] }]
 	 */
 	showMenu(frame, items, x, y) {
-		let win = frame.ownerGlobal, doc = win.document;
+		let win = frame.ownerGlobal;
+		let doc = win.document;
 		return new Promise((resolve) => {
 			let popup = doc.createXULElement("menupopup");
 			let chosen = null;
-			let build = (parent, list, group) => {
-				for (let it of list || []) {
-					if (it.separator) {
-						parent.appendChild(doc.createXULElement("menuseparator"));
-						continue;
-					}
-					if (it.items) {
-						let menu = doc.createXULElement("menu");
-						menu.setAttribute("label", String(it.label));
-						let sub = doc.createXULElement("menupopup");
-						build(sub, it.items, String(it.label));
-						menu.appendChild(sub);
-						parent.appendChild(menu);
-						continue;
-					}
-					let entry = doc.createXULElement("menuitem");
-					entry.setAttribute("label", String(it.label));
-					if (it.type === "checkbox" || it.type === "radio") {
-						entry.setAttribute("type", it.type);
-						if (it.type === "radio") entry.setAttribute("name", String(it.group || group || "g"));
-						if (it.checked) entry.setAttribute("checked", "true");
-					}
-					if (it.disabled) entry.setAttribute("disabled", "true");
-					entry.addEventListener("command", () => {
-						chosen = String(it.id);
-					});
-					parent.appendChild(entry);
-				}
-			};
-			build(popup, items, "top");
+			this.buildMenuItems(doc, popup, items, "top", id => { chosen = id; });
 			popup.addEventListener("popuphidden", (event) => {
 				if (event.target !== popup) return;
 				// On some platforms the command arrives after the popup has gone
@@ -1020,6 +1038,44 @@ var CitationGraph = {
 	},
 
 	// ------------------------------------------------------------------ the item-pane section
+	/** Create an item-pane element with optional class and text. */
+	sectionElement(doc, tag, className, text) {
+		let element = doc.createElement(tag);
+		if (className) element.className = className;
+		if (text !== undefined) element.textContent = text;
+		return element;
+	},
+
+	/** Append a heading and one keyboard-accessible row for each library item. */
+	appendSectionItems(body, labelID, items, onSelect) {
+		let element = (tag, className, text) => this.sectionElement(body.ownerDocument, tag, className, text);
+		body.appendChild(element("div", "cg-subhead", this.string(labelID, { count: items.length })));
+		for (let item of items) {
+			let row = element("div", "row");
+			row.dataset.item = String(item.id);
+			let button = element("div", "box keyboard-clickable");
+			button.setAttribute("tabindex", "0");
+			button.setAttribute("role", "button");
+			let icon = element("span", "icon icon-css icon-item-type");
+			icon.dataset.itemType = item.itemType;
+			let label = element("span", "label");
+			label.append(element("span", "cg-title", item.getField("title") || "—"));
+			let creator = item.getField("firstCreator");
+			let year = CitationGraphResolver.meta(item).year;
+			label.append(element("span", "cg-meta", [creator, year].filter(Boolean).join(" ")));
+			button.append(icon, label);
+			button.addEventListener("click", () => onSelect(item));
+			button.addEventListener("keydown", (event) => {
+				if (event.key === "Enter" || event.key === " ") {
+					event.preventDefault();
+					onSelect(item);
+				}
+			});
+			row.append(button);
+			body.appendChild(row);
+		}
+	},
+
 	/**
 	 * "Citations" in the item pane: the library items the selected item builds on and those building
 	 * on it, as rows like the ones of Zotero's own Related section. Drawn straight into the pane.
@@ -1029,44 +1085,14 @@ var CitationGraph = {
 		let token = (body._cgToken = (body._cgToken || 0) + 1);
 		let info = await CitationGraphModel.neighbours(item);
 		if (token !== body._cgToken) return;                 // another item was selected meanwhile
-		let h = (tag, className, text) => {
-			let el = doc.createElement(tag);
-			if (className) el.className = className;
-			if (text !== undefined) el.textContent = text;
-			return el;
-		};
+		let h = (tag, className, text) => this.sectionElement(doc, tag, className, text);
 		body.replaceChildren();
 		let tab = this.tabOf(body);
 		let go = (target) => {
 			if (tab) this.post(tab.iframe, { cg: "select", ids: [String(target.id)], centre: true });
 			else this.selectItem(target.id);
 		};
-		let list = (labelID, items) => {
-			body.appendChild(h("div", "cg-subhead", this.string(labelID, { count: items.length })));
-			for (let other of items) {
-				let row = h("div", "row");
-				row.dataset.item = String(other.id);
-				let box = h("div", "box keyboard-clickable");
-				box.setAttribute("tabindex", "0");
-				box.setAttribute("role", "button");
-				let icon = h("span", "icon icon-css icon-item-type");
-				icon.dataset.itemType = other.itemType;
-				let label = h("span", "label");
-				label.append(h("span", "cg-title", other.getField("title") || "—"));
-				let creator = other.getField("firstCreator"), year = CitationGraphResolver.meta(other).year;
-				label.append(h("span", "cg-meta", [creator, year].filter(Boolean).join(" ")));
-				box.append(icon, label);
-				box.addEventListener("click", () => go(other));
-				box.addEventListener("keydown", (event) => {
-					if (event.key === "Enter" || event.key === " ") {
-						event.preventDefault();
-						go(other);
-					}
-				});
-				row.append(box);
-				body.appendChild(row);
-			}
-		};
+		let list = (labelID, items) => this.appendSectionItems(body, labelID, items, go);
 		if (!info.resolved) {
 			body.appendChild(h("div", "cg-note", this.string(info.incomplete ? "citation-graph-section-incomplete" : "citation-graph-section-unknown")));
 			if (info.citedBy.length) list("citation-graph-section-cited-by", info.citedBy);

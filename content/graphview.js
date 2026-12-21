@@ -11,12 +11,12 @@
 	"use strict";
 
 	const NS = "http://www.w3.org/2000/svg";
-	const short = (t, n) => (t.length <= n ? t : t.slice(0, n).replace(/\s+\S*$/, "") + "…");
+	const short = (text, limit) => (text.length <= limit ? text : text.slice(0, limit).replace(/\s+\S*$/, "") + "…");
 	const el = (name, attrs = {}, parent = null) => {
-		const e = document.createElementNS(NS, name);
-		for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
-		if (parent) parent.appendChild(e);
-		return e;
+		const element = document.createElementNS(NS, name);
+		for (const [attribute, value] of Object.entries(attrs)) element.setAttribute(attribute, value);
+		if (parent) parent.appendChild(element);
+		return element;
 	};
 
 	class GraphView {
@@ -87,14 +87,7 @@
 					have.delete(n.id);
 				}
 				else {
-					g = el("g", { class: "node", "data-item": n.id }, this.gNodes);
-					el("circle", { class: "ring" }, g);
-					el("circle", { class: "body" }, g);
-					el("circle", { class: "sel" }, g);
-					const lab = el("g", { class: "lab" }, g);
-					el("text", { class: "main" }, lab);
-					el("text", { class: "sub", y: "13" }, lab);
-					this.bind(g, n);
+					g = this.createNode(n);
 				}
 				n._g = g;
 			}
@@ -116,6 +109,19 @@
 				this.layout({ first });
 			}
 			this.selection();
+		}
+
+		/** Create the SVG elements for one paper and attach its interaction handlers. */
+		createNode(node) {
+			const group = el("g", { class: "node", "data-item": node.id }, this.gNodes);
+			el("circle", { class: "ring" }, group);
+			el("circle", { class: "body" }, group);
+			el("circle", { class: "sel" }, group);
+			const label = el("g", { class: "lab" }, group);
+			el("text", { class: "main" }, label);
+			el("text", { class: "sub", y: "13" }, label);
+			this.bind(group, node);
+			return group;
 		}
 
 		bind(g, n) {
@@ -239,7 +245,7 @@
 		/** Graph: saved positions are kept; papers that are new are put next to what they are linked to;
 		 *  only a view without positions (or "Tidy Up") is laid out from scratch. */
 		layoutGraph({ fresh = false } = {}) {
-			const app = this.app, saved = app.state.graph.positions;
+			const saved = this.app.state.graph.positions;
 			this.gLanes.replaceChildren();
 			this.gAxis.replaceChildren();
 			let missing = [];
@@ -251,14 +257,7 @@
 			if (!missing.length) return;
 			if (!fresh && missing.length <= this.nodes.length * 0.3) {
 				// A few new papers: next to their neighbours, the rest untouched
-				for (const n of missing) {
-					const near = this.links.filter(l => l.source === n || l.target === n).map(l => (l.source === n ? l.target : l.source)).filter(m => Number.isFinite(m.x) && !missing.includes(m));
-					const cx = near.length ? d3.mean(near, m => m.x) : d3.mean(this.nodes.filter(m => Number.isFinite(m.x)), m => m.x) || 0;
-					const cy = near.length ? d3.mean(near, m => m.y) : (d3.max(this.nodes.filter(m => Number.isFinite(m.y)), m => m.y) || 0) + 90;
-					const a = (missing.indexOf(n) + 1) * 2.4;
-					n.x = cx + Math.cos(a) * 70;
-					n.y = cy + Math.sin(a) * 70;
-				}
+				this.placeNewPapers(missing);
 				this.storePositions();
 				return;
 			}
@@ -281,6 +280,25 @@
 				.stop();
 			sim.tick(Math.min(320, 120 + this.nodes.length));
 			this.storePositions();
+		}
+
+		/** Place new papers around their existing neighbours without moving the saved layout. */
+		placeNewPapers(missing) {
+			for (const [index, node] of missing.entries()) {
+				const neighbours = this.links
+					.filter(link => link.source === node || link.target === node)
+					.map(link => (link.source === node ? link.target : link.source))
+					.filter(other => Number.isFinite(other.x) && !missing.includes(other));
+				const centreX = neighbours.length
+					? d3.mean(neighbours, other => other.x)
+					: d3.mean(this.nodes.filter(other => Number.isFinite(other.x)), other => other.x) || 0;
+				const centreY = neighbours.length
+					? d3.mean(neighbours, other => other.y)
+					: (d3.max(this.nodes.filter(other => Number.isFinite(other.y)), other => other.y) || 0) + 90;
+				const angle = (index + 1) * 2.4;
+				node.x = centreX + Math.cos(angle) * 70;
+				node.y = centreY + Math.sin(angle) * 70;
+			}
 		}
 
 		relayout() {

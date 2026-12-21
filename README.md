@@ -12,7 +12,7 @@ The paper you select is shown in **Zotero's own item pane** beside the canvas, e
 
 ![The desk: the first pages of the papers, grouped by subcollection](docs/screenshot-desk.png)
 
-> Status: **0.2.0.** Built and end-to-end tested against Zotero 10 (the self-test drives the plugin in a throwaway profile, see below); needs Zotero 8 or later. Please report what breaks.
+> Status: **0.2.1.** Built and end-to-end tested against Zotero 10 (the self-test drives the plugin in a throwaway profile, see below); needs Zotero 8 or later. Please report what breaks.
 
 ## What you get
 

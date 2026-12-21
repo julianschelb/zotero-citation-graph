@@ -38,6 +38,31 @@ var CitationGraphModel = {
 		return items.filter(it => it && it.isRegularItem() && !it.deleted);
 	},
 
+	/** Assign each item to its first matching collection, then group the rest under fallback. */
+	groupItems(items, collections, fallback) {
+		let groupOf = new Map();
+		let groups = [];
+		let itemIDs = new Set(items.map(item => item.id));
+
+		for (let collection of collections) {
+			let used = false;
+			for (let id of this.descendantItemIDs(collection)) {
+				if (!itemIDs.has(id) || groupOf.has(id)) continue;
+				groupOf.set(id, collection.name);
+				used = true;
+			}
+			// Empty collections would only use up a colour.
+			if (used && !groups.includes(collection.name)) groups.push(collection.name);
+		}
+		for (let item of items) {
+			if (!groupOf.has(item.id)) groupOf.set(item.id, fallback);
+		}
+		if (items.some(item => groupOf.get(item.id) === fallback) && !groups.includes(fallback)) {
+			groups.push(fallback);
+		}
+		return { groupOf, groups };
+	},
+
 	/** The regular items a selection stands for: an attachment, note or annotation counts as its
 	 *  top-level item; empty slots (Zotero passes [false] for a tab without an item) are dropped. */
 	topLevel(items) {
@@ -53,22 +78,12 @@ var CitationGraphModel = {
 	/** Items of a scope plus a group for each: the subcollections of a collection, the top-level
 	 *  collections of a library. */
 	async collect(scope) {
-		let items = [], groupOf = new Map(), groups = [], name = "", libraryID, collectionID = null;
-		let assign = (colls, fallback) => {
-			let inScope = new Set(items.map(it => it.id));
-			for (let c of colls) {
-				let used = false;
-				for (let id of this.descendantItemIDs(c)) {
-					if (!inScope.has(id) || groupOf.has(id)) continue;
-					groupOf.set(id, c.name);
-					used = true;
-				}
-				// A collection without an item of the scope would only use up a colour
-				if (used && !groups.includes(c.name)) groups.push(c.name);
-			}
-			for (let it of items) if (!groupOf.has(it.id)) groupOf.set(it.id, fallback);
-			if (items.some(it => groupOf.get(it.id) === fallback) && !groups.includes(fallback)) groups.push(fallback);
-		};
+		let items = [];
+		let collections = [];
+		let fallback = "Unfiled";
+		let name = "";
+		let libraryID;
+		let collectionID = null;
 		let byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
 		if (scope.type === "collection") {
 			let coll = Zotero.Collections.get(scope.id);
@@ -77,23 +92,25 @@ var CitationGraphModel = {
 			collectionID = coll.id;
 			name = coll.name;
 			items = this.regular(Zotero.Items.get([...this.descendantItemIDs(coll)]));
-			assign(coll.getChildCollections().sort(byName), coll.name);
+			collections = coll.getChildCollections().sort(byName);
+			fallback = coll.name;
 		}
 		else if (scope.type === "library") {
 			libraryID = scope.libraryID;
 			name = Zotero.Libraries.get(libraryID).name;
 			items = this.regular(await Zotero.Items.getAll(libraryID, true, false));
-			assign(Zotero.Collections.getByLibrary(libraryID).sort(byName), "Unfiled");
+			collections = Zotero.Collections.getByLibrary(libraryID).sort(byName);
 		}
 		else if (scope.type === "items") {
 			libraryID = scope.libraryID;
 			items = this.regular(Zotero.Items.get(scope.itemIDs));
 			name = `${items.length} items`;
-			assign(Zotero.Collections.getByLibrary(libraryID).sort(byName), "Unfiled");
+			collections = Zotero.Collections.getByLibrary(libraryID).sort(byName);
 		}
 		else {
 			throw new Error(`unknown scope ${JSON.stringify(scope)}`);
 		}
+		let { groupOf, groups } = this.groupItems(items, collections, fallback);
 		await Zotero.Items.loadDataTypes(items);          // creators, tags, relations may be lazy for group libraries
 		return { items, groupOf, groups, name, libraryID, collectionID };
 	},
@@ -168,23 +185,30 @@ var CitationGraphModel = {
 		return last ? `${last}|${first.charAt(0)}` : "";
 	},
 
-	async nodeOf(item, group) {
-		let R = CitationGraphResolver;
-		let meta = R.meta(item);
-		let e = R.entry(item) || {};
-		let oa = e.openalex || {}, s2 = e.s2 || {};
-		let authors = this.authorsOf(item);
-		let names = authors.map(c => (c.fieldMode === 1 ? c.lastName : [c.lastName, c.firstName].filter(Boolean).join(", ")));
-		let venue = "";
+	/** The first publication field applicable to the item's type and containing a value. */
+	venueOf(item) {
 		for (let field of ["publicationTitle", "proceedingsTitle", "conferenceName", "bookTitle", "repository", "publisher"]) {
 			try {
-				venue = item.getField(field);
+				let value = item.getField(field);
+				if (value) return value;
 			}
 			catch (err) {
-				venue = "";
+				// Some fields do not exist for every Zotero item type.
 			}
-			if (venue) break;
 		}
+		return "";
+	},
+
+	async nodeOf(item, group) {
+		let resolver = CitationGraphResolver;
+		let meta = resolver.meta(item);
+		let entry = resolver.entry(item) || {};
+		let openAlex = entry.openalex || {};
+		let semanticScholar = entry.s2 || {};
+		let authors = this.authorsOf(item);
+		let names = authors.map(creator => (creator.fieldMode === 1
+			? creator.lastName : [creator.lastName, creator.firstName].filter(Boolean).join(", ")));
+		let venue = this.venueOf(item);
 		let pdf = null;
 		try {
 			let best = await item.getBestAttachment();
@@ -201,21 +225,21 @@ var CitationGraphModel = {
 			title: meta.title,
 			authors: names,
 			first_author: authors.length ? (authors[0].lastName || "").trim() : "",
-			year: meta.year || oa.year || s2.year || null,
-			venue: venue || oa.venue || "",
-			doi: meta.doi || oa.doi || "",
-			abstract: (item.getField("abstractNote") || oa.abstract || "").slice(0, 900),
+			year: meta.year || openAlex.year || semanticScholar.year || null,
+			venue: venue || openAlex.venue || "",
+			doi: meta.doi || openAlex.doi || "",
+			abstract: (item.getField("abstractNote") || openAlex.abstract || "").slice(0, 900),
 			group,
 			status: this.statusOf(item),
 			tags: item.getTags().map(t => t.tag).filter(t => !t.startsWith(prefix)),
 			editable: item.isEditable(),
-			resolved: R.isResolved(item),
-			notFound: !R.isResolved(item) && !!e.updated && !this.incomplete(e),   // looked up, and neither catalogue knows it
-			incomplete: this.incomplete(e),
-			lookedUp: e.updated || null,
-			cited: Math.max(oa.cited_by_count || 0, s2.citationCount || 0),
-			refs: Math.max((oa.referenced_works || []).length, (s2.references || []).length),
-			topic: (oa.topic && oa.topic.name) || null,
+			resolved: resolver.isResolved(item),
+			notFound: !resolver.isResolved(item) && !!entry.updated && !this.incomplete(entry),
+			incomplete: this.incomplete(entry),
+			lookedUp: entry.updated || null,
+			cited: Math.max(openAlex.cited_by_count || 0, semanticScholar.citationCount || 0),
+			refs: Math.max((openAlex.referenced_works || []).length, (semanticScholar.references || []).length),
+			topic: (openAlex.topic && openAlex.topic.name) || null,
 			pdf: pdf ? { id: String(pdf.id), key: pdf.key } : null,
 			notes: item.getNotes().length
 		};
@@ -288,42 +312,48 @@ var CitationGraphModel = {
 	 * Kept: at least 3 shared references and the strongest few partners of each paper.
 	 */
 	couplingEdges(items, { minShared = 3, minCosine = 0.1, perPaper = 5 } = {}) {
-		let size = new Map(), citing = new Map();
-		for (let it of items) {
-			let refs = new Set(this.references(it));
-			if (!refs.size) continue;
-			size.set(it.id, refs.size);
-			for (let r of refs) {
-				if (!citing.has(r)) citing.set(r, []);
-				citing.get(r).push(it.id);
+		let referenceCounts = new Map();
+		let papersByReference = new Map();
+		for (let item of items) {
+			let references = new Set(this.references(item));
+			if (!references.size) continue;
+			referenceCounts.set(item.id, references.size);
+			for (let reference of references) {
+				if (!papersByReference.has(reference)) papersByReference.set(reference, []);
+				papersByReference.get(reference).push(item.id);
 			}
 		}
-		let shared = new Map();
-		let limit = Math.max(12, items.length * 0.5);
-		for (let ids of citing.values()) {
-			if (ids.length < 2 || ids.length > limit) continue; // cited by half the collection: says nothing
+		let sharedCounts = new Map();
+		let commonReferenceLimit = Math.max(12, items.length * 0.5);
+		for (let ids of papersByReference.values()) {
+			// Extremely common references do not help distinguish topics.
+			if (ids.length < 2 || ids.length > commonReferenceLimit) continue;
 			for (let i = 0; i < ids.length; i++) {
 				for (let j = i + 1; j < ids.length; j++) {
-					let k = ids[i] < ids[j] ? `${ids[i]}|${ids[j]}` : `${ids[j]}|${ids[i]}`;
-					shared.set(k, (shared.get(k) || 0) + 1);
+					let pair = ids[i] < ids[j] ? `${ids[i]}|${ids[j]}` : `${ids[j]}|${ids[i]}`;
+					sharedCounts.set(pair, (sharedCounts.get(pair) || 0) + 1);
 				}
 			}
 		}
 		let edges = [];
-		for (let [k, n] of shared) {
-			if (n < minShared) continue;
-			let [a, b] = k.split("|").map(Number);
-			let w = n / Math.sqrt(size.get(a) * size.get(b));
-			if (w >= minCosine) edges.push({ s: String(a), t: String(b), n, w: Math.round(w * 1000) / 1000 });
+		for (let [pair, sharedCount] of sharedCounts) {
+			if (sharedCount < minShared) continue;
+			let [first, second] = pair.split("|").map(Number);
+			let cosine = sharedCount / Math.sqrt(referenceCounts.get(first) * referenceCounts.get(second));
+			if (cosine >= minCosine) {
+				edges.push({ s: String(first), t: String(second), n: sharedCount, w: Math.round(cosine * 1000) / 1000 });
+			}
 		}
 		edges.sort((x, y) => y.w - x.w);
-		let count = new Map(), kept = [];
-		for (let e of edges) {
-			let cs = count.get(e.s) || 0, ct = count.get(e.t) || 0;
-			if (cs >= perPaper && ct >= perPaper) continue;
-			count.set(e.s, cs + 1);
-			count.set(e.t, ct + 1);
-			kept.push(e);
+		let countByPaper = new Map();
+		let kept = [];
+		for (let edge of edges) {
+			let sourceCount = countByPaper.get(edge.s) || 0;
+			let targetCount = countByPaper.get(edge.t) || 0;
+			if (sourceCount >= perPaper && targetCount >= perPaper) continue;
+			countByPaper.set(edge.s, sourceCount + 1);
+			countByPaper.set(edge.t, targetCount + 1);
+			kept.push(edge);
 		}
 		return kept;
 	},

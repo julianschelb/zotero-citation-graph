@@ -147,10 +147,13 @@
 			}
 		},
 
-		merge(base, over) {
-			for (const [k, v] of Object.entries(over || {})) {
-				if (v && typeof v === "object" && !Array.isArray(v) && base[k] && typeof base[k] === "object" && !Array.isArray(base[k])) this.merge(base[k], v);
-				else base[k] = v;
+		/** Apply saved preferences over the defaults, retaining defaults for missing nested keys. */
+		merge(base, saved) {
+			for (const [key, value] of Object.entries(saved || {})) {
+				const nested = value && typeof value === "object" && !Array.isArray(value);
+				const hasNestedDefault = base[key] && typeof base[key] === "object" && !Array.isArray(base[key]);
+				if (nested && hasNestedDefault) this.merge(base[key], value);
+				else base[key] = value;
 			}
 			return base;
 		},
@@ -165,9 +168,17 @@
 			}
 		},
 
+		/** Fields whose changes require rebuilding links or the view layout. */
+		layoutSignature(data) {
+			const papers = data.nodes.map(node => [
+				node.id, node.year, node.group, node.resolved, !!node.pdf, node.title, node.abstract
+			]);
+			return JSON.stringify([papers, data.relations]);
+		},
+
 		/** New data from the plugin. If the structure is unchanged, restyle without relaying out. */
 		setData(data, { first = false } = {}) {
-			const signature = JSON.stringify([data.nodes.map(n => [n.id, n.year, n.group, n.resolved, !!n.pdf, n.title, n.abstract]), data.relations]);
+			const signature = this.layoutSignature(data);
 			const same = !first && signature === this.signature;
 			this.signature = signature;
 			this.data = data;
@@ -206,59 +217,76 @@
 		buildLinks() {
 			this.links = {};
 			for (const [layer, list] of Object.entries(this.data.relations)) {
-				this.links[layer] = list.filter(e => this.byID.has(e.s) && this.byID.has(e.t))
-					.map(e => Object.assign({}, e, { kind: layer, source: this.byID.get(e.s), target: this.byID.get(e.t) }));
+				this.links[layer] = list
+					.filter(edge => this.byID.has(edge.s) && this.byID.has(edge.t))
+					.map(edge => Object.assign({}, edge, {
+						kind: layer,
+						source: this.byID.get(edge.s),
+						target: this.byID.get(edge.t)
+					}));
 			}
 			this.buildManualLinks();
 		},
 
 		/** The links drawn by hand on the desk are a relation like the others. */
 		buildManualLinks() {
-			this.links.manual = (this.state.desk.links || []).filter(l => this.byKey.has(l.a) && this.byKey.has(l.b))
-				.map(l => ({ kind: "manual", id: l.id, label: l.label || "", s: this.byKey.get(l.a).id, t: this.byKey.get(l.b).id, source: this.byKey.get(l.a), target: this.byKey.get(l.b), ref: l }));
+			this.links.manual = (this.state.desk.links || [])
+				.filter(link => this.byKey.has(link.a) && this.byKey.has(link.b))
+				.map((link) => {
+					const source = this.byKey.get(link.a);
+					const target = this.byKey.get(link.b);
+					return { kind: "manual", id: link.id, label: link.label || "", s: source.id, t: target.id, source, target, ref: link };
+				});
+		},
+
+		/** Update each paper's short label and citation counts within this collection. */
+		updateCitationCounts() {
+			for (const node of this.nodes) {
+				node.local = 0;
+				node.builds = 0;
+				const author = node.first_author || (node.title || "").split(/\s+/).slice(0, 2).join(" ") || "—";
+				node.label = node.year ? `${author} ${node.year}` : author;
+			}
+			for (const citation of this.links.citation || []) {
+				citation.source.local++;
+				citation.target.builds++;
+			}
 		},
 
 		/** Everything that follows from the data and the display options: counts, labels, groups, colours. */
 		derive() {
-			const cites = this.links.citation || [];
-			for (const n of this.nodes) {
-				n.local = 0;
-				n.builds = 0;
-				const who = n.first_author || (n.title || "").split(/\s+/).slice(0, 2).join(" ") || "—";
-				n.label = n.year ? `${who} ${n.year}` : who;
-			}
-			for (const l of cites) {
-				l.source.local++;
-				l.target.builds++;
-			}
+			this.updateCitationCounts();
 			if (this.state.colorBy === "topic" && !this.topics) this.topics = CGAnalysis.clusters(this.nodes, Object.assign({}, this.data.relations, { manual: this.links.manual }));
 			const groups = new Map();
-			const add = (key, name, colour) => {
+			const addGroup = (key, name, colour) => {
 				if (!groups.has(key)) groups.set(key, { key, name, colour, count: 0 });
 				return groups.get(key);
 			};
 			if (this.state.colorBy === "topic") {
-				this.topics.clusters.forEach((c, i) => add(`t${c.index}`, c.label, c.label === T.unconnected ? "--tag-gray" : PALETTE[i % PALETTE.length]));
-				for (const n of this.nodes) n.g = `t${this.topics.of.get(n.id)}`;
+				this.topics.clusters.forEach((cluster, index) => {
+					const colour = cluster.label === T.unconnected ? "--tag-gray" : PALETTE[index % PALETTE.length];
+					addGroup(`t${cluster.index}`, cluster.label, colour);
+				});
+				for (const node of this.nodes) node.g = `t${this.topics.of.get(node.id)}`;
 			}
 			else if (this.state.colorBy === "status") {
-				this.data.statuses.forEach((s, i) => add(`s:${s}`, s, STATUS_COLOURS[i % STATUS_COLOURS.length]));
-				for (const n of this.nodes) {
-					if (n.status && !groups.has(`s:${n.status}`)) add(`s:${n.status}`, n.status, "--tag-plum");
-					n.g = n.status ? `s:${n.status}` : "s-none";
+				this.data.statuses.forEach((status, index) => addGroup(`s:${status}`, status, STATUS_COLOURS[index % STATUS_COLOURS.length]));
+				for (const node of this.nodes) {
+					if (node.status && !groups.has(`s:${node.status}`)) addGroup(`s:${node.status}`, node.status, "--tag-plum");
+					node.g = node.status ? `s:${node.status}` : "s-none";
 				}
-				add("s-none", T.noStatus, null);
+				addGroup("s-none", T.noStatus, null);
 			}
 			else {
-				this.data.groups.forEach((g, i) => add(`g:${g}`, g, PALETTE[i % PALETTE.length]));
-				for (const n of this.nodes) n.g = `g:${n.group}`;
+				this.data.groups.forEach((group, index) => addGroup(`g:${group}`, group, PALETTE[index % PALETTE.length]));
+				for (const node of this.nodes) node.g = `g:${node.group}`;
 			}
-			for (const n of this.nodes) {
-				const g = groups.get(n.g);
-				g.count++;
-				n.c = g.colour ? `var(${g.colour})` : "var(--fill-tertiary)";
-				const si = n.status ? this.data.statuses.indexOf(n.status) : -1;
-				n.s = n.status ? `var(${STATUS_COLOURS[(si < 0 ? 4 : si) % STATUS_COLOURS.length]})` : null;
+			for (const node of this.nodes) {
+				const group = groups.get(node.g);
+				group.count++;
+				node.c = group.colour ? `var(${group.colour})` : "var(--fill-tertiary)";
+				const statusIndex = node.status ? this.data.statuses.indexOf(node.status) : -1;
+				node.s = node.status ? `var(${STATUS_COLOURS[(statusIndex < 0 ? 4 : statusIndex) % STATUS_COLOURS.length]})` : null;
 			}
 			this.groups = [...groups.values()].filter(g => g.count > 0);
 			const known = new Set(this.groups.map(g => g.key));

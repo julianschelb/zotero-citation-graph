@@ -2,7 +2,7 @@
  *
  * One JSON file per scope in <data dir>/citation-graph/desks/ holds the state of its tab: the
  * view that was open, the positions of the papers, and everything the user put on the desk
- * (links drawn by hand, notes, groups). Page thumbnails are cached as JPEG files next to it.
+ * (links drawn by hand, notes, groups). Page thumbnails are cached as JPEG files separately.
  * The PDF bytes and the PDF engine (the pdf.js that ships with Zotero) are handed to the page,
  * which renders them without privileges.
  */
@@ -45,9 +45,11 @@ var CitationGraphDesk = {
 	async save(key, json) {
 		json = String(json);
 		if (json.length > this.MAX_STATE) throw new Error("the view state is too large to store");
-		JSON.parse(json);                                  // never store what cannot be read back
+		JSON.parse(json); // Never store state that cannot be read back.
 		let file = this.file(key);
 		let previous = this._saves.get(file) || Promise.resolve();
+		// A failed write must not prevent a later save from running. Each caller still
+		// receives the result of its own write, and writes for this file stay in order.
 		let write = previous.catch(() => {}).then(async () => {
 			await IOUtils.makeDirectory(this.dir, { ignoreExisting: true });
 			await IOUtils.writeUTF8(file, json, { tmpPath: `${file}.tmp` });
@@ -78,7 +80,8 @@ var CitationGraphDesk = {
 		if (!path) return null;
 		let info = await IOUtils.stat(path);
 		if (!Number.isFinite(info.lastModified) || !Number.isFinite(info.size)) return null;
-		return { path, size: info.size, version: `${attachment.libraryID}-${attachment.key}-${Math.trunc(info.lastModified)}-${info.size}` };
+		let version = `${attachment.libraryID}-${attachment.key}-${Math.trunc(info.lastModified)}-${info.size}`;
+		return { path, size: info.size, version };
 	},
 
 	/** A cached page thumbnail (JPEG bytes) or null. */
@@ -101,8 +104,9 @@ var CitationGraphDesk = {
 		let attachment = await this.attachment(itemID);
 		if (!attachment || !bytes) return false;
 		let data = new Uint8Array(bytes);
-		// JPEG files start with FF D8: the page is content, so what it sends is checked before it is written
-		if (data.length < 4 || data.length > this.MAX_THUMB || data[0] !== 0xff || data[1] !== 0xd8) return false;
+		// The page is unprivileged content. Check the size and JPEG signature before writing.
+		let isJPEG = data.length >= 4 && data[0] === 0xff && data[1] === 0xd8;
+		if (!isJPEG || data.length > this.MAX_THUMB) return false;
 		let info = await this.pdfInfo(attachment);
 		if (!info || info.version !== version) return false;
 		await IOUtils.makeDirectory(this.thumbDir, { ignoreExisting: true });
@@ -118,8 +122,8 @@ var CitationGraphDesk = {
 		if (!info) return null;
 		if (info.size > this.MAX_PDF) return null;
 		let bytes = await IOUtils.read(info.path);
-		let after = await this.pdfInfo(attachment);
-		if (!after || after.version !== info.version) throw new Error("PDF changed while being read");
+		let infoAfterRead = await this.pdfInfo(attachment);
+		if (!infoAfterRead || infoAfterRead.version !== info.version) throw new Error("PDF changed while being read");
 		return { bytes, version: info.version };
 	},
 

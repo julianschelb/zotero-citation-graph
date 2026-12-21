@@ -52,7 +52,7 @@ The page posts to its own window; the plugin listens on the page's `<browser>` e
 | `menu(items, x, y)` | opens a native menu over the page; resolves with the chosen id |
 | `togglePane(open)` | shows or hides the item pane |
 | `itemIcons(types)` | Zotero's item-type icons as data URLs |
-| `thumb(id, page)`, `saveThumb(id, page, bytes)`, `pdf(id)`, `pdfLib()` | the desk's page images |
+| `thumb(id, page)`, `saveThumb(id, page, bytes, version)`, `pdf(id)`, `pdfLib()` | the desk's page images; PDF bytes carry a file version so an old render cannot overwrite a newer thumbnail |
 | `suggestions()`, `addWork(doi)` | works cited often and not in the collection; add one with Zotero's own lookup |
 | `makeCollection(name, ids)` | a subcollection from a topic |
 | `exportImage(name)`, `exportText(name, text)` | save a picture of the page or a CSV through a file dialog |
@@ -80,7 +80,7 @@ Menus are built by the plugin as native `<menupopup>`s from a plain description,
 }
 ```
 
-The page compares the structure of new data with what it shows: if only details changed (a status, a title), nothing on the canvas moves.
+The page compares the structure of new data with what it shows. Changes that affect layout or topic names, such as a title or a relation, update the view; a status-only change keeps the layout.
 
 ## Scopes, groups, topics
 
@@ -92,7 +92,7 @@ Everything lives in `<Zotero data directory>/citation-graph/`:
 
 - `cache.json` — per item (`"<libraryID>/<itemKey>"`) the OpenAlex work (ID, alias IDs, DOI, year, citation count, `referenced_works`, abstract, venue, topic) and the Semantic Scholar paper (ID, external IDs, citation count, references). An entry also records which service did not answer the last time (`failed`), so that such items are looked up again and a failed lookup never replaces data an earlier one found. `works` keeps the titles of works looked up for *Often Cited, Not Here*.
 - `desks/<scope key>.json` — the state of a tab: the view, the display options, the graph positions (by item key), and the desk: card positions and pages, notes, groups, column headings, hand-drawn links. Written half a second after the last change.
-- `thumbnails/<libraryID>-<attachmentKey>-p<page>.jpg` — page images of the desk.
+- `thumbnails/` — page images keyed by attachment, page and PDF file version. Old versions can be removed using the thumbnail cache setting.
 - `status.json` — what the last start registered; `dev/` — reports and screenshots of scenario runs.
 
 ## Session restore
@@ -102,3 +102,9 @@ Zotero persists open tabs and restores them at startup, but has no restore hook 
 ## Tests
 
 `npm test` runs the resolver, the model and the analysis against a mock of the Zotero API. `dev/runner.js` runs scenarios in a real Zotero with a throwaway profile: `dev/scenarios/selftest.js` (offline, on the sample library) and `dev/scenarios/lookup.js` (three real papers, needs the network).
+
+## Code conventions
+
+Follow the existing tab indentation, double quotes and semicolons. Use descriptive names, small functions with a clear purpose, and braces around multi-line control flow. Prefer `const` for bindings that are not reassigned; use `let` when they are. Comments should explain constraints and decisions that are not obvious from the code. Run `npm run check`, `npm run lint` and `npm test` before submitting changes.
+
+The [idiomatic.js guide](https://github.com/rwaldron/idiomatic.js) is a reference for consistency and readability. Its older examples use `var` and other historical conventions; keep the modern syntax and existing style used in this project. The top-level `var` declarations in the privileged scripts are intentional: Zotero loads these scripts into a shared scope.

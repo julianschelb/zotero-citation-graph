@@ -11,7 +11,9 @@
 (function () {
 	"use strict";
 
-	const CW = 160, PH = 214, CH = 268;            // card width, page height, card height incl. caption
+	const CARD_WIDTH = 160;  // Card width
+	const PAGE_HEIGHT = 214;  // Page height
+	const CARD_HEIGHT = 268;  // Card height, including caption
 	const NS = "http://www.w3.org/2000/svg";
 	const PALETTE = ["--tag-blue", "--tag-orange", "--tag-green", "--tag-red", "--tag-purple", "--tag-yellow", "--tag-teal", "--tag-magenta", "--tag-gray", "--tag-plum", "--tag-indigo"];
 	const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
@@ -92,12 +94,12 @@
 		}
 
 		async render(doc, page, width) {
-			const p = await doc.getPage(Math.max(1, Math.min(doc.numPages, page)));
-			const viewport = p.getViewport({ scale: width / p.getViewport({ scale: 1 }).width });
+			const pdfPage = await doc.getPage(Math.max(1, Math.min(doc.numPages, page)));
+			const viewport = pdfPage.getViewport({ scale: width / pdfPage.getViewport({ scale: 1 }).width });
 			const canvas = document.createElement("canvas");
 			canvas.width = Math.round(viewport.width);
 			canvas.height = Math.round(viewport.height);
-			await p.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+			await pdfPage.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
 			return canvas;
 		}
 
@@ -126,9 +128,9 @@
 			doc._cgVersion = pdf.version;
 			this.docs.set(id, doc);
 			if (this.docs.size > 3) {
-				const [oldest, old] = this.docs.entries().next().value;
-				this.docs.delete(oldest);
-				old.destroy();
+				const [oldestID, oldestDocument] = this.docs.entries().next().value;
+				this.docs.delete(oldestID);
+				oldestDocument.destroy();
 			}
 			return doc;
 		}
@@ -219,7 +221,7 @@
 				if (fresh.length) {
 					const box = this.bounds(app.nodes.filter(n => desk.cards[n.key]));
 					fresh.forEach((n, i) => {
-						desk.cards[n.key] = { x: box.x0 + 20 + (i % 8) * (CW + 18), y: box.y1 + 30 + Math.floor(i / 8) * (CH + 18), fresh: true };
+						desk.cards[n.key] = { x: box.x0 + 20 + (i % 8) * (CARD_WIDTH + 18), y: box.y1 + 30 + Math.floor(i / 8) * (CARD_HEIGHT + 18), fresh: true };
 					});
 				}
 			}
@@ -335,7 +337,7 @@
 				if (!n.pdf) continue;
 				const p = this.pos(n);
 				const sx = p.x * k + x, sy = p.y * k + y;
-				if (sx + CW * k < -margin || sx > r.width + margin || sy + PH * k < -margin || sy > r.height + margin) continue;
+				if (sx + CARD_WIDTH * k < -margin || sx > r.width + margin || sy + PAGE_HEIGHT * k < -margin || sy > r.height + margin) continue;
 				this.showPage(n);
 			}
 		}
@@ -375,7 +377,7 @@
 			const card = this.cards.get(n.id);
 			if (!card || !n.pdf) return;
 			const page = this.pos(n).page || 1;
-			const width = Math.min(1800, Math.round(CW * this.viewport.t.k * (window.devicePixelRatio || 1)));
+			const width = Math.min(1800, Math.round(CARD_WIDTH * this.viewport.t.k * (window.devicePixelRatio || 1)));
 			const sheet = card.querySelector(".sheet");
 			if (sheet.dataset.sharp === `${page}:${width}` || width < 420) return;
 			sheet.dataset.sharp = `${page}:${width}`;
@@ -478,7 +480,7 @@
 				const b = rect(ev), a = this.viewport.toWorld(b.x0, b.y0), z = this.viewport.toWorld(b.x1, b.y1);
 				const ids = this.nodes.filter((n) => {
 					const p = this.pos(n);
-					return p.x < z.x && p.x + CW > a.x && p.y < z.y && p.y + PH > a.y;
+					return p.x < z.x && p.x + CARD_WIDTH > a.x && p.y < z.y && p.y + PAGE_HEIGHT > a.y;
 				}).map(n => n.id);
 				this._rubbered = true;
 				setTimeout(() => { this._rubbered = false; }, 0);
@@ -491,7 +493,7 @@
 		// ---------------------------------------------------------------- links
 		centreOf(n) {
 			const p = this.pos(n);
-			return { x: p.x + CW / 2, y: p.y + PH / 2 };
+			return { x: p.x + CARD_WIDTH / 2, y: p.y + PAGE_HEIGHT / 2 };
 		}
 
 		/** Where the line from the centre of a card towards (tx, ty) leaves the page of the card. */
@@ -499,7 +501,7 @@
 			const c = this.centreOf(n);
 			const dx = tx - c.x, dy = ty - c.y;
 			if (!dx && !dy) return c;
-			const hw = CW / 2 + margin, hh = PH / 2 + margin;
+			const hw = CARD_WIDTH / 2 + margin, hh = PAGE_HEIGHT / 2 + margin;
 			const s = Math.min(dx ? hw / Math.abs(dx) : Infinity, dy ? hh / Math.abs(dy) : Infinity);
 			return { x: c.x + dx * s, y: c.y + dy * s };
 		}
@@ -692,7 +694,7 @@
 		inside(f) {
 			const within = (x, y) => x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h;
 			return {
-				cards: this.app.nodes.filter(n => this.desk.cards[n.key] && within(this.desk.cards[n.key].x + CW / 2, this.desk.cards[n.key].y + PH / 2)),
+				cards: this.app.nodes.filter(n => this.desk.cards[n.key] && within(this.desk.cards[n.key].x + CARD_WIDTH / 2, this.desk.cards[n.key].y + PAGE_HEIGHT / 2)),
 				notes: this.desk.notes.filter(n => within(n.x + 60, n.y + 30))
 			};
 		}
@@ -902,26 +904,37 @@
 		}
 
 		// ---------------------------------------------------------------- arranging
+		/** Columns for chronological order or citation depth, with unlinked items kept together. */
+		arrangementColumns(by, nodes) {
+			const itemIDs = items => items.map(item => item.id);
+			if (by === "year") {
+				const years = [...new Set(nodes.map(item => item.year || 0))].sort((a, b) => a - b);
+				return years.map(year => ({
+					title: year ? String(year) : "No Year",
+					ids: itemIDs(nodes.filter(item => (item.year || 0) === year))
+				}));
+			}
+
+			const linked = nodes.filter(item => item.local || item.builds);
+			const unlinked = nodes.filter(item => !item.local && !item.builds);
+			const depths = CGAnalysis.depths(linked, this.app.data.relations.citation);
+			const maxDepth = Math.max(0, ...depths.values());
+			const columns = Array.from({ length: maxDepth + 1 }, (_, depth) => ({
+				title: depth === 0 ? "Starting Points" : depth === 1 ? "Build on Them" : `Step ${depth + 1}`,
+				ids: itemIDs(linked.filter(item => depths.get(item.id) === depth).sort((a, b) => b.local - a.local))
+			}));
+			if (unlinked.length) columns.push({ title: "No Links Here", ids: itemIDs(unlinked) });
+			return columns;
+		}
+
 		/** Where everything would go if the desk were sorted by…: { positions, frames, labels }. */
 		arrangement(by) {
 			const app = this.app;
 			const nodes = app.nodes.slice().sort((a, b) => (a.year || 0) - (b.year || 0) || a.label.localeCompare(b.label));
 			const ids = list => list.map(n => n.id);
 			if (by === "year" || by === "depth") {
-				let columns;
-				if (by === "year") {
-					const years = [...new Set(nodes.map(n => n.year || 0))].sort((a, b) => a - b);
-					columns = years.map(y => ({ title: y ? String(y) : "No Year", ids: ids(nodes.filter(n => (n.year || 0) === y)) }));
-				}
-				else {
-					// A paper that neither builds on another one here nor is built on is no starting point of anything
-					const linked = nodes.filter(n => n.local || n.builds), loose = nodes.filter(n => !n.local && !n.builds);
-					const depth = CGAnalysis.depths(linked, app.data.relations.citation);
-					const max = Math.max(0, ...depth.values());
-					columns = Array.from({ length: max + 1 }, (_, d) => ({ title: d === 0 ? "Starting Points" : d === 1 ? "Build on Them" : `Step ${d + 1}`, ids: ids(linked.filter(n => depth.get(n.id) === d).sort((a, b) => b.local - a.local)) }));
-					if (loose.length) columns.push({ title: "No Links Here", ids: ids(loose) });
-				}
-				const { positions, labels } = CGAnalysis.columns(columns, { w: CW, h: CH });
+				const columns = this.arrangementColumns(by, nodes);
+				const { positions, labels } = CGAnalysis.columns(columns, { w: CARD_WIDTH, h: CARD_HEIGHT });
 				return { positions, frames: [], labels: labels.map(l => Object.assign({ id: uid() }, l)) };
 			}
 			let groups;
@@ -934,7 +947,7 @@
 			}
 			const r = this.root ? this.root.getBoundingClientRect() : { width: 1200, height: 800 };
 			const aspect = r.width > 50 && r.height > 50 ? Math.max(0.7, Math.min(2.6, r.width / r.height)) : 1.4;
-			const { positions, frames } = CGAnalysis.blocks(groups, { w: CW, h: CH, gap: 16, pad: 16, between: 28, aspect });
+			const { positions, frames } = CGAnalysis.blocks(groups, { w: CARD_WIDTH, h: CARD_HEIGHT, gap: 16, pad: 16, between: 28, aspect });
 			const coloured = groups.filter(g => g.ids.length);
 			return { positions, labels: [], frames: frames.map((f, i) => Object.assign({ id: uid(), colour: coloured[i].colour, auto: true }, f)) };
 		}
@@ -948,15 +961,23 @@
 			}
 			// Groups and headings of an earlier arrangement go; what the user made stays, but steps aside:
 			// notes and own groups that would lie under the new arrangement are lined up to its right
-			const xs = [...positions.values()].map(p => p.x), ys = [...positions.values()].map(p => p.y);
-			const box = { x0: Math.min(...xs) - 30, y0: Math.min(...ys) - 80, x1: Math.max(...xs) + CW + 30, y1: Math.max(...ys) + CH + 30 };
-			const under = o => positions.size && o.x < box.x1 && o.x + (o.w || 180) > box.x0 && o.y < box.y1 && o.y + (o.h || 90) > box.y0;
-			let asideY = box.y0 + 80;
-			for (const o of [...desk.notes, ...desk.frames.filter(f => !f.auto)]) {
-				if (!under(o)) continue;
-				o.x = Math.round(box.x1 + 40);
-				o.y = Math.round(asideY);
-				asideY += (o.h || 110) + 24;
+			const xs = [...positions.values()].map(position => position.x);
+			const ys = [...positions.values()].map(position => position.y);
+			const bounds = {
+				x0: Math.min(...xs) - 30,
+				y0: Math.min(...ys) - 80,
+				x1: Math.max(...xs) + CARD_WIDTH + 30,
+				y1: Math.max(...ys) + CARD_HEIGHT + 30
+			};
+			const overlaps = object => positions.size
+				&& object.x < bounds.x1 && object.x + (object.w || 180) > bounds.x0
+				&& object.y < bounds.y1 && object.y + (object.h || 90) > bounds.y0;
+			let asideY = bounds.y0 + 80;
+			for (const object of [...desk.notes, ...desk.frames.filter(frame => !frame.auto)]) {
+				if (!overlaps(object)) continue;
+				object.x = Math.round(bounds.x1 + 40);
+				object.y = Math.round(asideY);
+				asideY += (object.h || 110) + 24;
 			}
 			desk.frames = desk.frames.filter(f => !f.auto).concat(frames);
 			desk.labels = labels;
@@ -1053,7 +1074,7 @@
 		bounds(nodes = this.nodes) {
 			const boxes = nodes.filter(n => this.desk.cards[n.key]).map((n) => {
 				const p = this.desk.cards[n.key];
-				return { x0: p.x, y0: p.y, x1: p.x + CW, y1: p.y + CH };
+				return { x0: p.x, y0: p.y, x1: p.x + CARD_WIDTH, y1: p.y + CARD_HEIGHT };
 			});
 			if (nodes === this.nodes) {
 				for (const f of this.desk.frames) boxes.push({ x0: f.x, y0: f.y, x1: f.x + f.w, y1: f.y + f.h });
@@ -1075,7 +1096,7 @@
 			const n = this.app.byID.get(id);
 			if (!n || !this.cards.has(id)) return;
 			const p = this.pos(n);
-			if (!this.viewport.shows({ x0: p.x, y0: p.y, x1: p.x + CW, y1: p.y + CH }) || this.viewport.t.k < 0.35) this.viewport.centre(p.x + CW / 2, p.y + CH / 2, { minZoom: 0.5 });
+			if (!this.viewport.shows({ x0: p.x, y0: p.y, x1: p.x + CARD_WIDTH, y1: p.y + CARD_HEIGHT }) || this.viewport.t.k < 0.35) this.viewport.centre(p.x + CARD_WIDTH / 2, p.y + CARD_HEIGHT / 2, { minZoom: 0.5 });
 		}
 
 		resized() {

@@ -13,13 +13,16 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const manifest = JSON.parse(readFileSync(join(root, "manifest.json"), "utf8"));
 const { version } = manifest;
-const id = manifest.applications.zotero.id;
+const zotero = manifest.applications.zotero;
+const id = zotero.id;
 const repo = "julianschelb/zotero-citation-graph";
 
 const INCLUDE = ["manifest.json", "bootstrap.js", "prefs.js", "locale", "content", "src", "LICENSE"];
 
 const out = join(root, "build");
-if (existsSync(out)) rmSync(out, { recursive: true });
+if (existsSync(out)) {
+	rmSync(out, { recursive: true });
+}
 mkdirSync(out, { recursive: true });
 
 const xpi = join(out, `citation-graph-${version}.xpi`);
@@ -32,10 +35,12 @@ const updates = {
 			updates: [{
 				version,
 				update_link: `https://github.com/${repo}/releases/download/v${version}/citation-graph-${version}.xpi`,
-				applications: { zotero: {
-					strict_min_version: manifest.applications.zotero.strict_min_version,
-					strict_max_version: manifest.applications.zotero.strict_max_version
-				} }
+				applications: {
+					zotero: {
+						strict_min_version: zotero.strict_min_version,
+						strict_max_version: zotero.strict_max_version
+					}
+				}
 			}]
 		}
 	}

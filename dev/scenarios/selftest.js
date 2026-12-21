@@ -42,6 +42,24 @@ async function scenario(dev) {
 		return { uri: tab.doc.documentURI, principal: tab.doc.nodePrincipal.origin };
 	});
 
+	await dev.step("native menu entries", async () => {
+		let doc = dev.win.document;
+		let popup = doc.createXULElement("menupopup");
+		let selected = null;
+		plugin.buildMenuItems(doc, popup, [
+			{ label: "Status", items: [{ id: "reading", label: "Reading", type: "radio", checked: true }] },
+			{ separator: true },
+			{ id: "disabled", label: "Disabled", disabled: true }
+		], "top", id => { selected = id; });
+		let choice = popup.querySelector("menuitem[label='Reading']");
+		let disabled = popup.querySelector("menuitem[label='Disabled']");
+		if (!choice || choice.getAttribute("checked") !== "true" || disabled.getAttribute("disabled") !== "true") {
+			throw new Error("native menu entries are incomplete");
+		}
+		choice.dispatchEvent(new dev.win.Event("command"));
+		if (selected !== "reading") throw new Error("native menu command was not delivered");
+	});
+
 	await dev.step("selection shows in Zotero's item pane", async () => {
 		dev.call(tab, "select", [String(gector.id)], { centre: true });
 		await dev.until(() => entry().details.item && entry().details.item.id === gector.id && entry().deck.selectedPanel === entry().details, 6000, "the item pane");

@@ -2,8 +2,8 @@
  *
  * Topic clusters (Louvain community detection on the weighted relations), their names (the terms
  * that set a cluster apart from the rest), citation depth, and the arrangements of the desk.
- * Pure functions without DOM or Zotero: the page loads this file with a <script>, the unit tests
- * with require().
+ * Pure functions without DOM or Zotero: the page loads this file with a <script>, and the tests
+ * evaluate it in a separate JavaScript context.
  */
 
 (function (root) {
@@ -21,7 +21,7 @@
 		"shows shown study studies new novel towards toward via work works task tasks problem problems system systems model models modeling modelling data dataset datasets " +
 		"analysis evaluation experiments experimental performance state art large small high low two three one first second however thus therefore also may can well " +
 		"introduce introduces introduced provide provides different various several many much across within without given make makes made achieve achieves achieved " +
-		"et al we our it its their") .split(/\s+/));
+		"et al we our it its their").split(/\s+/));
 
 	A.words = function (text) {
 		return String(text || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
@@ -78,33 +78,39 @@
 
 	function localMove(adj) {
 		const n = adj.length;
-		const k = adj.map(m => { let s = 0; for (const w of m.values()) s += w; return s; });
-		const m2 = k.reduce((a, b) => a + b, 0);
-		const comm = Array.from({ length: n }, (_, i) => i);
-		const tot = k.slice();
+		// Weighted degree of each node, and twice the total graph weight.
+		const degree = adj.map((neighbours) => {
+			let total = 0;
+			for (const weight of neighbours.values()) total += weight;
+			return total;
+		});
+		const totalWeight = degree.reduce((sum, weight) => sum + weight, 0);
+		const community = Array.from({ length: n }, (_, i) => i);
+		const communityDegree = degree.slice();
 		let moved = false;
-		if (m2 > 0) {
+		if (totalWeight > 0) {
 			for (let pass = 0; pass < 50; pass++) {
 				let changed = false;
 				for (let i = 0; i < n; i++) {
-					const own = comm[i];
+					const own = community[i];
 					const weightTo = new Map();
 					for (const [j, w] of adj[i]) {
 						if (j === i) continue;
-						weightTo.set(comm[j], (weightTo.get(comm[j]) || 0) + w);
+						weightTo.set(community[j], (weightTo.get(community[j]) || 0) + w);
 					}
-					tot[own] -= k[i];
-					let best = own, bestGain = (weightTo.get(own) || 0) - tot[own] * k[i] / m2;
+					communityDegree[own] -= degree[i];
+					let best = own;
+					let bestGain = (weightTo.get(own) || 0) - communityDegree[own] * degree[i] / totalWeight;
 					for (const [c, w] of weightTo) {
-						const gain = w - tot[c] * k[i] / m2;
+						const gain = w - communityDegree[c] * degree[i] / totalWeight;
 						if (gain > bestGain + 1e-12 || (Math.abs(gain - bestGain) <= 1e-12 && c < best)) {
 							best = c;
 							bestGain = gain;
 						}
 					}
-					tot[best] += k[i];
+					communityDegree[best] += degree[i];
 					if (best !== own) {
-						comm[i] = best;
+						community[i] = best;
 						changed = true;
 						moved = true;
 					}
@@ -113,7 +119,7 @@
 			}
 		}
 		const ids = new Map();
-		const part = comm.map((c) => {
+		const part = community.map((c) => {
 			if (!ids.has(c)) ids.set(c, ids.size);
 			return ids.get(c);
 		});
