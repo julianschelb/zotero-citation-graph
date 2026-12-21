@@ -34,7 +34,12 @@
 		/** The thumbnail of a page: from memory, from the plugin's cache, or rendered now. Resolves with { url, pages }. */
 		get(id, page) {
 			const key = `${id}:${page}`;
-			if (this.urls.has(key)) return Promise.resolve({ url: this.urls.get(key) });
+			if (this.urls.has(key)) {
+				const url = this.urls.get(key);
+				this.urls.delete(key);
+				this.urls.set(key, url);
+				return Promise.resolve({ url });
+			}
 			if (!this.waiting.has(key)) {
 				this.waiting.set(key, new Promise((resolve, reject) => {
 					this.queue.push({ id, page, key, resolve, reject });
@@ -42,6 +47,19 @@
 				}).finally(() => this.waiting.delete(key)));
 			}
 			return this.waiting.get(key);
+		}
+
+		/** Keep recent thumbnails plus those displayed in a card. Revoking a displayed URL
+		 * can break an image that is still decoding, so those remain until the card changes. */
+		prune() {
+			if (this.urls.size <= 100) return;
+			const displayed = new Set([...document.querySelectorAll(".sheet img")].map(img => img.src));
+			for (const [key, url] of this.urls) {
+				if (this.urls.size <= 100) break;
+				if (displayed.has(url) || this.waiting.has(key)) continue;
+				this.urls.delete(key);
+				URL.revokeObjectURL(url);
+			}
 		}
 
 		pump() {
@@ -60,6 +78,7 @@
 			if (cached) {
 				const url = URL.createObjectURL(new Blob([cached], { type: "image/jpeg" }));
 				this.urls.set(key, url);
+				this.prune();
 				return { url };
 			}
 			const doc = await this.doc(id);
@@ -67,7 +86,8 @@
 			const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.82));
 			const url = URL.createObjectURL(blob);
 			this.urls.set(key, url);
-			this.host.saveThumb(id, page, new Uint8Array(await blob.arrayBuffer())).catch(() => {});
+			this.prune();
+			this.host.saveThumb(id, page, new Uint8Array(await blob.arrayBuffer()), doc._cgVersion).catch(() => {});
 			return { url, pages: doc.numPages };
 		}
 
@@ -100,9 +120,10 @@
 				return doc;
 			}
 			const lib = await this.engine();
-			const bytes = await this.host.pdf(id);
-			if (!bytes) throw new Error("the PDF is not on this computer");
-			const doc = await lib.getDocument({ data: bytes, isEvalSupported: false }).promise;
+			const pdf = await this.host.pdf(id);
+			if (!pdf) throw new Error("the PDF is not on this computer");
+			const doc = await lib.getDocument({ data: pdf.bytes, isEvalSupported: false }).promise;
+			doc._cgVersion = pdf.version;
 			this.docs.set(id, doc);
 			if (this.docs.size > 3) {
 				const [oldest, old] = this.docs.entries().next().value;
@@ -169,6 +190,7 @@
 		unmount() {
 			this.remember();
 			if (this.viewport) this.viewport.destroy();
+			clearTimeout(this._remember);
 			clearTimeout(this._visible);
 		}
 

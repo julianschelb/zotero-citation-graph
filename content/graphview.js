@@ -59,6 +59,7 @@
 		unmount() {
 			this.remember();
 			if (this.viewport) this.viewport.destroy();
+			clearTimeout(this._remember);
 			clearTimeout(this._thin);
 			clearTimeout(this._tip);
 		}

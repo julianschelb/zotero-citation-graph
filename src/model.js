@@ -121,6 +121,11 @@ var CitationGraphModel = {
 		return null;
 	},
 
+	incomplete(entry) {
+		let failed = entry && entry.failed;
+		return !!(failed && (failed.openalex || (failed.s2 && this.pref("useSemanticScholar", true))));
+	},
+
 	async setStatus(itemIDs, status) {
 		let prefix = this.statusPrefix();
 		let changed = 0;
@@ -205,8 +210,8 @@ var CitationGraphModel = {
 			tags: item.getTags().map(t => t.tag).filter(t => !t.startsWith(prefix)),
 			editable: item.isEditable(),
 			resolved: R.isResolved(item),
-			notFound: !R.isResolved(item) && !!e.updated && !e.failed,   // looked up, and neither catalogue knows it
-			incomplete: !!e.failed,
+			notFound: !R.isResolved(item) && !!e.updated && !this.incomplete(e),   // looked up, and neither catalogue knows it
+			incomplete: this.incomplete(e),
 			lookedUp: e.updated || null,
 			cited: Math.max(oa.cited_by_count || 0, s2.citationCount || 0),
 			refs: Math.max((oa.referenced_works || []).length, (s2.references || []).length),
@@ -406,7 +411,7 @@ var CitationGraphModel = {
 			cites: cites.sort(byYear),
 			citedBy: citedBy.sort(byYear),
 			resolved: R.isResolved(item),
-			incomplete: !!entry.failed,
+			incomplete: this.incomplete(entry),
 			lookedUp: entry.updated || null,
 			sources: [entry.openalex ? "OpenAlex" : null, entry.s2 ? "Semantic Scholar" : null].filter(Boolean),
 			references: Math.max((oa.referenced_works || []).length, (s2.references || []).length),

@@ -4,6 +4,8 @@
 
 The view was rebuilt to look and behave like a part of Zotero, and gained a third view, the desk. The changes follow two rounds of a simulated usability study with six personas (first-time user, large-library user, systematic reviewer, humanities scholar, spatial thinker, keyboard and small-screen user); see docs/USER-STUDY.md.
 
+Release review: hardened cache and desk writes against overlapping operations, retained failed lookups for retry, corrected stale graph and search updates, and fixed selection and tab-opening races. Zotero Related links no longer appear as citations in the item pane. Added regression tests and an upper Zotero version limit to the update feed.
+
 Looks like Zotero
 
 - The tab holds the canvas and, beside it, **Zotero's own item pane** for the selected paper — editable, with all its sections, opening on *Citations*; its rail has the usual button to show and hide it. The custom detail panel is gone.

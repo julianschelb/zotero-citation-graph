@@ -165,13 +165,18 @@
 			}
 		},
 
-		/** New data from the plugin. The structure is compared with what is shown: if only details
-		 *  changed (a status, a title), nothing on the canvas moves. */
+		/** New data from the plugin. If the structure is unchanged, restyle without relaying out. */
 		setData(data, { first = false } = {}) {
-			const signature = JSON.stringify([data.nodes.map(n => [n.id, n.year, n.group, n.resolved, !!n.pdf]), Object.values(data.relations).map(l => l.length), data.relations.citation.map(e => [e.s, e.t])]);
+			const signature = JSON.stringify([data.nodes.map(n => [n.id, n.year, n.group, n.resolved, !!n.pdf, n.title, n.abstract]), data.relations]);
 			const same = !first && signature === this.signature;
 			this.signature = signature;
 			this.data = data;
+			// Search text is cached on the displayed node, which is reused across refreshes.
+			// Metadata and status can change without changing the graph structure.
+			for (const n of data.nodes) {
+				const existing = this.byID.get(n.id);
+				if (existing) delete existing._hay;
+			}
 			if (same) {
 				for (const n of data.nodes) Object.assign(this.byID.get(n.id), n);
 			}
@@ -424,10 +429,10 @@
 
 		renderToolbarState() {
 			// Only shown while there is something to look up: items never looked up, or left unanswered
-			const n = this.nodes.filter(x => !x.resolved && !x.notFound).length;
+			const n = this.nodes.filter(x => x.incomplete || (!x.resolved && !x.notFound)).length;
 			$("#tb-lookup").hidden = !n;
 			$("#tb-lookup .badge").textContent = n;
-			$("#tb-lookup").title = `${n} of the ${this.nodes.length} items have not been looked up yet`;
+			$("#tb-lookup").title = `${n} of the ${this.nodes.length} items need a lookup or retry`;
 			$("#tb-sidebar").setAttribute("aria-pressed", this.el.sidebar.hidden ? "false" : "true");
 		},
 
@@ -629,11 +634,11 @@
 				html = `<b>${this.matchCount}</b> of ${this.nodes.length} items match “${esc(q)}”`;
 			}
 			else {
-				const pending = this.nodes.filter(x => !x.resolved && !x.notFound).length, unknown = this.nodes.filter(x => x.notFound).length;
+				const pending = this.nodes.filter(x => x.incomplete || (!x.resolved && !x.notFound)).length, unknown = this.nodes.filter(x => x.notFound).length;
 				const lists = this.nodes.filter(x => x.refs > 0).length;
 				html = `${this.nodes.length} items · ${cites} citation links` +
 					(lists && lists < this.nodes.length ? ` · <span title="An item whose own reference list is not known can be cited here, but shows nothing it builds on.">reference lists known for ${lists}</span>` : "") +
-					(pending ? ` · ${pending} not looked up yet <button class="link" id="status-lookup">Look Up</button>` : "") +
+					(pending ? ` · ${pending} need a lookup or retry <button class="link" id="status-lookup">Look Up</button>` : "") +
 					(unknown ? ` · <span title="Books, older works and works without a DOI are often not in the catalogues. They stay in the view; link them by hand.">${unknown} not found in the catalogues</span>` : "");
 			}
 			msg.innerHTML = html;

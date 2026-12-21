@@ -51,7 +51,7 @@ var CitationGraphResolver = {
 		try {
 			if (await IOUtils.exists(this.path)) {
 				let cache = await IOUtils.readJSON(this.path);
-				if (cache && cache.version === this.CACHE_VERSION && cache.items) {
+				if (!this._cache && cache && cache.version === this.CACHE_VERSION && cache.items) {
 					this._cache = cache;
 				}
 			}
@@ -68,10 +68,10 @@ var CitationGraphResolver = {
 
 	async save() {
 		// Serialise concurrent saves so a slow disk never interleaves two writes
-		this._saving = (this._saving || Promise.resolve()).then(async () => {
+		this._saving = (this._saving || Promise.resolve()).catch(() => {}).then(async () => {
 			await IOUtils.makeDirectory(this.dir, { ignoreExisting: true });
-			await IOUtils.writeJSON(this.path, this._cache);
-		}).catch(e => Zotero.logError(e));
+			await IOUtils.writeJSON(this.path, this._cache, { tmpPath: `${this.path}.tmp` });
+		});
 		return this._saving;
 	},
 
@@ -123,7 +123,7 @@ var CitationGraphResolver = {
 
 	// ------------------------------------------------------------------ item metadata
 	normTitle(t) {
-		return (t || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+		return (t || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 	},
 
 	normDOI(doi) {
@@ -323,7 +323,7 @@ var CitationGraphResolver = {
 				for (let w of (res && res.results) || []) {
 					let ct = this.normTitle(w.title || w.display_name);
 					if (!ct) continue;
-					let sameTitle = ct === nt || (nt.length >= 25 && ct.slice(0, 50) === nt.slice(0, 50));
+					let sameTitle = ct === nt;
 					let yearOK = !meta.year || !w.publication_year || Math.abs(w.publication_year - meta.year) <= 2;
 					if (sameTitle && yearOK) matches.push(this._oaWork(w));
 				}
@@ -430,12 +430,14 @@ var CitationGraphResolver = {
 			}
 			let meta = metas.get(it.id);
 			let query = meta.title.replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 150);
+			if (!query) continue;
 			try {
 				let res = await this.getJSON(`${this.S2}/paper/search?query=${encodeURIComponent(query)}&fields=paperId,title,year&limit=5`, { headers: this.s2Headers() });
 				let nt = this.normTitle(meta.title);
 				let hit = ((res && res.data) || []).find((p) => {
 					let ct = this.normTitle(p.title);
-					let sameTitle = ct === nt || (nt.length >= 25 && ct.slice(0, 50) === nt.slice(0, 50));
+					if (!ct || !nt) return false;
+					let sameTitle = ct === nt;
 					return sameTitle && (!meta.year || !p.year || Math.abs(p.year - meta.year) <= 2);
 				});
 				if (hit) foundByTitle.push([it, hit.paperId]);
@@ -477,7 +479,7 @@ var CitationGraphResolver = {
 	 *     fetch); throttled: the services that limited the requests
 	 */
 	async resolveItems(items, { force = false, progress = null } = {}) {
-		await this.load();
+		let cache = await this.load();
 		let todo = items.filter(it => it.isRegularItem() && !it.deleted && (force || this.needsFetch(it)));
 		if (!todo.length) return { attempted: 0, resolved: 0, incomplete: 0, throttled: [] };
 		let metas = new Map(todo.map(it => [it.id, this.meta(it)]));
@@ -489,11 +491,13 @@ var CitationGraphResolver = {
 		};
 
 		let oa = await this.resolveOpenAlex(todo, metas, report);
+		if (this._cache !== cache) throw new Error("Citation cache was cleared during lookup");
 		stage = 1;
 		let s2 = { papers: new Map(), failed: new Set(), throttled: false };
 		if (useS2) {
 			s2 = await this.resolveSemanticScholar(todo, metas, report);
 		}
+		if (this._cache !== cache) throw new Error("Citation cache was cleared during lookup");
 
 		let resolved = 0, incomplete = 0;
 		for (let it of todo) {
@@ -510,10 +514,10 @@ var CitationGraphResolver = {
 				s2: paper,
 				updated: new Date().toISOString()
 			};
-			let failed = { openalex: oa.failed.has(it.id) && !openalex, s2: s2.failed.has(it.id) && !paper };
+			let failed = { openalex: oa.failed.has(it.id), s2: useS2 ? s2.failed.has(it.id) : !!old.failed?.s2 };
 			if (failed.openalex || failed.s2) {
 				entry.failed = failed;
-				incomplete++;
+				if (failed.openalex || (useS2 && failed.s2)) incomplete++;
 			}
 			if (entry.openalex || entry.s2) resolved++;
 			this._cache.items[this.idOf(it)] = entry;
@@ -535,13 +539,14 @@ var CitationGraphResolver = {
 	 * @returns {Promise<object[]>} one { id, title, year, authors, doi, venue, cited } per ID; title "" if unknown
 	 */
 	async lookupWorks(ids) {
-		await this.load();
-		let known = this._cache.works || (this._cache.works = {});
+		let cache = await this.load();
+		let known = cache.works || (cache.works = {});
 		let todo = ids.filter(id => !known[id]);
 		for (let i = 0; i < todo.length; i += 50) {
 			let chunk = todo.slice(i, i + 50);
 			let filter = "openalex:" + chunk.map(id => id.replace(/^https?:\/\/openalex\.org\//i, "")).join("|");
 			let res = await this.getJSON(this.oaURL("/works", { filter, "per-page": 50, select: "id,doi,title,publication_year,cited_by_count,authorships,primary_location" }));
+			if (this._cache !== cache) throw new Error("Citation cache was cleared during lookup");
 			for (let w of (res && res.results) || []) {
 				known[w.id] = {
 					title: w.title || "",
@@ -631,7 +636,7 @@ var CitationGraphResolver = {
 		let idx = this._libraryIndex.get(libraryID);
 		if (idx && idx.stamp === this._stamp) return idx;
 		let items = this.cachedItems(libraryID);
-		idx = { stamp: this._stamp, items, edges: this.buildEdges(items) };
+		idx = { stamp: this._stamp, items, edges: this.buildEdges(items, { related: false }) };
 		this._libraryIndex.set(libraryID, idx);
 		return idx;
 	}

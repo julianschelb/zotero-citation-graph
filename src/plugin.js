@@ -25,6 +25,7 @@ var CitationGraph = {
 	_prefPaneID: null,
 	_notifierID: null,
 	_tabs: new Map(),                   // tab ID -> { win, iframe, scope, key, pane, deck, details, message, sidenav, … }
+	_opening: new Map(),                // scope key -> in-flight tab creation
 	_windows: new Set(),
 	_shuttingDown: false,
 
@@ -280,8 +281,8 @@ var CitationGraph = {
 					{ menuType: "menuitem", l10nID: "citation-graph-menu-open-selection", onCommand: () => this.openGraphForSelection() },
 					{ menuType: "menuitem", l10nID: "citation-graph-menu-open-items", onShowing: needsItems, onCommand: (ev, ctx) => this.openGraph(this.scopeForItems(ctx.items)) },
 					{ menuType: "separator" },
-					{ menuType: "menuitem", l10nID: "citation-graph-menu-fetch-selection", onCommand: () => this.fetchForSelection() },
-					{ menuType: "menuitem", l10nID: "citation-graph-menu-fetch-items", onShowing: needsItems, onCommand: (ev, ctx) => this.fetchItems(ctx.items) },
+					{ menuType: "menuitem", l10nID: "citation-graph-menu-fetch-selection", onCommand: () => this.runFetchCommand(() => this.fetchForSelection()) },
+					{ menuType: "menuitem", l10nID: "citation-graph-menu-fetch-items", onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchItems(ctx.items)) },
 					{ menuType: "separator" },
 					{ menuType: "menuitem", l10nID: "citation-graph-menu-clear-cache", onCommand: () => this.clearCache() },
 					{ menuType: "menuitem", l10nID: "citation-graph-menu-preferences", onCommand: () => this.openPreferences() }
@@ -294,7 +295,7 @@ var CitationGraph = {
 			target: "main/library/collection",
 			menus: [
 				{ menuType: "menuitem", l10nID: "citation-graph-collection-open", icon, onCommand: (ev, ctx) => this.openGraph(this.scopeForRows(ctx.collectionTreeRows)) },
-				{ menuType: "menuitem", l10nID: "citation-graph-collection-fetch", icon, onCommand: (ev, ctx) => this.fetchScope(this.scopeForRows(ctx.collectionTreeRows)) }
+				{ menuType: "menuitem", l10nID: "citation-graph-collection-fetch", icon, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchScope(this.scopeForRows(ctx.collectionTreeRows))) }
 			]
 		});
 		add({
@@ -303,7 +304,7 @@ var CitationGraph = {
 			target: "main/library/item",
 			menus: [
 				{ menuType: "menuitem", l10nID: "citation-graph-item-open", icon, onShowing: needsItems, onCommand: (ev, ctx) => this.openGraph(this.scopeForItems(ctx.items)) },
-				{ menuType: "menuitem", l10nID: "citation-graph-item-fetch", icon, onShowing: needsItems, onCommand: (ev, ctx) => this.fetchItems(ctx.items) }
+				{ menuType: "menuitem", l10nID: "citation-graph-item-fetch", icon, onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchItems(ctx.items)) }
 			]
 		});
 	},
@@ -325,7 +326,7 @@ var CitationGraph = {
 					type: "cg-fetch",
 					icon: this.rootURI + "content/icons/fetch16.svg",
 					l10nID: "citation-graph-section-button-fetch",
-					onClick: ({ item }) => this.fetchItems([item], { force: true })
+					onClick: ({ item }) => this.runFetchCommand(() => this.fetchItems([item], { force: true }))
 				}
 			],
 			onItemChange: ({ item, setEnabled }) => {
@@ -361,6 +362,8 @@ var CitationGraph = {
 		this._notifierID = Zotero.Notifier.registerObserver({
 			notify: () => {
 				if (this._shuttingDown) return;
+				// Cached item objects and their metadata/relations may have changed without a lookup.
+				CitationGraphResolver._libraryIndex.clear();
 				clearTimeout(this._refreshTimer);
 				this._refreshTimer = setTimeout(() => this.refreshViews(), 700);
 			}
@@ -411,6 +414,17 @@ var CitationGraph = {
 	},
 
 	// ------------------------------------------------------------------ fetching
+	// Zotero menu callbacks do not consume rejected promises. The progress window already
+	// reports lookup failures; also log errors that happen before it opens (e.g. a missing scope).
+	async runFetchCommand(action) {
+		try {
+			return await action();
+		}
+		catch (e) {
+			Zotero.logError(e);
+		}
+	},
+
 	async fetchScope(scope, options = {}) {
 		if (!scope) return undefined;
 		let { items, name } = await CitationGraphModel.collect(scope);
@@ -438,6 +452,7 @@ var CitationGraph = {
 		let line = new pw.ItemProgress("journalArticle", this.string("citation-graph-progress-start", { count: items.length }));
 		pw.show();
 		let closeAfter = 5000;
+		let failure = null;
 		try {
 			summary = await CitationGraphResolver.resolveItems(items, {
 				force,
@@ -463,10 +478,12 @@ var CitationGraph = {
 		}
 		catch (e) {
 			Zotero.logError(e);
+			failure = e;
 			line.setText(this.string("citation-graph-progress-failed", { error: String(e.message || e) }));
 		}
 		pw.startCloseTimer(closeAfter);
 		this.refreshViews(except);
+		if (failure) throw failure;
 		return summary;
 	},
 
@@ -500,6 +517,10 @@ var CitationGraph = {
 	async openGraph(scope, { select = true, focus = null } = {}) {
 		if (!scope) return null;
 		let key = JSON.stringify(scope);
+		if (this._opening.has(key)) {
+			await this._opening.get(key);
+			return this.openGraph(scope, { select, focus });
+		}
 		for (let [tabID, open] of this._tabs) {
 			if (open.key !== key) continue;
 			if (select) {
@@ -509,6 +530,17 @@ var CitationGraph = {
 			if (focus) this.post(open.iframe, { cg: "select", ids: [focus], centre: true });
 			return tabID;
 		}
+		let opening = this.createGraphTab(scope, key, { select, focus });
+		this._opening.set(key, opening);
+		try {
+			return await opening;
+		}
+		finally {
+			this._opening.delete(key);
+		}
+	},
+
+	async createGraphTab(scope, key, { select, focus }) {
 		let win = Zotero.getMainWindow();
 		let { name } = await CitationGraphModel.collect(scope);
 		let tab = win.Zotero_Tabs.add({
@@ -609,6 +641,7 @@ var CitationGraph = {
 
 	/** Zotero's item pane shows the paper selected on the canvas; a line of text when it is none or several. */
 	async showSelection(entry, ids) {
+		let token = entry.selectionToken = (entry.selectionToken || 0) + 1;
 		entry.selected = ids.map(String);
 		let items = Zotero.Items.get(ids.map(id => parseInt(id))).filter(Boolean);
 		try {
@@ -618,6 +651,7 @@ var CitationGraph = {
 				entry.details.item = item;
 				entry.deck.selectedPanel = entry.details;
 				await entry.details.render();
+				if (token !== entry.selectionToken) return;
 				// In this tab the question is how the paper relates to the others: its "Citations" section
 				// is pinned, so it is what the pane shows first for every paper (Info is one click away)
 				if (!entry.pinned && this._paneID) {
@@ -635,6 +669,7 @@ var CitationGraph = {
 			let count = items.length;
 			if (!count) {
 				let { items: all } = await CitationGraphModel.collect(entry.scope);
+				if (token !== entry.selectionToken) return;
 				entry.text.textContent = this.string("citation-graph-pane-none", { count: all.length });
 			}
 			else {
@@ -923,8 +958,8 @@ var CitationGraph = {
 			thumb(itemID, page) {
 				return CitationGraphDesk.thumb(itemID, page);
 			},
-			saveThumb(itemID, page, bytes) {
-				return CitationGraphDesk.saveThumb(itemID, page, bytes);
+			saveThumb(itemID, page, bytes, version) {
+				return CitationGraphDesk.saveThumb(itemID, page, bytes, version);
 			},
 			pdf(itemID) {
 				return CitationGraphDesk.pdf(itemID);
@@ -1036,9 +1071,16 @@ var CitationGraph = {
 			body.appendChild(h("div", "cg-note", this.string(info.incomplete ? "citation-graph-section-incomplete" : "citation-graph-section-unknown")));
 			if (info.citedBy.length) list("citation-graph-section-cited-by", info.citedBy);
 			let button = h("button", "cg-lookup", this.string("citation-graph-section-lookup"));
-			button.addEventListener("click", () => {
+			button.addEventListener("click", async () => {
 				button.disabled = true;
-				this.fetchItems([item], { force: true });
+				try {
+					await this.fetchItems([item], { force: true });
+					if (token === body._cgToken) await this.renderSection(body, item, setSectionSummary);
+				}
+				catch (e) {
+					// fetchItems has already reported the error in the progress window.
+					button.disabled = false;
+				}
 			});
 			body.appendChild(button);
 			setSectionSummary("");

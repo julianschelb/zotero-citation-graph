@@ -1,14 +1,14 @@
 {
   "name": "zotero-citation-graph",
   "version": "0.2.0",
-  "description": "Zotero plugin: how the papers of a collection relate \u2014 citation graph, timeline and a desk of papers.",
+  "description": "Zotero plugin: how the papers of a collection relate — citation graph, timeline and a desk of papers.",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "node --check bootstrap.js && node --check src/plugin.js && node --check src/resolver.js && node --check src/model.js && node --check src/desk.js && node --check content/app.js && node --check content/analysis.js && node --check content/viewport.js && node --check content/graphview.js && node --check content/deskview.js && node --check content/preferences.js && node --check dev/runner.js && node --check dev/scenarios/selftest.js && node --check dev/scenarios/lookup.js",
     "lint": "eslint .",
-    "test": "node scripts/test.mjs"
+    "test": "node scripts/test.mjs && node scripts/test-ui.mjs && node scripts/test-integration.mjs && node scripts/test-resolver-review.mjs && node scripts/test-desk-cache.mjs"
   },
   "repository": {
     "type": "git",

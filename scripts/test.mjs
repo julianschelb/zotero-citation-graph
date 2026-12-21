@@ -55,13 +55,14 @@ const Zotero = {
 };
 const context = vm.createContext({ Zotero, IOUtils: {}, PathUtils: { join: (...p) => p.join("/") }, setTimeout, clearTimeout, URL, console, window: {} });
 vm.runInContext(readFileSync(join(root, "src/resolver.js"), "utf8"), context, { filename: "resolver.js" });
-for (const file of ["src/model.js", "src/plugin.js", "content/analysis.js"]) {
+for (const file of ["src/model.js", "src/desk.js", "src/plugin.js", "content/analysis.js"]) {
 	vm.runInContext(readFileSync(join(root, file), "utf8"), context, { filename: file.split("/").pop() });
 }
 const R = context.CitationGraphResolver;
 const P = context.CitationGraph;
 const M = context.CitationGraphModel;
 const A = context.window.CGAnalysis;
+const D = context.CitationGraphDesk;
 R.sleep = async () => {};                        // no waiting between requests or before retries
 R.save = async () => {};                         // no cache file
 
@@ -128,6 +129,41 @@ await test("libraryEdges is memoised until the cache changes", () => {
 await test("OpenAlex abstract is rebuilt from the inverted index", () => {
 	const w = R._oaWork({ id: "W", abstract_inverted_index: { the: [0, 3], cat: [1], sat: [2], mat: [4] }, referenced_works: [] });
 	assert.equal(w.abstract, "the cat sat the mat");
+});
+await test("load does not replace a cache cleared while disk is being read", async () => {
+	const previous = R._cache;
+	let finishRead;
+	context.IOUtils.exists = async () => true;
+	context.IOUtils.readJSON = () => new Promise(resolve => { finishRead = resolve; });
+	R._cache = null;
+	const loading = R.load();
+	await Promise.resolve();
+	await R.clear();
+	finishRead({ version: 1, items: { stale: {} } });
+	await loading;
+	assert.equal(R._cache.items.stale, undefined);
+	R._cache = previous;
+	delete context.IOUtils.exists;
+	delete context.IOUtils.readJSON;
+});
+await test("desk saves for the same scope are written in order", async () => {
+	const writes = [];
+	let finishFirst;
+	context.IOUtils.makeDirectory = async () => {};
+	context.IOUtils.writeUTF8 = async (file, json) => {
+		writes.push(json);
+		if (writes.length === 1) await new Promise(resolve => { finishFirst = resolve; });
+	};
+	const first = D.save("scope", '{"value":1}');
+	const second = D.save("scope", '{"value":2}');
+	while (!finishFirst) await Promise.resolve();
+	assert.equal(writes.length, 1);
+	finishFirst();
+	await Promise.all([first, second]);
+	assert.deepEqual(writes, ['{"value":1}', '{"value":2}']);
+	assert.equal(D._saves.size, 0);
+	delete context.IOUtils.makeDirectory;
+	delete context.IOUtils.writeUTF8;
 });
 
 // ---------------------------------------------------------------- services that throttle or fail
@@ -197,6 +233,8 @@ await test("resolveItems: a forced re-fetch that fails keeps what the cache had"
 	const summary = await R.resolveItems([gector, pie], { force: true });
 	assert.equal(JSON.stringify([R.entry(gector).openalex, R.entry(gector).s2]), before);
 	assert.equal(summary.resolved, 2);
+	assert.equal(summary.incomplete, 2);
+	assert.equal(R.needsFetch(gector), true, "retained data is retried after a failed refresh");
 	assert.ok(http.calls.length <= 2 * (1 + R.RETRY_DELAYS.length), "each service is given up after its first failing request");
 });
 await test("OpenAlex: a DOI with a filter operator in it is not put into the batch", async () => {

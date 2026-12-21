@@ -32,7 +32,10 @@ const updates = {
 			updates: [{
 				version,
 				update_link: `https://github.com/${repo}/releases/download/v${version}/citation-graph-${version}.xpi`,
-				applications: { zotero: { strict_min_version: manifest.applications.zotero.strict_min_version } }
+				applications: { zotero: {
+					strict_min_version: manifest.applications.zotero.strict_min_version,
+					strict_max_version: manifest.applications.zotero.strict_max_version
+				} }
 			}]
 		}
 	}

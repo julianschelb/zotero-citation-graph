@@ -16,6 +16,7 @@ var CitationGraphDesk = {
 	MAX_THUMB: 600 * 1024,
 	MAX_PDF: 80 * 1024 * 1024,
 	_lib: null,
+	_saves: new Map(),
 
 	get dir() {
 		return PathUtils.join(CitationGraphResolver.dir, "desks");
@@ -45,9 +46,19 @@ var CitationGraphDesk = {
 		json = String(json);
 		if (json.length > this.MAX_STATE) throw new Error("the view state is too large to store");
 		JSON.parse(json);                                  // never store what cannot be read back
-		await IOUtils.makeDirectory(this.dir, { ignoreExisting: true });
 		let file = this.file(key);
-		await IOUtils.writeUTF8(file, json, { tmpPath: `${file}.tmp` });
+		let previous = this._saves.get(file) || Promise.resolve();
+		let write = previous.catch(() => {}).then(async () => {
+			await IOUtils.makeDirectory(this.dir, { ignoreExisting: true });
+			await IOUtils.writeUTF8(file, json, { tmpPath: `${file}.tmp` });
+		});
+		this._saves.set(file, write);
+		try {
+			await write;
+		}
+		finally {
+			if (this._saves.get(file) === write) this._saves.delete(file);
+		}
 	},
 
 	/** The PDF attachment behind a card: the attachment itself, or the best one of a regular item. */
@@ -58,8 +69,16 @@ var CitationGraphDesk = {
 		return item && item.isPDFAttachment() ? item : null;
 	},
 
-	thumbFile(attachment, page) {
-		return PathUtils.join(this.thumbDir, `${attachment.libraryID}-${attachment.key}-p${parseInt(page) || 1}.jpg`);
+	thumbFile(attachment, page, version) {
+		return PathUtils.join(this.thumbDir, `${attachment.libraryID}-${attachment.key}-${version}-p${parseInt(page) || 1}.jpg`);
+	},
+
+	async pdfInfo(attachment) {
+		let path = await attachment.getFilePathAsync();
+		if (!path) return null;
+		let info = await IOUtils.stat(path);
+		if (!Number.isFinite(info.lastModified) || !Number.isFinite(info.size)) return null;
+		return { path, size: info.size, version: `${attachment.libraryID}-${attachment.key}-${Math.trunc(info.lastModified)}-${info.size}` };
 	},
 
 	/** A cached page thumbnail (JPEG bytes) or null. */
@@ -67,7 +86,9 @@ var CitationGraphDesk = {
 		try {
 			let attachment = await this.attachment(itemID);
 			if (!attachment) return null;
-			let file = this.thumbFile(attachment, page);
+			let info = await this.pdfInfo(attachment);
+			if (!info) return null;
+			let file = this.thumbFile(attachment, page, info.version);
 			if (await IOUtils.exists(file)) return await IOUtils.read(file);
 		}
 		catch (e) {
@@ -76,14 +97,16 @@ var CitationGraphDesk = {
 		return null;
 	},
 
-	async saveThumb(itemID, page, bytes) {
+	async saveThumb(itemID, page, bytes, version) {
 		let attachment = await this.attachment(itemID);
 		if (!attachment || !bytes) return false;
 		let data = new Uint8Array(bytes);
 		// JPEG files start with FF D8: the page is content, so what it sends is checked before it is written
 		if (data.length < 4 || data.length > this.MAX_THUMB || data[0] !== 0xff || data[1] !== 0xd8) return false;
+		let info = await this.pdfInfo(attachment);
+		if (!info || info.version !== version) return false;
 		await IOUtils.makeDirectory(this.thumbDir, { ignoreExisting: true });
-		await IOUtils.write(this.thumbFile(attachment, page), data);
+		await IOUtils.write(this.thumbFile(attachment, page, version), data);
 		return true;
 	},
 
@@ -91,11 +114,13 @@ var CitationGraphDesk = {
 	async pdf(itemID) {
 		let attachment = await this.attachment(itemID);
 		if (!attachment) return null;
-		let path = await attachment.getFilePathAsync();
-		if (!path) return null;
-		let info = await IOUtils.stat(path);
+		let info = await this.pdfInfo(attachment);
+		if (!info) return null;
 		if (info.size > this.MAX_PDF) return null;
-		return IOUtils.read(path);
+		let bytes = await IOUtils.read(info.path);
+		let after = await this.pdfInfo(attachment);
+		if (!after || after.version !== info.version) throw new Error("PDF changed while being read");
+		return { bytes, version: info.version };
 	},
 
 	/** The source of the pdf.js that ships with Zotero: the page loads it from a blob, since a
