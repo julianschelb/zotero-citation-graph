@@ -38,10 +38,10 @@ export default [
 	},
 	{
 		// the page of a tab: plain scripts sharing a few globals
-		files: ["content/app.js", "content/analysis.js", "content/viewport.js", "content/graphview.js", "content/deskview.js"],
+		files: ["content/app.js", "content/analysis.js", "content/viewport.js", "content/graphlayouts.js", "content/graphview.js", "content/deskview.js"],
 		languageOptions: {
 			sourceType: "script",
-			globals: { ...globals.browser, d3: "readonly", module: "readonly", CGAnalysis: "readonly", CGViewport: "readonly", CGGraphView: "readonly", CGDeskView: "readonly" }
+			globals: { ...globals.browser, d3: "readonly", module: "readonly", CGAnalysis: "readonly", CGViewport: "readonly", CGGraphLayouts: "readonly", CGGraphView: "readonly", CGDeskView: "readonly" }
 		},
 		rules: { "no-redeclare": noRedeclare, "no-unused-vars": ["warn", { args: "none", caughtErrors: "none" }] }
 	},

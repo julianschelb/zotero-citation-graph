@@ -14,7 +14,8 @@
 }
 
 /* the tab: canvas | splitter | item pane */
-.citation-graph-tab { min-width: 0; min-height: 0; }
+.citation-graph-tab { min-width: 0; min-height: 0; background-color: var(--material-sidepane); }
+.citation-graph-tab > .citation-graph-splitter[state="collapsed"] { background-color: var(--material-sidepane); }
 .citation-graph-tab > browser { min-width: 320px; }
 .citation-graph-pane { min-width: 320px; background: var(--material-sidepane); }
 .citation-graph-tab > item-pane-sidenav { flex: none; }

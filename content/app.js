@@ -18,6 +18,9 @@
 
 	// Icons: 20 × 20, drawn with the line weight of Zotero's toolbar icons
 	const ICONS = {
+		graph: "<circle cx='10' cy='4.5' r='2.6'/><circle cx='4.5' cy='15' r='2.6'/><circle cx='15.5' cy='15' r='2.6'/><path d='M8.8 7 5.7 12.5M11.2 7l3.1 5.5M7.2 15h5.6'/>",
+		timeline: "<path d='M2 5h9M6 10h12M2 15h6'/><circle cx='14' cy='5' r='2'/><circle cx='4' cy='10' r='2'/><circle cx='10' cy='15' r='2'/>",
+		desk: "<rect x='2.5' y='3' width='6.2' height='9.5' rx='1'/><rect x='11.4' y='7.5' width='6.1' height='9.5' rx='1'/><path d='M3 16h5m4-12h5'/>",
 		sidebar: "<rect x='2.5' y='3.5' width='15' height='13' rx='2'/><path d='M7.5 3.5v13'/>",
 		pane: "<rect x='2.5' y='3.5' width='15' height='13' rx='2'/><path d='M12.5 3.5v13'/>",
 		search: "<circle cx='8.5' cy='8.5' r='5'/><path d='m12.5 12.5 4.5 4.5'/>",
@@ -60,6 +63,13 @@
 
 	const T = {            // every string of the page in one place
 		views: { graph: "Graph", timeline: "Timeline", desk: "Desk" },
+		layout: "Layout",
+		layouts: {
+			force: "Constellation",
+			neighborhoods: "Research Neighborhoods",
+			wheel: "Bundled Citation Wheel",
+			pathways: "Citation Pathways"
+		},
 		sidebar: "Show or Hide the Sidebar", pane: "Show or Hide the Item Pane",
 		display: "Display", lookup: "Look Up Citations", export: "Export", arrange: "Arrange",
 		addNote: "Add Note", addGroup: "Add Group", undo: "Undo",
@@ -120,7 +130,7 @@
 				sort: "cited",
 				sidebar: { open: window.innerWidth >= 760, sections: { papers: true, colour: true, relations: true, missing: false } },
 				selected: [],
-				graph: { positions: {}, transform: null },
+				graph: { layout: "force", anchor: null, positions: {}, transform: null },
 				timeline: { transform: null },
 				desk: { cards: {}, notes: [], frames: [], links: [], labels: [], transform: null, arranged: null }
 			};
@@ -134,6 +144,7 @@
 				const [settings, stored, graph] = await Promise.all([host.getSettings(), host.getState(), host.getGraph()]);
 				this.settings = settings || {};
 				this.state = this.merge(this.defaults(), stored ? JSON.parse(stored) : {});
+				if (!Object.hasOwn(T.layouts, this.state.graph.layout)) this.state.graph.layout = "force";
 				document.documentElement.style.setProperty("--font-size", this.settings.fontSize || "13px");
 				if (this.settings.fontFamily) document.body.style.fontFamily = this.settings.fontFamily;
 				document.documentElement.dataset.density = this.settings.density || "comfortable";
@@ -170,10 +181,12 @@
 
 		/** Fields whose changes require rebuilding links or the view layout. */
 		layoutSignature(data) {
+			const byStatus = this.state.colorBy === "status";
 			const papers = data.nodes.map(node => [
-				node.id, node.year, node.group, node.resolved, !!node.pdf, node.title, node.abstract
+				node.id, node.year, node.group, node.resolved, !!node.pdf, node.title, node.abstract, node.first_author,
+				byStatus ? node.status : null
 			]);
-			return JSON.stringify([papers, data.relations]);
+			return JSON.stringify([papers, data.relations, data.groups, byStatus ? data.statuses : null]);
 		},
 
 		/** New data from the plugin. If the structure is unchanged, restyle without relaying out. */
@@ -354,9 +367,10 @@
 			this.el = { toolbar: $("#toolbar"), sidebar: $("#sidebar"), stage: $("#stage"), status: $("#statusbar") };
 			this.el.toolbar.innerHTML = `
 				<button class="tb" id="tb-sidebar" title="${T.sidebar}" aria-label="${T.sidebar}">${icon("sidebar")}</button>
-				<div class="views" role="group" aria-label="View">${Object.entries(T.views).map(([k, v]) => `<button data-view="${k}" aria-pressed="false">${v}</button>`).join("")}</div>
+				<div class="views" role="group" aria-label="View">${Object.entries(T.views).map(([k, v]) => `<button data-view="${k}" aria-pressed="false" aria-label="${v}" title="${v}">${icon(k)}<span>${v}</span></button>`).join("")}</div>
 				<span class="grow"></span>
-				<button class="tb text only-desk" id="tb-arrange" aria-haspopup="menu">${icon("arrange")}${T.arrange}${icon("caret", "caret")}</button>
+				<button class="tb text only-graph" id="tb-layout" aria-haspopup="menu" aria-label="${T.layout}">${icon("arrange")}<span>${T.layout}</span>${icon("caret", "caret")}</button>
+				<button class="tb text only-desk" id="tb-arrange" aria-haspopup="menu" aria-label="${T.arrange}" title="${T.arrange}">${icon("arrange")}<span>${T.arrange}</span>${icon("caret", "caret")}</button>
 				<button class="tb only-desk" id="tb-note" title="${T.addNote}" aria-label="${T.addNote}">${icon("note")}</button>
 				<button class="tb only-desk" id="tb-frame" title="${T.addGroup}" aria-label="${T.addGroup}">${icon("frame")}</button>
 				<span class="sep only-desk"></span>
@@ -380,6 +394,7 @@
 
 			for (const b of this.el.toolbar.querySelectorAll(".views button")) b.onclick = () => this.setView(b.dataset.view);
 			$("#tb-sidebar").onclick = () => this.command("sidebar");
+			$("#tb-layout").onclick = e => this.menu(e.currentTarget, this.layoutMenu());
 			$("#tb-display").onclick = e => this.menu(e.currentTarget, this.displayMenu());
 			$("#tb-export").onclick = e => this.menu(e.currentTarget, this.exportMenu());
 			$("#tb-arrange").onclick = e => this.menu(e.currentTarget, this.arrangeMenu());
@@ -456,6 +471,7 @@
 		},
 
 		renderToolbarState() {
+			$("#tb-layout").title = `Graph layout: ${T.layouts[this.state.graph.layout]}`;
 			// Only shown while there is something to look up: items never looked up, or left unanswered
 			const n = this.nodes.filter(x => x.incomplete || (!x.resolved && !x.notFound)).length;
 			$("#tb-lookup").hidden = !n;
@@ -468,13 +484,18 @@
 		renderSidebar() {
 			if (!this.data) return;
 			const open = this.state.sidebar.sections;
-			const sec = (id, title, count, extra, body) => `
+			const sec = (id, title, count, extra, body, hint = "") => `
 				<section class="sec ${id}" data-sec="${id}" data-open="${open[id] !== false}">
-					<div class="head"><span class="title">${esc(title)}</span><span class="count">${count}</span><span class="grow"></span>${extra || ""}
+					<div class="head" title="${esc(hint)}"><span class="title">${esc(title)}</span><span class="count">${count}</span><span class="grow"></span>${extra || ""}
 						<button class="tb" data-toggle="${id}" aria-label="Expand or Collapse ${esc(title)}" aria-expanded="${open[id] !== false}">${icon("twisty", "i16 twisty")}</button></div>
 					<div class="body">${body}</div>
 				</section>`;
 			const total = this.nodes.length;
+			const desk = this.state.view === "desk";
+			const sizeHint = this.state.sizeBy === "local" ? "Larger dots have more citations here." : "Larger dots have more citations overall.";
+			const colourHint = desk ? "The dot beside a paper’s name shows its group."
+				: sizeHint + (this.nodes.some(n => !n.resolved) ? " Hollow dots have no citation data." : "");
+			const relationsHint = T.layerHints.citation + (desk && !this.state.deskAll ? " The desk shows links for selected papers." : "");
 			const layers = Object.keys(T.layers).filter(k => (this.links[k] || []).length || k === "citation" || (k === "manual" && this.state.view === "desk"));
 			const lineSample = k => `<svg class="line" viewBox="0 0 22 10"><path class="link ${k}" d="M1 5h20"/></svg>`;
 			this.el.sections.innerHTML =
@@ -484,13 +505,11 @@
 				sec("colour", "Colour", "",
 					`<button class="tb text" id="colour-by" aria-haspopup="menu" title="What the colours stand for">${T.colourBy[this.state.colorBy]}${icon("caret", "caret")}</button>`,
 					`<div class="rowlist">${this.groups.map(g => `<button class="r group${this.hidden.has(g.key) ? " off" : ""}" data-group="${esc(g.key)}" title="${esc(g.name)} — click to show or hide" aria-pressed="${!this.hidden.has(g.key)}">
-						<span class="dot${g.colour ? "" : " none"}" style="--c:var(${g.colour || "--fill-tertiary"})"></span><span class="main-text">${esc(g.name)}</span><span class="n">${g.count}</span></button>`).join("")}</div>
-					<div class="hint">${this.state.view === "desk" ? "The coloured edge of a sheet shows its group." : this.state.sizeBy === "local" ? "A bigger dot: more items here build on it." : "A bigger dot: more citations overall."}${this.nodes.some(n => !n.resolved) ? " A hollow dot: no citation data for it." : ""}</div>`) +
+						<span class="dot${g.colour ? "" : " none"}" style="--c:var(${g.colour || "--fill-tertiary"})"></span><span class="main-text">${esc(g.name)}</span><span class="n">${g.count}</span></button>`).join("")}</div>`, colourHint) +
 				sec("relations", T.relations, "", "",
 					`<div class="rowlist">${layers.map(k => `<label class="r layer" title="${esc(T.layerHints[k])}"><input type="checkbox" data-layer="${k}" ${this.state.layers[k] ? "checked" : ""}>${lineSample(k)}
 						<span class="main-text">${T.layers[k]}</span><span class="n">${(this.links[k] || []).length}</span></label>`).join("")}</div>
-					${this.state.view === "desk" ? `<label class="r layer" title="Otherwise the lines of the selected items only, so that the pages stay readable"><input type="checkbox" id="desk-all" ${this.state.deskAll ? "checked" : ""}><span class="main-text">Draw them for all items</span></label>` : ""}
-					<div class="hint">${esc(T.layerHints.citation)}${this.state.view === "desk" && !this.state.deskAll ? " On the desk, lines are drawn for the items you select." : ""}</div>`) +
+					${desk ? `<label class="r layer" title="Otherwise the lines of the selected items only, so that the pages stay readable"><input type="checkbox" id="desk-all" ${this.state.deskAll ? "checked" : ""}><span class="main-text">Draw them for all items</span></label>` : ""}`, relationsHint) +
 				sec("missing", T.missing, this.data.missing || "", "", `<div id="missing"></div>`) + `</div>`;
 			this.renderPapers();
 			this.renderMissing();
@@ -509,7 +528,9 @@
 			for (const b of this.el.sections.querySelectorAll(".group")) {
 				b.onclick = () => this.command("group", b.dataset.group);
 				b.oncontextmenu = e => this.groupMenu(e, b.dataset.group);
-				b.onmouseenter = () => this.view && this.view.highlightGroup(b.dataset.group);
+				b.onmouseenter = () => {
+					if (!this.hidden.has(b.dataset.group)) this.view?.highlightGroup(b.dataset.group);
+				};
 				b.onmouseleave = () => this.view && this.view.highlightGroup(null);
 			}
 			for (const c of this.el.sections.querySelectorAll("[data-layer]")) c.onchange = () => this.command("layer", c.dataset.layer);
@@ -685,7 +706,7 @@
 
 		setZoom(k) {
 			const el = $("#zoom-level");
-			if (el) el.textContent = `${Math.round(k * 100)}%`;
+			if (el) el.textContent = k < 0.01 ? "<1%" : `${Math.round(k * 100)}%`;
 		},
 
 		// ---------------------------------------------------------------- tooltip of a paper
@@ -712,9 +733,31 @@
 		async menu(button, items) {
 			const r = button.getBoundingClientRect();
 			button.classList.add("open");
-			const id = await host.menu(items, r.left, r.bottom + 2);
-			button.classList.remove("open");
+			let id;
+			try {
+				id = await host.menu(items, r.left, r.bottom + 2);
+			}
+			finally {
+				button.classList.remove("open");
+			}
 			if (id) this.command(...id.split(/:(.*)/s).slice(0, 2));
+		},
+
+		layoutMenu() {
+			return Object.entries(T.layouts).map(([key, label]) => ({
+				id: `layout:${key}`, label, type: "radio", checked: this.state.graph.layout === key
+			}));
+		},
+
+		setGraphLayout(layout) {
+			if (this.state.view !== "graph" || !Object.hasOwn(T.layouts, layout)) return;
+			// A selection becomes the focal paper only when the user asks for Pathways.
+			// Selecting a neighbour afterwards should leave the diagram in place.
+			const selected = this.selected.size === 1 ? this.byID.get([...this.selected][0]) : null;
+			const anchor = layout === "pathways" && selected && this.isVisible(selected) ? selected.key : null;
+			this.view.setLayout(layout, anchor);
+			this.renderToolbarState();
+			this.save();
 		},
 
 		displayMenu() {
@@ -729,7 +772,7 @@
 				{ id: "rings", label: "Show Status in the List and on the Desk", type: "checkbox", checked: s.rings },
 				{ id: "deskall", label: "On the Desk, Draw the Lines of All Items", type: "checkbox", checked: s.deskAll },
 				{ separator: true },
-				{ id: "relayout", label: "Tidy Up the Graph Layout", disabled: s.view !== "graph" },
+				{ id: "relayout", label: "Tidy Up the Graph Layout", disabled: s.view !== "graph" || s.graph.layout !== "force" },
 				{ id: "lookup-all", label: "Look Up All Citations Again" },
 				{ id: "keys", label: "Keyboard Shortcuts" },
 				{ id: "settings", label: "Citation Graph Settings…" }
@@ -768,6 +811,8 @@
 				{ id: "doi", label: "Open DOI in Browser", disabled: !one || !n.doi },
 				{ separator: true },
 				{ id: "neighbours", label: "Select Connected Items", disabled: !one },
+				...(this.state.view === "graph" && this.state.graph.layout === "pathways" && one
+					? [{ id: "layout:pathways", label: "Use as Focal Paper" }] : []),
 				{ id: "link", label: "Link These Two Items", disabled: ids.length !== 2 },
 				{ id: "lookup-these", label: one ? "Look Up Its Citations" : `Look Up the Citations of ${ids.length} Items` },
 				{ separator: true },
@@ -828,13 +873,20 @@
 				link = { id: Math.random().toString(36).slice(2, 10), a: a.key, b: b.key, label };
 				links.push(link);
 				this.state.layers.manual = true;
-				this.buildManualLinks();
-				this.topics = null;
-				this.renderSidebar();
-				if (this.view) this.view.setData({ keepLayout: true });
-				this.save();
+				this.manualLinksChanged();
 			}
 			return link.id;
+		},
+
+		/** A link can change topic membership, including which papers are hidden. */
+		manualLinksChanged() {
+			this.buildManualLinks();
+			this.topics = null;
+			const regroup = this.state.colorBy === "topic";
+			if (regroup) this.derive();
+			this.renderSidebar();
+			if (this.view) this.view.setData({ keepLayout: !regroup });
+			this.save();
 		},
 
 		neighbours(id) {
@@ -860,6 +912,7 @@
 			const s = this.state;
 			switch (cmd) {
 				case "view": this.setView(arg); break;
+				case "layout": this.setGraphLayout(arg); break;
 				case "sidebar":
 					if (this._narrow && s.sidebar.open && this.el.sidebar.hidden) this._forced = true;   // hidden for lack of room: show it anyway
 					else s.sidebar.open = !s.sidebar.open;
@@ -892,7 +945,7 @@
 				case "labels": s.labels = arg; if (this.view) this.view.restyle(); this.save(); break;
 				case "rings": s.rings = !s.rings; this.renderSidebar(); if (this.view) this.view.restyle(); this.save(); break;
 				case "deskall": s.deskAll = !s.deskAll; this.renderSidebar(); if (this.view) this.view.setData({ keepLayout: true }); this.save(); break;
-				case "relayout": if (this.views.graph && s.view === "graph") this.views.graph.relayout(); break;
+				case "relayout": if (s.view === "graph" && s.graph.layout === "force") this.view.relayout(); break;
 				case "settings": host.openSettings(); break;
 				case "keys": host.showText("Keyboard Shortcuts", SHORTCUTS); break;
 				case "lookup": await this.lookup(null); break;

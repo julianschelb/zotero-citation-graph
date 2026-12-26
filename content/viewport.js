@@ -40,6 +40,7 @@
 			this._down = (e) => {
 				if (e.button !== 0 && e.button !== 1) return;
 				if (e.button === 0 && (!isBackground(e) || e.shiftKey)) return;
+				this.stop();
 				const start = { x: e.clientX, y: e.clientY, tx: this.t.x, ty: this.t.y };
 				let dragged = false;
 				const move = (ev) => {
@@ -67,10 +68,17 @@
 		destroy() {
 			this.element.removeEventListener("wheel", this._wheel);
 			this.element.removeEventListener("pointerdown", this._down);
-			cancelAnimationFrame(this._raf);
+			this.stop();
+		}
+
+		stop() {
+			if (this._raf != null) cancelAnimationFrame(this._raf);
+			this._raf = null;
 		}
 
 		set(t) {
+			// A resize, a layout switch or a wheel gesture supersedes an animated fit.
+			this.stop();
 			this.t = { x: t.x, y: t.y, k: Math.max(this.min, Math.min(this.max, t.k)) };
 			this.onChange(this.t);
 		}
@@ -124,18 +132,19 @@
 		}
 
 		animate(to, ms = 220) {
-			cancelAnimationFrame(this._raf);
+			this.stop();
 			const from = this.t;
 			const start = performance.now();
 			const step = (now) => {
-				const progress = Math.min(1, (now - start) / ms);
+				this._raf = null;
+				const progress = Math.max(0, Math.min(1, (now - start) / ms));
 				const eased = 1 - Math.pow(1 - progress, 3);
 				this.set({
 					x: from.x + (to.x - from.x) * eased,
 					y: from.y + (to.y - from.y) * eased,
 					k: from.k + (to.k - from.k) * eased
 				});
-				if (progress < 1) this._raf = requestAnimationFrame(step);
+				this._raf = progress < 1 ? requestAnimationFrame(step) : null;
 			};
 			this._raf = requestAnimationFrame(step);
 		}

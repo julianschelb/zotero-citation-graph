@@ -91,9 +91,29 @@ async function scenario(dev) {
 		return names;
 	});
 
+	await dev.step("graph layouts and focal paper", async () => {
+		const positions = JSON.stringify(app.state.graph.positions);
+		const layoutButton = tab.doc.getElementById("tb-layout");
+		if (!layoutButton.getBoundingClientRect().width) throw new Error("Layout menu is hidden");
+		for (const [layout, guide] of [["neighborhoods", "ellipse"], ["wheel", "path"], ["pathways", "circle"]]) {
+			await dev.call(tab, "command", "layout", layout);
+			await dev.wait(250);
+			const graph = tab.doc.querySelector(`svg.graph[data-layout="${layout}"]`);
+			if (!graph || graph.querySelectorAll(".node").length !== items.length || !graph.querySelector(`.guides ${guide}`)) {
+				throw new Error(`Incomplete ${layout} layout`);
+			}
+			if (graph.querySelectorAll(".link.in, .link.out").length !== 9) throw new Error(`Lost selection in ${layout}`);
+			if (graph.innerHTML.includes("NaN")) throw new Error(`Invalid coordinates in ${layout}`);
+		}
+		if (app.state.graph.anchor !== gector.key) throw new Error("Pathways ignored the selected paper");
+		await dev.call(tab, "command", "layout", "force");
+		if (JSON.stringify(app.state.graph.positions) !== positions) throw new Error("Switching layouts moved a paper");
+	});
+
 	await dev.step("timeline", async () => {
 		await dev.call(tab, "command", "view", "timeline");
 		await dev.until(() => tab.doc.querySelectorAll("svg.graph.timeline [data-item]").length === 49, 6000, "the timeline");
+		if (tab.doc.getElementById("tb-layout").getBoundingClientRect().width) throw new Error("Graph menu shown on timeline");
 		await dev.wait(500);
 		await dev.shot("selftest-timeline");
 		return { lanes: tab.doc.querySelectorAll(".lane").length };

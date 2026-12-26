@@ -27,6 +27,7 @@ Two sides: privileged code inside Zotero, and an unprivileged page that draws.
              │ content/graph.html  — resource://citationgraph │
              │ app.js       toolbar, sidebar, status, state   │
              │ graphview.js graph and timeline (SVG, d3-force)│
+             │ graphlayouts.js structured graph geometry       │
              │ deskview.js  the desk (HTML cards, pdf.js)     │
              │ analysis.js  clusters, names, arrangements     │
              └────────────────────────────────────────────────┘
@@ -80,7 +81,9 @@ Menus are built by the plugin as native `<menupopup>`s from a plain description,
 }
 ```
 
-The page compares the structure of new data with what it shows. Changes that affect layout or topic names, such as a title or a relation, update the view; a status-only change keeps the layout.
+The page compares new data with what it shows. A change to a title or a relation can affect the layout or topic names. A status change only affects grouping when *Colour* is set to *Status*.
+
+The Constellation layout reads and writes `graph.positions` by Zotero item key. The other layouts calculate temporary coordinates from visible papers and relations. The graph remembers the active `layout`, an optional `anchor` item key for Pathways, and a separate pan and zoom for each layout. Existing saves without a layout open in Constellation and keep their original `graph.transform`.
 
 ## Scopes, groups, topics
 

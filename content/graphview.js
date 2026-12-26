@@ -1,11 +1,10 @@
 /* Citation Graph — the graph and the timeline: every paper a dot, every relation a line.
  *
- * Graph: a force layout computed once and then left alone — a paper stays where it is (or where
- * it was dragged to) across sessions. Timeline: one column per year, one lane per group, laid out
- * so that no two labels overlap; the years between two columns that are not adjacent are marked.
+ * The graph keeps a manual arrangement across sessions. Structured layouts
+ * use temporary coordinates, as does the timeline with its year columns.
  */
 
-/* global d3, CGViewport */
+/* global d3, CGViewport, CGGraphLayouts */
 
 (function () {
 	"use strict";
@@ -19,6 +18,38 @@
 		return element;
 	};
 
+	/** Track occupied screen space in small cells, so placing each label only
+	 * needs to test the dots and labels in its immediate vicinity. */
+	class LabelGrid {
+		cells = new Map();
+
+		visit(box, callback) {
+			// A damaged saved coordinate must never start an unbounded grid scan.
+			if (Math.max(Math.abs(box.x0), Math.abs(box.y0), Math.abs(box.x1), Math.abs(box.y1)) > Number.MAX_SAFE_INTEGER) return false;
+			const size = 72;
+			for (let x = Math.floor(box.x0 / size); x <= Math.floor(box.x1 / size); x++) {
+				for (let y = Math.floor(box.y0 / size); y <= Math.floor(box.y1 / size); y++) {
+					const key = `${x},${y}`;
+					if (callback(this.cells.get(key), key)) return true;
+				}
+			}
+			return false;
+		}
+
+		add(box) {
+			this.visit(box, (cell, key) => {
+				if (cell) cell.push(box);
+				else this.cells.set(key, [box]);
+			});
+		}
+
+		overlaps(box) {
+			return this.visit(box, cell => cell?.some(other =>
+				box.x0 < other.x1 && box.x1 > other.x0 && box.y0 < other.y1 && box.y1 > other.y0
+			));
+		}
+	}
+
 	class GraphView {
 		constructor(app) {
 			this.app = app;
@@ -30,6 +61,9 @@
 		// ---------------------------------------------------------------- life cycle
 		mount(stage, mode) {
 			this.mode = mode;
+			this.hover = null;
+			this.group = null;
+			this.structure = null;
 			this.stage = stage;
 			this.svg = el("svg", { class: `graph ${mode}`, tabindex: "0", role: "application", "aria-label": mode === "timeline" ? "Timeline of the papers" : "Graph of the papers" }, stage);
 			const defs = el("defs", {}, this.svg);
@@ -40,6 +74,7 @@
 			el("path", { d: "M0,-3.2L8,0L0,3.2Z", fill: "context-stroke" }, marker);
 			this.world = el("g", { class: "world" }, this.svg);
 			this.gLanes = el("g", { class: "lanes" }, this.world);
+			this.guides = el("g", { class: "guides" }, this.world);
 			this.gAxis = el("g", { class: "axis" }, this.world);
 			this.gLinks = el("g", {}, this.world);
 			this.gNodes = el("g", {}, this.world);
@@ -64,11 +99,37 @@
 			clearTimeout(this._tip);
 		}
 
+		get layoutName() {
+			return this.mode === "timeline" ? "timeline" : this.app.state.graph.layout || "force";
+		}
+
+		/** Force and timeline keep their original state keys for existing libraries. */
+		camera() {
+			const state = this.app.state[this.mode];
+			if (this.mode === "timeline" || this.layoutName === "force") return [state, "transform"];
+			return [state.transforms ??= {}, this.layoutName];
+		}
+
 		remember() {
-			const s = this.app.state;
 			if (!this.viewport) return;
+			const [store, key] = this.camera();
 			const t = this.viewport.t;
-			s[this.mode].transform = this.viewport.moved ? [Math.round(t.x), Math.round(t.y), Math.round(t.k * 1000) / 1000] : null;
+			store[key] = this.viewport.moved ? [Math.round(t.x), Math.round(t.y), t.k] : null;
+		}
+
+		setLayout(layout, anchor = null) {
+			if (this.mode !== "graph") return;
+			const graph = this.app.state.graph;
+			this.viewport.stop();
+			this.remember();
+			graph.layout = layout;
+			if (layout === "pathways" && graph.anchor !== anchor) {
+				graph.anchor = anchor;
+				if (graph.transforms) delete graph.transforms.pathways;
+			}
+			this.style(); // restore any text shortened to fit around the wheel
+			this.layout({ first: true });
+			this.selection();
 		}
 
 		// ---------------------------------------------------------------- data
@@ -79,6 +140,8 @@
 			const app = this.app;
 			this.nodes = app.visibleNodes();
 			this.links = app.visibleLinks();
+			if (this.group && !this.nodes.some(node => node.g === this.group)) this.group = null;
+			this.svg.classList.toggle("dense", this.nodes.length >= 300);
 			// one <g> per paper
 			const have = new Map([...this.gNodes.children].map(g => [g.dataset.item, g]));
 			for (const n of this.nodes) {
@@ -98,11 +161,12 @@
 				l._p = el("path", { class: `link ${l.kind}` }, this.gLinks);
 				if (l.kind === "citation") l._p.setAttribute("marker-end", "url(#arrow)");
 			}
+			if (this.hover && !this.nodes.includes(this.hover)) this.setHover(null);
 			this.style();
 			const empty = !this.nodes.length;
 			const noData = !empty && !this.links.length && app.nodes.every(n => !n.resolved && !n.notFound);
 			this.showNotice(empty ? "none" : noData ? "nodata" : null);
-			if (keepLayout && this.nodes.every(n => Number.isFinite(n.x))) {
+			if (keepLayout && this.layoutName !== "pathways" && this.nodes.every(n => Number.isFinite(n.x))) {
 				this.draw();
 			}
 			else {
@@ -137,7 +201,7 @@
 				if (!press.dragged && Math.hypot(dx, dy) < 4) return;
 				press.dragged = true;
 				this.app.hideTip();
-				if (this.mode !== "graph") return;                 // the timeline has a place for everything
+				if (this.layoutName !== "force") return;
 				n.x = press.nx + dx / this.viewport.t.k;
 				n.y = press.ny + dy / this.viewport.t.k;
 				n.moved = true;
@@ -148,7 +212,7 @@
 				const { dragged } = press;
 				press = null;
 				if (dragged) {
-					if (this.mode === "graph") this.storePositions();
+					if (this.layoutName === "force") this.storePositions();
 					this.thinSoon();
 				}
 				else {
@@ -215,7 +279,8 @@
 				n._label = text;
 				const lab = g.children[3];
 				lab.children[0].textContent = text;
-				lab.children[1].textContent = this.mode === "graph" && this.app.state.labels !== "title" ? short(n.title, 44) : "";
+				n._subtitle = this.mode === "graph" && this.app.state.labels !== "title" ? short(n.title, 44) : "";
+				lab.children[1].textContent = n._subtitle;
 			}
 		}
 
@@ -228,11 +293,24 @@
 
 		// ---------------------------------------------------------------- layout
 		layout({ first = false } = {}) {
+			this.svg.setAttribute("data-layout", this.layoutName);
+			this.structure = null;
+			this.guides.replaceChildren();
 			if (this.mode === "timeline") this.layoutTimeline();
-			else this.layoutGraph();
+			else if (this.layoutName === "force") this.layoutGraph();
+			else this.layoutStructured();
+			this.viewport.min = 0.08;
+			if (this.structure) {
+				// A large wheel can span tens of thousands of world units. Allow a
+				// complete overview while retaining the usual limit on small graphs.
+				const box = this.bounds();
+				const span = Math.max(1, box.x1 - box.x0, box.y1 - box.y0);
+				this.viewport.min = Math.min(this.viewport.min, 80 / span);
+			}
 			this.draw();
-			const saved = this.app.state[this.mode].transform;
-			if (first && saved) {
+			const [store, key] = this.camera();
+			const saved = store[key];
+			if (first && Array.isArray(saved) && saved.length === 3 && saved.every(Number.isFinite) && saved[2] > 0) {
 				this.viewport.set({ x: saved[0], y: saved[1], k: saved[2] });
 				this.viewport.moved = true;
 			}
@@ -248,14 +326,18 @@
 			const saved = this.app.state.graph.positions;
 			this.gLanes.replaceChildren();
 			this.gAxis.replaceChildren();
-			let missing = [];
+			const missing = [];
 			for (const n of this.nodes) {
 				const p = saved[n.key];
-				if (!fresh && p) [n.x, n.y] = p;
-				else if (fresh || !Number.isFinite(n.x)) missing.push(n);
+				if (!fresh && Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])) [n.x, n.y] = p;
+				else {
+					// These coordinates might belong to the timeline or another layout.
+					n.x = n.y = undefined;
+					missing.push(n);
+				}
 			}
 			if (!missing.length) return;
-			if (!fresh && missing.length <= this.nodes.length * 0.3) {
+			if (missing.length < this.nodes.length) {
 				// A few new papers: next to their neighbours, the rest untouched
 				this.placeNewPapers(missing);
 				this.storePositions();
@@ -266,10 +348,7 @@
 			for (const n of this.nodes) {
 				n.fx = null;
 				n.fy = null;
-				if (fresh) {
-					n.x = undefined;
-					n.y = undefined;
-				}
+				n.vx = n.vy = 0;
 			}
 			const sim = d3.forceSimulation(this.nodes)
 				.force("link", d3.forceLink(this.links.map(l => ({ source: l.source, target: l.target, kind: l.kind }))).distance(l => 70 + l.source._r + l.target._r).strength(l => strength[l.kind] || 0.2))
@@ -284,24 +363,111 @@
 
 		/** Place new papers around their existing neighbours without moving the saved layout. */
 		placeNewPapers(missing) {
+			const adjacent = new Map(missing.map(node => [node, []]));
+			for (const { source, target } of this.links) {
+				if (!adjacent.has(source)) adjacent.get(target)?.push(source);
+				if (!adjacent.has(target)) adjacent.get(source)?.push(target);
+			}
+			const unlinked = [];
+			const arrivals = new Map();
 			for (const [index, node] of missing.entries()) {
-				const neighbours = this.links
-					.filter(link => link.source === node || link.target === node)
-					.map(link => (link.source === node ? link.target : link.source))
-					.filter(other => Number.isFinite(other.x) && !missing.includes(other));
-				const centreX = neighbours.length
-					? d3.mean(neighbours, other => other.x)
-					: d3.mean(this.nodes.filter(other => Number.isFinite(other.x)), other => other.x) || 0;
-				const centreY = neighbours.length
-					? d3.mean(neighbours, other => other.y)
-					: (d3.max(this.nodes.filter(other => Number.isFinite(other.y)), other => other.y) || 0) + 90;
+				const neighbours = adjacent.get(node);
+				if (!neighbours.length) {
+					unlinked.push(node);
+					continue;
+				}
+				const count = (arrivals.get(neighbours[0]) || 0) + 1;
+				arrivals.set(neighbours[0], count);
+				const radius = 70 * Math.max(1, Math.sqrt(count / 6));
 				const angle = (index + 1) * 2.4;
-				node.x = centreX + Math.cos(angle) * 70;
-				node.y = centreY + Math.sin(angle) * 70;
+				node.x = d3.mean(neighbours, other => other.x) + Math.cos(angle) * radius;
+				node.y = d3.mean(neighbours, other => other.y) + Math.sin(angle) * radius;
+			}
+			if (!unlinked.length) return;
+			const placed = this.nodes.filter(node => Number.isFinite(node.x));
+			const centre = d3.mean(placed, node => node.x) || 0;
+			const top = (d3.max(placed, node => node.y) || 0) + 90;
+			// A single addition stays near the network. A bulk import gets
+			// its own block below it without disturbing hand-placed papers.
+			if (unlinked.length === 1) {
+				const angle = missing.length * 2.4;
+				unlinked[0].x = centre + Math.cos(angle) * 70;
+				unlinked[0].y = top + Math.sin(angle) * 70;
+				return;
+			}
+			const columns = Math.ceil(Math.sqrt(unlinked.length));
+			unlinked.forEach((node, index) => {
+				node.x = centre + (index % columns - (columns - 1) / 2) * 125;
+				node.y = top + Math.floor(index / columns) * 85;
+			});
+		}
+
+		/** Compute the geometry once. On zoom only the SVG coordinates need updating. */
+		layoutStructured() {
+			const { width, height } = this.stage.getBoundingClientRect();
+			this.structure = CGGraphLayouts.arrange(this.layoutName, {
+				nodes: this.nodes, links: this.links, groups: this.app.groups,
+				anchor: this.app.state.graph.anchor, aspect: width / height
+			});
+			if (!this.structure) return;
+			this.layouts++;
+			const { circles, arcs, headings } = this.structure;
+			if (circles) {
+				for (const circle of circles) {
+					const { name, colour } = circle.group;
+					const color = colour ? `var(${colour})` : "var(--fill-secondary)";
+					circle.outline = el("ellipse", { fill: color, "fill-opacity": 0.07, stroke: color, "stroke-opacity": 0.18 }, this.guides);
+					circle.title = el("text", { "text-anchor": "middle" }, this.guides);
+					circle.title.textContent = short(name, 22).toUpperCase();
+				}
+			}
+			else if (arcs) {
+				for (const arc of arcs) {
+					const color = arc.group.colour ? `var(${arc.group.colour})` : "var(--fill-secondary)";
+					arc.path = el("path", { fill: color, "fill-opacity": 0.85 }, this.guides);
+					el("title", {}, arc.path).textContent = arc.group.name;
+				}
+			}
+			else if (headings) {
+				for (const radius of [32, 44]) {
+					el("circle", { r: radius, fill: "none", stroke: "var(--accent-blue)", "stroke-opacity": 0.22 }, this.guides);
+				}
+				for (const heading of headings) {
+					heading.label = el("text", { y: 24 - this.viewport.t.y, "text-anchor": "middle" }, this.guides);
+					heading.label.textContent = heading.title.toUpperCase();
+				}
+			}
+		}
+
+		drawGuides(k) {
+			const { circles, arcs, radius, headings } = this.structure;
+			if (circles) {
+				const scale = Math.min(1, k / 0.75);
+				for (const { outline, title, x, y, radius } of circles) {
+					const ry = Math.max(54 * scale, radius * k * 0.95 + 39 * scale);
+					outline.setAttribute("cx", x * k);
+					outline.setAttribute("cy", y * k);
+					outline.setAttribute("rx", Math.max(65 * scale, radius * k + 48 * scale));
+					outline.setAttribute("ry", ry);
+					title.setAttribute("x", x * k);
+					title.setAttribute("y", y * k - ry - 8);
+					title.setAttribute("opacity", k * 290 >= title.textContent.length * 8 ? 1 : 0);
+				}
+			}
+			else if (arcs) {
+				const sector = d3.arc().innerRadius(radius * k + 10).outerRadius(radius * k + 14);
+				for (const arc of arcs) arc.path.setAttribute("d", sector(arc));
+			}
+			else if (headings) {
+				for (const { label, x } of headings) {
+					label.setAttribute("x", x * k);
+					label.setAttribute("opacity", k >= 0.48 ? 1 : 0);
+				}
 			}
 		}
 
 		relayout() {
+			if (this.layoutName !== "force") return;
 			this.layoutGraph({ fresh: true });
 			this.draw();
 			this.fit(true);
@@ -375,14 +541,21 @@
 			if (undated.length) top += 44 + Math.ceil(undated.length / Math.max(1, Math.floor((total - left - right) / 150))) * 26;
 			this.box = { x0: 0, y0: 0, x1: total, y1: top + 6 };
 			this.gLanes.replaceChildren();
-			lanes.forEach(({ g, top: t, h }) => {
+			const headings = lanes.map(({ g, top: t, h }) => {
 				const lane = el("g", { class: "lane" }, this.gLanes);
-				el("rect", { x: 8, y: t, width: total - 16, height: h, rx: 6 }, lane);
+				lane.style.setProperty("--lane-color", g.colour ? `var(${g.colour})` : "var(--tag-gray)");
+				el("rect", { x: 8, y: t, width: total - 16, height: h, rx: 9 }, lane);
+				el("rect", { class: "stripe", x: 10, y: t + 8, width: 3, height: h - 16, rx: 1.5 }, lane);
+				const heading = el("rect", { class: "heading", x: 15, y: t + 3, height: 22, rx: 11 }, lane);
 				const dot = el("circle", { cx: 22, cy: t + 14, r: 5 }, lane);
 				if (g.colour) dot.style.setProperty("--c", `var(${g.colour})`);
 				const text = el("text", { x: 34, y: t + 18 }, lane);
 				text.textContent = g.name;
+				return { heading, text };
 			});
+			// Measure together to avoid a forced layout after each lane.
+			const widths = headings.map(({ text }) => text.getComputedTextLength() + 30);
+			headings.forEach(({ heading }, i) => heading.setAttribute("width", Math.min(total - 30, widths[i])));
 			this.gAxis.replaceChildren();
 			for (const y of years) {
 				const cx = xOf.get(y);
@@ -407,13 +580,22 @@
 			// Zoomed far out there is not enough room for full-size dots: they shrink to half, the labels do not
 			const z = this.scaled ? 1 : Math.min(1, Math.max(0.5, k / 0.55));
 			const tl = this.mode === "timeline";
+			const wheel = this.structure?.spokes;
+			if (this.structure) this.drawGuides(k);
+			this._k = k;
 			this._z = z;
 			for (const n of this.nodes) {
 				n._g.setAttribute("transform", `translate(${n.x * k},${n.y * k}) scale(${z})`);
 				if (tl) n._g.children[3].setAttribute("transform", `translate(${n._r + 7},4)`);
+				else if (wheel) this.placeWheelLabel(n, wheel.get(n).angle, z);
 				else this.placeLabel(n, n._where || "below");
 			}
 			for (const l of this.links) {
+				if (wheel) {
+					l._p.style.setProperty("--bundle-colour", l.source.c);
+					l._p.setAttribute("d", CGGraphLayouts.wheelPath(this.structure, l, k, z));
+					continue;
+				}
 				const s = l.source, t = l.target;
 				const x0 = s.x * k, y0 = s.y * k, x1 = t.x * k, y1 = t.y * k;
 				const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1;
@@ -427,9 +609,12 @@
 
 		transformed(t) {
 			this.world.setAttribute("transform", this.scaled ? `translate(${t.x},${t.y}) scale(${t.k})` : `translate(${t.x},${t.y})`);
+			// Pathway column headings remain at the top while the papers move underneath.
+			if (this.structure?.headings) {
+				for (const { label } of this.structure.headings) label.setAttribute("y", 24 - t.y);
+			}
 			this.app.setZoom(t.k);
 			if (!this.scaled && this.nodes && t.k !== this._k) this.draw();
-			this._k = t.k;
 			this.app.hideTip();
 			this.thinSoon();
 			clearTimeout(this._remember);
@@ -453,16 +638,23 @@
 			if (this.mode !== "graph" || !this.nodes) return;
 			const { x, y, k } = this.viewport.t, z = this._z || 1;
 			const app = this.app;
-			const near = new Set();
-			for (const id of app.selected) for (const m of app.neighbours(id)) near.add(m);
-			const order = this.nodes.slice().sort((a, b) => this.rank(b, near) - this.rank(a, near));
-			const taken = this.nodes.map((n) => {
+			const order = this.nodes.slice().sort((a, b) => this.rank(b) - this.rank(a));
+			const { width, height } = this.svg.getBoundingClientRect();
+			if (this.structure?.spokes) {
+				this.thinWheel(order, width, height);
+				return;
+			}
+			const taken = new LabelGrid();
+			for (const n of this.nodes) {
 				const cx = n.x * k + x, cy = n.y * k + y, r = n._r * z + 1;
-				return { x0: cx - r, x1: cx + r, y0: cy - r, y1: cy + r, n };
-			});
-			const hits = (box, self) => taken.some(b => b.n !== self && box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0);
+				if (cx + r < 0 || cx - r > width || cy + r < 0 || cy - r > height) continue;
+				taken.add({ x0: cx - r, x1: cx + r, y0: cy - r, y1: cy + r });
+			}
+			const fits = box => box.x0 >= 3 && box.x1 <= width - 3 && box.y0 >= 3 && box.y1 <= height - 3;
 			for (const n of order) {
-				const w = 6.7 * n._label.length + 4, h = app.selected.has(n.id) ? 29 : 15;
+				const subtitle = app.selected.has(n.id) && n._subtitle;
+				const w = Math.max(6.7 * n._label.length, subtitle ? 6 * subtitle.length : 0) + 4;
+				const h = subtitle ? 29 : 15;
 				const cx = n.x * k + x, cy = n.y * k + y, r = n._r * z;
 				const places = [
 					["below", { x0: cx - w / 2, x1: cx + w / 2, y0: cy + r + 2, y1: cy + r + 2 + h }],
@@ -471,12 +663,58 @@
 					["left", { x0: cx - r - 4 - w, x1: cx - r - 4, y0: cy - h / 2, y1: cy + h / 2 }]
 				];
 				const forced = app.selected.has(n.id) || n === this.hover;
-				let place = places.find(([, box]) => !hits(box, n));
-				if (!place && forced) place = places[0];
+				let place = places.find(([, box]) => fits(box) && !taken.overlaps(box));
+				if (!place && forced) place = places.find(([, box]) => fits(box)) || places[0];
 				n._g.classList.toggle("nolabel", !place);
 				if (!place) continue;
-				taken.push(Object.assign({ n: null }, place[1]));
+				taken.add(place[1]);
 				this.placeLabel(n, place[0]);
+			}
+		}
+
+		/** Radial labels point away from the wheel, but always read left to right. */
+		placeWheelLabel(node, angle, z) {
+			const label = node._g.children[3];
+			const reverse = angle > Math.PI;
+			const degrees = angle * 180 / Math.PI - 90 + (reverse ? 180 : 0);
+			const distance = (node._r + 20 / z) * (reverse ? -1 : 1);
+			label.setAttribute("class", reverse ? "lab left" : "lab right");
+			label.setAttribute("transform", `rotate(${degrees}) translate(${distance},${4 / z}) scale(${1 / z})`);
+		}
+
+		/** Check only adjacent angular slots. The available arc grows outwards,
+		 * so labels that fit at their inner ends also fit at the outer ends. */
+		thinWheel(order, width, height) {
+			const { x, y, k } = this.viewport.t;
+			const { spokes, radius } = this.structure;
+			const turn = Math.PI * 2;
+			const minAngle = 15 / (radius * k + 20);
+			const count = Math.max(1, Math.floor(turn / minAngle));
+			const taken = new Map();
+			for (const node of order) {
+				const angle = spokes.get(node).angle;
+				const slot = Math.floor(angle / turn * count);
+				let show = true;
+				if (node !== this.hover && !this.app.selected.has(node.id)) {
+					for (let i = slot - 1; i <= slot + 1; i++) {
+						const other = taken.get((i + count) % count);
+						if (other === undefined) continue;
+						const gap = Math.abs(angle - other);
+						if (Math.min(gap, turn - gap) < minAngle) show = false;
+					}
+				}
+				node._g.classList.toggle("nolabel", !show);
+				if (!show) continue;
+				taken.set(slot, angle);
+				// Find the distance along this spoke from the dot to the screen edge.
+				const dx = Math.sin(angle), dy = -Math.cos(angle);
+				const edgeX = (dx > 0 ? width - x : -x) / dx;
+				const edgeY = (dy > 0 ? height - y : -y) / dy;
+				const room = Math.min(edgeX, edgeY) - radius * k - node._r * this._z - 28;
+				const limit = Math.max(4, Math.floor(room / 6.5));
+				const [main, sub] = node._g.children[3].children;
+				main.textContent = short(node._label, limit);
+				sub.textContent = short(node._subtitle, limit);
 			}
 		}
 
@@ -495,17 +733,18 @@
 			lab.setAttribute("transform", `translate(${at[0]},${at[1]}) scale(${1 / z})`);
 		}
 
-		rank(n, near) {
-			return (this.app.selected.has(n.id) ? 1e6 : 0) + (n === this.hover ? 5e5 : 0) + (near.has(n.id) ? 1e5 : 0) + n.local * 100 + Math.log10(1 + (n.cited || 0));
+		rank(n) {
+			return (this.app.selected.has(n.id) ? 1e6 : 0) + (n === this.hover ? 5e5 : 0) + (this.near.has(n.id) ? 1e5 : 0) + n.local * 100 + Math.log10(1 + (n.cited || 0));
 		}
 
 		// ---------------------------------------------------------------- selection, search, hover
 		selection() {
 			if (!this.nodes) return;
 			const app = this.app, sel = app.selected, q = app.query;
-			const focus = new Set(sel);
-			if (!sel.size && this.hover) focus.add(this.hover.id);
+			const focus = new Set([...sel].filter(id => app.isVisible(app.byID.get(id))));
+			if (!focus.size && this.hover) focus.add(this.hover.id);
 			const near = new Set(focus);
+			this.near = near;
 			for (const l of this.links) {
 				if (focus.has(l.s)) near.add(l.t);
 				if (focus.has(l.t)) near.add(l.s);
@@ -535,6 +774,10 @@
 		// ---------------------------------------------------------------- view
 		bounds(nodes = this.nodes) {
 			if (this.mode === "timeline" && this.box && nodes === this.nodes) return this.box;
+			if (this.structure?.arcs && nodes === this.nodes) {
+				const r = this.structure.radius;
+				return { x0: -r, x1: r, y0: -r, y1: r };
+			}
 			if (!nodes.length) return { x0: -200, y0: -150, x1: 200, y1: 150 };
 			return { x0: d3.min(nodes, n => n.x), x1: d3.max(nodes, n => n.x), y0: d3.min(nodes, n => n.y), y1: d3.max(nodes, n => n.y) };
 		}
@@ -551,7 +794,13 @@
 				return;
 			}
 			const r = this.svg.getBoundingClientRect();
-			this.viewport.fit(this.bounds(), { animate, maxZoom: 1.6, padding: Math.max(64, Math.min(100, Math.min(r.width, r.height) * 0.13)) });   // room for the labels at the rim
+			const size = Math.min(r.width, r.height);
+			const titles = this.app.state.labels === "title";
+			let padding = Math.max(64, Math.min(100, size * 0.13));
+			if (this.structure?.arcs) padding = Math.min(titles ? 180 : 145, size * 0.26);
+			else if (this.structure && titles) padding = Math.min(128, size * 0.22);
+			else if (this.structure) padding = Math.min(padding, size * 0.26);
+			this.viewport.fit(this.bounds(), { animate, maxZoom: 1.6, padding });
 		}
 
 		zoom(factor) {
@@ -565,7 +814,7 @@
 		}
 
 		resized() {
-			if (this.mode === "timeline" && !this.viewport.moved) this.layout();   // the columns are as wide as the window allows
+			if (["timeline", "neighborhoods", "pathways"].includes(this.layoutName) && !this.viewport.moved) this.layout();
 			else if (!this.viewport.moved) this.fit(false);
 			this.thinSoon();
 		}

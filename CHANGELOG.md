@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 - 2026-12-26
+
+- Choose Research Neighborhoods, Bundled Citation Wheel or Citation Pathways from the new Layout menu in Graph. Return to Constellation to recover your own paper positions.
+- Pick a focal paper for Citation Pathways and change it from a paper’s context menu.
+- Refresh the toolbar, sidebar and graph in light and dark mode. The timeline has tinted group bands, and the desk has a dotted whiteboard surface with raised pages and notes.
+- Update visible papers when a reading status changes while grouping by status.
+
 ## 0.2.2 - 2026-12-26
 
 - Support Zotero 11 library tabs and windows, including toolbar buttons, item selection and PDF opening.

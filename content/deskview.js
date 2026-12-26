@@ -14,6 +14,8 @@
 	const CARD_WIDTH = 160;  // Card width
 	const PAGE_HEIGHT = 214;  // Page height
 	const CARD_HEIGHT = 268;  // Card height, including caption
+	const NOTE_WIDTH = 180;
+	const NOTE_MIN_HEIGHT = 157;
 	const NS = "http://www.w3.org/2000/svg";
 	const PALETTE = ["--tag-blue", "--tag-orange", "--tag-green", "--tag-red", "--tag-purple", "--tag-yellow", "--tag-teal", "--tag-magenta", "--tag-gray", "--tag-plum", "--tag-indigo"];
 	const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
@@ -155,6 +157,7 @@
 			this.app = app;
 			this.pages = new Pages(app.host);
 			this.cards = new Map();      // item ID -> element
+			this.noteElements = new Map();
 			this.undoStack = [];
 			this.picked = null;          // { type: "note" | "frame" | "link", id }
 			this.group = null;
@@ -176,6 +179,7 @@
 			stage.appendChild(this.root);
 			this.world = this.root.firstChild;
 			[this.elFrames, this.svg, this.elCards, this.svgTop, this.elNotes, this.elLabels] = this.world.children;
+			this.elNotes.style.setProperty("--note-height", `${NOTE_MIN_HEIGHT}px`);
 			this.gLines = this.svg.querySelector(".lines");
 			this.gTop = this.svgTop.querySelector(".lines");                 // links drawn by hand lie on the sheets, like string
 			this.cards = new Map();
@@ -210,6 +214,7 @@
 		setData({ first = false } = {}) {
 			const app = this.app, desk = this.desk;
 			this.nodes = app.visibleNodes();
+			if (this.group && !this.nodes.some(node => node.g === this.group)) this.group = null;
 			const placed = Object.keys(desk.cards).length;
 			if (!placed && this.nodes.length) {
 				this.applyArrangement(this.arrangement("group"), { animate: false });   // a first desk: sorted by subcollection
@@ -297,6 +302,7 @@
 				const status = card.querySelector(".status");
 				status.hidden = !(showStatus && n.status);
 				status.textContent = n.status || "";
+				status.title = n.status ? `Status: ${n.status}` : "";
 				if (n.s) status.style.setProperty("--s", n.s);
 				card.querySelector(".new").hidden = !p.fresh;
 				card.querySelector(".flip").hidden = !n.pdf;
@@ -330,7 +336,8 @@
 
 		/** Thumbnails are fetched for the cards in view (and a margin around it) only. */
 		loadVisible() {
-			if (!this.root.isConnected) return;
+			// A distant overview shows only group colours. Zooming in schedules another pass.
+			if (!this.root.isConnected || this.root.classList.contains("veryfar")) return;
 			const r = this.root.getBoundingClientRect(), { x, y, k } = this.viewport.t;
 			const margin = 300;
 			for (const n of this.nodes) {
@@ -622,14 +629,6 @@
 			return id;
 		}
 
-		linksChanged() {
-			this.app.buildManualLinks();
-			this.app.topics = null;
-			this.app.renderSidebar();
-			this.renderLinks();
-			this.app.save();
-		}
-
 		editLinkLabel(id) {
 			const label = [...this.elLabels.children].find(x => x.dataset.link === id), link = this.desk.links.find(l => l.id === id);
 			if (!label || !link) return;
@@ -645,11 +644,10 @@
 				if (text !== link.label) {
 					this.pushUndo();
 					link.label = text;
-					this.linksChanged();
+					this.app.buildManualLinks();
+					this.app.save();
 				}
-				else {
-					this.renderLinks();
-				}
+				this.renderLinks();
 			};
 			const onBlur = () => done(true);
 			label.addEventListener("blur", onBlur);
@@ -672,7 +670,7 @@
 				el.dataset.id = f.id;
 				Object.assign(el.style, { left: `${f.x}px`, top: `${f.y}px`, width: `${f.w}px`, height: `${f.h}px` });
 				if (f.colour) el.style.setProperty("--c", `var(${f.colour})`);
-				const inside = this.inside(f).cards.length;
+				const inside = this.cardsInside(f).length;
 				el.innerHTML = `<div class="ft" title="Drag to move the group with its papers; double-click to rename"><span class="name">${esc(f.title)}</span><span class="cnt">${inside || ""}</span></div><div class="grip"></div>`;
 				el.classList.toggle("sel", !!this.picked && this.picked.type === "frame" && this.picked.id === f.id);
 				const title = el.firstChild;
@@ -690,13 +688,17 @@
 			}
 		}
 
-		/** The cards and notes whose centre lies in a frame: they move with it. */
-		inside(f) {
-			const within = (x, y) => x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h;
-			return {
-				cards: this.app.nodes.filter(n => this.desk.cards[n.key] && within(this.desk.cards[n.key].x + CARD_WIDTH / 2, this.desk.cards[n.key].y + PAGE_HEIGHT / 2)),
-				notes: this.desk.notes.filter(n => within(n.x + 60, n.y + 30))
-			};
+		/** A paper or note belongs to a frame when its centre lies inside. */
+		containsCentre(frame, item, width, height) {
+			const x = item.x + width / 2, y = item.y + height / 2;
+			return x >= frame.x && x <= frame.x + frame.w && y >= frame.y && y <= frame.y + frame.h;
+		}
+
+		cardsInside(frame) {
+			return this.app.nodes.filter(node => {
+				const card = this.desk.cards[node.key];
+				return card && this.containsCentre(frame, card, CARD_WIDTH, PAGE_HEIGHT);
+			});
 		}
 
 		frameDown(e, f, el) {
@@ -710,8 +712,11 @@
 				if (!content) {
 					if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return;
 					this.pushUndo();
-					const inner = this.inside(f);
-					content = { cards: inner.cards.map(n => ({ n, x: this.pos(n).x, y: this.pos(n).y })), notes: inner.notes.map(n => ({ n, x: n.x, y: n.y })) };
+					const notes = this.desk.notes.filter(n => this.containsCentre(f, n, n.w || NOTE_WIDTH, this.noteHeight(n)));
+					content = {
+						cards: this.cardsInside(f).map(n => ({ n, x: this.pos(n).x, y: this.pos(n).y })),
+						notes: notes.map(n => ({ n, x: n.x, y: n.y }))
+					};
 				}
 				f.x = Math.round(start.fx + dx);
 				f.y = Math.round(start.fy + dy);
@@ -721,8 +726,7 @@
 					Object.assign(this.pos(c.n), { x: Math.round(c.x + dx), y: Math.round(c.y + dy) });
 					this.place(c.n);
 				}
-				for (const c of content.notes) Object.assign(c.n, { x: Math.round(c.x + dx), y: Math.round(c.y + dy) });
-				this.renderNotes();
+				for (const c of content.notes) this.moveNote(c.n, c.x + dx, c.y + dy);
 				this.renderLinks();
 			};
 			const up = () => {
@@ -788,27 +792,45 @@
 		}
 
 		// ---------------------------------------------------------------- notes
+		// offsetHeight uses desk coordinates, independent of zoom and rotation.
+		noteHeight(note) {
+			return this.noteElements.get(note)?.offsetHeight || NOTE_MIN_HEIGHT;
+		}
+
+		moveNote(note, x, y) {
+			const el = this.noteElements.get(note);
+			if (!el) return; // Removed or undone during a drag.
+			note.x = Math.round(x);
+			note.y = Math.round(y);
+			el.style.left = `${note.x}px`;
+			el.style.top = `${note.y}px`;
+		}
+
 		renderNotes() {
 			this.elNotes.replaceChildren();
+			this.noteElements.clear();
 			for (const note of this.desk.notes) {
 				const el = document.createElement("div");
 				el.className = "note";
 				el.dataset.id = note.id;
 				el.dataset.placeholder = "Double-click to write";
-				Object.assign(el.style, { left: `${note.x}px`, top: `${note.y}px`, width: `${note.w || 180}px` });
+				Object.assign(el.style, { left: `${note.x}px`, top: `${note.y}px`, width: `${note.w || NOTE_WIDTH}px` });
 				el.textContent = note.text || "";
 				el.classList.toggle("sel", !!this.picked && this.picked.type === "note" && this.picked.id === note.id);
-				el.addEventListener("pointerdown", e => this.noteDown(e, note, el));
+				el.addEventListener("pointerdown", e => this.noteDown(e, note));
 				el.addEventListener("dblclick", () => this.editText(el, note, "text", { multiline: true }));
 				this.elNotes.appendChild(el);
+				this.noteElements.set(note, el);
 			}
+			// A tilted, multi-paragraph note would extend far outside its column.
+			const tall = this.desk.notes.filter(n => this.noteHeight(n) > 2 * (n.w || NOTE_WIDTH));
+			for (const note of tall) this.noteElements.get(note).classList.add("tall");
 		}
 
-		noteDown(e, note, el) {
-			if (e.button !== 0 || el.isContentEditable) return;
+		noteDown(e, note) {
+			if (e.button !== 0 || e.currentTarget.isContentEditable) return;
 			e.stopPropagation();
 			this.pick({ type: "note", id: note.id });
-			el = this.elNotes.querySelector(`[data-id="${note.id}"]`);
 			const start = { x: e.clientX, y: e.clientY, nx: note.x, ny: note.y };
 			let moved = false;
 			const move = (ev) => {
@@ -817,10 +839,8 @@
 					moved = true;
 					this.pushUndo();
 				}
-				note.x = Math.round(start.nx + (ev.clientX - start.x) / this.viewport.t.k);
-				note.y = Math.round(start.ny + (ev.clientY - start.y) / this.viewport.t.k);
-				el.style.left = `${note.x}px`;
-				el.style.top = `${note.y}px`;
+				const dx = (ev.clientX - start.x) / this.viewport.t.k, dy = (ev.clientY - start.y) / this.viewport.t.k;
+				this.moveNote(note, start.nx + dx, start.ny + dy);
 			};
 			const up = () => {
 				window.removeEventListener("pointermove", move);
@@ -849,7 +869,7 @@
 			else if (p.type === "frame") this.desk.frames = this.desk.frames.filter(f => f.id !== p.id);
 			else if (p.type === "link") this.desk.links = this.desk.links.filter(l => l.id !== p.id);
 			this.picked = null;
-			if (p.type === "link") this.linksChanged();
+			if (p.type === "link") this.app.manualLinksChanged();
 			else {
 				this.renderFrames();
 				this.renderNotes();
@@ -864,7 +884,7 @@
 			const centre = this.viewport.toWorld(r.width / 2, r.height / 2);
 			if (what === "note") {
 				this.pushUndo();
-				const note = { id: uid(), x: Math.round(centre.x - 90), y: Math.round(centre.y - 40), w: 180, text: "" };
+				const note = { id: uid(), x: Math.round(centre.x - NOTE_WIDTH / 2), y: Math.round(centre.y - NOTE_MIN_HEIGHT / 2), w: NOTE_WIDTH, text: "" };
 				this.desk.notes.push(note);
 				this.renderNotes();
 				this.pick({ type: "note", id: note.id });
@@ -969,15 +989,16 @@
 				x1: Math.max(...xs) + CARD_WIDTH + 30,
 				y1: Math.max(...ys) + CARD_HEIGHT + 30
 			};
-			const overlaps = object => positions.size
-				&& object.x < bounds.x1 && object.x + (object.w || 180) > bounds.x0
-				&& object.y < bounds.y1 && object.y + (object.h || 90) > bounds.y0;
+			const overlaps = (object, height) => positions.size
+				&& object.x < bounds.x1 && object.x + (object.w || NOTE_WIDTH) > bounds.x0
+				&& object.y < bounds.y1 && object.y + height > bounds.y0;
 			let asideY = bounds.y0 + 80;
 			for (const object of [...desk.notes, ...desk.frames.filter(frame => !frame.auto)]) {
-				if (!overlaps(object)) continue;
+				const height = object.h || this.noteHeight(object);
+				if (!overlaps(object, height)) continue;
 				object.x = Math.round(bounds.x1 + 40);
 				object.y = Math.round(asideY);
-				asideY += (object.h || 110) + 24;
+				asideY += height + 24;
 			}
 			desk.frames = desk.frames.filter(f => !f.auto).concat(frames);
 			desk.labels = labels;
@@ -1038,22 +1059,30 @@
 		undo() {
 			const last = this.undoStack.pop();
 			if (!last) return;
+			const linkCount = this.desk.links.length;
 			Object.assign(this.desk, JSON.parse(last));
 			this.picked = null;
-			this.app.buildManualLinks();
-			this.app.renderSidebar();
 			this.world.classList.add("moving");
-			this.setData();
+			if (this.desk.links.length !== linkCount) this.app.manualLinksChanged();
+			else {
+				this.app.buildManualLinks();
+				this.setData();
+				this.app.save();
+			}
 			setTimeout(() => this.world.classList.remove("moving"), 380);
-			this.app.save();
 		}
 
 		// ---------------------------------------------------------------- selection, search, hover
 		selection() {
 			if (!this.nodes) return;
 			const app = this.app, sel = app.selected, q = app.query;
-			const near = new Set(sel);
-			for (const id of sel) for (const m of app.neighbours(id)) near.add(m);
+			const near = new Set();
+			if (sel.size) {
+				for (const link of app.visibleLinks()) {
+					if (sel.has(link.s)) near.add(link.t);
+					if (sel.has(link.t)) near.add(link.s);
+				}
+			}
 			for (const n of this.nodes) {
 				const card = this.cards.get(n.id);
 				card.classList.toggle("selected", sel.has(n.id));
@@ -1078,7 +1107,7 @@
 			});
 			if (nodes === this.nodes) {
 				for (const f of this.desk.frames) boxes.push({ x0: f.x, y0: f.y, x1: f.x + f.w, y1: f.y + f.h });
-				for (const n of this.desk.notes) boxes.push({ x0: n.x, y0: n.y, x1: n.x + (n.w || 180), y1: n.y + 80 });
+				for (const n of this.desk.notes) boxes.push({ x0: n.x, y0: n.y, x1: n.x + (n.w || NOTE_WIDTH), y1: n.y + this.noteHeight(n) });
 			}
 			if (!boxes.length) return { x0: 0, y0: 0, x1: 800, y1: 600 };
 			return { x0: Math.min(...boxes.map(b => b.x0)), y0: Math.min(...boxes.map(b => b.y0)), x1: Math.max(...boxes.map(b => b.x1)), y1: Math.max(...boxes.map(b => b.y1)) };

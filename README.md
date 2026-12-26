@@ -8,11 +8,11 @@ Citation Graph helps you explore how the papers in a Zotero collection relate to
 
 Select a paper to see and edit it in Zotero's item pane, including a *Citations* section showing its connections to other papers in your library. The plugin uses Zotero's menus, item icons and interface styles, including dark mode.
 
-![The graph of a collection, one paper selected](docs/screenshot-graph.png)
+![A collection in the Constellation layout](docs/screenshot-graph.png)
 
-![The desk: the first pages of the papers, grouped by subcollection](docs/screenshot-desk.png)
+![A desk with reading notes and groups of papers](docs/screenshot-desk.png)
 
-> **Status:** Version 0.2.2 supports Zotero 8 through 11. It has been tested in Zotero 10 and 11 using separate test profiles.
+Version 0.3.0 supports Zotero 8 through 11. We tested this release in Zotero 10 and 11 using separate test profiles.
 
 ## What you can do
 
@@ -29,9 +29,16 @@ The sidebar contains:
 
 ### Graph and timeline
 
-Node size shows how many papers in the collection cite each paper. Select a paper to highlight its connections: orange lines point to papers it builds on, and blue lines point to papers that build on it. Labels show the author and year; the most-cited papers keep their labels when you zoom out.
+In **Graph**, open **Layout** to choose how the papers are arranged. Zotero remembers your choice for each collection.
 
-The graph keeps its layout between sessions, including papers you have dragged into place. Hollow nodes indicate papers without citation data. The status line shows how many reference lists are known.
+- **Constellation** is the default. Drag papers where you want them. You can try another layout and come back to the same arrangement.
+- [**Research Neighborhoods**](docs/screenshot-neighborhoods.png) places each group in a labelled circle. Change *Colour* in the sidebar to group papers by collection, topic or reading status.
+- [**Bundled Citation Wheel**](docs/screenshot-wheel.png) places the groups around a circle, with papers in each group ordered by year. Curved lines show connections within and between groups.
+- [**Citation Pathways**](docs/screenshot-pathways.png) puts one paper on the left, its direct connections next to it and the remaining papers on the right. Select a paper before choosing this layout or let the plugin start with the most connected paper. Right-click another paper and choose *Use as Focal Paper* to change the starting point.
+
+By default, larger dots have more citations in this collection. Hollow dots indicate papers without citation data. Select a paper to highlight its connections. Orange lines lead back to papers it cites, and blue lines lead to papers that cite it.
+
+**Timeline** places papers in columns by year. Each coloured band corresponds to a group in the sidebar.
 
 ![The timeline](docs/screenshot-timeline.png)
 
@@ -45,7 +52,7 @@ The desk shows each paper as a card. If a PDF is attached, you can turn its page
 - Use *Arrange* to sort by subcollection, topic, year or line of descent. Your own arrangement is saved and can be restored with *Back to My Own Arrangement*. Use Cmd/Ctrl+Z to undo a step.
 - Show relationships for the selected papers, or turn on lines for all papers.
 
-![The desk in dark mode, one paper selected](docs/screenshot-desk-dark.png)
+![The desk in dark mode](docs/screenshot-desk-dark.png)
 
 ### In the library
 
@@ -113,6 +120,7 @@ src/desk.js                 what a view keeps between sessions; PDF bytes and pa
 content/graph.html          the page of a tab
 content/app.js|css          toolbar, sidebar, status bar, commands, state
 content/graphview.js        graph and timeline
+content/graphlayouts.js     neighborhoods, bundled wheel and citation pathways
 content/deskview.js         the desk
 content/analysis.js         topic clusters and their names, line of descent, arrangements (pure functions)
 content/viewport.js         pan and zoom

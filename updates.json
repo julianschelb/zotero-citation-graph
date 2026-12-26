@@ -3,8 +3,8 @@
 		"citation-graph@julianschelb.github.io": {
 			"updates": [
 				{
-					"version": "0.2.2",
-					"update_link": "https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.2.2/citation-graph-0.2.2.xpi",
+					"version": "0.3.0",
+					"update_link": "https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.3.0/citation-graph-0.3.0.xpi",
 					"applications": {
 						"zotero": {
 							"strict_min_version": "8.0",

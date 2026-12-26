@@ -34,6 +34,15 @@ assert.equal(viewport.t.k, 0.5, "zoom clamps to the minimum scale");
 assert.equal(viewport.toWorld(120, 80).x, before.x);
 assert.equal(viewport.toWorld(120, 80).y, before.y);
 
+const frames = new Map();
+context.performance = performance;
+context.requestAnimationFrame = callback => frames.set(1, callback).size;
+context.cancelAnimationFrame = id => frames.delete(id);
+viewport.zoomBy(1.5);
+assert.equal(frames.size, 1);
+viewport.fit({ x0: 0, x1: 500, y0: 0, y1: 500 });
+assert.equal(frames.size, 0, "an older animation cannot move the newly fitted layout");
+
 const saved = { id: "old", x: 200, y: 100 };
 const near = { id: "near" };
 const alone = { id: "alone" };
