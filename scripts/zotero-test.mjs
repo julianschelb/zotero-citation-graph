@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, copyFileSync, existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import { filename, manifest, root } from "./package-files.mjs";
 import { makePDF } from "./fixture-pdf.mjs";
 import { verify } from "./verify-scenario.mjs";
@@ -62,10 +63,21 @@ writeFileSync(join(profile, "prefs.js"), Object.entries(prefs).map(([key, value]
 	`user_pref("${key}", ${JSON.stringify(value)});\n`).join(""));
 console.log("Test data and screenshots in", run);
 const args = ["-profile", profile, "-datadir", data, "-no-remote", "-purgecaches"];
+if (process.platform === "win32") args.push("-wait-for-browser");
 const result = spawnSync(resolve(binary), args, { stdio: "inherit", timeout: name === "soak" ? 7500000 : 1800000 });
 if (result.error) throw result.error;
 if (result.status !== 0) throw Error("Zotero exited with " + (result.signal || result.status));
 const error = join(profile, "driver-error.txt");
+// The Windows launcher may return as soon as the GUI process starts.
+const report = join(data, "citation-graph/dev/report.json");
+if (process.platform === "win32") {
+	const deadline = Date.now() + (name === "soak" ? 7500000 : 150000);
+	while (!existsSync(report) && !existsSync(error) && Date.now() < deadline) await wait(500);
+}
 if (existsSync(error)) throw Error(readFileSync(error, "utf8"));
+if (!existsSync(report)) {
+	const status = join(data, "citation-graph/status.json");
+	throw Error(existsSync(status) ? "Zotero started but no test report was written" : "The plugin did not start");
+}
 const read = file => JSON.parse(readFileSync(join(data, "citation-graph", file), "utf8"));
 console.log(verify(read("status.json"), read("dev/report.json"), name));

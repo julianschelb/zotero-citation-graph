@@ -342,3 +342,25 @@ console.log("ok - half-library hubs and dense scopes are checked before expandin
 	}
 }
 console.log("ok - hidden primary records and ambiguous titles cannot redirect a scoped citation");
+
+// Zotero 8 cannot invalidate stale tag IDs by reloading Tags after a rollback.
+{
+	const { model, zotero, Paper } = fixture();
+	const paper = new Paper(1);
+	const ids = new Map([["keep", 23]]);
+	zotero.version = "8.0";
+	zotero.Tags = {
+		getID: tag => ids.get(tag) || false,
+		create: tag => { ids.set(tag, 24); return 24; },
+		purge: values => {
+			assert.deepEqual([...values], [24]);
+			ids.delete("status:screened");
+		}
+	};
+	zotero.DB = { executeTransaction: fn => fn() };
+	paper.addTag = () => {};
+	paper.save = async () => { throw Error("failed on first tag"); };
+	paper.reload = async () => {};
+	await assert.rejects(model.setStatus([1], "screened"), /failed on first tag/);
+	assert.deepEqual([...ids], [["keep", 23]]);
+}

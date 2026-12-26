@@ -270,6 +270,15 @@ var CitationGraphModel = {
 		if (!items.length) return 0;
 		const changed = [];
 		const newTag = status && !Zotero.Tags?.getID(prefix + status);
+		// Zotero 8's Tags.init() never clears IDs rolled back by SQLite.
+		// Allocate a new tag first there, so we can purge just that unused
+		// tag on failure. All paper changes still share one transaction.
+		let allocated;
+		if (newTag && parseInt(Zotero.version, 10) === 8) {
+			await Zotero.DB.executeTransaction(async () => {
+				if (!Zotero.Tags.getID(prefix + status)) allocated = await Zotero.Tags.create(prefix + status);
+			});
+		}
 		try {
 			await Zotero.DB.executeTransaction(async () => {
 				for (const item of items) {
@@ -288,7 +297,8 @@ var CitationGraphModel = {
 			// the reloaded database values. Discard only that field.
 			if (newTag && Zotero.Tags?.getID(prefix + status)) {
 				try {
-					await Zotero.Tags.init();
+					if (allocated) await Zotero.DB.executeTransaction(() => Zotero.Tags.purge([allocated]));
+					else await Zotero.Tags.init();
 				}
 				catch (reloadError) {
 					Zotero.logError(reloadError);
