@@ -86,7 +86,7 @@ Keyboard shortcuts include arrow keys to move between papers, *M* for the select
 
 ### Recover a Desk
 
-The plugin saves the Desk locally, including notes, manual links and page positions. If a save fails, use **Retry** or **Save a Copy** before quitting Zotero. If a tab closes during a failed write, reopen it in the same session to recover the pending edit.
+The plugin saves the Desk locally, including notes, manual links and page positions. If a save fails, use **Retry** or **Save a Copy** before quitting Zotero. If a tab closes during a failed write, reopen it in the same session to recover the pending edit. If several windows failed to save, **Retry** saves the latest draft and writes the others as separate conflict copies.
 
 With Zotero closed, back up the `citation-graph/desks` folder inside your Zotero data directory before restoring any files. Each Desk has its own `.json` file. A `.json.bak` holds the previous good save. If two windows made conflicting changes, the second window's edits go into a separate `.conflict-…json` file. To use that copy, replace the matching Desk file with a copy of it, keeping the original filename. Restart Zotero. The plugin does not merge conflicting copies.
 

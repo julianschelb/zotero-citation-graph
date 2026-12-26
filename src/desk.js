@@ -122,6 +122,29 @@ var CitationGraphDesk = {
 			preserveOriginal: false,
 			recovery: null,
 
+			get otherDrafts() {
+				return this.recovery && desk._recoveries.get(file)?.some(draft => draft !== this.recovery);
+			},
+
+			forgetDraft() {
+				const drafts = desk._recoveries.get(file);
+				const index = drafts?.indexOf(this.recovery) ?? -1;
+				if (index !== -1) drafts.splice(index, 1);
+				if (!drafts?.length) desk._recoveries.delete(file);
+				this.recovery = null;
+			},
+
+			// A full disk can prevent multiple windows from closing cleanly.
+			// On retry, keep each other draft until its own copy is durable.
+			async archiveOtherDrafts() {
+				const drafts = desk._recoveries.get(file);
+				for (const draft of drafts.slice()) {
+					if (draft === this.recovery) continue;
+					await desk.writeState(desk.copyName(file, "conflict"), draft.json);
+					drafts.splice(drafts.indexOf(draft), 1);
+				}
+			},
+
 			load() {
 				return desk.enqueue(file, async () => {
 					this.warning = null;
@@ -130,7 +153,7 @@ var CitationGraphDesk = {
 					revision = undefined;
 					lastConflict = undefined;
 					last = await desk.readState(file, this);
-					this.recovery = desk._recoveries.get(file);
+					this.recovery = desk._recoveries.get(file)?.at(-1);
 					revision = this.recovery?.revision ?? (desk._revisions.get(file) || 0);
 					return this.recovery?.json ?? last;
 				});
@@ -141,22 +164,24 @@ var CitationGraphDesk = {
 					desk.checkState(json, closing);
 					try {
 						if (json.length > desk.MAX_STATE) throw new Error("The view state is too large to store.");
+						if (this.otherDrafts) await this.archiveOtherDrafts();
 						await this.commit(json);
-						if (desk._recoveries.get(file) === this.recovery) desk._recoveries.delete(file);
-						this.recovery = null;
+						if (this.recovery) this.forgetDraft();
 					}
 					catch (error) {
-						if (json === lastConflict && this.recovery && desk._recoveries.get(file) === this.recovery) {
+						if (json === lastConflict && this.recovery) {
 							// The conflicting edit now has a durable copy. The next
 							// reopen should show the other window's main file.
-							desk._recoveries.delete(file);
-							this.recovery = null;
+							this.forgetDraft();
 						}
 						else if (closing && revision !== undefined && json !== lastConflict) {
 							// The page and its retry UI may already be gone. A new
 							// session must see the edit before it reads the old snapshot.
+							if (this.recovery) this.forgetDraft();
+							const drafts = desk._recoveries.get(file) || [];
 							this.recovery = { json, revision };
-							desk._recoveries.set(file, this.recovery);
+							drafts.push(this.recovery);
+							desk._recoveries.set(file, drafts);
 						}
 						throw error;
 					}

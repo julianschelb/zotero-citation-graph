@@ -80,6 +80,25 @@ const forceZoom = zoom();
 assert.equal(app.state.graph.layout, "force");
 assert.deepEqual(forceZoom, { x: 245, y: 270, k: 1.25 });
 
+// Keep the paper name legible in a narrow viewport. The full title can
+// return as soon as the user zooms in or widens the view.
+{
+	const paper = node(1);
+	const subtitle = paper._g.children[3].children[1];
+	const original = paper._subtitle;
+	paper._subtitle = "A long paper title that cannot fit in a narrow view";
+	app.selected.add(paper.id);
+	graph.svg.getBoundingClientRect = () => ({ width: 320, height: 350 });
+	graph.thin();
+	assert.equal(subtitle.textContent, "");
+	assert.ok(!paper._g.classes.has("nolabel"));
+	delete graph.svg.getBoundingClientRect;
+	graph.thin();
+	assert.equal(subtitle.textContent, paper._subtitle);
+	paper._subtitle = original;
+	app.selected.clear();
+}
+
 function guides(tag) {
 	return graph.guides.children.filter(child => child.tag === tag);
 }

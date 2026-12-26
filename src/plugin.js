@@ -450,10 +450,11 @@ var CitationGraph = {
 	/** The library changed: tell the open views, once things have settled. */
 	registerNotifier() {
 		this._notifierID = Zotero.Notifier.registerObserver({
-			notify: () => {
+			notify: (event, type, ids) => {
 				if (this._shuttingDown) return;
-				// Cached item objects and their metadata/relations may have changed without a lookup.
-				CitationGraphResolver._libraryIndex.clear();
+				// Tags and collection membership affect views, but never citation identities.
+				if (type === "item" && ids?.length) CitationGraphResolver.itemsChanged(event, ids);
+				else if (!["item-tag", "collection-item", "collection"].includes(type)) CitationGraphResolver._libraryIndex.clear();
 				clearTimeout(this._refreshTimer);
 				this._refreshTimer = setTimeout(() => this.refreshViews(), 700);
 			}
@@ -1257,7 +1258,9 @@ var CitationGraph = {
 			},
 			recoveryWarning() {
 				const retry = !!session?.recovery;
-				const recovery = retry && "The last save failed. Your edits are in memory. Retry or save a copy before quitting Zotero.";
+				const recovery = retry && (session.otherDrafts
+					? "Several windows could not save. Retry before quitting Zotero to save this draft and keep the others as conflict copies in citation-graph/desks."
+					: "The last save failed. Your edits are in memory. Retry or save a copy before quitting Zotero.");
 				return { retry, message: [recovery, session?.warning, CitationGraphResolver.cacheReadError].filter(Boolean).join(" ") };
 			},
 			async saveState(json, edit, closing = false) {

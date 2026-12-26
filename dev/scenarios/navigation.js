@@ -142,6 +142,14 @@ async function checkNavigation(dev) {
 		await dev.until(() => app.state.view === "desk" && app.views.desk.selectedNoteID() === sticky.id, 4000, "Desk note from Graph");
 		await dev.click(tab, "#paper-back");
 		if (app.state.view !== "graph" || !selected(sourceID)) throw new Error("Back did not restore the graph");
+		await dev.resize(900, 790);
+		for (const button of tab.doc.querySelectorAll("#status-msg button")) {
+			const r = button.getBoundingClientRect();
+			const hit = tab.doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+			if (hit?.closest("button") !== button) throw Error("Clipped control: " + button.textContent);
+		}
+		await dev.shot("navigation-narrow");
+		await dev.resize(1440, 900);
 		await dev.click(tab, '[data-go="sticky"]');
 		await dev.until(() => app.views.desk.selectedNoteID() === sticky.id && app.state.view === "desk", 4000, "Desk note from status bar");
 		await dev.click(tab, "#paper-back");
@@ -177,7 +185,9 @@ async function checkNavigation(dev) {
 		}, 8000, "single-paper tab");
 		const page = small.page.CitationGraphPage.app;
 		dev.call(small, "select", [sourceID]);
-		await page.navigatePaper(sourceID, "paper", referenceID);
+		const references = small.doc.querySelector('[data-go="cites"]');
+		if (!references?.textContent.includes("0 here")) throw Error("Local count is ambiguous");
+		await chooseDestination(dev, small, 'menuitem[label*="Malmi"]', '[data-go="cites"]');
 		await inLibrary(referenceID);
 		if (!page.selected.has(sourceID)) throw new Error("Left the original graph without its selection");
 		const pane = win.ZoteroPane;

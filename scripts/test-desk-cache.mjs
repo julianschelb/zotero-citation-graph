@@ -313,6 +313,33 @@ console.log("ok - Desk PDF refresh, race, fallback, scan size, queue, LRU and te
 }
 console.log("ok - disk-full close keeps an immediately retryable session");
 
+// F05/L13. Both windows close while storage is full and cannot save an external copy.
+{
+	const key = "two-failed-closes", file = desk.file(key);
+	const a = desk.session(key), b = desk.session(key);
+	await a.load();
+	await a.save(saved("yesterday"));
+	await b.load();
+	const drafts = [saved("first window"), saved("second window")];
+	IOUtils.writeUTF8 = async () => { throw Error("disk full"); };
+	await assert.rejects(a.save(drafts[0], true), /disk full/);
+	await assert.rejects(b.save(drafts[1], true), /disk full/);
+	assert.equal(files.get(file), saved("yesterday"));
+	const reopened = desk.session(key);
+	const draft = await reopened.load();
+	assert.ok(drafts.includes(draft));
+	await assert.rejects(reopened.save(draft), /disk full/);
+	IOUtils.writeUTF8 = writeUTF8;
+	await reopened.save(draft);
+	assert.equal(files.get(file), draft);
+	const copies = [...files.keys()].filter(path => path.startsWith(file.slice(0, -5) + ".conflict-"));
+	assert.equal(copies.length, 1, "preserve the other window's failed close separately");
+	assert.deepEqual([draft, files.get(copies[0])].sort(), drafts);
+	assert.equal(files.get(file + ".bak"), saved("yesterday"));
+	assert.equal(desk._recoveries.size, 0);
+}
+console.log("ok - a successful retry recovers both drafts after two windows close on a full disk");
+
 {
 	const a = desk.session("retry-conflict"), b = desk.session("retry-conflict");
 	await Promise.all([a.load(), b.load()]);

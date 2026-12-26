@@ -22,6 +22,7 @@
 			this.input.oninput = () => {
 				this.serial++;
 				clearTimeout(this.timer);
+				this.beginSearch();
 				this.timer = setTimeout(() => this.search(0), 220);
 			};
 			this.prev.onclick = () => this.search(this.offset - PAGE_SIZE);
@@ -59,14 +60,19 @@
 			const reason = data.reason === "items" ? "too many papers" : "too many potential connections";
 			this.summary.textContent = `This scope has ${data.total.toLocaleString()} papers and ${reason} to draw at once. Choose up to ${this.limit} papers to open in a separate tab. Your saved layout stays here.`;
 			if (first) this.input.focus();
-			this.search(first ? 0 : this.offset);
+			// Don't restart a long scan on every import burst. Paint this page,
+			// then catch up once with changes made during the scan.
+			if (this.busy) this.refreshPending = true;
+			else this.search(first ? 0 : this.offset, !first);
 		}
 
 		hide() {
 			this.serial++;
 			clearTimeout(this.timer);
+			this.busy = this.refreshPending = false;
 			this.root.hidden = true;
 			this.chosen.clear();
+			this.update();
 		}
 
 		update() {
@@ -78,14 +84,22 @@
 			this.open.disabled = !this.chosen.size;
 		}
 
-		async search(offset) {
-			const request = ++this.serial;
-			this.offset = Math.max(0, offset);
+		beginSearch() {
+			this.busy = true;
+			this.results.replaceChildren();
 			this.status.textContent = "Searching…";
 			this.page.disabled = this.prev.disabled = this.next.disabled = true;
+		}
+
+		async search(offset, background = false) {
+			const request = ++this.serial;
+			this.offset = Math.max(0, offset);
+			this.refreshPending = false;
+			if (background) this.busy = true;
+			else this.beginSearch();
 			try {
 				const result = await this.app.host.searchScope(this.input.value, this.offset, PAGE_SIZE);
-				if (request !== this.serial) return;
+				if (request !== this.serial || !result) return;
 				const { items, matches } = result;
 				if (!items.length && this.offset) return this.search(0);
 				const rows = document.createDocumentFragment();
@@ -105,7 +119,7 @@
 					rows.append(row);
 				}
 				this.results.replaceChildren(rows);
-				this.results.scrollTop = 0;
+				if (!background) this.results.scrollTop = 0;
 				this.prev.disabled = !this.offset;
 				this.next.disabled = this.offset + items.length >= matches;
 				this.page.disabled = !items.length;
@@ -114,6 +128,12 @@
 			}
 			catch (error) {
 				if (request === this.serial) this.status.textContent = error.message;
+			}
+			finally {
+				if (request === this.serial) {
+					this.busy = false;
+					if (this.refreshPending) this.search(this.offset, true);
+				}
 			}
 		}
 	}

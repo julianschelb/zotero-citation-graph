@@ -179,6 +179,18 @@ for (const [object, field] of [[d.frames[0], "title"], [d.links[0], "label"], [d
 	assert.equal(object[field], long);
 	assert.equal(view.undoStack.length, change + 1);
 }
+// A fresh Desk starts grouped. Notes and groups already make it personal,
+// even if the user has not dragged a card yet.
+d.arranged = "group";
+d.own = null;
+view.arrangement = by => by;
+view.applyArrangement = () => { d.cards.PAPER1.x = 999; };
+const startingX = d.cards.PAPER1.x;
+view.arrange("year");
+assert.equal(d.own?.cards.PAPER1.x, startingX);
+view.arrange("topic");
+view.arrange("own");
+assert.equal(d.cards.PAPER1.x, startingX);
 d.cards.PAPER1.page = 8;
 d.own = {
 	cards: { PAPER1: { x: 1, y: 2, page: 1 } },

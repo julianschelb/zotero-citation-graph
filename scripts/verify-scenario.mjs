@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { manifest } from "./package-files.mjs";
 
 const expected = {
+	structure: ["deep and broad tree", "rename and move a branch while selected", "follow citations during imports"],
 	"library-scale": [
 		...[20, 1500, 5000, 10000, 25000, 50000, 100000].flatMap(n => [
 			"fixture " + n, ...[1, 2, 3, 4, 5].map(round => `library ${n} round ${round}`), "child and mixed selection " + n

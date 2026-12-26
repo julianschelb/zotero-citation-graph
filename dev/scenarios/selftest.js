@@ -153,10 +153,17 @@ async function scenario(dev) {
 		await dev.call(tab, "command", "desk", "note");
 		tab.doc.activeElement.blur();
 		if (tab.doc.querySelectorAll(".note").length !== 1) throw new Error("no note");
+		const origin = app.state.desk.cards[gector.key];
+		const start = [origin.x, origin.y];
 		await dev.call(tab, "command", "arrange", "topic");
+		if (!app.state.desk.own) throw new Error("Missing initial arrangement");
 		await dev.wait(700);
 		let topicFrames = tab.doc.querySelectorAll(".frame").length;
 		await dev.shot("selftest-desk-topics");
+		await dev.call(tab, "command", "arrange", "own");
+		const card = app.state.desk.cards[gector.key];
+		if (card.x !== start[0] || card.y !== start[1]) throw new Error("Incorrect restored position");
+		await dev.call(tab, "command", "desk", "undo");
 		await dev.call(tab, "command", "desk", "undo");
 		await dev.wait(600);
 		let back = tab.doc.querySelectorAll(".frame").length;

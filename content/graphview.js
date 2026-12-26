@@ -822,20 +822,30 @@
 				taken.add({ x0: cx - r, x1: cx + r, y0: cy - r, y1: cy + r });
 			}
 			const fits = box => box.x0 >= 3 && box.x1 <= width - 3 && box.y0 >= 3 && box.y1 <= height - 3;
+			const free = ([, box]) => fits(box) && !taken.overlaps(box);
+			const positions = (cx, cy, r, w, h) => [
+				["below", { x0: cx - w / 2, x1: cx + w / 2, y0: cy + r + 2, y1: cy + r + 2 + h }],
+				["above", { x0: cx - w / 2, x1: cx + w / 2, y0: cy - r - 3 - h, y1: cy - r - 3 }],
+				["right", { x0: cx + r + 4, x1: cx + r + 4 + w, y0: cy - 8, y1: cy - 8 + h }],
+				["left", { x0: cx - r - 4 - w, x1: cx - r - 4, y0: cy - 8, y1: cy - 8 + h }]
+			];
 			for (const n of order) {
-				const subtitle = app.selected.has(n.id) && n._subtitle;
-				const w = Math.max(n._labelWidth, subtitle ? textWidth(subtitle) * 0.9 : 0) + 4;
-				const h = subtitle ? 29 : 15;
+				const selected = app.selected.has(n.id);
 				const cx = n.x * k + x, cy = n.y * k + y, r = n._r * z;
-				const places = [
-					["below", { x0: cx - w / 2, x1: cx + w / 2, y0: cy + r + 2, y1: cy + r + 2 + h }],
-					["above", { x0: cx - w / 2, x1: cx + w / 2, y0: cy - r - 3 - h, y1: cy - r - 3 }],
-					["right", { x0: cx + r + 4, x1: cx + r + 4 + w, y0: cy - h / 2, y1: cy + h / 2 }],
-					["left", { x0: cx - r - 4 - w, x1: cx - r - 4, y0: cy - h / 2, y1: cy + h / 2 }]
-				];
-				const forced = app.selected.has(n.id) || n === this.hover;
-				let place = places.find(([, box]) => fits(box) && !taken.overlaps(box));
-				if (!place && forced) place = places.find(([, box]) => fits(box)) || places[0];
+				let place;
+				if (selected && n._subtitle) {
+					const width = Math.max(n._labelWidth, textWidth(n._subtitle) * 0.9) + 4;
+					place = positions(cx, cy, r, width, 29).find(free);
+					// Prefer a readable author and year over a title obscured by dots.
+					const line = n._g.children[3].children[1];
+					const title = place ? n._subtitle : "";
+					if (line.textContent !== title) line.textContent = title;
+				}
+				if (!place) {
+					const places = positions(cx, cy, r, n._labelWidth + 4, 15);
+					place = places.find(free);
+					if (!place && (selected || n === this.hover)) place = places.find(([, box]) => fits(box)) || places[0];
+				}
 				n._g.classList.toggle("nolabel", !place);
 				if (!place) continue;
 				taken.add(place[1]);

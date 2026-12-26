@@ -31,6 +31,8 @@ var CitationGraphResolver = {
 	_duplicateWorks: null,
 	_saving: null,
 	_lookupEpoch: 0,
+	_lookupSequence: 0,
+	_entrySequence: new WeakMap(),
 	_requests: new Set(),
 
 	log(msg) {
@@ -637,6 +639,7 @@ var CitationGraphResolver = {
 	 */
 	async resolveItems(items, { force = false, progress = null } = {}) {
 		const epoch = this._lookupEpoch;
+		const sequence = ++this._lookupSequence;
 		let cache = await this.load();
 		this.checkLookup(epoch);
 		if (this.cacheReadError) throw new Error(this.cacheReadError);
@@ -673,6 +676,14 @@ var CitationGraphResolver = {
 			}
 			const key = this.idOf(it);
 			const compatible = this.entry(it, current);
+			// Requests from separate tabs can overlap on just one paper. Report
+			// the newer result for that paper and keep the rest of this batch.
+			// Sequence numbers live only as long as their cache entries.
+			if (this._entrySequence.get(cache.items[key]) > sequence) {
+				if (compatible?.openalex || compatible?.s2) resolved++;
+				if (!compatible || compatible.failed?.openalex || (useSemanticScholar && compatible.failed?.s2)) incomplete++;
+				continue;
+			}
 			const old = compatible || {};
 			// A service that did not answer (or is switched off) keeps what an earlier lookup found
 			let openalex = openAlexResult.works.get(it.id) || (openAlexResult.failed.has(it.id) && old.openalex) || null;
@@ -707,7 +718,20 @@ var CitationGraphResolver = {
 			if (!compatible && cache.items[key] && !openalex && !paper) continue;
 			updates.push({ key, entry, previous: cache.items[key] });
 		}
-		for (const { key, entry } of updates) cache.items[key] = entry;
+		if (updates.length) await this.storeAnswers(cache, updates, sequence);
+		this.checkLookup(epoch);
+		if (progress) progress(1, `${resolved} of ${pendingItems.length} items found`);
+		let throttled = [];
+		if (openAlexResult.throttled) throttled.push("OpenAlex");
+		if (semanticResult.throttled) throttled.push("Semantic Scholar");
+		return { attempted: pendingItems.length, resolved, incomplete, throttled };
+	},
+
+	async storeAnswers(cache, updates, sequence) {
+		for (const { key, entry } of updates) {
+			this._entrySequence.set(entry, sequence);
+			cache.items[key] = entry;
+		}
 		this._stamp++;
 		this._libraryIndex.clear();
 		try {
@@ -724,12 +748,6 @@ var CitationGraphResolver = {
 			this._libraryIndex.clear();
 			throw error;
 		}
-		this.checkLookup(epoch);
-		if (progress) progress(1, `${resolved} of ${pendingItems.length} items found`);
-		let throttled = [];
-		if (openAlexResult.throttled) throttled.push("OpenAlex");
-		if (semanticResult.throttled) throttled.push("Semantic Scholar");
-		return { attempted: pendingItems.length, resolved, incomplete, throttled };
 	},
 
 	/**
@@ -912,6 +930,39 @@ var CitationGraphResolver = {
 		return [...edges.values()].map(e => ({ source: e.source, target: e.target, via: [...e.via].sort() }));
 	},
 
+	/** An import into one library must not restart scans in another. An
+	 * uncached addition can only be a new Semantic Scholar target. Include it
+	 * in an ongoing identity scan, before resolving any references. */
+	itemsChanged(event, ids) {
+		if (!this._libraryIndex.size) return;
+		try {
+			for (const id of ids) {
+				const info = Zotero.Items.getLibraryAndKeyFromID
+					? Zotero.Items.getLibraryAndKeyFromID(id) : Zotero.Items.get(id);
+				if (!info?.libraryID || !info.key) {
+					this._libraryIndex.clear();
+					return;
+				}
+				const state = this._libraryIndex.get(info.libraryID);
+				if (!state) continue;
+				if (event === "add" && !this._cache?.items[this.idOf(info)]) {
+					// Before getAll starts it will already include this item.
+					// OpenAlex-only lists never consult uncached items.
+					if (!state.semantic) continue;
+					if (state.additions) {
+						state.additions.add(id);
+						continue;
+					}
+				}
+				this._libraryIndex.delete(info.libraryID);
+			}
+		}
+		catch (error) {
+			// A removed or unloaded item may no longer be identifiable.
+			this._libraryIndex.clear();
+		}
+	},
+
 	/** Construct the library's incoming and outgoing lists once, in batches.
 	 * Only cached papers have outgoing citations. Semantic Scholar can also
 	 * identify uncached targets in this library by DOI or title. */
@@ -953,19 +1004,32 @@ var CitationGraphResolver = {
 			}
 		}
 
+		state.semantic = semantic;
+		if (semantic) state.additions = new Set();
 		const candidates = semantic ? await Zotero.Items.getAll(libraryID, true, false) : items;
 		const byID = new Map();
-		for (let i = 0; i < candidates.length; i += 512) {
-			if (i) await yieldIfBusy();
-			if (!current()) return null;
-			const batch = candidates.slice(i, i + 512);
-			await Zotero.Items.loadDataTypes(batch, ["itemData"]);
-			for (const item of batch) {
-				if (item.deleted || !item.isRegularItem()) continue;
-				byID.set(item.id, item);
-				this.indexItem(index, item, semantic);
+		const indexBatches = async (rows, ids = false) => {
+			for (let i = 0; i < rows.length; i += 512) {
+				await yieldIfBusy();
+				if (!current()) return;
+				let batch = rows.slice(i, i + 512);
+				if (ids) batch = await Zotero.Items.getAsync(batch);
+				await Zotero.Items.loadDataTypes(batch, ["itemData"]);
+				for (const item of batch) {
+					if (item.libraryID !== libraryID || item.deleted || !item.isRegularItem() || byID.has(item.id)) continue;
+					byID.set(item.id, item);
+					this.indexItem(index, item, semantic);
+				}
 			}
+		};
+		await indexBatches(candidates);
+		while (current() && state.additions?.size) {
+			const ids = [...state.additions];
+			state.additions.clear();
+			await indexBatches(ids, true);
 		}
+		state.additions = null;
+		if (!current()) return null;
 		// Avoid keeping two more copies of millions of reference links in memory.
 		// A dense library still returns every neighbour of the requested paper.
 		const lists = async focus => {

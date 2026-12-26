@@ -789,10 +789,11 @@
 				`<button class="link" data-go="${group}" title="${title}" aria-haspopup="menu">${label}</button>`;
 			let html = `<b>${esc(paper.label)}</b>`;
 			if (paper.resolved) {
-				html += '<span class="key" style="--k:var(--accent-orange)"></span>';
-				html += link("cites", "Show references in your library", `builds on ${paper.builds}`);
-				html += '<span class="key" style="--k:var(--accent-blue)"></span>';
-				html += link("citedBy", "Show citing papers in your library", `${paper.local} build on it`);
+				const marker = colour => `<span class="key" style="--k:var(--accent-${colour})"></span>`;
+				html += link("cites", "Show all references in your library, including papers outside this view",
+					marker("orange") + `builds on ${paper.builds} here`);
+				html += link("citedBy", "Show all citing papers in your library, including papers outside this view",
+					marker("blue") + `${paper.local} ${paper.local === 1 ? "cites" : "cite"} it here`);
 				if (paper.cited) html += ` · ${paper.cited.toLocaleString()} citations overall`;
 			}
 			else html += paper.notFound ? " · not found in the catalogues. Citations may be missing." : " · not looked up yet";
@@ -1085,7 +1086,13 @@
 					this.settings.paneOpen = await host.togglePane();
 					this.renderToolbarState();
 					break;
-				case "sort": s.sort = arg; this.renderSidebar(); this.paintList(); this.save(); break;
+				case "sort":
+					// Show the new ranking from the top. renderRows retains the
+					// selection even when the selected paper is further down.
+					s.sort = arg;
+					this.renderSidebar();
+					this.save();
+					break;
 				case "colour":
 					s.colorBy = arg;
 					s.hidden = [];

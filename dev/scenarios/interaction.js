@@ -27,6 +27,11 @@ async function scenario(dev) {
 		if (!first || !app.selected.has(first)) throw Error("Incorrect filter focus");
 		await dev.shot("keyboard");
 		await dev.type(tab, "#search", "");
+		await command("sort", "oldest");
+		await dev.wait(150);
+		const rows = tab.doc.getElementById("papers");
+		if (rows.parentElement.scrollTop || !rows.firstElementChild.textContent.includes("1955")) throw Error("Sort hid the first result");
+		if (!app.selected.has(first)) throw Error("Sort changed selection");
 	});
 	await dev.step("resize while editing", async () => {
 		await command("view", "desk");

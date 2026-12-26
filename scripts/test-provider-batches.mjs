@@ -131,6 +131,29 @@ console.log("ok - offline viewing, per-service privacy, retained good data and r
 }
 console.log("ok - edits during lookup and plugin shutdown cannot publish stale results");
 
+// F06. A slower lookup of A+B misses B. A later one of B+C already resolved it.
+{
+	const { resolver, model, papers: [a, b, c], respond, zotero } = setup(3);
+	zotero.Prefs.get = key => key.endsWith("useSemanticScholar") ? false : undefined;
+	let finish;
+	respond(() => new Promise(resolve => { finish = resolve; }));
+	const earlier = resolver.resolveItems([a, b], { force: true });
+	await new Promise(resolve => setImmediate(resolve));
+	assert.equal(typeof finish, "function", "the first DOI batch is in flight");
+	respond(() => success({ results: [
+		{ id: "W2", doi: b.DOI, referenced_works: ["W3"] },
+		{ id: "W3", doi: c.DOI }
+	] }));
+	await resolver.resolveItems([b, c], { force: true });
+	assert.equal((await model.neighbours(b)).cites[0], c);
+	finish(success({ results: [{ id: "W1", doi: a.DOI, referenced_works: ["W2"] }] }));
+	assert.equal((await earlier).resolved, 2, "the completion summary includes B's newer answer");
+	const graph = await model.build(library);
+	assert.deepEqual(Array.from(graph.relations.citation, edge => edge.s + ">" + edge.t).sort(), ["2>1", "3>2"]);
+	assert.equal((await model.neighbours(b)).cites[0], c);
+}
+console.log("ok - a late overlapping batch retains both the newest citation and unrelated answers");
+
 {
 	const { resolver, respond, calls } = setup(1);
 	let cancelled = false;

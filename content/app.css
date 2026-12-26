@@ -193,8 +193,12 @@ svg.i16 { width: 16px; height: 16px; }
 .btn.small { height: 20px; padding: 0 7px; font-size: 12px; }
 
 /* ---------- status bar ---------- */
-.statusbar { flex: none; height: max(28px, 1.5em); display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px; font-size: calc(var(--font-size) - 1px); border-top: var(--material-panedivider); background: var(--material-toolbar); color: var(--fill-secondary); white-space: nowrap; }
+.statusbar { flex: none; min-height: max(28px, 1.5em); display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px; font-size: calc(var(--font-size) - 1px); border-top: var(--material-panedivider); background: var(--material-toolbar); color: var(--fill-secondary); white-space: nowrap; }
 .statusbar .msg { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* Keep actionable links reachable when the item pane or a small window leaves little space. */
+.statusbar .msg:has(button) { white-space: normal; line-height: 1.65; overflow-wrap: anywhere; }
+.statusbar .msg:has(button) b { display: inline-block; vertical-align: bottom; max-width: min(32vw, 24em); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.statusbar .msg button { white-space: nowrap; max-width: 100%; text-overflow: ellipsis; overflow: hidden; vertical-align: bottom; line-height: inherit; }
 .paper-navigation { display: flex; flex: none; align-items: center; gap: 2px; }
 .paper-navigation:not(:has(button:not([hidden]))) { display: none; }
 .statusbar .paper-navigation #paper-go { color: var(--accent-blue); gap: 5px; font-weight: 500; }

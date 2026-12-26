@@ -1473,7 +1473,8 @@
 				this.app.save();
 				return;
 			}
-			if (!d.arranged && Object.keys(d.cards).length) {
+			// The initial subcollection layout can already contain user notes.
+			if ((!d.arranged || !d.own) && Object.keys(d.cards).length) {
 				d.own = {
 					cards: Object.fromEntries(Object.entries(d.cards).map(([key, { x, y }]) => [key, { x, y }])),
 					notes: d.notes.map(({ id, x, y }) => ({ id, x, y })),
