@@ -247,7 +247,7 @@ async function checkCollection(dev, fixture) {
 		equal(targets.notes.map(item => item.id), [String(note.id)], "B child note");
 		members(targets.collections.map(item => `${item.id}:${item.title}`),
 			[early, late].map(c => `${c.id}:${root.name} › ${c.name}`), "membership paths");
-		equal(tab.doc.querySelector('[data-go="cites"]').textContent, "builds on 1", "within scope");
+		equal(tab.doc.querySelector('[data-go="cites"]').textContent, "builds on 1 here", "within scope");
 		return expected;
 	});
 
