@@ -13,6 +13,14 @@
 
 	const $ = (sel, root = document) => root.querySelector(sel);
 	const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+	// Quotes protect delimiters. A leading apostrophe also keeps imported
+	// titles and notes that start like formulas as literal spreadsheet text.
+	function csvCell(value) {
+		let text = String(value ?? "");
+		if (typeof value === "string" && /^\s*[=+@-]/u.test(text)) text = "'" + text;
+		return '"' + text.replaceAll('"', '""') + '"';
+	}
+
 	const PALETTE = ["--tag-blue", "--tag-orange", "--tag-green", "--tag-red", "--tag-purple", "--tag-yellow", "--tag-teal", "--tag-magenta", "--tag-gray", "--tag-plum", "--tag-indigo"];
 	const STATUS_COLOURS = ["--accent-green", "--accent-blue", "--accent-orange", "--tag-gray", "--tag-purple", "--tag-teal"];
 
@@ -46,6 +54,7 @@
 	const SHORTCUTS = [
 		"Cmd/Ctrl+F — filter the items",
 		"1, 2, 3 — Graph, Timeline, Desk",
+		"Alt+Left / Right — go back or forward between papers and notes (outside Desk)",
 		"Arrow keys — walk from item to item (Shift adds to the selection)",
 		"Enter — open the PDF (or show the item in the library)",
 		"M or the Menu key — the menu of the selected items (status, show in library, …)",
@@ -72,7 +81,7 @@
 		},
 		sidebar: "Show or Hide the Sidebar", pane: "Show or Hide the Item Pane",
 		display: "Display", lookup: "Look Up Citations", export: "Export", arrange: "Arrange",
-		addNote: "Add Note", addGroup: "Add Group", undo: "Undo",
+		addNote: "Add Desk Note", addGroup: "Add Group", undo: "Undo",
 		filter: "Filter Items", papers: "Items", relations: "Relations",
 		colourBy: { group: "Collections", topic: "Topics", status: "Status" },
 		layers: { citation: "Citations", coauthor: "Shared Authors", coupling: "Shared References", related: "Related in Zotero", manual: "My Links" },
@@ -81,7 +90,7 @@
 			coauthor: "Works with an author in common.",
 			coupling: "Works that cite many of the same works, even if they do not cite each other.",
 			related: "Items you linked with Zotero's Related.",
-			manual: "Links you drew on the desk."
+			manual: "Select two papers and press L to link them. Manual links do not count as citations."
 		},
 		missing: "Often Cited, Not Here",
 		sorts: { cited: "Most Cited Here", total: "Most Cited Overall", newest: "Newest First", oldest: "Oldest First", author: "Author", title: "Title" },
@@ -115,6 +124,9 @@
 		topics: null,
 		suggestions: null,
 		started: false,
+		revision: 0,
+		edit: 0,
+		saved: 0,
 
 		defaults() {
 			return {
@@ -150,9 +162,19 @@
 				document.documentElement.dataset.density = this.settings.density || "comfortable";
 				this.build();
 				this.setData(JSON.parse(graph), { first: true });
-				if (this.settings.focus) this.select([this.settings.focus], { centre: true });
+				if (this.refreshPending) {
+					this.refreshPending = false;
+					await this.refresh();
+				}
+				const warning = await host.recoveryWarning();
+				if (warning?.retry) this.edit++;
+				if (warning?.message) this.saveAlert(warning.message, warning.retry);
+				const focus = this.pendingFocus || this.settings.focus;
+				if (focus && this.view) this.goToPaper(focus);
+				this.pendingFocus = null;
 			}
 			catch (e) {
+				this.started = false;
 				host.log(`start failed: ${e} ${e && e.stack}`);
 				$("#boot").textContent = `The view could not be built: ${e}`;
 			}
@@ -161,8 +183,9 @@
 		/** Apply saved preferences over the defaults, retaining defaults for missing nested keys. */
 		merge(base, saved) {
 			for (const [key, value] of Object.entries(saved || {})) {
+				if (["__proto__", "prototype", "constructor"].includes(key)) continue;
 				const nested = value && typeof value === "object" && !Array.isArray(value);
-				const hasNestedDefault = base[key] && typeof base[key] === "object" && !Array.isArray(base[key]);
+				const hasNestedDefault = Object.hasOwn(base, key) && base[key] && typeof base[key] === "object" && !Array.isArray(base[key]);
 				if (nested && hasNestedDefault) this.merge(base[key], value);
 				else base[key] = value;
 			}
@@ -170,9 +193,15 @@
 		},
 
 		async refresh() {
-			if (!this.started || !this.state) return;
+			if (!this.started) return;
+			if (!this.state || !this.el) {
+				this.refreshPending = true;
+				return;
+			}
+			const revision = ++this.revision;
 			try {
-				this.setData(JSON.parse(await host.getGraph()));
+				const data = await host.getGraph();
+				if (revision === this.revision) this.setData(JSON.parse(data));
 			}
 			catch (e) {
 				host.log(`refresh failed: ${e}`);
@@ -191,6 +220,27 @@
 
 		/** New data from the plugin. If the structure is unchanged, restyle without relaying out. */
 		setData(data, { first = false } = {}) {
+			if (data.sequence && data.sequence < this.lastSequence) return;
+			if (data.sequence) this.lastSequence = data.sequence;
+			if (data.limited) {
+				if (this.view) this.view.unmount();
+				this.view = null;
+				this.el.stage.replaceChildren();
+				this.el.sections.replaceChildren();
+				this.el.tip.hidden = true;
+				this.data = null;
+				this.suggestions = null;
+				this.signature = null;
+				$("#boot").hidden = $("#app").hidden = true;
+				this.picker ||= new window.CGScopePicker(this);
+				this.picker.show(data);
+				return;
+			}
+			if (this.picker && !this.picker.root.hidden) {
+				this.picker.hide();
+				first = true;
+			}
+			this.suggestions = null;
 			const signature = this.layoutSignature(data);
 			const same = !first && signature === this.signature;
 			this.signature = signature;
@@ -327,21 +377,23 @@
 
 		matches(n, q) {
 			if (!q) return true;
-			const hay = n._hay || (n._hay = [n.title, n.authors.join(" "), n.year, n.venue, (n.tags || []).join(" "), n.status || ""].join(" ").toLowerCase());
+			const hay = n._hay || (n._hay = [n.title, n.authors.join(" "), n.year, n.venue, n.doi, (n.tags || []).join(" "), n.status || ""].join(" ").normalize("NFKC").toLowerCase());
 			return q.split(/\s+/).every(w => hay.includes(w));
 		},
 
 		get query() {
-			return (this.el.search ? this.el.search.value : "").trim().toLowerCase();
+			return (this.el.search ? this.el.search.value : "").trim().normalize("NFKC").toLowerCase();
 		},
 
 		// ---------------------------------------------------------------- selection
 		/**
 		 * @param {string[]} ids - item IDs
-		 * @param {Object} [options] - centre: bring the paper into view; add: toggle within the selection; quiet: do not tell the plugin
+		 * @param {Object} [options] - centre: bring the paper into view; add: toggle within the selection; record: keep the previous paper in history
 		 */
-		select(ids, { centre = false, add = false } = {}) {
+		select(ids, { centre = false, add = false, record = true } = {}) {
 			ids = ids.map(String).filter(id => this.byID.has(id));
+			if (record && !add && ids.length === 1) this.navigation.remember({ paper: ids[0] });
+			if (ids.length && this.view?.selectedNoteID?.()) this.view.pick(null, { keepPapers: true });
 			if (add) {
 				for (const id of ids) {
 					if (this.selected.has(id)) this.selected.delete(id);
@@ -362,6 +414,22 @@
 			this.save();
 		},
 
+		goToPaper(id) {
+			return this.navigation.goToPaper(id);
+		},
+
+		goToNote(id) {
+			return this.navigation.goToNote(id);
+		},
+
+		async navigatePaper(source, kind, target) {
+			if (kind === "sticky") return this.goToNote(target);
+			const result = await host.navigate(source, kind, target, true);
+			if (result !== "local") return result;
+			if (!this.view || this.selected.size !== 1 || !this.selected.has(source)) return false;
+			return this.goToPaper(target);
+		},
+
 		// ---------------------------------------------------------------- shell
 		build() {
 			this.el = { toolbar: $("#toolbar"), sidebar: $("#sidebar"), stage: $("#stage"), status: $("#statusbar") };
@@ -376,16 +444,21 @@
 				<span class="sep only-desk"></span>
 				<button class="tb" id="tb-display" title="${T.display}" aria-label="${T.display}" aria-haspopup="menu">${icon("sliders")}${icon("caret", "caret")}</button>
 				<button class="tb text" id="tb-lookup" hidden>${T.lookup}<span class="badge"></span></button>
-				<button class="tb" id="tb-export" title="${T.export}" aria-label="${T.export}" aria-haspopup="menu">${icon("share")}${icon("caret", "caret")}</button>`;
+				<button class="tb" id="tb-export" title="Save the visible view or export all items and links, including hidden groups" aria-label="${T.export}" aria-haspopup="menu">${icon("share")}${icon("caret", "caret")}</button>`;
 			this.el.sidebar.innerHTML = `
 				<div class="search">${icon("search")}<input id="search" type="text" placeholder="${T.filter}" aria-label="${T.filter}" spellcheck="false"><button class="tb clear" id="search-clear" hidden aria-label="Clear">${icon("close", "i16")}</button></div>
 				<div class="sections" id="sections"></div>`;
 			this.el.search = $("#search");
 			this.el.sections = $("#sections");
-			this.el.status.innerHTML = `<span class="msg" id="status-msg"></span><span class="grow"></span>
+			this.el.status.innerHTML = `<nav class="paper-navigation" aria-label="Paper navigation">
+				<button class="tb" id="paper-back" title="Back" aria-label="Back" hidden>${icon("left")}</button>
+				<button class="tb" id="paper-forward" title="Forward" aria-label="Forward" hidden>${icon("right")}</button>
+				<button class="tb text" id="paper-go" title="Go to references, citing papers, Zotero notes, Desk notes or collections" aria-haspopup="menu" hidden>Go To${icon("caret", "caret")}</button>
+				</nav><span class="msg" id="status-msg"></span><span class="grow"></span>
 				<button class="tb" id="zoom-out" title="Zoom Out" aria-label="Zoom Out">${icon("minus")}</button><span class="zoom" id="zoom-level">100%</span>
 				<button class="tb" id="zoom-in" title="Zoom In" aria-label="Zoom In">${icon("plus")}</button>
 				<button class="tb" id="zoom-fit" title="Zoom to Fit" aria-label="Zoom to Fit">${icon("fit")}</button>`;
+			this.navigation.bind();
 			this.el.tip = document.createElement("div");
 			this.el.tip.className = "tip";
 			this.el.tip.hidden = true;
@@ -399,8 +472,8 @@
 			$("#tb-export").onclick = e => this.menu(e.currentTarget, this.exportMenu());
 			$("#tb-arrange").onclick = e => this.menu(e.currentTarget, this.arrangeMenu());
 			$("#tb-lookup").onclick = () => this.command("lookup");
-			$("#tb-note").onclick = () => this.command("desk:note");
-			$("#tb-frame").onclick = () => this.command("desk:frame");
+			$("#tb-note").onclick = () => this.command("desk", "note");
+			$("#tb-frame").onclick = () => this.command("desk", "frame");
 			$("#zoom-in").onclick = () => this.view && this.view.zoom(1.25);
 			$("#zoom-out").onclick = () => this.view && this.view.zoom(0.8);
 			$("#zoom-fit").onclick = () => this.view && this.view.fit(true);
@@ -552,29 +625,59 @@
 		renderPapers() {
 			const q = this.query;
 			const list = this.sorted(this.visibleNodes().filter(n => this.matches(n, q)));
+			const rows = $("#papers");
+			const scroller = rows.parentElement;
+			$("#paper-count").textContent = q || this.hidden.size ? `${list.length} of ${this.nodes.length}` : this.nodes.length;
+			this.matchCount = list.length;
+			this.paperList = list;
+			this.rowStart = -1;
+			this.rowHeight = list.length > 250 ? parseFloat(getComputedStyle(rows).getPropertyValue("--row")) + 18 : 0;
+			scroller.onscroll = this.rowHeight ? () => this.renderRows() : null;
+			this.renderRows();
+		},
+
+		// Only materialize the visible rows and a margin on each side. Keep the
+		// native scrollbar and expose the position in the full list to readers.
+		renderRows(index = null) {
+			const rows = $("#papers");
+			const scroller = rows.parentElement;
+			const height = this.rowHeight;
+			const total = this.paperList.length;
+			const at = index ?? (height ? Math.floor(scroller.scrollTop / height) : 0);
+			const size = height ? Math.max(64, Math.ceil(scroller.clientHeight / height) + 40) : total;
+			const start = Math.max(0, Math.min(total - size, Math.floor(at / 16) * 16 - 16));
+			if (this.rowStart === start) return;
+			this.rowStart = start;
+			const list = this.paperList.slice(start, start + size);
+			const focused = rows.contains(document.activeElement) && document.activeElement.dataset.item;
+			rows.style.paddingTop = start * height + "px";
+			rows.style.paddingBottom = (total - start - list.length) * height + "px";
+			rows.classList.toggle("windowed", !!height);
 			const metric = n => (this.state.sort === "total" ? n.cited.toLocaleString() : this.state.sort === "newest" || this.state.sort === "oldest" ? "" : n.local || "");
 			const metricTitle = this.state.sort === "total" ? "citations overall" : "papers of this collection that build on it";
-			$("#paper-count").textContent = q || this.hidden.size ? `${list.length} of ${this.nodes.length}` : this.nodes.length;
-			$("#papers").innerHTML = list.length ? list.map(n => `<button class="r paper" role="option" data-item="${n.id}" aria-selected="${this.selected.has(n.id)}" title="${esc(n.title)}\n${esc(n.authors.join("; "))}${n.year ? ` (${n.year})` : ""}">
+			rows.innerHTML = list.length ? list.map((n, i) => `<button class="r paper" role="option" aria-setsize="${total}" aria-posinset="${start+i+1}" data-item="${n.id}" aria-selected="${this.selected.has(n.id)}" title="${esc(n.title)}\n${esc(n.authors.join("; "))}${n.year ? ` (${n.year})` : ""}">
 				<span class="dot${n.resolved ? "" : " hollow"}" style="--c:${n.c}"></span>${this.typeIcon(n)}<span class="main-text"><span class="who">${esc(n.label)}</span> <span class="sub">${esc(n.title)}</span></span>${n.status && this.state.rings ? `<span class="st" style="--s:${n.s}" title="Status: ${esc(n.status)}"></span>` : ""}<span class="n" title="${n.resolved ? `${metric(n)} ${metricTitle}` : n.notFound ? "Not found in the catalogues" : "Not looked up yet"}">${n.resolved ? metric(n) : "–"}</span></button>`).join("")
-				: `<div class="hint">No item matches “${esc(q)}”.</div>`;
-			this.matchCount = list.length;
-			for (const b of $("#papers").querySelectorAll(".paper")) {
+				: `<div class="hint">${this.query ? "No item matches “" + esc(this.query) + "”." : "No visible items."}</div>`;
+			for (const b of rows.querySelectorAll(".paper")) {
+				if (b.dataset.item === focused) b.focus({ preventScroll: true });
 				b.onclick = e => this.select([b.dataset.item], { centre: true, add: e.metaKey || e.ctrlKey || e.shiftKey });
 				b.ondblclick = () => this.command("open", b.dataset.item);
 				b.oncontextmenu = e => this.paperMenu(e, b.dataset.item);
 				b.onkeydown = (e) => {
-					const next = e.key === "ArrowDown" ? b.nextElementSibling : e.key === "ArrowUp" ? b.previousElementSibling : null;
-					if (next) {
+					if (e.key === "Enter") {
 						e.preventDefault();
-						next.focus();
-						this.select([next.dataset.item], { centre: true });
+						this.command("open", b.dataset.item);
+						return;
 					}
-					else if (e.key === "ArrowUp") {
-						e.preventDefault();
-						this.el.search.focus();
+					if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+					e.preventDefault();
+					const current = Number(b.getAttribute("aria-posinset")) - 1;
+					const target = { ArrowDown: current + 1, ArrowUp: current - 1, Home: 0, End: total - 1 }[e.key];
+					if (target < 0) return this.el.search.focus();
+					if (target < total) {
+						this.select([this.paperList[target].id], { centre: true });
+						rows.children[target - this.rowStart]?.focus();
 					}
-					else if (e.key === "Enter") this.command("open", b.dataset.item);
 				};
 			}
 		},
@@ -589,6 +692,7 @@
 		async loadIcons() {
 			try {
 				this.icons = await host.itemIcons([...new Set(this.nodes.map(n => n.type))]);
+				if (!this.view) return;
 				this.renderPapers();
 				this.paintList();
 			}
@@ -598,13 +702,21 @@
 		},
 
 		paintList() {
-			for (const b of this.el.sections.querySelectorAll(".paper")) b.setAttribute("aria-selected", this.selected.has(b.dataset.item));
+			if (this.rowHeight && this.selected.size) {
+				const index = this.paperList.findIndex(n => this.selected.has(n.id));
+				if (index >= 0 && (index < this.rowStart || index >= this.rowStart + $("#papers").childElementCount)) this.renderRows(index);
+			}
+			for (const b of this.el.sections.querySelectorAll(".paper")) {
+				const selected = String(this.selected.has(b.dataset.item));
+				if (b.getAttribute("aria-selected") !== selected) b.setAttribute("aria-selected", selected);
+			}
 			const first = this.el.sections.querySelector(".paper[aria-selected='true']");
 			if (first && document.activeElement !== first) first.scrollIntoView({ block: "nearest" });
 		},
 
 		filterChanged() {
 			$("#search-clear").hidden = !this.el.search.value;
+			$("#papers").parentElement.scrollTop = 0;
 			this.renderPapers();
 			this.renderStatus();
 			if (this.view) this.view.selection();
@@ -614,7 +726,7 @@
 			const box = $("#missing");
 			if (!box) return;
 			if (!this.data.missing) {
-				box.innerHTML = `<div class="hint">${this.data.unresolved === this.nodes.length ? "Look up the citations first." : "Nothing that several papers here cite is missing from this collection."}</div>`;
+				box.innerHTML = `<div class="hint">${!this.nodes.length ? "There are no papers here yet." : this.data.unresolved === this.nodes.length ? "Look up the citations first." : "Nothing that several papers here cite is missing from this collection."}</div>`;
 				return;
 			}
 			if (!this.suggestions) {
@@ -623,12 +735,19 @@
 					e.target.disabled = true;
 					e.target.textContent = "Looking up…";
 					try {
-						this.suggestions = JSON.parse(await host.suggestions());
+						const data = this.data;
+						const suggestions = await host.suggestions();
+						if (data !== this.data) return;
+						this.suggestions = JSON.parse(suggestions);
 					}
 					catch (err) {
+						if (!box.isConnected) return;
 						this.suggestions = null;
+						e.target.disabled = false;
+						e.target.textContent = "Retry";
 						host.log(`suggestions failed: ${err}`);
 						box.querySelector(".hint").textContent = "The titles could not be looked up right now. Try again later.";
+						return;
 					}
 					this.renderMissing();
 				};
@@ -650,11 +769,12 @@
 					if (id === "add") {
 						try {
 							await host.addWork(w.doi);
+							if (!this.suggestions) return;
 							this.suggestions = this.suggestions.filter(x => x !== w);
 							this.renderMissing();
 						}
 						catch (err) {
-							host.log(`adding ${w.doi} failed: ${err}`);
+							host.showText("Could not add this work", err.message);
 						}
 					}
 					else if (id === "open") host.openURL(w.doi ? `https://doi.org/${w.doi}` : w.id);
@@ -664,7 +784,28 @@
 		},
 
 		// ---------------------------------------------------------------- status bar
+		paperStatus(paper) {
+			const link = (group, title, label) =>
+				`<button class="link" data-go="${group}" title="${title}" aria-haspopup="menu">${label}</button>`;
+			let html = `<b>${esc(paper.label)}</b>`;
+			if (paper.resolved) {
+				html += '<span class="key" style="--k:var(--accent-orange)"></span>';
+				html += link("cites", "Show references in your library", `builds on ${paper.builds}`);
+				html += '<span class="key" style="--k:var(--accent-blue)"></span>';
+				html += link("citedBy", "Show citing papers in your library", `${paper.local} build on it`);
+				if (paper.cited) html += ` · ${paper.cited.toLocaleString()} citations overall`;
+			}
+			else html += paper.notFound ? " · not found in the catalogues. Citations may be missing." : " · not looked up yet";
+			if (paper.notes) html += " · " + link("notes", "Show Zotero notes", `${paper.notes} Zotero ${paper.notes === 1 ? "note" : "notes"}`);
+			const count = this.navigation.linkedNotes(paper).length;
+			if (count) html += " · " + link("sticky", "Show linked Desk notes", `${count} Desk ${count === 1 ? "note" : "notes"}`);
+			if (paper.editable === false) html += " · Read-only";
+			if (paper.editable) html += ` · <button class="link" id="status-menu" aria-haspopup="menu">Status: ${esc(paper.status || "none")}</button>`;
+			return html;
+		},
+
 		renderStatus() {
+			this.navigation.update();
 			const msg = $("#status-msg");
 			if (!msg || !this.data) return;
 			const cites = (this.links.citation || []).length;
@@ -672,12 +813,13 @@
 			let html;
 			if (this.selected.size === 1) {
 				const n = this.byID.get([...this.selected][0]);
-				const data = n.resolved ? `<span class="key" style="--k:var(--accent-orange)"></span>builds on ${n.builds}<span class="key" style="--k:var(--accent-blue)"></span>${n.local} build on it${n.cited ? ` · ${n.cited.toLocaleString()} citations overall` : ""}`
-					: n.notFound ? " · not found in the catalogues: no links of its own" : " · not looked up yet";
-				html = `<b>${esc(n.label)}</b>${data}${n.editable ? ` · <button class="link" id="status-menu" aria-haspopup="menu">Status: ${esc(n.status || "none")}</button>` : ""}`;
+				html = this.paperStatus(n);
 			}
 			else if (this.selected.size > 1) {
 				html = `<b>${this.selected.size} items selected</b>`;
+				html += [...this.selected].some(id => this.byID.get(id)?.editable)
+					? ' · <button class="link" id="status-menu" aria-haspopup="menu">Set Status…</button>' : " · Read-only";
+				if (this.selected.size === 2) html += ' · <button class="link" id="link-pair">Link Papers</button>';
 			}
 			else if (q) {
 				html = `<b>${this.matchCount}</b> of ${this.nodes.length} items match “${esc(q)}”`;
@@ -691,16 +833,22 @@
 					(unknown ? ` · <span title="Books, older works and works without a DOI are often not in the catalogues. They stay in the view; link them by hand.">${unknown} not found in the catalogues</span>` : "");
 			}
 			msg.innerHTML = html;
+			for (const button of msg.querySelectorAll("[data-go]")) {
+				button.onclick = () => this.navigation.menu(button, button.dataset.go);
+			}
 			const b = $("#status-lookup");
 			if (b) b.onclick = () => this.command("lookup");
+			const pair = $("#link-pair");
+			if (pair) pair.onclick = () => this.addLink(...this.selected);
 			const sm = $("#status-menu");
 			if (sm) sm.onclick = async () => {
-				const n = this.byID.get([...this.selected][0]), r = sm.getBoundingClientRect();
-				const choice = await host.menu([...this.data.statuses.map(s => ({ id: `status:${s}`, label: s, type: "radio", checked: n.status === s })), { separator: true },
-					{ id: "status:", label: "None", type: "radio", checked: !n.status }, { separator: true }, { id: "settings", label: "Use Your Own Words…" }], r.left, r.top - 8);
+				const ids = [...this.selected], r = sm.getBoundingClientRect();
+				const shared = status => ids.every(id => (this.byID.get(id)?.status || "") === status);
+				const choice = await host.menu([...this.data.statuses.map(s => ({ id: `status:${s}`, label: s, type: "radio", checked: shared(s) })), { separator: true },
+					{ id: "status:", label: "None", type: "radio", checked: shared("") }, { separator: true }, { id: "settings", label: "Use Your Own Words…" }], r.left, r.top - 8);
 				if (!choice) return;
 				if (choice === "settings") host.openSettings();
-				else this.setData(JSON.parse(await host.setStatus([n.id], choice.split(/:(.*)/s)[1] || null)));
+				else if (this.data && this.selected.size === ids.length && ids.every(id => this.selected.has(id))) await this.changeStatus(ids, choice.split(/:(.*)/s)[1]);
 			};
 		},
 
@@ -782,8 +930,8 @@
 		exportMenu() {
 			return [
 				{ id: "export:image", label: "Save the View as an Image…" },
-				{ id: "export:papers", label: "Export the Item List (CSV)…" },
-				{ id: "export:links", label: "Export the Links (CSV)…" }
+				{ id: "export:papers", label: "All Items, Including Hidden Groups (CSV)…" },
+				{ id: "export:links", label: "All Links, Including Hidden Layers and Groups (CSV)…" }
 			];
 		},
 
@@ -799,6 +947,15 @@
 			];
 		},
 
+		async changeStatus(ids, status) {
+			try {
+				this.setData(JSON.parse(await host.setStatus(ids, status || null)));
+			}
+			catch (error) {
+				host.showText("Could not update status", error.message);
+			}
+		},
+
 		async paperMenu(event, id) {
 			event.preventDefault();
 			if (!this.selected.has(id)) this.select([id]);
@@ -807,6 +964,7 @@
 			const one = ids.length === 1;
 			const items = [
 				{ id: "library", label: "Show in Library", disabled: !one },
+				{ id: "go", label: "Go to References, Notes or Collections…", disabled: !one },
 				{ id: "open", label: "Open PDF", disabled: !one || !n.pdf },
 				{ id: "doi", label: "Open DOI in Browser", disabled: !one || !n.doi },
 				{ separator: true },
@@ -826,15 +984,17 @@
 			];
 			if (this.state.view === "desk" && this.view.paperMenu) items.push(...this.view.paperMenu(ids));
 			const choice = await host.menu(items, event.clientX, event.clientY);
-			if (!choice) return;
+			if (!choice || !this.data || ids.length !== this.selected.size ||
+				ids.some(id => !this.selected.has(id) || !this.byID.has(id))) return;
 			const [cmd, arg] = choice.split(/:(.*)/s);
 			if (cmd === "library") host.showInLibrary(id);
+			else if (cmd === "go") await this.navigation.menu();
 			else if (cmd === "open") this.command("open", id);
 			else if (cmd === "doi") host.openURL(`https://doi.org/${n.doi}`);
 			else if (cmd === "neighbours") this.select([id, ...this.neighbours(id)]);
 			else if (cmd === "link") this.addLink(ids[0], ids[1]);
 			else if (cmd === "lookup-these") this.lookup(ids);
-			else if (cmd === "status") this.setData(JSON.parse(await host.setStatus(ids, arg || null)));
+			else if (cmd === "status") await this.changeStatus(ids, arg);
 			else this.command(cmd, arg);
 		},
 
@@ -857,7 +1017,7 @@
 					await host.makeCollection(g.name, ids);
 				}
 				catch (e) {
-					host.log(`makeCollection failed: ${e}`);
+					host.showText("Could not create the collection", e.message);
 				}
 			}
 		},
@@ -869,7 +1029,7 @@
 			const links = this.state.desk.links;
 			let link = links.find(l => (l.a === a.key && l.b === b.key) || (l.a === b.key && l.b === a.key));
 			if (!link) {
-				if (this.views.desk) this.views.desk.pushUndo();
+				if (this.views.desk) this.views.desk.pushUndo("links");
 				link = { id: Math.random().toString(36).slice(2, 10), a: a.key, b: b.key, label };
 				links.push(link);
 				this.state.layers.manual = true;
@@ -973,14 +1133,14 @@
 				this.setData(answer.graph);
 			}
 			catch (e) {
-				host.log(`lookup failed: ${e}`);
+				host.showText("Could not look up citations", e.message);
 			}
 			button.disabled = false;
 		},
 
 		async exportAs(what) {
 			const base = this.data.name.replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-") || "citation-graph";
-			const csv = rows => rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, "\"\"")}"`).join(",")).join("\n") + "\n";
+			const csv = rows => rows.map(row => row.map(csvCell).join(",")).join("\n") + "\n";
 			if (what === "image") {
 				await host.exportImage(`${base}-${this.state.view}.png`);
 			}
@@ -998,15 +1158,22 @@
 		},
 
 		key(e) {
+			if (!this.view || e.defaultPrevented) return;
 			const typing = /^(INPUT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable;
 			if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
 				e.preventDefault();
-				if (!this.state.sidebar.open) this.command("sidebar");
+				if (this.el.sidebar.hidden) this.command("sidebar");
 				this.el.search.focus();
 				this.el.search.select();
 				return;
 			}
 			if (typing) return;
+			if (e.key === "Enter" && e.target.closest?.("button")) return;
+			if (this.state.view !== "desk" && e.altKey && !e.metaKey && !e.ctrlKey && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
+				this.navigation.move(e.key === "ArrowLeft" ? "back" : "forward");
+				e.preventDefault();
+				return;
+			}
 			if (this.view && this.view.key && this.view.key(e)) {
 				e.preventDefault();
 				return;
@@ -1037,13 +1204,58 @@
 
 		// ---------------------------------------------------------------- what is kept between sessions
 		save() {
+			this.edit++;
 			clearTimeout(this._save);
-			this._save = setTimeout(() => {
-				host.saveState(JSON.stringify(this.state)).catch(e => host.log(`saving the view failed: ${e}`));
-			}, 500);
+			this._save = setTimeout(() => this.saveNow(), 500);
+		},
+
+		async saveNow() {
+			clearTimeout(this._save);
+			const edit = this.edit;
+			try {
+				await host.saveState(JSON.stringify(this.state), edit);
+				this.saved = Math.max(this.saved, edit);
+				if (this.saved === this.edit && this.failedSave) {
+					$("#save-alert").hidden = true;
+					this.failedSave = false;
+				}
+			}
+			catch (error) {
+				if (edit > this.saved) this.saveAlert("Could not save this view. " + error.message, true);
+			}
+		},
+
+		saveAlert(message, retry) {
+			this.failedSave = retry;
+			$("#save-alert span").textContent = message;
+			$("#save-alert").hidden = false;
+			$("#save-retry").hidden = !retry;
+			$("#save-retry").onclick = () => this.saveNow();
+			$("#save-dismiss").onclick = () => { $("#save-alert").hidden = true; };
+			$("#save-copy").onclick = () => host.exportText("citation-graph-recovery.json", JSON.stringify(this.state));
+		},
+
+		// A posted message may never run once the browser is detached. Hand the
+		// final snapshot to the host synchronously, before Zotero closes the tab.
+		flush() {
+			if (!this.state) return;
+			this.view?.cancelDrag?.();
+			this.view?.finishNote?.();
+			const [store, key] = this.view?.camera?.() || [this.state[this.state.view], "transform"];
+			const before = JSON.stringify(store?.[key]);
+			this.view?.remember?.();
+			if (before !== JSON.stringify(store?.[key])) this.edit++;
+			if (this.edit <= this.saved) return;
+			clearTimeout(this._save);
+			window.dispatchEvent(new CustomEvent("citation-graph-snapshot", {
+				detail: JSON.stringify({ edit: this.edit, state: this.state })
+			}));
 		}
 	};
 
+	App.navigation = new window.CGNavigation(App);
+	window.addEventListener("pagehide", () => App.flush());
+	window.addEventListener("citation-graph-flush", () => App.flush());
 	window.CitationGraphPage = {
 		app: App,
 		command: (cmd, arg) => App.command(cmd, arg),
@@ -1064,7 +1276,14 @@
 		}
 		else if (m.cg === "start") App.start();
 		else if (m.cg === "refresh") App.refresh();
-		else if (m.cg === "select" && App.started && App.state) App.select(m.ids || [], { centre: !!m.centre });
+		else if (m.cg === "notice") host.showText("Citation Graph", m.message);
+		else if (m.cg === "select") {
+			if (m.centre && m.ids?.length === 1) {
+				if (App.view) App.goToPaper(m.ids[0]);
+				else App.pendingFocus = m.ids[0];
+			}
+			else if (App.view) App.select(m.ids || [], { centre: !!m.centre });
+		}
 	});
 	window.postMessage({ cg: "ready" }, "*");
 })();

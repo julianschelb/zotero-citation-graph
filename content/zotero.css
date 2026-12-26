@@ -12,6 +12,11 @@
 	-moz-context-properties: fill, fill-opacity;
 	fill: currentColor;
 }
+.citation-graph-back {
+	list-style-image: url("chrome://zotero/skin/20/universal/arrow-left.svg");
+	-moz-context-properties: fill;
+	fill: currentColor;
+}
 
 /* the tab: canvas | splitter | item pane */
 .citation-graph-tab { min-width: 0; min-height: 0; background-color: var(--material-sidepane); }

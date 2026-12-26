@@ -1,0 +1,65 @@
+/* global CitationGraph, IOUtils, PathUtils */
+/* exported scenario */
+async function scenario(dev) {
+	const { plugin } = dev;
+	const { items, collection, pdfs } = await dev.seed({ pdfDir: CitationGraph.pref("devPDFs", "") });
+	const scope = { type: "collection", id: collection.id };
+	const start = Date.now();
+	const duration = Number(plugin.pref("soakDuration", 7200000));
+	const cycles = 30;
+	const log = [];
+	let memory;
+	try {
+		const { classes, interfaces } = dev.win.Components;
+		memory = classes["@mozilla.org/memory-reporter-manager;1"].getService(interfaces.nsIMemoryReporterManager);
+	}
+	catch { /* not available on every platform */ }
+	for (let i = 0; i < cycles; i++) {
+		const id = await plugin.openGraph(scope);
+		const tab = await dev.until(() => {
+			const active = dev.tab();
+			return active.id === id && active.page.CitationGraphPage.app.view && active;
+		});
+		const app = tab.page.CitationGraphPage.app;
+		if (i && app.state.desk.notes.at(-1)?.text !== "Cycle " + i) throw Error("Lost note at cycle " + i);
+		for (const view of ["graph", "timeline", "desk"]) {
+			await dev.call(tab, "command", "view", view);
+			dev.call(tab, "select", [String(items[i].id)]);
+			if (!app.selected.has(String(items[i].id))) throw Error("Wrong selection");
+			const vp = app.view.viewport;
+			vp.set(dev.into(tab, { ...vp.t, x: vp.t.x + i }));
+			await dev.wait(100);
+		}
+		if (pdfs) {
+			const paper = items[1];
+			dev.call(tab, "select", [String(paper.id)]);
+			const card = await dev.until(() => {
+				const sheet = tab.doc.querySelector(`.card[data-item="${paper.id}"]`);
+				return sheet?.querySelector("img") && sheet;
+			}, 15000, "PDF ready");
+			card.querySelector(i % 2 ? ".prev" : ".next").click();
+			const page = i % 2 ? 1 : 2;
+			await dev.until(() => card.querySelector(".sheet").dataset.page === String(page), 10000, "PDF page " + page);
+		}
+		if (i < 5) await dev.seedSynthetic({ n: 200, seed: 137 + i, name: "Import " + i });
+		await plugin.setStatus([items[i].id], "Read");
+		await dev.wait(1100);
+		dev.call(tab, "select", []);
+		await dev.call(tab, "command", "desk", "note");
+		const field = tab.doc.querySelector('[contenteditable="true"]');
+		field.textContent = "Cycle " + (i + 1);
+		field.dispatchEvent(new tab.win.Event("input", { bubbles: true }));
+		dev.win.Zotero_Tabs.close(id);
+		await dev.wait(Math.max(900, start + duration * (i + 1) / cycles - Date.now()));
+		if (plugin._tabs.size || plugin._opening.size || plugin._graphReturns?.size) throw Error("Retained tab");
+		const sections = plugin._sections?.size;
+		if (sections > 3) throw Error("Detached item panes remain registered");
+		const deskFile = PathUtils.join(plugin.resolver().dir, "desks", collection.libraryID + "-C" + collection.key + ".json");
+		const saved = await IOUtils.readJSON(deskFile);
+		if (saved.desk.notes.length !== i + 1 || saved.desk.notes[i].text !== "Cycle " + (i + 1)) throw Error("Lost edit");
+		const result = { cycle: i + 1, elapsed: Date.now() - start, sections, resident: memory?.resident };
+		dev.ok("cycle " + (i + 1), result);
+		log.push(result);
+		await IOUtils.writeJSON(PathUtils.join(dev.out, "cycles.json"), log);
+	}
+}

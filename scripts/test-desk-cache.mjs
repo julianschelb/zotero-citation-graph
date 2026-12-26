@@ -19,9 +19,12 @@ const IOUtils = {
 const context = vm.createContext({ IOUtils, PathUtils: { join: (...parts) => parts.join("/") }, Zotero: { Items: { get: () => attachment }, logError(e) { throw e; } }, CitationGraphResolver: { dir: "/cache" } });
 vm.runInContext(readFileSync(join(root, "src/desk.js"), "utf8"), context);
 const desk = context.CitationGraphDesk;
-const image = new Uint8Array([0xff, 0xd8, 0, 0]);
+const image = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
 const pdf = await desk.pdf(1);
 assert.equal(pdf.version, "1-AAAA0001-100-4");
+context.Zotero.Items.get = () => ({ isRegularItem: () => true, getBestAttachment: async () => attachment });
+assert.equal(await desk.pdfVersion(1), pdf.version, "regular papers use Zotero's preferred attachment");
+context.Zotero.Items.get = () => attachment;
 assert.equal(await desk.saveThumb(1, 1, image, pdf.version), true);
 assert.ok(await desk.thumb(1, 1));
 info = { lastModified: 200, size: 4 };
@@ -29,5 +32,298 @@ assert.equal(await desk.thumb(1, 1), null, "replaced PDF cannot reuse old thumbn
 assert.equal(await desk.saveThumb(1, 1, image, pdf.version), false, "late render cannot cache an old page for a new PDF");
 assert.equal(await desk.saveThumb(1, 1, image, "1-AAAA0001-200-4"), true);
 assert.ok(await desk.thumb(1, 1));
+assert.equal(await desk.thumb(1, 1, pdf.version), null, "never return the replacement page to an old request");
 assert.equal(files.size, 2, "older cache files are not deleted");
 console.log("ok - PDF replacement invalidates disk thumbnails");
+
+// L12 / F05. Test both sides of the byte limits without loading a real PDF.
+const version = "1-AAAA0001-200-4";
+for (const length of [desk.MAX_THUMB - 1, desk.MAX_THUMB, desk.MAX_THUMB + 1]) {
+	const data = new Uint8Array(length);
+	data.set([0xff, 0xd8]);
+	data.set([0xff, 0xd9], length - 2);
+	assert.equal(await desk.saveThumb(1, 2, data, version), length <= desk.MAX_THUMB);
+}
+assert.equal(await desk.saveThumb(1, 0, image, version), false, "invalid page");
+assert.equal(await desk.saveThumb(1, 2, [0xff, 0xd8, 0, 0], version), false, "incomplete JPEG");
+files.set(desk.thumbFile(attachment, 1, version), new Uint8Array([0xff, 0xd8, 0, 0]));
+assert.equal(await desk.thumb(1, 1), null, "truncated on disk");
+let reads = 0;
+IOUtils.read = async path => {
+	assert.equal(path, "/paper.pdf");
+	reads++;
+	return { byteLength: info.size };
+};
+for (const size of [desk.MAX_PDF - 1, desk.MAX_PDF, desk.MAX_PDF + 1]) {
+	info.size = size;
+	const result = await desk.pdf(1);
+	assert.equal(!!result, size <= desk.MAX_PDF);
+	assert.equal(await desk.pdfVersion(1), result?.version ?? null);
+}
+assert.equal(reads, 2, "oversized PDF was rejected before reading");
+info.size = 50;
+IOUtils.read = async () => {
+	info.lastModified++;
+	return { byteLength: 50 };
+};
+await assert.rejects(desk.pdf(1), /changed while being read/);
+attachment.getFilePathAsync = async () => null;
+assert.equal(await desk.pdf(1), null, "missing linked PDF");
+console.log("ok - PDF and JPEG bounds, missing file and concurrent replacement");
+
+// The same queue handles saves and a tab reopening with a save still in flight.
+IOUtils.readUTF8 = async path => files.get(path);
+IOUtils.writeUTF8 = async (path, json, { tmpPath }) => {
+	assert.equal(tmpPath, path + ".tmp");
+	files.set(path, json);
+};
+IOUtils.copy = async (from, to) => files.set(to, files.get(from));
+const saved = text => JSON.stringify({ desk: { notes: [{ text }] } });
+const session = desk.session("one");
+assert.equal(await session.load(), null);
+const file = desk.file("one");
+const backup = file + ".bak";
+await session.save(saved("first"));
+const edits = [session.save(saved("second")), session.save(saved("third"))];
+const reopened = desk.session("one");
+assert.equal(await reopened.load(), saved("third"), "immediate reopen waits for last edit");
+await Promise.all(edits);
+assert.equal(files.get(backup), saved("second"));
+assert.equal(files.get(file), saved("third"));
+const writeUTF8 = IOUtils.writeUTF8;
+IOUtils.writeUTF8 = async (path, ...args) => {
+	if (path === file) throw new Error("disk full");
+	await writeUTF8(path, ...args);
+};
+await assert.rejects(session.save(saved("fourth")), /disk full/);
+assert.equal(files.get(file), saved("third"));
+assert.equal(files.get(backup), saved("third"));
+IOUtils.writeUTF8 = writeUTF8;
+await session.save(saved("fourth"));
+assert.equal(files.get(file), saved("fourth"), "retry after disk-full error");
+await desk.flush();
+assert.equal(desk._saves.size, 0);
+
+// Empty, non-object and structurally invalid state must never replace a good Desk.
+for (const json of [
+	"", "false", "null", "[]", '{"desk":[]}', '{"desk":{"notes":[null]}}', '{"desk":{"cards":5}}',
+	'{"graph":{"positions":null}}', '{"desk":{"cards":{"P":null}}}', '{"desk":{"own":{"frames":[null]}}}'
+]) {
+	await assert.rejects(session.save(json));
+	assert.equal(files.get(file), saved("fourth"));
+}
+const unicode = desk.session("unicode");
+await unicode.load();
+for (const size of [desk.MAX_STATE - 1, desk.MAX_STATE, desk.MAX_STATE + 1]) {
+	const text = saved("🧪" + "漢".repeat(size - saved("🧪").length));
+	assert.equal(text.length, size);
+	if (size <= desk.MAX_STATE) {
+		await unicode.save(text);
+		assert.equal(await desk.load("unicode"), text);
+	}
+	else await assert.rejects(unicode.save(text), /too large/);
+}
+assert.equal((await desk.load("unicode")).length, desk.MAX_STATE);
+const read = IOUtils.readUTF8;
+IOUtils.readUTF8 = async () => { throw new Error("access denied"); };
+await assert.rejects(desk.load("one"), /access denied/);
+IOUtils.readUTF8 = read;
+assert.equal(files.get(file), saved("fourth"));
+files.set(file, '{"unfinished":');
+const recovered = desk.session("one");
+assert.equal(await recovered.load(), saved("third"));
+assert.match(recovered.warning, /recovered/);
+await recovered.save(saved("working"));
+assert.equal(files.get(backup), saved("third"), "broken state cannot displace good backup");
+const damaged = [...files.keys()].find(path => path.includes(".damaged-"));
+assert.equal(files.get(damaged), '{"unfinished":', "keep the damaged original");
+files.delete(file);
+assert.equal(await desk.load("one"), saved("third"), "recover missing primary from backup");
+files.delete(backup);
+files.set(file, "null");
+await assert.rejects(desk.load("one"), /damaged/);
+assert.equal(files.get(file), "null");
+console.log("ok - state size, recovery, failed write, malformed state, immediate reopen and ordered shutdown");
+
+// Two tabs editing the same scope should each keep their own data.
+const tabs = [desk.session("both"), desk.session("both"), desk.session("both")];
+await Promise.all(tabs.map(tab => tab.load()));
+await tabs[0].save(saved("common"));
+await tabs[1].save(saved("common"));
+await tabs[0].save(saved("window zero"));
+await assert.rejects(tabs[1].save(saved("window one")), /Another window/);
+await assert.rejects(tabs[2].save(saved("window two")), /Another window/);
+assert.notEqual(tabs[1].conflict, tabs[2].conflict);
+const original = tabs[1].conflict;
+await assert.rejects(tabs[1].save(saved("newer edit")), /Another window/);
+assert.equal(tabs[1].conflict, original, "one conflict copy per session");
+assert.equal(files.get(tabs[1].conflict), saved("newer edit"));
+assert.equal(files.get(tabs[2].conflict), saved("window two"));
+assert.equal(await desk.load("both"), saved("window zero"));
+console.log("ok - concurrent windows preserve the original and separate conflicting edits");
+
+// Exercise the page-side cache independently of the cache files and pdf.js.
+let stamp = "file-1";
+const revoked = new Set();
+let urls = 0;
+const displayed = [];
+const preview = vm.createContext({
+	window: {}, Blob,
+	document: {
+		querySelectorAll: () => displayed,
+		createElement: () => ({ getContext: () => ({}) })
+	},
+	URL: {
+		createObjectURL: () => "blob:" + ++urls,
+		revokeObjectURL: url => revoked.add(url)
+	}
+});
+vm.runInContext(readFileSync(join(root, "content/deskview.js"), "utf8"), preview);
+const card = { x: 0, y: 0 };
+const paper = { id: "1", pdf: true, key: "P", title: "<Example>", authors: [] };
+const sheet = { dataset: {}, innerHTML: "", firstElementChild: {} };
+const host = { pdfVersion: async () => stamp, thumb: async () => image, log() {} };
+const app = { host, state: { desk: { cards: { P: card } } }, selected: new Set(), data: {}, save() {} };
+const view = new preview.window.CGDeskView(app);
+view.viewport = { t: { k: 1 } };
+view.cards.set(paper.id, { querySelector: () => sheet });
+view.paintPageNumber = () => {};
+const pages = view.pages;
+await view.showPage(paper);
+assert.match(sheet.innerHTML, /blob:1/);
+app.data = {};
+stamp = "file-2";
+await view.showPage(paper);
+assert.match(sheet.innerHTML, /blob:2/, "refreshing the same item replaces the in-memory image");
+
+function deferred() {
+	let resolve;
+	const promise = new Promise(done => { resolve = done; });
+	return { promise, resolve };
+}
+
+const slow = deferred(), started = deferred();
+host.thumb = async (id, page) => {
+	if (page !== 2) return image;
+	started.resolve();
+	return slow.promise;
+};
+card.page = 2;
+const oldPage = view.showPage(paper);
+await started.promise;
+card.page = 3;
+await view.showPage(paper);
+slow.resolve(image);
+await oldPage;
+assert.equal(sheet.dataset.page, "3", "a late previous page must not cover the current one");
+const regenerate = deferred();
+const thumbnail = pages.thumbnail.bind(pages);
+pages.thumbnail = async (...args) => {
+	assert.equal(args[4], true, "decode failure retries from PDF");
+	regenerate.resolve();
+	return null;
+};
+sheet.firstElementChild.onerror();
+await regenerate.promise;
+assert.equal(sheet.dataset.kind, "typeset", "a broken image cannot hide the metadata");
+pages.thumbnail = thumbnail;
+stamp = null;
+app.data = {};
+await view.showPage(paper);
+assert.equal(sheet.dataset.kind, "typeset", "missing file falls back to metadata");
+assert.match(sheet.innerHTML, /&lt;Example&gt;/);
+assert.doesNotMatch(sheet.innerHTML, /blob:/);
+
+let disposed = false;
+stamp = "locked";
+host.thumb = async () => null;
+host.pdf = async () => ({ version: stamp, bytes: image });
+pages.engine = async () => ({
+	getDocument: () => ({
+		promise: Promise.reject(new Error("Password required")),
+		destroy: () => { disposed = true; }
+	})
+});
+await view.showPage(paper);
+assert.equal(sheet.dataset.kind, "typeset");
+assert.equal(disposed, true, "clean up a failed password prompt");
+assert.equal(pages.opening.size, 0);
+host.thumb = async () => image;
+
+displayed.push({ src: "blob:1" });
+for (let i = 1; i <= 105; i++) await pages.thumbnail(paper.id, i, "many", () => true);
+pages.prune();
+assert.equal(pages.urls.size, 100);
+assert.ok(!revoked.has("blob:1"), "keep the image currently displayed");
+assert.ok(revoked.has("blob:2"), "drop old, unused images");
+const canvas = await pages.render({
+	numPages: 2,
+	getPage: async () => ({
+		getViewport: ({ scale }) => ({ width: scale, height: 100000 * scale }),
+		render: () => ({ promise: Promise.resolve() })
+	})
+}, 1, 1800);
+assert.equal(canvas.height, 4096, "a tall scan cannot exhaust canvas memory");
+assert.equal(canvas.width, 1);
+
+const closed = [];
+host.pdf = async id => ({ version: id, bytes: id });
+pages.engine = async () => ({
+	getDocument: ({ data }) => ({ promise: Promise.resolve({ destroy: () => closed.push(data) }) })
+});
+const finish = deferred();
+const longJob = pages.schedule(() => pages.withDocument("A", "A", () => finish.promise), () => true);
+for (const id of ["B", "C", "D", "E"]) {
+	await pages.schedule(() => pages.withDocument(id, id, () => 1), () => true);
+}
+assert.equal(pages.docs.size, 3);
+assert.deepEqual(closed, ["B", "C"], "eviction skips an in-use document");
+finish.resolve(1);
+await longJob;
+
+const pending = deferred();
+const inFlight = [1, 2].map(() => pages.schedule(() => pending.promise, () => true));
+const queued = pages.schedule(async () => assert.fail("stale render started"), () => true);
+assert.equal(pages.running, 2);
+pages.destroy();
+assert.equal(await queued, null);
+assert.equal(pages.docs.size, 0);
+assert.equal(closed.length, 5);
+assert.equal(revoked.size, urls);
+pending.resolve();
+await Promise.all(inFlight);
+console.log("ok - Desk PDF refresh, race, fallback, scan size, queue, LRU and teardown");
+
+{
+	const tab = desk.session("failed-close");
+	await tab.load();
+	await tab.save(saved("yesterday"));
+	IOUtils.writeUTF8 = async () => { throw Error("disk full"); };
+	const failed = assert.rejects(tab.save(saved("today"), true), /disk full/);
+	const restored = desk.session("failed-close");
+	assert.equal(await restored.load(), saved("today"));
+	await failed;
+	assert.ok(restored.recovery);
+	assert.equal(files.get(desk.file("failed-close")), saved("yesterday"));
+	IOUtils.writeUTF8 = writeUTF8;
+	await restored.save(saved("today"));
+	assert.equal(desk._recoveries.size, 0);
+	assert.equal(files.get(desk.file("failed-close")), saved("today"));
+	assert.equal(files.get(desk.file("failed-close") + ".bak"), saved("yesterday"));
+}
+console.log("ok - disk-full close keeps an immediately retryable session");
+
+{
+	const a = desk.session("retry-conflict"), b = desk.session("retry-conflict");
+	await Promise.all([a.load(), b.load()]);
+	IOUtils.writeUTF8 = async () => { throw Error("disk full"); };
+	await assert.rejects(a.save(saved("failed"), true), /disk full/);
+	IOUtils.writeUTF8 = writeUTF8;
+	await b.save(saved("other window"));
+	const retry = desk.session("retry-conflict");
+	assert.equal(await retry.load(), saved("failed"));
+	await assert.rejects(retry.save(saved("edited")), /Another window/);
+	assert.equal(files.get(retry.conflict), saved("edited"));
+	assert.equal(await desk.load("retry-conflict"), saved("other window"));
+	assert.equal(desk._recoveries.size, 0);
+}

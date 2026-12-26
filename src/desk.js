@@ -12,11 +12,14 @@
 "use strict";
 
 var CitationGraphDesk = {
-	MAX_STATE: 8 * 1024 * 1024,
+	MAX_STATE: 8 * 1024 * 1024,  // UTF-16 code units, as in previous versions
 	MAX_THUMB: 600 * 1024,
 	MAX_PDF: 80 * 1024 * 1024,
 	_lib: null,
 	_saves: new Map(),
+	_recoveries: new Map(),              // unsaved snapshots after a failed tab close
+	_revisions: new Map(),
+	_copyID: 0,
 
 	get dir() {
 		return PathUtils.join(CitationGraphResolver.dir, "desks");
@@ -30,37 +33,186 @@ var CitationGraphDesk = {
 		return PathUtils.join(this.dir, `${String(key).replace(/[^\w.-]/g, "_")}.json`);
 	},
 
-	/** The stored state of a scope as a JSON string, or null. */
-	async load(key) {
+	/** Accept partial states from older releases, but never silently load a broken
+	 * document as an empty Desk. The caller merges missing fields with defaults. */
+	checkState(json, allowOversize = false) {
+		if (typeof json !== "string" || (!allowOversize && json.length > this.MAX_STATE)) {
+			throw new Error("The view state is too large to store.");
+		}
+		const state = JSON.parse(json);
+		const record = value => value && typeof value === "object" && !Array.isArray(value);
+		const invalid = () => { throw new Error("The saved view has an invalid format."); };
+		if (!record(state) || Object.hasOwn(state, "__proto__")) invalid();
+		for (const key of ["graph", "timeline", "desk", "sidebar", "layers"]) {
+			if (key in state && !record(state[key])) invalid();
+		}
+		for (const key of ["selected", "hidden"]) {
+			if (key in state && !Array.isArray(state[key])) invalid();
+		}
+		if (state.graph && "positions" in state.graph && !record(state.graph.positions)) invalid();
+		if (state.sidebar && "sections" in state.sidebar && !record(state.sidebar.sections)) invalid();
+		for (const layout of [state.desk, state.desk?.own]) {
+			if (layout == null) continue;
+			if (!record(layout)) invalid();
+			if ("cards" in layout && (!record(layout.cards) || !Object.values(layout.cards).every(record))) invalid();
+			for (const key of ["notes", "frames", "links", "labels"]) {
+				if (key in layout && (!Array.isArray(layout[key]) || !layout[key].every(record))) invalid();
+			}
+			for (const note of layout.notes || []) {
+				if ("text" in note && typeof note.text !== "string") invalid();
+				if ("paperKeys" in note && !Array.isArray(note.paperKeys)) invalid();
+			}
+		}
+	},
+
+	/** Serialize loads too. A tab reopened as its predecessor closes must read
+	 * the last pending edit. A rejected operation must not poison the queue. */
+	async enqueue(file, operation) {
+		const previous = this._saves.get(file) || Promise.resolve();
+		const next = previous.catch(() => {}).then(operation);
+		this._saves.set(file, next);
 		try {
-			let file = this.file(key);
-			if (await IOUtils.exists(file)) return await IOUtils.readUTF8(file);
+			return await next;
 		}
-		catch (e) {
-			Zotero.logError(e);
+		finally {
+			if (this._saves.get(file) === next) this._saves.delete(file);
 		}
-		return null;
+	},
+
+	async flush() {
+		while (this._saves.size) await Promise.allSettled([...this._saves.values()]);
+	},
+
+	async readState(file, session) {
+		const exists = await IOUtils.exists(file);
+		if (exists) {
+			// A permissions error is different from corrupt data. Never overwrite
+			// a file that could not be read with an older version of the desk.
+			const json = await IOUtils.readUTF8(file);
+			try {
+				this.checkState(json);
+				return json;
+			}
+			catch (error) {
+				if (!(await IOUtils.exists(file + ".bak"))) {
+					throw new Error("The saved view is damaged. The original file has been kept in citation-graph/desks.");
+				}
+			}
+		}
+		const backup = file + ".bak";
+		if (!(await IOUtils.exists(backup))) return null;
+		const json = await IOUtils.readUTF8(backup);
+		this.checkState(json);
+		session.warning = "The most recent save was missing or damaged. An earlier copy of this view was recovered.";
+		session.preserveOriginal = exists;
+		return json;
+	},
+
+	/** One session per tab. Two windows may open the same collection. Keep
+	 * separate recovery copies if both change it, rather than losing edits. */
+	session(key) {
+		const desk = this;
+		const file = desk.file(key);
+		let revision;
+		let last;
+		let lastConflict;
+		return {
+			warning: null,
+			conflict: null,
+			preserveOriginal: false,
+			recovery: null,
+
+			load() {
+				return desk.enqueue(file, async () => {
+					this.warning = null;
+					this.preserveOriginal = false;
+					this.conflict = null;
+					revision = undefined;
+					lastConflict = undefined;
+					last = await desk.readState(file, this);
+					this.recovery = desk._recoveries.get(file);
+					revision = this.recovery?.revision ?? (desk._revisions.get(file) || 0);
+					return this.recovery?.json ?? last;
+				});
+			},
+
+			async save(json, closing = false) {
+				return desk.enqueue(file, async () => {
+					desk.checkState(json, closing);
+					try {
+						if (json.length > desk.MAX_STATE) throw new Error("The view state is too large to store.");
+						await this.commit(json);
+						if (desk._recoveries.get(file) === this.recovery) desk._recoveries.delete(file);
+						this.recovery = null;
+					}
+					catch (error) {
+						if (json === lastConflict && this.recovery && desk._recoveries.get(file) === this.recovery) {
+							// The conflicting edit now has a durable copy. The next
+							// reopen should show the other window's main file.
+							desk._recoveries.delete(file);
+							this.recovery = null;
+						}
+						else if (closing && revision !== undefined && json !== lastConflict) {
+							// The page and its retry UI may already be gone. A new
+							// session must see the edit before it reads the old snapshot.
+							this.recovery = { json, revision };
+							desk._recoveries.set(file, this.recovery);
+						}
+						throw error;
+					}
+				});
+			},
+
+			async commit(json) {
+				if (revision === undefined) throw new Error("The view has not finished loading.");
+				if (revision !== (desk._revisions.get(file) || 0)) {
+					if (json === last && !this.conflict) return;
+					// Two freshly opened windows can save identical initial positions.
+					if (!this.conflict && json === await IOUtils.readUTF8(file)) {
+						revision = desk._revisions.get(file);
+						last = json;
+						return;
+					}
+					if (!this.conflict) this.conflict = desk.copyName(file, "conflict");
+					if (json !== lastConflict) await desk.writeState(this.conflict, json);
+					lastConflict = json;
+					const name = this.conflict.slice(desk.dir.length + 1);
+					throw new Error(`Another window saved this view. This window's edits are kept separately in citation-graph/desks/${name}`);
+				}
+				if (json === last && !this.warning) return;
+				if (this.preserveOriginal) {
+					await IOUtils.copy(file, desk.copyName(file, "damaged"));
+					this.preserveOriginal = false;
+				}
+				if (last !== null && !this.warning) await desk.writeState(file + ".bak", last);
+				await desk.writeState(file, json);
+				this.warning = null;
+				last = json;
+				desk._revisions.set(file, ++revision);
+			}
+		};
+	},
+
+	copyName(file, reason) {
+		return `${file.slice(0, -5)}.${reason}-${Date.now()}-${++this._copyID}.json`;
+	},
+
+	async writeState(file, json) {
+		await IOUtils.makeDirectory(this.dir, { ignoreExisting: true });
+		await IOUtils.writeUTF8(file, json, { tmpPath: `${file}.tmp` });
+	},
+
+	load(key) {
+		return this.session(key).load();
 	},
 
 	async save(key, json) {
-		json = String(json);
-		if (json.length > this.MAX_STATE) throw new Error("the view state is too large to store");
-		JSON.parse(json); // Never store state that cannot be read back.
-		let file = this.file(key);
-		let previous = this._saves.get(file) || Promise.resolve();
-		// A failed write must not prevent a later save from running. Each caller still
-		// receives the result of its own write, and writes for this file stay in order.
-		let write = previous.catch(() => {}).then(async () => {
-			await IOUtils.makeDirectory(this.dir, { ignoreExisting: true });
-			await IOUtils.writeUTF8(file, json, { tmpPath: `${file}.tmp` });
+		this.checkState(json);
+		const file = this.file(key);
+		await this.enqueue(file, async () => {
+			await this.writeState(file, json);
+			this._revisions.set(file, (this._revisions.get(file) || 0) + 1);
 		});
-		this._saves.set(file, write);
-		try {
-			await write;
-		}
-		finally {
-			if (this._saves.get(file) === write) this._saves.delete(file);
-		}
 	},
 
 	/** The PDF attachment behind a card: the attachment itself, or the best one of a regular item. */
@@ -84,15 +236,31 @@ var CitationGraphDesk = {
 		return { path, size: info.size, version };
 	},
 
+	async pdfVersion(itemID) {
+		const attachment = await this.attachment(itemID);
+		const info = attachment && await this.pdfInfo(attachment);
+		return info && info.size <= this.MAX_PDF ? info.version : null;
+	},
+
+	isThumbnail(data) {
+		return data && data.length >= 4 && data.length <= this.MAX_THUMB
+			&& data[0] === 0xff && data[1] === 0xd8
+			&& data[data.length - 2] === 0xff && data[data.length - 1] === 0xd9;
+	},
+
 	/** A cached page thumbnail (JPEG bytes) or null. */
-	async thumb(itemID, page) {
+	async thumb(itemID, page, version) {
 		try {
+			if (!Number.isSafeInteger(page) || page < 1) return null;
 			let attachment = await this.attachment(itemID);
 			if (!attachment) return null;
 			let info = await this.pdfInfo(attachment);
-			if (!info) return null;
+			if (!info || info.size > this.MAX_PDF || (version && info.version !== version)) return null;
 			let file = this.thumbFile(attachment, page, info.version);
-			if (await IOUtils.exists(file)) return await IOUtils.read(file);
+			if (await IOUtils.exists(file)) {
+				const data = await IOUtils.read(file, { maxBytes: this.MAX_THUMB + 1 });
+				if (this.isThumbnail(data)) return data;
+			}
 		}
 		catch (e) {
 			Zotero.logError(e);
@@ -102,13 +270,13 @@ var CitationGraphDesk = {
 
 	async saveThumb(itemID, page, bytes, version) {
 		let attachment = await this.attachment(itemID);
-		if (!attachment || !bytes) return false;
+		if (!attachment || !bytes || typeof bytes !== "object"
+			|| bytes.byteLength > this.MAX_THUMB || bytes.length > this.MAX_THUMB
+			|| !Number.isSafeInteger(page) || page < 1) return false;
 		let data = new Uint8Array(bytes);
-		// The page is unprivileged content. Check the size and JPEG signature before writing.
-		let isJPEG = data.length >= 4 && data[0] === 0xff && data[1] === 0xd8;
-		if (!isJPEG || data.length > this.MAX_THUMB) return false;
+		if (!this.isThumbnail(data)) return false;
 		let info = await this.pdfInfo(attachment);
-		if (!info || info.version !== version) return false;
+		if (!info || info.size > this.MAX_PDF || info.version !== version) return false;
 		await IOUtils.makeDirectory(this.thumbDir, { ignoreExisting: true });
 		await IOUtils.write(this.thumbFile(attachment, page, version), data);
 		return true;
@@ -121,9 +289,11 @@ var CitationGraphDesk = {
 		let info = await this.pdfInfo(attachment);
 		if (!info) return null;
 		if (info.size > this.MAX_PDF) return null;
-		let bytes = await IOUtils.read(info.path);
+		let bytes = await IOUtils.read(info.path, { maxBytes: this.MAX_PDF + 1 });
 		let infoAfterRead = await this.pdfInfo(attachment);
-		if (!infoAfterRead || infoAfterRead.version !== info.version) throw new Error("PDF changed while being read");
+		if (bytes.byteLength !== info.size || !infoAfterRead || infoAfterRead.version !== info.version) {
+			throw new Error("PDF changed while being read");
+		}
 		return { bytes, version: info.version };
 	},
 

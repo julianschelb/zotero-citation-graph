@@ -5,6 +5,7 @@ import vm from "node:vm";
 
 const context = vm.createContext({ Zotero: { Libraries: { userLibraryID: 1 } }, setTimeout, clearTimeout });
 vm.runInContext(readFileSync(new URL("../src/plugin.js", import.meta.url), "utf8"), context);
+vm.runInContext(readFileSync(new URL("../src/model.js", import.meta.url), "utf8"), context);
 const plugin = context.CitationGraph;
 
 function makeWindow() {
@@ -74,7 +75,7 @@ context.Zotero.debug = () => {};
 plugin.registerSection();
 const sectionWindow = { Zotero_Tabs: {} };
 sectionWindow.top = sectionWindow;
-const item = { id: 7, libraryID: 1, getCollections: () => [11] };
+const item = { id: 7, libraryID: 1, isRegularItem: () => true, getCollections: () => [11] };
 await section.sectionButtons[0].onClick({ item, doc: { defaultView: sectionWindow } });
 assert.equal(opened.scope.id, 11);
 assert.equal(opened.options.win, sectionWindow, "section opens graph in the originating tabbed window");
@@ -84,9 +85,107 @@ assert.equal(opened.options.win, null, "standalone reader falls back to a main w
 let readerArgs;
 context.CitationGraphDesk = { attachment: async () => ({ id: 99 }) };
 context.Zotero.Reader = { async open(...args) { readerArgs = args; } };
-const host = plugin.makeHost("tab", { scope: {}, iframe: { ownerDocument: { defaultView: win } } });
+const host = plugin.makeHost("tab", { scope: {}, itemIDs: new Set(["7"]), iframe: { ownerDocument: { defaultView: win } } });
 await host.openPDF(7, 2);
 assert.equal(readerArgs[0], 99);
 assert.equal(readerArgs[1].pageIndex, 2);
 assert.equal(readerArgs[2].window, win, "PDF opens in the graph's window");
 console.log("ok - Zotero 11 per-view toolbar and library selection; Zotero 10 fallback");
+
+// The menu uses the full library, even when only one paper is in the graph.
+const reference = { id: 8, libraryID: 1, getField: () => "Smith" };
+const citing = { id: 9, libraryID: 1, getField: () => "Jones" };
+const child = { id: 12, libraryID: 1, topLevelItem: item, isRegularItem: () => false, getNoteTitle: () => "Results" };
+const entries = new Map([item, reference, citing, child].map(entry => [entry.id, entry]));
+item.getNotes = () => [child.id];
+context.Zotero.Items = {
+	get(ids) { return Array.isArray(ids) ? ids.map(id => entries.get(id)) : entries.get(ids); },
+	async loadDataTypes() {}
+};
+const root = { id: 10, libraryID: 1, name: "Library" };
+const collection = { id: 11, parentID: root.id, libraryID: 1, name: "Studies" };
+context.Zotero.Collections = { get: id => id === 10 ? root : collection };
+context.CitationGraphResolver = { meta: paper => ({ title: "Work " + paper.id, year: 2020 }) };
+let lookups = 0;
+context.CitationGraphModel.neighbours = async () => {
+	lookups++;
+	return { cites: [reference], citedBy: [citing] };
+};
+context.CitationGraphModel.build = async () => ({ nodes: [{ id: String(item.id) }] });
+const graphEntry = { scope: { type: "collection", id: 10 }, tabID: "graph", win };
+const navigationHost = plugin.makeHost(graphEntry.tabID, graphEntry);
+await navigationHost.getGraph();
+const destinations = await navigationHost.navigation("7");
+assert.equal(destinations.cites[0].id, "8");
+assert.equal(destinations.citedBy[0].label, "Jones 2020");
+assert.equal(destinations.notes[0].title, "Results");
+assert.equal(destinations.collections[0].title, "Library › Studies");
+const notesOnly = await navigationHost.navigation("7", "notes");
+assert.equal(notesOnly.notes[0].title, "Results");
+assert.equal(lookups, 1, "using the notes shortcut skips a second library citation search");
+await assert.rejects(navigationHost.navigation("8"), /no longer in the graph/);
+await assert.rejects(navigationHost.navigate("7", "paper", 42), /no longer linked/);
+await assert.rejects(navigationHost.navigate("7", "collection", 10), /no longer linked/);
+item.getNotes = () => [];
+await assert.rejects(navigationHost.navigate("7", "note", 12), /no longer linked/);
+item.getNotes = () => [child.id];
+
+let back;
+let selectedCollection;
+const collectionsView = { async selectCollection(id) { selectedCollection = id; } };
+firstView.collectionsView = collectionsView;
+firstView.toolbar.children[0].before = button => { back = button; };
+win.Zotero_Tabs = window11.Zotero_Tabs;
+win.ZoteroPane = {
+	libraryView: firstView,
+	async openLibraryViewForLibrary(libraryID) {
+		assert.equal(libraryID, 1);
+		return firstView;
+	},
+	async selectItem(id, { libraryView }) {
+		if (selectedCollection) assert.equal(libraryView, firstView, "use the tab that just switched collections");
+		selected = id;
+	}
+};
+plugin._tabs.set("other", { win, scope: { type: "library", libraryID: 1 }, itemIDs: new Set(["7"]) });
+plugin._tabs.set("graph", graphEntry);
+await navigationHost.showInLibrary("7");
+assert.equal(selected, 7);
+const originalBack = back;
+await navigationHost.navigate("7", "paper", "8");
+assert.equal(selected, 8);
+assert.equal(originalBack.removed, true, "keep a single return button in this library view");
+back.command();
+assert.equal(back.removed, true);
+assert.equal(opened.scope, graphEntry.scope);
+assert.equal(opened.options.focus, "7");
+await navigationHost.navigate("7", "note", "12");
+assert.equal(selected, 12);
+let focusCommand;
+context.Zotero.MenuManager = { registerMenu(config) {
+	if (config.target === "main/library/item") focusCommand = config.menus.find(menu => menu.l10nID === "citation-graph-item-focus");
+	return config.menuID;
+} };
+plugin.registerMenus();
+let enabled;
+const setEnabled = value => { enabled = value; };
+focusCommand.onShowing(null, { items: [child, item], setEnabled });
+assert.equal(enabled, false, "multiple items still use the selection command");
+focusCommand.onShowing(null, { items: [child], setEnabled });
+assert.equal(enabled, true);
+await focusCommand.onCommand({ target: { ownerDocument: { defaultView: win } } }, { items: [child] });
+assert.equal(opened.scope, graphEntry.scope, "prefer the source graph for a note's parent");
+assert.equal(opened.options.focus, "7");
+assert.equal(back.removed, true);
+await navigationHost.navigate("7", "collection", "11");
+assert.equal(selectedCollection, 11);
+assert.equal(selected, 7);
+plugin.onLibraryViewUnload(win, firstView);
+assert.equal(back.removed, true);
+assert.equal(plugin._graphReturns.size, 0);
+selectedCollection = null;
+window10.ZoteroPane.collectionsView = collectionsView;
+await plugin.selectItem(7, window10, collection);
+assert.equal(selectedCollection, 11);
+assert.equal(selected, 7);
+console.log("ok - library citations, notes, collections and return to the originating graph");

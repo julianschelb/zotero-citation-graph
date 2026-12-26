@@ -14,6 +14,8 @@
 	const CARD_WIDTH = 160;  // Card width
 	const PAGE_HEIGHT = 214;  // Page height
 	const CARD_HEIGHT = 268;  // Card height, including caption
+	const MAX_UNDO_STEPS = 40;
+	const MAX_UNDO_LENGTH = 8 * 1024 * 1024; // UTF-16 code units across snapshots
 	const NOTE_WIDTH = 180;
 	const NOTE_MIN_HEIGHT = 157;
 	const NS = "http://www.w3.org/2000/svg";
@@ -24,130 +26,222 @@
 	const chevron = d => `<svg class="i" viewBox="0 0 20 20" aria-hidden="true">${ARROW[d]}</svg>`;
 
 	// ================================================================== page images
+	let pdfEngine; // One module and worker URL per tab, shared across view changes.
 	class Pages {
 		constructor(host) {
 			this.host = host;
-			this.urls = new Map();       // "id:page" -> object URL of the thumbnail
-			this.waiting = new Map();    // "id:page" -> promise
+			this.urls = new Map();      // file version + page -> thumbnail
+			this.docs = new Map();      // file version -> open PDF
+			this.opening = new Map();   // share an in-flight PDF read between jobs
+			this.loading = new Set();   // pdf.js loading tasks still starting a worker
+			this.inUse = new Map();
 			this.queue = [];
 			this.running = 0;
-			this.docs = new Map();       // id -> pdf.js document (the last three that were opened)
-			this.lib = null;
+			this.closed = false;
 		}
 
-		/** The thumbnail of a page: from memory, from the plugin's cache, or rendered now. Resolves with { url, pages }. */
-		get(id, page) {
-			const key = `${id}:${page}`;
-			if (this.urls.has(key)) {
-				const url = this.urls.get(key);
-				this.urls.delete(key);
-				this.urls.set(key, url);
-				return Promise.resolve({ url });
-			}
-			if (!this.waiting.has(key)) {
-				this.waiting.set(key, new Promise((resolve, reject) => {
-					this.queue.push({ id, page, key, resolve, reject });
-					this.pump();
-				}).finally(() => this.waiting.delete(key)));
-			}
-			return this.waiting.get(key);
+		/** A view change retires its work, including any response still in flight. */
+		destroy() {
+			this.closed = true;
+			for (const job of this.queue) job.resolve(null);
+			this.queue.length = 0;
+			for (const { url } of this.urls.values()) URL.revokeObjectURL(url);
+			this.urls.clear();
+			for (const doc of this.docs.values()) this.closeDocument(doc);
+			this.docs.clear();
+			for (const task of this.loading) this.closeDocument(task);
+			this.loading.clear();
 		}
 
-		/** Keep recent thumbnails plus those displayed in a card. Revoking a displayed URL
-		 * can break an image that is still decoding, so those remain until the card changes. */
+		async closeDocument(doc) {
+			// A tab may be closed while pdf.js is already tearing down its worker.
+			try {
+				await doc.destroy();
+			}
+			catch {
+				// Worker already closed.
+			}
+		}
+
+		/** Keep the last 100 pages and any others still visible. Revoking a URL
+		 * before its image finishes decoding can leave a blank sheet. */
 		prune() {
+			this.queue = this.queue.filter(job => {
+				if (job.current()) return true;
+				job.resolve(null);
+				return false;
+			});
 			if (this.urls.size <= 100) return;
 			const displayed = new Set([...document.querySelectorAll(".sheet img")].map(img => img.src));
-			for (const [key, url] of this.urls) {
+			for (const [key, { url }] of this.urls) {
 				if (this.urls.size <= 100) break;
-				if (displayed.has(url) || this.waiting.has(key)) continue;
+				if (displayed.has(url)) continue;
 				this.urls.delete(key);
 				URL.revokeObjectURL(url);
 			}
 		}
 
+		/** Thumbnails, zoomed pages and page counts share the same two slots.
+		 * Give a selected sheet priority over pending off-screen thumbnails. */
+		schedule(load, current, priority = false) {
+			if (this.closed) return Promise.resolve(null);
+			return new Promise((resolve, reject) => {
+				const job = { load, current, resolve, reject };
+				if (priority) this.queue.unshift(job);
+				else this.queue.push(job);
+				this.pump();
+			});
+		}
+
 		pump() {
 			while (this.running < 2 && this.queue.length) {
 				const job = this.queue.shift();
+				if (!job.current()) {
+					job.resolve(null);
+					continue;
+				}
 				this.running++;
-				this.load(job).then(job.resolve, job.reject).finally(() => {
+				job.load().then(job.resolve, job.reject).finally(() => {
 					this.running--;
 					this.pump();
 				});
 			}
+			if (!this.running) this.prune();
 		}
 
-		async load({ id, page, key }) {
-			const cached = await this.host.thumb(id, page);
-			if (cached) {
-				const url = URL.createObjectURL(new Blob([cached], { type: "image/jpeg" }));
-				this.urls.set(key, url);
-				this.prune();
-				return { url };
+		async version(id) {
+			const version = await this.host.pdfVersion(id);
+			if (!version || this.closed) throw new Error("PDF unavailable");
+			return version;
+		}
+
+		async thumbnail(id, page, version, current, regenerate = false) {
+			const key = version + ":" + page;
+			const known = this.urls.get(key);
+			if (known) {
+				this.urls.delete(key);
+				this.urls.set(key, known);
+				return known;
 			}
-			const doc = await this.doc(id);
-			const canvas = await this.render(doc, page, 360);
-			const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.82));
-			const url = URL.createObjectURL(blob);
-			this.urls.set(key, url);
-			this.prune();
-			this.host.saveThumb(id, page, new Uint8Array(await blob.arrayBuffer()), doc._cgVersion).catch(() => {});
-			return { url, pages: doc.numPages };
+			const cached = regenerate ? null : await this.host.thumb(id, page, version);
+			if (!current()) return null;
+			let blob, pages;
+			if (cached) {
+				blob = new Blob([cached], { type: "image/jpeg" });
+			}
+			else {
+				const canvas = await this.withDocument(id, version, doc => {
+					if (!current()) return null;
+					pages = doc.numPages;
+					page = Math.min(page, pages);
+					return this.render(doc, page, 360);
+				});
+				if (!canvas || !current()) return null;
+				blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.82));
+				if (!blob) throw new Error("Could not encode the PDF page");
+				const bytes = new Uint8Array(await blob.arrayBuffer());
+				if (!current()) return null;
+				this.host.saveThumb(id, page, bytes, version).catch(() => {});
+			}
+			// A second request can finish encoding the same page while we wait.
+			const actual = version + ":" + page;
+			if (this.urls.has(actual)) return this.urls.get(actual);
+			const result = { url: URL.createObjectURL(blob), pages, page, key: actual };
+			this.urls.set(actual, result);
+			return result;
 		}
 
 		async render(doc, page, width) {
 			const pdfPage = await doc.getPage(Math.max(1, Math.min(doc.numPages, page)));
-			const viewport = pdfPage.getViewport({ scale: width / pdfPage.getViewport({ scale: 1 }).width });
+			const size = pdfPage.getViewport({ scale: 1 });
+			// An unusually tall scan must not allocate an unbounded canvas.
+			const scale = Math.min(width / size.width, 4096 / size.height);
+			if (!Number.isFinite(scale) || scale <= 0) throw new Error("Invalid PDF page size");
+			const viewport = pdfPage.getViewport({ scale });
 			const canvas = document.createElement("canvas");
-			canvas.width = Math.round(viewport.width);
-			canvas.height = Math.round(viewport.height);
+			canvas.width = Math.max(1, Math.round(viewport.width));
+			canvas.height = Math.max(1, Math.round(viewport.height));
 			await pdfPage.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
 			return canvas;
 		}
 
-		/** A page at reading size, for a card that is looked at closely. Not cached on disk. */
-		async sharp(id, page, width) {
-			const doc = await this.doc(id);
-			const canvas = await this.render(doc, page, width);
-			return { url: canvas.toDataURL("image/jpeg", 0.9), pages: doc.numPages };
+		async doc(id, version) {
+			const known = this.docs.get(version);
+			if (known) {
+				this.docs.delete(version);
+				this.docs.set(version, known);
+				return known;
+			}
+			if (!this.opening.has(version)) {
+				const opening = this.open(id, version).finally(() => this.opening.delete(version));
+				this.opening.set(version, opening);
+			}
+			return this.opening.get(version);
 		}
 
-		async pageCount(id) {
-			return (await this.doc(id)).numPages;
-		}
-
-		async doc(id) {
-			if (this.docs.has(id)) {
-				const doc = this.docs.get(id);
-				this.docs.delete(id);
-				this.docs.set(id, doc);                         // most recently used last
+		async open(id, version) {
+			const lib = await this.engine();
+			if (this.closed) throw new Error("Desk closed");
+			const pdf = await this.host.pdf(id);
+			if (!pdf || this.closed || pdf.version !== version) throw new Error("PDF changed while opening");
+			const task = lib.getDocument({ data: pdf.bytes, isEvalSupported: false });
+			this.loading.add(task);
+			try {
+				const doc = await task.promise;
+				if (this.closed) throw new Error("Desk closed");
+				this.docs.set(version, doc);
 				return doc;
 			}
-			const lib = await this.engine();
-			const pdf = await this.host.pdf(id);
-			if (!pdf) throw new Error("the PDF is not on this computer");
-			const doc = await lib.getDocument({ data: pdf.bytes, isEvalSupported: false }).promise;
-			doc._cgVersion = pdf.version;
-			this.docs.set(id, doc);
-			if (this.docs.size > 3) {
-				const [oldestID, oldestDocument] = this.docs.entries().next().value;
-				this.docs.delete(oldestID);
-				oldestDocument.destroy();
+			catch (error) {
+				if (!this.closed) this.closeDocument(task);
+				throw error;
 			}
-			return doc;
+			finally {
+				this.loading.delete(task);
+			}
 		}
 
-		/** pdf.js, loaded from the copy inside Zotero: the plugin hands over the source, the page imports it from a blob. */
-		engine() {
-			if (!this.lib) {
-				this.lib = (async () => {
-					const src = await this.host.pdfLib();
-					const lib = await import(URL.createObjectURL(new Blob([src.lib], { type: "text/javascript" })));
-					lib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([src.worker], { type: "text/javascript" }));
-					return lib;
-				})();
+		/** A slow page in the other render slot may still need the oldest document. */
+		async withDocument(id, version, read) {
+			this.inUse.set(version, (this.inUse.get(version) || 0) + 1);
+			try {
+				const doc = await this.doc(id, version);
+				if (this.closed) return null;
+				return await read(doc);
 			}
-			return this.lib;
+			finally {
+				const count = this.inUse.get(version) - 1;
+				if (count) this.inUse.set(version, count);
+				else this.inUse.delete(version);
+				for (const [key, doc] of this.docs) {
+					if (this.docs.size <= 3) break;
+					if (this.inUse.has(key)) continue;
+					this.docs.delete(key);
+					this.closeDocument(doc);
+				}
+			}
+		}
+
+		/** Load Zotero's own pdf.js once. The browser releases its worker URL on tab close. */
+		engine() {
+			if (!pdfEngine) {
+				pdfEngine = (async () => {
+					const src = await this.host.pdfLib();
+					const url = URL.createObjectURL(new Blob([src.lib], { type: "text/javascript" }));
+					try {
+						const lib = await import(url);
+						lib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([src.worker], { type: "text/javascript" }));
+						return lib;
+					}
+					finally {
+						URL.revokeObjectURL(url);
+					}
+				})().catch(error => {
+					pdfEngine = null;
+					throw error;
+				});
+			}
+			return pdfEngine;
 		}
 	}
 
@@ -159,6 +253,7 @@
 			this.cards = new Map();      // item ID -> element
 			this.noteElements = new Map();
 			this.undoStack = [];
+			this.undoLength = 0;
 			this.picked = null;          // { type: "note" | "frame" | "link", id }
 			this.group = null;
 		}
@@ -169,7 +264,9 @@
 
 		// ---------------------------------------------------------------- life cycle
 		mount(stage) {
+			if (this.pages.closed) this.pages = new Pages(this.app.host);
 			this.stage = stage;
+			if (this.app.selected.size && this.selectedNoteID()) this.picked = null;
 			this.root = document.createElement("div");
 			this.root.className = "desk";
 			this.root.tabIndex = 0;
@@ -194,10 +291,28 @@
 		}
 
 		unmount() {
+			this.cancelDrag?.();
+			this.finishNote?.();
+			this.pages.destroy();
+			clearTimeout(this._arrangement);
 			this.remember();
 			if (this.viewport) this.viewport.destroy();
 			clearTimeout(this._remember);
 			clearTimeout(this._visible);
+			// The Desk instance lives on for undo, but a detached stage must not
+			// keep every PDF image, link, and event listener alive.
+			this.elCards?.replaceChildren();
+			this.elNotes.replaceChildren();
+			this.elFrames.replaceChildren();
+			this.elLabels?.replaceChildren();
+			this.gLines?.replaceChildren();
+			this.gTop?.replaceChildren();
+			this.cards = new Map();
+			this.noteElements.clear();
+			this.links = [];
+			this.paths = [];
+			this.nodes = null;
+			this.source = null;
 		}
 
 		isBackground(target) {
@@ -212,6 +327,7 @@
 
 		// ---------------------------------------------------------------- data
 		setData({ first = false } = {}) {
+			this.cancelDrag?.();
 			const app = this.app, desk = this.desk;
 			this.nodes = app.visibleNodes();
 			if (this.group && !this.nodes.some(node => node.g === this.group)) this.group = null;
@@ -243,7 +359,7 @@
 			this.restyle();
 			this.renderFrames();
 			this.renderNotes();
-			this.renderLinks();
+			if (app.state.deskAll) this.renderLinks();
 			this.selection();
 			const saved = desk.transform;
 			if (first && saved) {
@@ -291,8 +407,19 @@
 			return n ? (this.pos(n).page || 1) - 1 : 0;
 		}
 
+		// Invalidate cached metadata and images on a graph refresh. A numeric
+		// generation lets offscreen cards release the old graph immediately.
+		generation() {
+			if (this.source !== this.app.data) {
+				this.source = this.app.data;
+				this.revision = (this.revision || 0) + 1;
+			}
+			return this.revision;
+		}
+
 		restyle() {
 			const showStatus = this.app.state.rings;
+			const revision = this.generation();
 			for (const n of this.nodes) {
 				const card = this.cards.get(n.id), p = this.pos(n);
 				card.style.setProperty("--c", n.c);
@@ -308,8 +435,15 @@
 				card.querySelector(".flip").hidden = !n.pdf;
 				this.paintPageNumber(n);
 				const sheet = card.querySelector(".sheet");
-				if (!n.pdf && sheet.dataset.kind !== "typeset") this.typeset(n, sheet, "No PDF attached");
+				if (!n.pdf && (sheet.dataset.kind !== "typeset" || sheet._source !== revision)) {
+					sheet._source = revision;
+					sheet._request = null;
+					delete sheet.dataset.page;
+					delete sheet.dataset.sharp;
+					this.typeset(n, sheet, "No PDF attached");
+				}
 			}
+			this.loadVisibleSoon();
 		}
 
 		/** A paper without a PDF (or one whose PDF is not here) still gets a first page: set from its metadata. */
@@ -334,77 +468,149 @@
 			this._visible = setTimeout(() => this.loadVisible(), 120);
 		}
 
-		/** Thumbnails are fetched for the cards in view (and a margin around it) only. */
+		/** Only load sheets near the viewport. Invalidate queued requests and
+		 * drop decoded images once a card has moved well out of sight. */
 		loadVisible() {
-			// A distant overview shows only group colours. Zooming in schedules another pass.
-			if (!this.root.isConnected || this.root.classList.contains("veryfar")) return;
+			if (!this.root.isConnected) return;
+			const far = this.root.classList.contains("veryfar");
 			const r = this.root.getBoundingClientRect(), { x, y, k } = this.viewport.t;
 			const margin = 300;
 			for (const n of this.nodes) {
 				if (!n.pdf) continue;
 				const p = this.pos(n);
 				const sx = p.x * k + x, sy = p.y * k + y;
-				if (sx + CARD_WIDTH * k < -margin || sx > r.width + margin || sy + PAGE_HEIGHT * k < -margin || sy > r.height + margin) continue;
+				if (far || sx + CARD_WIDTH * k < -margin || sx > r.width + margin || sy + PAGE_HEIGHT * k < -margin || sy > r.height + margin) {
+					const sheet = this.cards.get(n.id).querySelector(".sheet");
+					sheet._request = null;
+					if (sheet.dataset.kind === "image") {
+						sheet.replaceChildren();
+						delete sheet.dataset.page;
+						delete sheet.dataset.kind;
+						delete sheet.dataset.sharp;
+					}
+					continue;
+				}
 				this.showPage(n);
 			}
+			this.pages.prune();
 		}
 
-		async showPage(n) {
+		async showPage(n, regenerate = false) {
 			const card = this.cards.get(n.id);
-			if (!card) return;
+			if (!card || !n.pdf) return;
 			const p = this.pos(n), page = p.page || 1;
 			const sheet = card.querySelector(".sheet");
-			const want = `${page}`;
-			if (sheet.dataset.page === want || sheet.dataset.loading === want) return;
-			sheet.dataset.loading = want;
+			const revision = this.generation();
+			if (sheet._source === revision && sheet.dataset.page === String(page)) return;
+			if (sheet._request?.page === page && sheet._request.revision === revision) return;
+			const pages = this.pages;
+			const request = sheet._request = { page, revision };
+			const current = () => !pages.closed && sheet._request === request && this.cards.get(n.id) === card
+				&& this.generation() === revision && this.desk.cards[n.key] === p && (p.page || 1) === page;
 			try {
-				const { url, pages } = await this.pages.get(n.id, page);
-				if ((this.pos(n).page || 1) !== page) return;         // flipped on meanwhile
-				if (pages && p.n !== pages) {
-					p.n = pages;
+				const result = await pages.schedule(async () => {
+					const version = await pages.version(n.id);
+					if (!current()) return null;
+					if (p.version !== version) {
+						delete p.n;
+						p.version = version;
+						delete sheet.dataset.sharp;
+					}
+					return pages.thumbnail(n.id, page, version, current, regenerate);
+				}, current, this.app.selected.has(n.id));
+				if (!result || !current()) return;
+				if (result.pages && (p.n !== result.pages || result.page !== page)) {
+					p.n = result.pages;
+					p.page = result.page;
 					this.app.save();
 				}
+				sheet._source = revision;
 				sheet.dataset.kind = "image";
-				sheet.dataset.page = want;
-				sheet.innerHTML = `<img alt="" draggable="false" src="${url}">`;
+				sheet.dataset.page = String(result.page);
+				sheet.innerHTML = `<img alt="" draggable="false" src="${result.url}">`;
+				const image = sheet.firstElementChild;
+				image.onerror = () => {
+					// JPEG markers alone cannot prove the whole image decodes. A
+					// broken cache entry gets one fresh render from the PDF.
+					if (pages.closed || this.cards.get(n.id) !== card || image !== sheet.firstElementChild
+						|| this.generation() !== revision || (p.page || 1) !== result.page || sheet._request) return;
+					if (pages.urls.get(result.key) === result) {
+						pages.urls.delete(result.key);
+						URL.revokeObjectURL(result.url);
+					}
+					delete sheet.dataset.page;
+					delete sheet.dataset.sharp;
+					this.typeset(n, sheet, "The PDF could not be shown");
+					if (!regenerate) this.showPage(n, true);
+				};
+				delete sheet.dataset.sharp;
 				this.paintPageNumber(n);
 				if (this.viewport.t.k >= 1.5 && this.app.selected.has(n.id)) this.sharpen(n);
 			}
-			catch (e) {
-				if (sheet.dataset.kind !== "image") this.typeset(n, sheet, "The PDF could not be shown");
-				this.app.host.log(`page ${page} of item ${n.id}: ${e}`);
+			catch {
+				if (!current()) return;
+				// Never show a previous PDF or page underneath a new caption.
+				delete p.n;
+				delete sheet.dataset.page;
+				delete sheet.dataset.sharp;
+				this.typeset(n, sheet, "The PDF could not be shown");
+				this.paintPageNumber(n);
+				this.app.host.log(`Could not show page ${page} of item ${n.id}`);
 			}
 			finally {
-				delete sheet.dataset.loading;
+				if (sheet._request === request) sheet._request = null;
 			}
 		}
 
 		/** Zoomed in on a selected card: render its page large enough to read. */
 		async sharpen(n) {
-			const card = this.cards.get(n.id);
+			const card = n && this.cards.get(n.id);
 			if (!card || !n.pdf) return;
-			const page = this.pos(n).page || 1;
+			const p = this.pos(n), page = p.page || 1;
 			const width = Math.min(1800, Math.round(CARD_WIDTH * this.viewport.t.k * (window.devicePixelRatio || 1)));
 			const sheet = card.querySelector(".sheet");
-			if (sheet.dataset.sharp === `${page}:${width}` || width < 420) return;
-			sheet.dataset.sharp = `${page}:${width}`;
+			const revision = this.generation();
+			if (sheet._source !== revision) return;
+			const key = `${revision}:${page}:${width}`;
+			if (sheet.dataset.page !== String(page) || sheet.dataset.sharp === key || width < 420) return;
+			sheet.dataset.sharp = key;
+			const pages = this.pages;
+			const current = () => !pages.closed && this.cards.get(n.id) === card && this.app.selected.has(n.id)
+				&& this.generation() === revision && sheet.dataset.sharp === key
+				&& this.desk.cards[n.key] === p && (p.page || 1) === page;
 			try {
-				const { url } = await this.pages.sharp(n.id, page, width);
-				if ((this.pos(n).page || 1) === page && sheet.dataset.sharp === `${page}:${width}`) sheet.innerHTML = `<img alt="" draggable="false" src="${url}">`;
+				const canvas = await pages.schedule(() => pages.withDocument(n.id, p.version, doc =>
+					pages.render(doc, page, width)), current, true);
+				if (canvas && current()) {
+					sheet.innerHTML = `<img alt="" draggable="false" src="${canvas.toDataURL("image/jpeg", 0.9)}">`;
+				}
+				else if (sheet.dataset.sharp === key) delete sheet.dataset.sharp;
 			}
-			catch (e) {
-				delete sheet.dataset.sharp;
+			catch {
+				if (sheet.dataset.sharp === key) delete sheet.dataset.sharp;
 			}
 		}
 
 		async flip(n, by) {
-			if (!n.pdf) return;
+			if (!n.pdf || !this.cards.has(n.id)) return;
 			const p = this.pos(n);
+			const pages = this.pages;
+			const revision = this.generation();
+			const current = () => !pages.closed && this.generation() === revision
+				&& this.cards.has(n.id) && this.desk.cards[n.key] === p;
 			if (!p.n) {
 				try {
-					p.n = await this.pages.pageCount(n.id);
+					const count = await pages.schedule(async () => {
+						const version = await pages.version(n.id);
+						return pages.withDocument(n.id, version, doc => ({ pages: doc.numPages, version }));
+					}, current, true);
+					if (!count || !current()) return;
+					p.version = count.version;
+					p.n = count.pages;
+					this.paintPageNumber(n);
 				}
-				catch (e) {
+				catch {
+					if (current()) this.showPage(n);
 					return;
 				}
 			}
@@ -419,6 +625,32 @@
 		}
 
 		// ---------------------------------------------------------------- moving cards
+		/** A release commits the drag. A cancellation keeps any positions already
+		 * changed, without treating a cancelled gesture as a click or a new link. */
+		trackDrag(pointerId, move, up) {
+			this.cancelDrag?.();
+			const moved = event => {
+				if (event.pointerId === pointerId) move(event);
+			};
+			const finish = event => {
+				if (event && event.pointerId !== pointerId) return;
+				window.removeEventListener("pointermove", moved);
+				window.removeEventListener("pointerup", finish);
+				window.removeEventListener("pointercancel", cancel);
+				window.removeEventListener("blur", cancel);
+				this.cancelDrag = null;
+				up(event);
+			};
+			const cancel = event => {
+				if (event?.pointerId == null || event.pointerId === pointerId) finish(null);
+			};
+			this.cancelDrag = cancel;
+			window.addEventListener("pointermove", moved);
+			window.addEventListener("pointerup", finish);
+			window.addEventListener("pointercancel", cancel);
+			window.addEventListener("blur", cancel);
+		}
+
 		cardDown(e, n) {
 			if (e.button !== 0 || e.target.closest(".flip, .handle")) return;
 			e.stopPropagation();
@@ -435,7 +667,7 @@
 				if (!moving) {
 					if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return;
 					if (!app.selected.has(n.id)) app.select([n.id], { add });
-					this.pushUndo();
+					this.pushUndo("cards", "arranged");
 					moving = [...app.selected].map(id => app.byID.get(id)).filter(m => this.cards.has(m.id)).map(m => ({ m, x: this.pos(m).x, y: this.pos(m).y }));
 					for (const { m } of moving) this.cards.get(m.id).classList.add("dragging");
 				}
@@ -448,9 +680,7 @@
 				}
 				this.renderLinks();
 			};
-			const up = () => {
-				window.removeEventListener("pointermove", move);
-				window.removeEventListener("pointerup", up);
+			const up = (event) => {
 				if (moving) {
 					for (const { m } of moving) {
 						this.cards.get(m.id).classList.remove("dragging");
@@ -460,11 +690,11 @@
 					this.renderFrames();
 					this.app.save();
 				}
+				else if (!event) return;
 				else if (add) app.select([n.id], { add: true });
 				else if (wasSelected && app.selected.size > 1) app.select([n.id]);
 			};
-			window.addEventListener("pointermove", move);
-			window.addEventListener("pointerup", up);
+			this.trackDrag(e.pointerId, move, up);
 		}
 
 		/** Shift + drag on the desk selects the cards under the rectangle. */
@@ -481,9 +711,8 @@
 				Object.assign(box.style, { left: `${b.x0}px`, top: `${b.y0}px`, width: `${b.x1 - b.x0}px`, height: `${b.y1 - b.y0}px` });
 			};
 			const up = (ev) => {
-				window.removeEventListener("pointermove", move);
-				window.removeEventListener("pointerup", up);
 				box.remove();
+				if (!ev) return;
 				const b = rect(ev), a = this.viewport.toWorld(b.x0, b.y0), z = this.viewport.toWorld(b.x1, b.y1);
 				const ids = this.nodes.filter((n) => {
 					const p = this.pos(n);
@@ -493,8 +722,7 @@
 				setTimeout(() => { this._rubbered = false; }, 0);
 				this.app.select(ids);
 			};
-			window.addEventListener("pointermove", move);
-			window.addEventListener("pointerup", up);
+			this.trackDrag(e.pointerId, move, up);
 		}
 
 		// ---------------------------------------------------------------- links
@@ -514,6 +742,7 @@
 		}
 
 		renderLinks() {
+			if (this.editing === "label") return this.finishNote();
 			const app = this.app;
 			// A desk is for looking at the papers: of the relations the data knows, only those of the selected
 			// papers are drawn (all of them if the user asks for it); links drawn by hand are always there
@@ -522,7 +751,8 @@
 			this.gLines.replaceChildren();
 			this.gTop.replaceChildren();
 			this.elLabels.replaceChildren();
-			const placed = [];                                 // the labels of own links must not cover each other
+			this.paths = [];
+			const rows = new Map();
 			for (const l of this.links) {
 				const a = this.centreOf(l.source), b = this.centreOf(l.target);
 				const p0 = this.edgePoint(l.source, b.x, b.y), p1 = this.edgePoint(l.target, a.x, a.y, l.kind === "citation" ? 8 : 5);
@@ -535,7 +765,7 @@
 				path.setAttribute("d", d);
 				if (l.kind === "citation") path.setAttribute("marker-end", "url(#desk-arrow)");
 				(l.kind === "manual" ? this.gTop : this.gLines).appendChild(path);
-				l._p = path;
+				this.paths.push(path);
 				if (l.kind !== "manual") continue;
 				const hit = document.createElementNS(NS, "path");
 				hit.setAttribute("class", "hit");
@@ -551,17 +781,25 @@
 				label.dataset.link = l.id;
 				label.hidden = !l.label;
 				label.textContent = l.label;
-				const lx = (p0.x + 2 * mx + p1.x) / 4, half = (7.2 * (l.label || "").length + 20) / 2;
+				label.title = l.label || "";
+				const lx = (p0.x + 2 * mx + p1.x) / 4, half = Math.min(220, (7.2 * (l.label || "").length + 20) / 2);
 				let ly = (p0.y + 2 * my + p1.y) / 4;
 				if (l.label) {
-					while (placed.some(b => Math.abs(b.x - lx) < b.half + half && Math.abs(b.y - ly) < 22)) ly += 24;
-					placed.push({ x: lx, y: ly, half });
+					// Only the neighbouring rows can overlap this label.
+					const overlaps = b => Math.abs(b.x - lx) < b.half + half && Math.abs(b.y - ly) < 22;
+					let row = Math.floor(ly / 24);
+					while (rows.get(row - 1)?.some(overlaps) || rows.get(row)?.some(overlaps) || rows.get(row + 1)?.some(overlaps)) {
+						ly += 24;
+						row++;
+					}
+					if (!rows.has(row)) rows.set(row, []);
+					rows.get(row).push({ x: lx, y: ly, half });
 				}
 				label.style.left = `${lx}px`;
 				label.style.top = `${ly}px`;
 				label.addEventListener("pointerdown", (e) => {
 					e.stopPropagation();
-					this.pick({ type: "link", id: l.id });
+					if (!e.target.isContentEditable) this.pick({ type: "link", id: l.id });
 				});
 				label.addEventListener("dblclick", () => this.editLinkLabel(l.id));
 				this.elLabels.appendChild(label);
@@ -571,8 +809,8 @@
 
 		paintLinks() {
 			const sel = this.app.selected;
-			for (const l of this.links || []) {
-				const cl = l._p.classList;
+			for (const [index, l] of (this.links || []).entries()) {
+				const cl = this.paths[index].classList;
 				const touches = sel.has(l.s) || sel.has(l.t);
 				cl.toggle("in", l.kind === "citation" && sel.has(l.t));
 				cl.toggle("out", l.kind === "citation" && sel.has(l.s) && !sel.has(l.t));
@@ -609,16 +847,13 @@
 					if (target) target.classList.add("target");
 				}
 			};
-			const up = () => {
-				window.removeEventListener("pointermove", move);
-				window.removeEventListener("pointerup", up);
+			const up = (event) => {
 				line.remove();
 				if (!target) return;
 				target.classList.remove("target");
-				this.addLink(n.id, target.dataset.item, { edit: true });
+				if (event) this.addLink(n.id, target.dataset.item, { edit: true });
 			};
-			window.addEventListener("pointermove", move);
-			window.addEventListener("pointerup", up);
+			this.trackDrag(e.pointerId, move, up);
 		}
 
 		addLink(fromID, toID, { edit = false, label = "" } = {}) {
@@ -633,44 +868,22 @@
 			const label = [...this.elLabels.children].find(x => x.dataset.link === id), link = this.desk.links.find(l => l.id === id);
 			if (!label || !link) return;
 			label.hidden = false;
-			label.contentEditable = "true";
 			label.style.minWidth = "40px";
-			label.focus();
-			document.getSelection().selectAllChildren(label);
-			const done = (keep) => {
-				label.removeEventListener("blur", onBlur);
-				label.contentEditable = "false";
-				const text = keep ? label.textContent.trim().slice(0, 60) : link.label;
-				if (text !== link.label) {
-					this.pushUndo();
-					link.label = text;
-					this.app.buildManualLinks();
-					this.app.save();
-				}
-				this.renderLinks();
-			};
-			const onBlur = () => done(true);
-			label.addEventListener("blur", onBlur);
-			label.onkeydown = (e) => {
-				e.stopPropagation();
-				if (e.key === "Enter" || e.key === "Escape") {
-					e.preventDefault();
-					done(e.key === "Enter");
-					this.root.focus({ preventScroll: true });
-				}
-			};
+			this.editText(label, link, "label");
 		}
 
 		// ---------------------------------------------------------------- groups (frames) and column headings
 		renderFrames() {
+			if (this.editing === "title") return this.finishNote();
 			this.elFrames.replaceChildren();
-			for (const f of this.desk.frames) {
+			const counts = this.countPapers(this.desk.frames);
+			for (const [index, f] of this.desk.frames.entries()) {
 				const el = document.createElement("div");
 				el.className = "frame";
 				el.dataset.id = f.id;
 				Object.assign(el.style, { left: `${f.x}px`, top: `${f.y}px`, width: `${f.w}px`, height: `${f.h}px` });
 				if (f.colour) el.style.setProperty("--c", `var(${f.colour})`);
-				const inside = this.cardsInside(f).length;
+				const inside = counts[index];
 				el.innerHTML = `<div class="ft" title="Drag to move the group with its papers; double-click to rename"><span class="name">${esc(f.title)}</span><span class="cnt">${inside || ""}</span></div><div class="grip"></div>`;
 				el.classList.toggle("sel", !!this.picked && this.picked.type === "frame" && this.picked.id === f.id);
 				const title = el.firstChild;
@@ -701,6 +914,32 @@
 			});
 		}
 
+		/** A shallow library can have one group per paper. For many groups,
+		 * search the sorted card centres instead of scanning the whole desk
+		 * for every heading. Overlapping groups still count a shared card. */
+		countPapers(frames) {
+			if (frames.length < 8) return frames.map(frame => this.cardsInside(frame).length);
+			const centres = [];
+			for (const n of this.app.nodes) {
+				const p = this.desk.cards[n.key];
+				if (p) centres.push({ x: p.x + CARD_WIDTH / 2, y: p.y + PAGE_HEIGHT / 2 });
+			}
+			centres.sort((a, b) => a.x - b.x);
+			return frames.map(frame => {
+				let lo = 0, hi = centres.length;
+				while (lo < hi) {
+					const mid = Math.floor((lo + hi) / 2);
+					if (centres[mid].x < frame.x) lo = mid + 1;
+					else hi = mid;
+				}
+				let count = 0;
+				for (let i = lo; i < centres.length && centres[i].x <= frame.x + frame.w; i++) {
+					if (centres[i].y >= frame.y && centres[i].y <= frame.y + frame.h) count++;
+				}
+				return count;
+			});
+		}
+
 		frameDown(e, f, el) {
 			if (e.button !== 0 || e.target.isContentEditable) return;
 			e.stopPropagation();
@@ -711,7 +950,7 @@
 				const dx = (ev.clientX - start.x) / this.viewport.t.k, dy = (ev.clientY - start.y) / this.viewport.t.k;
 				if (!content) {
 					if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return;
-					this.pushUndo();
+					this.pushUndo("frames", "notes", "cards", "arranged");
 					const notes = this.desk.notes.filter(n => this.containsCentre(f, n, n.w || NOTE_WIDTH, this.noteHeight(n)));
 					content = {
 						cards: this.cardsInside(f).map(n => ({ n, x: this.pos(n).x, y: this.pos(n).y })),
@@ -730,20 +969,17 @@
 				this.renderLinks();
 			};
 			const up = () => {
-				window.removeEventListener("pointermove", move);
-				window.removeEventListener("pointerup", up);
 				if (content) {
 					this.desk.arranged = null;
 					this.app.save();
 				}
 			};
-			window.addEventListener("pointermove", move);
-			window.addEventListener("pointerup", up);
+			this.trackDrag(e.pointerId, move, up);
 		}
 
 		frameResize(e, f, el) {
 			e.stopPropagation();
-			this.pushUndo();
+			this.pushUndo("frames");
 			const start = { x: e.clientX, y: e.clientY, w: f.w, h: f.h };
 			const move = (ev) => {
 				f.w = Math.max(140, Math.round(start.w + (ev.clientX - start.x) / this.viewport.t.k));
@@ -752,35 +988,63 @@
 				el.style.height = `${f.h}px`;
 			};
 			const up = () => {
-				window.removeEventListener("pointermove", move);
-				window.removeEventListener("pointerup", up);
 				this.renderFrames();
 				this.app.save();
 			};
-			window.addEventListener("pointermove", move);
-			window.addEventListener("pointerup", up);
+			this.trackDrag(e.pointerId, move, up);
 		}
 
 		/** Edit a text in place (the name of a group, a note): Enter or leaving the field keeps it, Escape does not. */
 		editText(el, object, field, { multiline = false } = {}) {
+			if (el.isContentEditable) return;
+			this.finishNote?.();
 			el.contentEditable = "true";
-			el.focus();
+			el.focus({ preventScroll: true });
 			document.getSelection().selectAllChildren(el);
 			const before = object[field];
+			// Never silently truncate a note, including text pasted from Zotero.
+			const read = () => multiline ? el.innerText : el.textContent.trim();
+			this.editing = field;
+			// A background Zotero tab can lose focus without ever dispatching blur.
+			// Keep the draft in the saved state but record just one undo step per edit.
+			const onInput = () => {
+				object[field] = read();
+				this.app.save();
+			};
+			let editing = true;
 			const done = (keep) => {
+				if (!editing) return;
+				editing = false;
+				this.finishNote = null;
+				this.editing = null;
 				el.removeEventListener("blur", onBlur);
+				el.removeEventListener("input", onInput);
+				el.onkeydown = null;
+				const text = keep ? read() : before;
 				el.contentEditable = "false";
-				const text = keep ? (multiline ? el.innerText : el.textContent).trim().slice(0, multiline ? 2000 : 80) : before;
 				if (text !== before) {
-					this.pushUndo();
+					object[field] = before;
+					this.pushUndo({ title: "frames", label: "links", text: "notes" }[field]);
+				}
+				if (text !== object[field]) {
 					object[field] = text;
 					this.app.save();
 				}
 				if (field === "title") this.renderFrames();
-				else this.renderNotes();
+				else if (field === "label") {
+					this.app.buildManualLinks();
+					this.renderLinks();
+				}
+				else {
+					// Keep the paper button under the pointer if clicking it ended the edit.
+					el.textContent = text;
+					el.parentElement.classList.toggle("tall", this.noteHeight(object) > 2 * (object.w || NOTE_WIDTH));
+				}
 			};
 			const onBlur = () => done(true);
 			el.addEventListener("blur", onBlur);
+			this.finishNote = onBlur;
+			el.addEventListener("input", onInput);
 			el.onkeydown = (e) => {
 				e.stopPropagation();
 				if (e.key === "Escape" || (e.key === "Enter" && (!multiline || e.metaKey || e.ctrlKey))) {
@@ -792,6 +1056,124 @@
 		}
 
 		// ---------------------------------------------------------------- notes
+		selectedNoteID() {
+			return this.picked?.type === "note" ? this.picked.id : null;
+		}
+
+		goToNote(id) {
+			const note = this.desk.notes.find(entry => entry.id === id);
+			if (!note) return false;
+			this.pick({ type: "note", id });
+			const width = note.w || NOTE_WIDTH;
+			const height = this.noteHeight(note);
+			const box = { x0: note.x, y0: note.y, x1: note.x + width, y1: note.y + height };
+			if (!this.viewport.shows(box) || this.viewport.t.k < 0.8) {
+				const stage = this.root.getBoundingClientRect();
+				const maxZoom = Math.min((stage.width - 40) / width, (stage.height - 40) / height);
+				const k = Math.max(0.8, Math.min(this.viewport.t.k, maxZoom));
+				// For long notes, keep the first line in view.
+				const top = Math.max(20, (stage.height - height * k) / 2);
+				this.viewport.animate({ x: stage.width / 2 - (note.x + width / 2) * k, y: top - note.y * k, k });
+				this.viewport.moved = true;
+			}
+			return true;
+		}
+
+		/** A free note starts in the middle. For a linked note prefer space beside the paper. */
+		notePosition(paper, centre) {
+			if (!paper) return { x: Math.round(centre.x - NOTE_WIDTH / 2), y: Math.round(centre.y - NOTE_MIN_HEIGHT / 2) };
+			const card = this.pos(paper);
+			const x = Math.round(card.x + (CARD_WIDTH - NOTE_WIDTH) / 2);
+			const y = Math.round(card.y + (PAGE_HEIGHT - NOTE_MIN_HEIGHT) / 2);
+			const gap = 24;
+			const options = [
+				{ x: card.x + CARD_WIDTH + gap, y },
+				{ x: card.x - NOTE_WIDTH - gap, y },
+				{ x, y: card.y + CARD_HEIGHT + gap },
+				{ x, y: card.y - NOTE_MIN_HEIGHT - gap }
+			];
+			const occupied = this.nodes.map(n => {
+				const { x, y } = this.pos(n);
+				return { x, y, width: CARD_WIDTH, height: CARD_HEIGHT };
+			});
+			for (const note of this.desk.notes) {
+				occupied.push({ x: note.x, y: note.y, width: note.w || NOTE_WIDTH, height: this.noteHeight(note) });
+			}
+			const free = options.filter(p => !occupied.some(b =>
+				p.x < b.x + b.width && p.x + NOTE_WIDTH > b.x && p.y < b.y + b.height && p.y + NOTE_MIN_HEIGHT > b.y
+			));
+			if (free.length) {
+				return free.find(p => this.viewport.shows({ x0: p.x, y0: p.y, x1: p.x + NOTE_WIDTH, y1: p.y + NOTE_MIN_HEIGHT })) || free[0];
+			}
+			// In a packed grid, choose the closest clear edge of this row or column.
+			const [right, left, below, above] = options;
+			for (const b of occupied) {
+				if (x < b.x + b.width && x + NOTE_WIDTH > b.x) {
+					below.y = Math.max(below.y, b.y + b.height + gap);
+					above.y = Math.min(above.y, b.y - NOTE_MIN_HEIGHT - gap);
+				}
+				if (y < b.y + b.height && y + NOTE_MIN_HEIGHT > b.y) {
+					right.x = Math.max(right.x, b.x + b.width + gap);
+					left.x = Math.min(left.x, b.x - NOTE_WIDTH - gap);
+				}
+			}
+			const distance = p => Math.abs(p.x - x) + Math.abs(p.y - y);
+			return options.sort((a, b) => distance(a) - distance(b))[0];
+		}
+
+		async followNote(note, button) {
+			this.finishNote?.();
+			const papers = note.paperKeys.map(key => this.app.byKey.get(key)).filter(Boolean);
+			if (!papers.length) return;
+			let id = papers[0].id;
+			if (papers.length > 1) {
+				const rect = button.getBoundingClientRect();
+				const items = papers.map(paper => ({ id: paper.id, label: this.notePaperLabel(paper) }));
+				id = await this.app.host.menu(items, rect.left, rect.bottom);
+			}
+			if (!id || !button.isConnected || !this.app.byID.has(id)) return;
+			this.pick({ type: "note", id: note.id });
+			this.app.goToPaper(id);
+		}
+
+		notePaperLabel(paper) {
+			if (!paper) return "Paper outside this view";
+			const label = `${paper.label} · ${paper.title}`.replace(/\s+/g, " ");
+			return label.length > 86 ? label.slice(0, 85) + "…" : label;
+		}
+
+		async noteMenu(event, note) {
+			event.preventDefault();
+			if (event.target.isContentEditable) return;
+			const keys = note.paperKeys || [];
+			const attached = new Set(keys);
+			const additions = [...this.app.selected].map(id => this.app.byID.get(id)).filter(n => n && !attached.has(n.key));
+			const items = [
+				{ id: "edit", label: "Edit Note" },
+				{ id: "add", label: additions.length > 1 ? `Link to ${additions.length} Selected Papers` : "Link to Selected Paper", disabled: !additions.length }
+			];
+			if (keys.length === 1) items.push({ id: "clear", label: "Unlink Paper" });
+			else if (keys.length) {
+				const remove = keys.map(key => ({ id: key, label: this.notePaperLabel(this.app.byKey.get(key)) }));
+				items.push({ label: "Unlink Paper", items: remove }, { id: "clear", label: "Unlink All Papers" });
+			}
+			const choice = await this.app.host.menu(items, event.clientX, event.clientY);
+			if (!choice || this.app.view !== this || !this.noteElements.has(note)) return;
+			if (choice === "add" && additions.some(n => !this.app.selected.has(n.id) || !this.app.byKey.has(n.key))) return;
+			if (choice === "edit") {
+				this.app.goToNote(note.id);
+				this.editText(this.noteElements.get(note).firstChild, note, "text", { multiline: true });
+				return;
+			}
+			this.pushUndo("notes");
+			if (choice === "add") note.paperKeys = keys.concat(additions.map(n => n.key));
+			else if (choice === "clear") delete note.paperKeys;
+			else note.paperKeys = keys.filter(key => key !== choice);
+			this.renderNotes();
+			this.app.renderStatus();
+			this.app.save();
+		}
+
 		// offsetHeight uses desk coordinates, independent of zoom and rotation.
 		noteHeight(note) {
 			return this.noteElements.get(note)?.offsetHeight || NOTE_MIN_HEIGHT;
@@ -807,18 +1189,35 @@
 		}
 
 		renderNotes() {
+			this.finishNote?.();
 			this.elNotes.replaceChildren();
 			this.noteElements.clear();
 			for (const note of this.desk.notes) {
 				const el = document.createElement("div");
 				el.className = "note";
 				el.dataset.id = note.id;
-				el.dataset.placeholder = "Double-click to write";
 				Object.assign(el.style, { left: `${note.x}px`, top: `${note.y}px`, width: `${note.w || NOTE_WIDTH}px` });
-				el.textContent = note.text || "";
+				const text = document.createElement("div");
+				text.className = "note-text";
+				text.dataset.placeholder = "Double-click to write";
+				text.textContent = note.text || "";
+				el.appendChild(text);
+				const linked = (note.paperKeys || []).map(key => this.app.byKey.get(key)).filter(Boolean);
+				if (linked.length) {
+					const button = document.createElement("button");
+					button.className = "note-paper";
+					button.textContent = linked.length === 1 ? linked[0].label : `${linked.length} papers`;
+					button.title = linked.length === 1 ? `Go to ${linked[0].title}` : "Go to a linked paper";
+					if (linked.length > 1) button.setAttribute("aria-haspopup", "menu");
+					button.addEventListener("click", () => this.followNote(note, button));
+					el.appendChild(button);
+				}
 				el.classList.toggle("sel", !!this.picked && this.picked.type === "note" && this.picked.id === note.id);
 				el.addEventListener("pointerdown", e => this.noteDown(e, note));
-				el.addEventListener("dblclick", () => this.editText(el, note, "text", { multiline: true }));
+				el.addEventListener("contextmenu", e => this.noteMenu(e, note));
+				el.addEventListener("dblclick", e => {
+					if (!e.target.closest("button")) this.editText(text, note, "text", { multiline: true });
+				});
 				this.elNotes.appendChild(el);
 				this.noteElements.set(note, el);
 			}
@@ -828,31 +1227,31 @@
 		}
 
 		noteDown(e, note) {
-			if (e.button !== 0 || e.currentTarget.isContentEditable) return;
+			if (e.button !== 0 || e.ctrlKey || e.target.isContentEditable || e.target.closest("button")) return;
 			e.stopPropagation();
+			this.app.navigation.remember({ note: note.id });
 			this.pick({ type: "note", id: note.id });
+			this.app.navigation.update();
 			const start = { x: e.clientX, y: e.clientY, nx: note.x, ny: note.y };
 			let moved = false;
 			const move = (ev) => {
 				if (!moved) {
 					if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return;
 					moved = true;
-					this.pushUndo();
+					this.pushUndo("notes");
 				}
 				const dx = (ev.clientX - start.x) / this.viewport.t.k, dy = (ev.clientY - start.y) / this.viewport.t.k;
 				this.moveNote(note, start.nx + dx, start.ny + dy);
 			};
 			const up = () => {
-				window.removeEventListener("pointermove", move);
-				window.removeEventListener("pointerup", up);
 				if (moved) this.app.save();
 			};
-			window.addEventListener("pointermove", move);
-			window.addEventListener("pointerup", up);
+			this.trackDrag(e.pointerId, move, up);
 		}
 
 		/** Something on the desk that is not a paper is picked: a note, a group, a link drawn by hand. */
 		pick(what, { keepPapers = false } = {}) {
+			this.finishNote?.();
 			this.picked = what;
 			if (what && !keepPapers && this.app.selected.size) this.app.select([]);
 			for (const el of this.elNotes.children) el.classList.toggle("sel", !!what && what.type === "note" && what.id === el.dataset.id);
@@ -864,7 +1263,7 @@
 		removePicked() {
 			const p = this.picked;
 			if (!p) return false;
-			this.pushUndo();
+			this.pushUndo({ note: "notes", frame: "frames", link: "links" }[p.type]);
 			if (p.type === "note") this.desk.notes = this.desk.notes.filter(n => n.id !== p.id);
 			else if (p.type === "frame") this.desk.frames = this.desk.frames.filter(f => f.id !== p.id);
 			else if (p.type === "link") this.desk.links = this.desk.links.filter(l => l.id !== p.id);
@@ -879,19 +1278,25 @@
 		}
 
 		// ---------------------------------------------------------------- commands
-		command(what) {
+		command(what, { record = true } = {}) {
 			const r = this.root.getBoundingClientRect();
 			const centre = this.viewport.toWorld(r.width / 2, r.height / 2);
 			if (what === "note") {
-				this.pushUndo();
-				const note = { id: uid(), x: Math.round(centre.x - NOTE_WIDTH / 2), y: Math.round(centre.y - NOTE_MIN_HEIGHT / 2), w: NOTE_WIDTH, text: "" };
+				this.pushUndo("notes");
+				const papers = [...this.app.selected].map(id => this.app.byID.get(id)).filter(Boolean);
+				const anchor = papers.find(paper => this.cards.has(paper.id));
+				const note = { id: uid(), ...this.notePosition(anchor, centre), w: NOTE_WIDTH, text: "" };
+				if (papers.length) note.paperKeys = papers.map(paper => paper.key);
+				if (record) this.app.navigation.remember({ note: note.id });
 				this.desk.notes.push(note);
 				this.renderNotes();
-				this.pick({ type: "note", id: note.id });
-				this.editText(this.elNotes.lastChild, note, "text", { multiline: true });
+				this.goToNote(note.id);
+				this.app.navigation.update();
+				this.editText(this.noteElements.get(note).firstChild, note, "text", { multiline: true });
+				this.app.save();
 			}
 			else if (what === "frame") {
-				this.pushUndo();
+				this.pushUndo("frames");
 				const chosen = [...this.app.selected].map(id => this.app.byID.get(id)).filter(n => this.cards.has(n.id));
 				let frame;
 				if (chosen.length) {
@@ -924,26 +1329,36 @@
 		}
 
 		// ---------------------------------------------------------------- arranging
+		/** A long citation chain or a deeply nested library can have as many
+		 * columns or groups as papers. Index once, preserving the input order. */
+		groupIDs(nodes, keyOf) {
+			const groups = new Map();
+			for (const node of nodes) {
+				const key = keyOf(node);
+				if (!groups.has(key)) groups.set(key, []);
+				groups.get(key).push(node.id);
+			}
+			return groups;
+		}
+
 		/** Columns for chronological order or citation depth, with unlinked items kept together. */
 		arrangementColumns(by, nodes) {
-			const itemIDs = items => items.map(item => item.id);
 			if (by === "year") {
-				const years = [...new Set(nodes.map(item => item.year || 0))].sort((a, b) => a - b);
-				return years.map(year => ({
-					title: year ? String(year) : "No Year",
-					ids: itemIDs(nodes.filter(item => (item.year || 0) === year))
-				}));
+				const years = this.groupIDs(nodes, item => item.year || 0);
+				return [...years.keys()].sort((a, b) => a - b)
+					.map(year => ({ title: year ? String(year) : "No Year", ids: years.get(year) }));
 			}
 
 			const linked = nodes.filter(item => item.local || item.builds);
 			const unlinked = nodes.filter(item => !item.local && !item.builds);
 			const depths = CGAnalysis.depths(linked, this.app.data.relations.citation);
-			const maxDepth = Math.max(0, ...depths.values());
-			const columns = Array.from({ length: maxDepth + 1 }, (_, depth) => ({
+			linked.sort((a, b) => b.local - a.local);
+			const levels = this.groupIDs(linked, item => depths.get(item.id));
+			const columns = [...levels.keys()].sort((a, b) => a - b).map(depth => ({
 				title: depth === 0 ? "Starting Points" : depth === 1 ? "Build on Them" : `Step ${depth + 1}`,
-				ids: itemIDs(linked.filter(item => depths.get(item.id) === depth).sort((a, b) => b.local - a.local))
+				ids: levels.get(depth)
 			}));
-			if (unlinked.length) columns.push({ title: "No Links Here", ids: itemIDs(unlinked) });
+			if (unlinked.length) columns.push({ title: "No Links Here", ids: unlinked.map(item => item.id) });
 			return columns;
 		}
 
@@ -951,7 +1366,6 @@
 		arrangement(by) {
 			const app = this.app;
 			const nodes = app.nodes.slice().sort((a, b) => (a.year || 0) - (b.year || 0) || a.label.localeCompare(b.label));
-			const ids = list => list.map(n => n.id);
 			if (by === "year" || by === "depth") {
 				const columns = this.arrangementColumns(by, nodes);
 				const { positions, labels } = CGAnalysis.columns(columns, { w: CARD_WIDTH, h: CARD_HEIGHT });
@@ -960,10 +1374,17 @@
 			let groups;
 			if (by === "topic") {
 				const topics = CGAnalysis.clusters(app.nodes, Object.assign({}, app.data.relations, { manual: app.links.manual }));
-				groups = topics.clusters.map((c, i) => ({ title: c.label, colour: c.label === "Unconnected" ? "--tag-gray" : PALETTE[i % PALETTE.length], ids: ids(nodes.filter(n => topics.of.get(n.id) === c.index)) }));
+				const ids = this.groupIDs(nodes, n => topics.of.get(n.id));
+				groups = topics.clusters.map((c, i) => ({
+					title: c.label, colour: c.label === "Unconnected" ? "--tag-gray" : PALETTE[i % PALETTE.length],
+					ids: ids.get(c.index) || []
+				}));
 			}
 			else {
-				groups = app.data.groups.map((g, i) => ({ title: g, colour: PALETTE[i % PALETTE.length], ids: ids(nodes.filter(n => n.group === g)) }));
+				const ids = this.groupIDs(nodes, n => n.group);
+				groups = app.data.groups.map((g, i) => ({
+					title: g, colour: PALETTE[i % PALETTE.length], ids: ids.get(g) || []
+				}));
 			}
 			const r = this.root ? this.root.getBoundingClientRect() : { width: 1200, height: 800 };
 			const aspect = r.width > 50 && r.height > 50 ? Math.max(0.7, Math.min(2.6, r.width / r.height)) : 1.4;
@@ -1011,7 +1432,8 @@
 			this.gLines.replaceChildren();
 			this.gTop.replaceChildren();
 			this.elLabels.replaceChildren();
-			setTimeout(() => {
+			clearTimeout(this._arrangement);
+			this._arrangement = setTimeout(() => {
 				this.world.classList.remove("moving");
 				this.renderLinks();
 				this.loadVisibleSoon();
@@ -1023,19 +1445,42 @@
 		/** Sorts the desk. An arrangement made by hand is put aside first and can be brought back, also tomorrow. */
 		arrange(by) {
 			const d = this.desk;
-			this.pushUndo();
+			if (by === "own" && !d.own) return;
+			this.pushUndo("cards", "notes", "frames", "labels", "arranged", "own");
 			if (by === "own") {
-				if (!d.own) return;
-				Object.assign(d, JSON.parse(JSON.stringify(d.own)));
+				// Restore positions only. Page turns, note edits, new groups and
+				// deletions made since arranging belong to the current desk.
+				const own = d.own;
+				for (const [key, card] of Object.entries(own.cards || {})) {
+					if (d.cards[key]) Object.assign(d.cards[key], { x: card.x, y: card.y });
+				}
+				for (const field of ["notes", "frames"]) {
+					const places = new Map((own[field] || []).map(item => [item.id, item]));
+					for (const item of d[field]) {
+						const place = places.get(item.id);
+						if (place) Object.assign(item, { x: place.x, y: place.y });
+					}
+				}
+				const automatic = (own.frames || []).filter(frame => frame.auto);
+				d.frames = d.frames.filter(frame => !frame.auto).concat(automatic.map(frame => ({ ...frame })));
+				d.labels = own.labels || [];
 				d.arranged = null;
 				this.world.classList.add("moving");
 				this.setData();
-				setTimeout(() => this.world.classList.remove("moving"), 380);
+				clearTimeout(this._arrangement);
+				this._arrangement = setTimeout(() => this.world.classList.remove("moving"), 380);
 				this.fit(true);
 				this.app.save();
 				return;
 			}
-			if (!d.arranged && Object.keys(d.cards).length) d.own = JSON.parse(JSON.stringify({ cards: d.cards, notes: d.notes, frames: d.frames, labels: d.labels || [] }));
+			if (!d.arranged && Object.keys(d.cards).length) {
+				d.own = {
+					cards: Object.fromEntries(Object.entries(d.cards).map(([key, { x, y }]) => [key, { x, y }])),
+					notes: d.notes.map(({ id, x, y }) => ({ id, x, y })),
+					frames: d.frames.map(frame => ({ ...frame })),
+					labels: d.labels || []
+				};
+			}
 			d.arranged = by;
 			// The line of descent is told by the citations: draw them all for it
 			if (by === "depth" && this.app.state.layers.citation && !this.app.state.deskAll) {
@@ -1046,10 +1491,24 @@
 		}
 
 		// ---------------------------------------------------------------- undo
-		pushUndo() {
-			const d = this.desk;
-			this.undoStack.push(JSON.stringify({ cards: d.cards, notes: d.notes, frames: d.frames, labels: d.labels, links: d.links }));
-			if (this.undoStack.length > 40) this.undoStack.shift();
+		/** Record just the affected fields. A note edit should not copy thousands
+		 * of card positions, or turn the user's PDF back a page when undone. */
+		pushUndo(...fields) {
+			this.finishNote?.();
+			this._nudged = null;
+			if (!fields.length) fields = ["links"];
+			const snapshot = {};
+			for (const field of fields) snapshot[field] = this.desk[field] ?? null;
+			if (snapshot.cards) {
+				const places = Object.entries(snapshot.cards).map(([key, { x, y, fresh }]) => [key, { x, y, fresh }]);
+				snapshot.cards = Object.fromEntries(places);
+			}
+			const json = JSON.stringify(snapshot);
+			this.undoStack.push(json);
+			this.undoLength += json.length;
+			while (this.undoStack.length > MAX_UNDO_STEPS || (this.undoLength > MAX_UNDO_LENGTH && this.undoStack.length > 1)) {
+				this.undoLength -= this.undoStack.shift().length;
+			}
 		}
 
 		canUndo() {
@@ -1057,10 +1516,25 @@
 		}
 
 		undo() {
+			this.cancelDrag?.();
+			this.finishNote?.();
+			this._nudged = null;
 			const last = this.undoStack.pop();
 			if (!last) return;
+			this.undoLength -= last.length;
 			const linkCount = this.desk.links.length;
-			Object.assign(this.desk, JSON.parse(last));
+			const { cards, ...fields } = JSON.parse(last);
+			if (cards) {
+				for (const [key, place] of Object.entries(cards)) {
+					const card = this.desk.cards[key];
+					if (!card) continue;
+					card.x = place.x;
+					card.y = place.y;
+					if (place.fresh) card.fresh = true;
+					else delete card.fresh;
+				}
+			}
+			Object.assign(this.desk, fields);
 			this.picked = null;
 			this.world.classList.add("moving");
 			if (this.desk.links.length !== linkCount) this.app.manualLinksChanged();
@@ -1069,7 +1543,8 @@
 				this.setData();
 				this.app.save();
 			}
-			setTimeout(() => this.world.classList.remove("moving"), 380);
+			clearTimeout(this._arrangement);
+			this._arrangement = setTimeout(() => this.world.classList.remove("moving"), 380);
 		}
 
 		// ---------------------------------------------------------------- selection, search, hover
@@ -1178,7 +1653,7 @@
 				const step = e.shiftKey ? 120 : 24;
 				const chosen = [...this.app.selected].map(id => this.app.byID.get(id)).filter(n => this.cards.has(n.id));
 				if (!chosen.length) return true;
-				if (!this._nudged || Date.now() - this._nudged > 1200) this.pushUndo();
+				if (!this._nudged || Date.now() - this._nudged > 1200) this.pushUndo("cards", "arranged");
 				this._nudged = Date.now();
 				for (const n of chosen) {
 					const p = this.pos(n);

@@ -10,7 +10,14 @@
 	"use strict";
 
 	const NS = "http://www.w3.org/2000/svg";
-	const short = (text, limit) => (text.length <= limit ? text : text.slice(0, limit).replace(/\s+\S*$/, "") + "…");
+	const short = (text, limit) => {
+		if (!text || text.length <= limit) return text || "";
+		return text.slice(0, limit).replace(/\s+\S*$|[\uD800-\uDBFF]$/, "") + "…";
+	};
+	// Reserve a full em for CJK glyphs without measuring thousands of nodes.
+	const textWidth = text => text.length * (/[\u2e80-\u9fff\uac00-\ud7ff\uf900-\ufaff\uff01-\uff60]/.test(text) ? 12 : 6.7);
+	// A corrupt position should not drag an otherwise valid layout off the screen.
+	const coordinate = value => Number.isFinite(value) && Math.abs(value) <= 1e7;
 	const el = (name, attrs = {}, parent = null) => {
 		const element = document.createElementNS(NS, name);
 		for (const [attribute, value] of Object.entries(attrs)) element.setAttribute(attribute, value);
@@ -82,6 +89,11 @@
 			this.notice.className = "notice";
 			this.notice.hidden = true;
 			stage.appendChild(this.notice);
+			this.progress = document.createElement("div");
+			this.progress.setAttribute("role", "status");
+			this.progress.className = "layout-progress";
+			this.progress.hidden = true;
+			stage.appendChild(this.progress);
 			this.viewport = new CGViewport(this.svg, t => this.transformed(t), { isBackground: e => !e.target.closest(".node") });
 			this.svg.addEventListener("click", (e) => {
 				if (e.target.closest(".node") || this.viewport.panned) return;
@@ -92,11 +104,22 @@
 		}
 
 		unmount() {
+			if (!this.viewport) return;
+			this.cancelLayout();
 			this.remember();
-			if (this.viewport) this.viewport.destroy();
+			this.viewport.destroy();
 			clearTimeout(this._remember);
 			clearTimeout(this._thin);
 			clearTimeout(this._tip);
+			this.cancelZoom();
+			// Paper and link objects live as long as the tab. Do not retain a
+			// detached SVG (including all its handlers) through a hidden group.
+			for (const n of this.nodes) n._g = null;
+			for (const l of this.links) l._p = null;
+			this.world = this.gNodes = this.gLinks = this.gAxis = this.gLanes = this.guides = null;
+			this.svg = this.viewport = this.structure = this.hover = this.pressed = null;
+			this.nodes = this.links = null;
+			this.incident = this.focusLinks = this.near = null;
 		}
 
 		get layoutName() {
@@ -138,6 +161,8 @@
 		 */
 		setData({ first = false, keepLayout = false } = {}) {
 			const app = this.app;
+			for (const l of this.links || []) l._p = null;
+			for (const n of this.nodes || []) n._g = null;
 			this.nodes = app.visibleNodes();
 			this.links = app.visibleLinks();
 			if (this.group && !this.nodes.some(node => node.g === this.group)) this.group = null;
@@ -157,16 +182,22 @@
 			for (const g of have.values()) g.remove();
 			// one <path> per relation
 			this.gLinks.replaceChildren();
+			this.incident = new Map(this.nodes.map(node => [node.id, []]));
+			this.focusLinks = null;
 			for (const l of this.links) {
+				this.incident.get(l.s).push(l);
+				this.incident.get(l.t).push(l);
 				l._p = el("path", { class: `link ${l.kind}` }, this.gLinks);
+				l._p._emphasis = "";
 				if (l.kind === "citation") l._p.setAttribute("marker-end", "url(#arrow)");
 			}
+			if (this.pressed && !this.nodes.includes(this.pressed)) this.pressed = null;
 			if (this.hover && !this.nodes.includes(this.hover)) this.setHover(null);
 			this.style();
 			const empty = !this.nodes.length;
 			const noData = !empty && !this.links.length && app.nodes.every(n => !n.resolved && !n.notFound);
 			this.showNotice(empty ? "none" : noData ? "nodata" : null);
-			if (keepLayout && this.layoutName !== "pathways" && this.nodes.every(n => Number.isFinite(n.x))) {
+			if (keepLayout && !this._layoutJob && this.layoutName !== "pathways" && this.nodes.every(n => coordinate(n.x) && coordinate(n.y))) {
 				this.draw();
 			}
 			else {
@@ -192,7 +223,9 @@
 			let press = null;
 			g.addEventListener("pointerdown", (e) => {
 				if (e.button !== 0) return;
+				if (this._zoom != null) this.draw();
 				press = { x: e.clientX, y: e.clientY, nx: n.x, ny: n.y, dragged: false };
+				this.pressed = n;
 				g.setPointerCapture(e.pointerId);
 			});
 			g.addEventListener("pointermove", (e) => {
@@ -202,15 +235,21 @@
 				press.dragged = true;
 				this.app.hideTip();
 				if (this.layoutName !== "force") return;
+				this.cancelLayout();
 				n.x = press.nx + dx / this.viewport.t.k;
 				n.y = press.ny + dy / this.viewport.t.k;
 				n.moved = true;
-				this.draw();
+				const k = this.viewport.t.k;
+				g.setAttribute("transform", `translate(${n.x * k},${n.y * k}) scale(${this._z})`);
+				for (const link of this.links) {
+					if (link.source === n || link.target === n) this.drawLink(link, k, this._z);
+				}
 			});
 			g.addEventListener("pointerup", (e) => {
 				if (!press) return;
 				const { dragged } = press;
 				press = null;
+				this.pressed = null;
 				if (dragged) {
 					if (this.layoutName === "force") this.storePositions();
 					this.thinSoon();
@@ -220,6 +259,13 @@
 					this.svg.focus({ preventScroll: true });
 				}
 			});
+			const cancelPress = () => {
+				if (press?.dragged && this.layoutName === "force" && this.nodes) this.storePositions();
+				press = null;
+				if (this.pressed === n) this.pressed = null;
+			};
+			g.addEventListener("lostpointercapture", cancelPress);
+			g.addEventListener("pointercancel", cancelPress);
 			g.addEventListener("dblclick", () => this.app.command("open", n.id));
 			g.addEventListener("contextmenu", e => this.app.paperMenu(e, n.id));
 			g.addEventListener("pointerenter", (e) => {
@@ -253,12 +299,14 @@
 
 		// ---------------------------------------------------------------- look
 		radius(n) {
-			return this.app.state.sizeBy === "local" ? 5 + 2.6 * Math.sqrt(n.local) : 4.5 + 2.8 * Math.log10(1 + (n.cited || 0));
+			const radius = this.app.state.sizeBy === "local" ? 5 + 2.6 * Math.sqrt(n.local) : 4.5 + 2.8 * Math.log10(1 + Math.max(0, n.cited || 0));
+			return Math.min(24, radius);
 		}
 
 		labelOf(n) {
-			if (this.mode === "timeline") return this.app.state.labels === "title" ? short(n.title, 26) : n.first_author || short(n.title, 16);   // the year is the column
-			return this.app.state.labels === "title" ? short(n.title, 30) : n.label;
+			const title = n.title || "Untitled";
+			if (this.mode === "timeline") return this.app.state.labels === "title" ? short(title, 26) : short(n.first_author, 22) || short(title, 16);
+			return this.app.state.labels === "title" ? short(title, 30) : short(n.label || title, 36);
 		}
 
 		style() {
@@ -268,6 +316,7 @@
 			for (const n of this.nodes) {
 				const g = n._g, r = this.radius(n);
 				n._r = r;
+				n._importance = n.local * 100 + Math.log10(1 + Math.max(0, n.cited || 0));
 				g.style.setProperty("--c", n.c);
 				if (rings && n.s) g.style.setProperty("--s", n.s);
 				else g.style.removeProperty("--s");
@@ -277,6 +326,7 @@
 				g.children[2].setAttribute("r", r + (rings && n.s ? 7.2 : 4.2));
 				const text = this.labelOf(n);
 				n._label = text;
+				n._labelWidth = textWidth(text);
 				const lab = g.children[3];
 				lab.children[0].textContent = text;
 				n._subtitle = this.mode === "graph" && this.app.state.labels !== "title" ? short(n.title, 44) : "";
@@ -293,6 +343,10 @@
 
 		// ---------------------------------------------------------------- layout
 		layout({ first = false } = {}) {
+			this.cancelLayout();
+			this.cancelZoom();
+			this.viewport.stop();
+			this._k = null;
 			this.svg.setAttribute("data-layout", this.layoutName);
 			this.structure = null;
 			this.guides.replaceChildren();
@@ -307,16 +361,18 @@
 				const span = Math.max(1, box.x1 - box.x0, box.y1 - box.y0);
 				this.viewport.min = Math.min(this.viewport.min, 80 / span);
 			}
-			this.draw();
 			const [store, key] = this.camera();
 			const saved = store[key];
-			if (first && Array.isArray(saved) && saved.length === 3 && saved.every(Number.isFinite) && saved[2] > 0) {
+			if (first && Array.isArray(saved) && saved.length === 3 && saved.every(coordinate) && saved[2] > 0) {
 				this.viewport.set({ x: saved[0], y: saved[1], k: saved[2] });
 				this.viewport.moved = true;
 			}
 			else if (first || !this.viewport.moved) {
 				this.fit(false);
 			}
+			// A fitted graph draws inside transformed(). Timeline positions and
+			// preserved cameras need a draw even when the zoom did not change.
+			if (this._k === null) this.draw();
 			this.thinSoon();
 		}
 
@@ -328,8 +384,12 @@
 			this.gAxis.replaceChildren();
 			const missing = [];
 			for (const n of this.nodes) {
+				if (fresh) {
+					missing.push(n);
+					continue;
+				}
 				const p = saved[n.key];
-				if (!fresh && Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])) [n.x, n.y] = p;
+				if (Array.isArray(p) && coordinate(p[0]) && coordinate(p[1])) [n.x, n.y] = p;
 				else {
 					// These coordinates might belong to the timeline or another layout.
 					n.x = n.y = undefined;
@@ -344,21 +404,84 @@
 				return;
 			}
 			this.layouts++;
-			const strength = { citation: 0.35, manual: 0.4, coupling: 0.12, coauthor: 0.08, related: 0.2 };
-			for (const n of this.nodes) {
-				n.fx = null;
-				n.fy = null;
-				n.vx = n.vy = 0;
+			const large = this.nodes.length > 100 || this.links.length > 600;
+			if (large && !fresh) {
+				// Give every paper a usable position immediately, including while
+				// physics is running. On Tidy Up leave the current image intact.
+				const { width, height } = this.stage.getBoundingClientRect();
+				CGGraphLayouts.arrange("neighborhoods", {
+					nodes: this.nodes, groups: this.app.groups, aspect: width / height
+				});
 			}
-			const sim = d3.forceSimulation(this.nodes)
-				.force("link", d3.forceLink(this.links.map(l => ({ source: l.source, target: l.target, kind: l.kind }))).distance(l => 70 + l.source._r + l.target._r).strength(l => strength[l.kind] || 0.2))
+			// The simulation operates on its own coordinates. No half-settled
+			// locations can leak into another layout, a drag or a saved desk.
+			const points = this.nodes.map(n => ({ _r: n._r }));
+			const byNode = new Map(this.nodes.map((node, i) => [node, points[i]]));
+			const links = this.links.map(l => ({ source: byNode.get(l.source), target: byNode.get(l.target), kind: l.kind }));
+			const strength = { citation: 0.35, manual: 0.4, coupling: 0.12, coauthor: 0.08, related: 0.2 };
+			const sim = d3.forceSimulation(points)
+				.force("link", d3.forceLink(links).distance(l => 70 + l.source._r + l.target._r).strength(l => strength[l.kind] || 0.2))
 				.force("charge", d3.forceManyBody().strength(-420).distanceMax(520))
-				.force("collide", d3.forceCollide().radius(n => n._r + 30).strength(0.9).iterations(2))
+				.force("collide", d3.forceCollide().radius(n => n._r + 30).strength(0.9).iterations(large ? 1 : 2))
 				.force("x", d3.forceX(0).strength(0.07))
 				.force("y", d3.forceY(0).strength(0.09))
 				.stop();
-			sim.tick(Math.min(320, 120 + this.nodes.length));
+			if (large) this.settle(sim, points);
+			else {
+				sim.tick(120 + this.nodes.length);
+				this.commitPositions(points);
+			}
+		}
+
+		commitPositions(points) {
+			for (const [i, node] of this.nodes.entries()) {
+				node.x = points[i].x;
+				node.y = points[i].y;
+			}
 			this.storePositions();
+		}
+
+		cancelLayout() {
+			if (!this._layoutJob) return;
+			clearTimeout(this._layoutJob.timer);
+			this._layoutJob = null;
+			this.progress.hidden = true;
+		}
+
+		/** A large synchronous simulation blocks the Zotero window. Yield
+		 * between short batches, with a matching cooling schedule for each size. */
+		settle(sim, points) {
+			const job = { remaining: points.length > 800 ? 56 : 100 };
+			this._layoutJob = job;
+			this.progress.textContent = "Arranging papers…";
+			this.progress.hidden = false;
+			sim.alphaDecay(1 - Math.pow(sim.alphaMin(), 1 / job.remaining));
+			const step = () => {
+				if (this._layoutJob !== job) return;
+				const deadline = performance.now() + 8;
+				if (job.remaining) {
+					do {
+						sim.tick();
+						job.remaining--;
+					} while (job.remaining && performance.now() < deadline);
+				}
+				if (job.remaining || this.pressed) {
+					job.timer = setTimeout(step, job.remaining ? 0 : 50);
+					return;
+				}
+				this.cancelLayout();
+				this.commitPositions(points);
+				if (!this.viewport.moved) {
+					this._k = null;
+					this.fit(false);
+				}
+				else {
+					this.draw();
+					if (this.app.selected.size === 1) this.centre(this.app.selected.values().next().value);
+				}
+				this.thinSoon();
+			};
+			job.timer = setTimeout(step, 0);
 		}
 
 		/** Place new papers around their existing neighbours without moving the saved layout. */
@@ -468,6 +591,7 @@
 
 		relayout() {
 			if (this.layoutName !== "force") return;
+			this.cancelLayout();
 			this.layoutGraph({ fresh: true });
 			this.draw();
 			this.fit(true);
@@ -488,7 +612,14 @@
 		layoutTimeline() {
 			this.layouts++;
 			const app = this.app, nodes = this.nodes;
-			const groups = app.groups.filter(g => !app.hidden.has(g.key) && nodes.some(n => n.g === g.key));
+			const dated = new Map(), undated = [];
+			for (const node of nodes) {
+				if (node.year) {
+					if (!dated.has(node.g)) dated.set(node.g, []);
+					dated.get(node.g).push(node);
+				}
+				else undated.push(node);
+			}
 			const years = [...new Set(nodes.map(n => n.year).filter(Boolean))].sort((a, b) => a - b);
 			const W = Math.max(480, this.stage.getBoundingClientRect().width || 900);
 			const left = 34, right = 100, gapW = 18;
@@ -504,24 +635,29 @@
 				xOf.set(y, x);
 				x += colW;
 			});
-			const total = Math.max(W, x - colW / 2 + right);
-			const width = n => 6.6 * n._label.length + 2 * n._r + 16;
+			let total = Math.max(W, x - colW / 2 + right);
+			const width = n => n._labelWidth + 2 * n._r + 16;
 			const lanes = [];
 			let top = 38;
-			for (const g of groups) {
-				const ps = nodes.filter(n => n.g === g.key && n.year).sort((a, b) => a.year - b.year || b.local - a.local || a.label.localeCompare(b.label));
+			for (const g of app.groups) {
+				const ps = dated.get(g.key);
+				if (!ps) continue;
+				ps.sort((a, b) => a.year - b.year || b.local - a.local || a.label.localeCompare(b.label));
 				const rowEnd = [];
+				let year = null, row = 0, rh = 26;
 				for (const n of ps) {
 					const x0 = xOf.get(n.year) - n._r - 2, x1 = x0 + width(n);
-					let row = rowEnd.findIndex(end => end <= x0);
-					if (row < 0) {
-						row = rowEnd.length;
-						rowEnd.push(-Infinity);
-					}
+					// Same-year papers must use different rows. Continue the
+					// search instead of scanning the occupied rows from the top.
+					if (n.year !== year) row = 0;
+					year = n.year;
+					while (row < rowEnd.length && rowEnd[row] > x0) row++;
 					rowEnd[row] = x1;
-					n._row = row;
+					n._row = row++;
+					rh = Math.max(rh, 2 * n._r + 4);
+					total = Math.max(total, x1 + 16);
 				}
-				const rh = 26, h = 30 + Math.max(1, rowEnd.length) * rh + 8;
+				const h = 30 + rowEnd.length * rh + 8;
 				for (const n of ps) {
 					n.x = xOf.get(n.year);
 					n.y = top + 30 + rh * n._row + rh / 2;
@@ -529,16 +665,17 @@
 				lanes.push({ g, top, h });
 				top += h + 4;
 			}
-			const undated = nodes.filter(n => !n.year);
-			if (undated.length) {
-				const perRow = Math.max(1, Math.floor((total - left - right) / 150));
-				undated.forEach((n, i) => {
-					n.x = left + 10 + (i % perRow) * 150;
-					n.y = top + 44 + Math.floor(i / perRow) * 26;
-				});
-			}
 			const undatedTop = top;
-			if (undated.length) top += 44 + Math.ceil(undated.length / Math.max(1, Math.floor((total - left - right) / 150))) * 26;
+			if (undated.length) {
+				const cell = undated.reduce((w, n) => Math.max(w, width(n)), 150);
+				const rh = undated.reduce((h, n) => Math.max(h, n._r * 2 + 4), 26);
+				const perRow = Math.max(1, Math.floor((total - left) / cell));
+				undated.forEach((n, i) => {
+					n.x = left + n._r + (i % perRow) * cell;
+					n.y = top + 32 + rh / 2 + Math.floor(i / perRow) * rh;
+				});
+				top += 32 + Math.ceil(undated.length / perRow) * rh;
+			}
 			this.box = { x0: 0, y0: 0, x1: total, y1: top + 6 };
 			this.gLanes.replaceChildren();
 			const headings = lanes.map(({ g, top: t, h }) => {
@@ -550,7 +687,7 @@
 				const dot = el("circle", { cx: 22, cy: t + 14, r: 5 }, lane);
 				if (g.colour) dot.style.setProperty("--c", `var(${g.colour})`);
 				const text = el("text", { x: 34, y: t + 18 }, lane);
-				text.textContent = g.name;
+				text.textContent = short(g.name, Math.floor((total - 64) / 12));
 				return { heading, text };
 			});
 			// Measure together to avoid a forced layout after each lane.
@@ -576,6 +713,7 @@
 
 		// ---------------------------------------------------------------- drawing
 		draw() {
+			this.cancelZoom();
 			const k = this.scaled ? 1 : this.viewport.t.k;
 			// Zoomed far out there is not enough room for full-size dots: they shrink to half, the labels do not
 			const z = this.scaled ? 1 : Math.min(1, Math.max(0.5, k / 0.55));
@@ -596,25 +734,55 @@
 					l._p.setAttribute("d", CGGraphLayouts.wheelPath(this.structure, l, k, z));
 					continue;
 				}
-				const s = l.source, t = l.target;
-				const x0 = s.x * k, y0 = s.y * k, x1 = t.x * k, y1 = t.y * k;
-				const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1;
-				const ux = dx / len, uy = dy / len;
-				const bend = Math.min(22, len * 0.14) * (l.kind === "citation" ? 1 : -1);
-				const end = t._r * z + (l.kind === "citation" ? 4 : 1);
-				const sx = x0 + ux * (s._r * z + 1), sy = y0 + uy * (s._r * z + 1), tx = x1 - ux * end, ty = y1 - uy * end;
-				l._p.setAttribute("d", `M${sx},${sy} Q${(sx + tx) / 2 - uy * bend},${(sy + ty) / 2 + ux * bend} ${tx},${ty}`);
+				this.drawLink(l, k, z);
 			}
 		}
 
-		transformed(t) {
-			this.world.setAttribute("transform", this.scaled ? `translate(${t.x},${t.y}) scale(${t.k})` : `translate(${t.x},${t.y})`);
+		drawLink(l, k, z) {
+			const s = l.source, t = l.target;
+			const x0 = s.x * k, y0 = s.y * k, x1 = t.x * k, y1 = t.y * k;
+			const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy);
+			const start = s._r * z + 1, end = t._r * z + (l.kind === "citation" ? 4 : 1);
+			// If two dots touch, trimming past both centres reverses the arrow.
+			if (len <= start + end) {
+				l._p.setAttribute("d", "");
+				return;
+			}
+			const ux = dx / len, uy = dy / len;
+			const bend = Math.min(22, len * 0.14) * (l.kind === "citation" ? 1 : -1);
+			const sx = x0 + ux * start, sy = y0 + uy * start, tx = x1 - ux * end, ty = y1 - uy * end;
+			l._p.setAttribute("d", `M${sx},${sy} Q${(sx + tx) / 2 - uy * bend},${(sy + ty) / 2 + ux * bend} ${tx},${ty}`);
+		}
+
+		transformWorld(t, scale) {
+			this.world.setAttribute("transform", `translate(${t.x},${t.y}) scale(${scale})`);
 			// Pathway column headings remain at the top while the papers move underneath.
 			if (this.structure?.headings) {
-				for (const { label } of this.structure.headings) label.setAttribute("y", 24 - t.y);
+				for (const { label } of this.structure.headings) label.setAttribute("y", (24 - t.y) / scale);
 			}
+		}
+
+		cancelZoom() {
+			if (this._zoom == null) return;
+			clearTimeout(this._zoom);
+			this._zoom = null;
+			this.transformWorld(this.viewport.t, 1);
+		}
+
+		transformed(t) {
+			const zoom = !this.scaled && this.nodes && t.k !== this._k;
+			const ratio = this._k ? t.k / this._k : 1;
+			// During a dense pinch, update a single SVG transform. Once the
+			// gesture pauses, restore constant-sized dots, labels and strokes.
+			const defer = zoom && this._k != null && (this.nodes.length >= 300 || this.links.length > 1000)
+				&& ratio > 0.66 && ratio < 1.5;
+			this.transformWorld(t, this.scaled ? t.k : defer ? ratio : 1);
 			this.app.setZoom(t.k);
-			if (!this.scaled && this.nodes && t.k !== this._k) this.draw();
+			if (defer) {
+				clearTimeout(this._zoom);
+				this._zoom = setTimeout(() => this.draw(), 65);
+			}
+			else if (zoom) this.draw();
 			this.app.hideTip();
 			this.thinSoon();
 			clearTimeout(this._remember);
@@ -636,9 +804,12 @@
 		 */
 		thin() {
 			if (this.mode !== "graph" || !this.nodes) return;
+			if (this._zoom != null) this.draw();
 			const { x, y, k } = this.viewport.t, z = this._z || 1;
 			const app = this.app;
-			const order = this.nodes.slice().sort((a, b) => this.rank(b) - this.rank(a));
+			const order = this.nodes.filter(n => !n._g._dim);
+			for (const n of order) n._rank = this.rank(n);
+			order.sort((a, b) => b._rank - a._rank);
 			const { width, height } = this.svg.getBoundingClientRect();
 			if (this.structure?.spokes) {
 				this.thinWheel(order, width, height);
@@ -653,7 +824,7 @@
 			const fits = box => box.x0 >= 3 && box.x1 <= width - 3 && box.y0 >= 3 && box.y1 <= height - 3;
 			for (const n of order) {
 				const subtitle = app.selected.has(n.id) && n._subtitle;
-				const w = Math.max(6.7 * n._label.length, subtitle ? 6 * subtitle.length : 0) + 4;
+				const w = Math.max(n._labelWidth, subtitle ? textWidth(subtitle) * 0.9 : 0) + 4;
 				const h = subtitle ? 29 : 15;
 				const cx = n.x * k + x, cy = n.y * k + y, r = n._r * z;
 				const places = [
@@ -734,34 +905,57 @@
 		}
 
 		rank(n) {
-			return (this.app.selected.has(n.id) ? 1e6 : 0) + (n === this.hover ? 5e5 : 0) + (this.near.has(n.id) ? 1e5 : 0) + n.local * 100 + Math.log10(1 + (n.cited || 0));
+			return (this.app.selected.has(n.id) ? 1e6 : 0) + (n === this.hover ? 5e5 : 0) + (this.near.has(n.id) ? 1e5 : 0) + n._importance;
 		}
 
 		// ---------------------------------------------------------------- selection, search, hover
 		selection() {
 			if (!this.nodes) return;
 			const app = this.app, sel = app.selected, q = app.query;
-			const focus = new Set([...sel].filter(id => app.isVisible(app.byID.get(id))));
+			const focus = new Set([...sel].filter(id => this.incident.has(id)));
 			if (!focus.size && this.hover) focus.add(this.hover.id);
 			const near = new Set(focus);
+			const focusLinks = new Set();
+			for (const id of focus) {
+				for (const link of this.incident.get(id)) {
+					focusLinks.add(link);
+					near.add(link.s);
+					near.add(link.t);
+				}
+			}
+			// While moving between papers, only their two neighbourhoods can
+			// change. Switching to or from a search needs a complete pass.
+			let nodes = this.nodes, links = this.links;
+			if (focus.size && this.focusLinks) {
+				nodes = Array.from(new Set([...this.near, ...near]), id => app.byID.get(id));
+				links = new Set([...this.focusLinks, ...focusLinks]);
+			}
 			this.near = near;
-			for (const l of this.links) {
-				if (focus.has(l.s)) near.add(l.t);
-				if (focus.has(l.t)) near.add(l.s);
-			}
-			for (const n of this.nodes) {
+			this.focusLinks = focus.size ? focusLinks : null;
+			for (const n of nodes) {
 				const dim = focus.size ? !near.has(n.id) : q ? !app.matches(n, q) : this.group ? n.g !== this.group : false;
-				n._g.classList.toggle("dim", dim);
-				n._g.classList.toggle("selected", sel.has(n.id));
-				n._g.classList.toggle("match", !!q && !focus.size && app.matches(n, q));
+				const g = n._g, selected = sel.has(n.id), match = !!q && !focus.size && !dim;
+				if (g._dim === dim && g._selected === selected && g._match === match) continue;
+				if (selected) g.classList.remove("nolabel");
+				g.classList.toggle("dim", dim);
+				g.classList.toggle("selected", selected);
+				g.classList.toggle("match", match);
+				g._dim = dim;
+				g._selected = selected;
+				g._match = match;
 			}
-			for (const l of this.links) {
-				const cl = l._p.classList;
-				const touches = focus.has(l.s) || focus.has(l.t);
-				cl.toggle("in", l.kind === "citation" && focus.has(l.t));
-				cl.toggle("out", l.kind === "citation" && focus.has(l.s) && !focus.has(l.t));
-				cl.toggle("lit", l.kind !== "citation" && touches);
-				cl.toggle("dim", focus.size ? !touches : q ? !(app.matches(l.source, q) && app.matches(l.target, q)) : this.group ? !(l.source.g === this.group && l.target.g === this.group) : false);
+			for (const l of links) {
+				let emphasis = "";
+				if (focus.size) {
+					if (focus.has(l.t)) emphasis = l.kind === "citation" ? "in" : "lit";
+					else if (focus.has(l.s)) emphasis = l.kind === "citation" ? "out" : "lit";
+					else emphasis = "dim";
+				}
+				else if (l.source._g._dim || l.target._g._dim) emphasis = "dim";
+				if (l._p._emphasis !== emphasis) {
+					l._p.setAttribute("class", `link ${l.kind} ${emphasis}`.trim());
+					l._p._emphasis = emphasis;
+				}
 			}
 			this.thinSoon();
 		}

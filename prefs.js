@@ -13,6 +13,7 @@ pref("extensions.zotero.citationgraph.selfTest", false);   // developers only, s
 pref("extensions.zotero.citationgraph.devScenario", "");    // developers only: a scenario file for dev/runner.js
 pref("extensions.zotero.citationgraph.devPDFs", "");        // developers only: a folder of PDFs for the sample library
 pref("extensions.zotero.citationgraph.devQuit", false);      // developers only: quit when the scenario is done
+pref("extensions.zotero.citationgraph.selectionDesks", "[]"); // original desk IDs for restored selections
 pref("extensions.zotero.citationgraph.openTabs", "[]");      // the views that were open, to bring them back
 pref("extensions.zotero.citationgraph.paneOpen", true);
 pref("extensions.zotero.citationgraph.paneWidth", 360);

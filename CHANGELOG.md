@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 - 2026-12-27
+
+- Follow references and citing papers from Graph, Timeline and Desk. Use Go To for Zotero notes, linked Desk notes and collection paths. Return with Back or the arrow in the library toolbar.
+- Keep the last edit when closing a tab. Recover a previous save, retry failed writes and keep separate copies if two windows edit the same Desk.
+- Start using large graphs while they settle. Choose a smaller set when a library or its relationships are too large to draw safely.
+- Keep citation matches consistent across collections and the library. Ignore stale evidence after a paper's identity changes and preserve useful results if a catalogue throttles a lookup.
+- Set reading status for several papers at once. A failed change rolls back the batch. CSV export labels now say which papers and links are included.
+- Verify each release against its published update checksum.
+
 ## 0.3.0 - 2026-12-26
 
 - Choose Research Neighborhoods, Bundled Citation Wheel or Citation Pathways from the new Layout menu in Graph. Return to Constellation to recover your own paper positions.

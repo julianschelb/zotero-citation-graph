@@ -20,6 +20,7 @@ const window = {
 	postMessage() {}
 };
 const context = vm.createContext({ window, document, console, setTimeout, clearTimeout });
+vm.runInContext(readFileSync(join(root, "content/navigation.js"), "utf8"), context);
 vm.runInContext(readFileSync(join(root, "content/app.js"), "utf8"), context);
 const app = window.CitationGraphPage.app;
 const renderToolbarState = app.renderToolbarState;
@@ -85,3 +86,51 @@ window.postMessage = message => {
 await app.paperMenu({ preventDefault() {} }, "1");
 assert.deepEqual(layoutRequest, { layout: "pathways", anchor: "KEY" });
 console.log("ok - layout menu, focal paper, and previous saved graphs");
+
+const requests = [];
+window.postMessage = message => requests.push(message);
+app.started = true;
+const earlier = app.refresh();
+const later = app.refresh();
+for (const [i, status] of [[1, "current"], [0, "stale"]]) {
+	receiveMessage({ data: { cgReply: requests[i].id, ok: true, result: JSON.stringify(graph(status, "3")) } });
+}
+await Promise.all([earlier, later]);
+assert.equal(app.nodes[0].status, "current");
+app.setData({ ...graph("latest", "3"), sequence: 8 });
+app.setData({ ...graph("old", "3"), sequence: 7 });
+assert.equal(app.nodes[0].status, "latest");
+assert.equal(app.matches({ title: "Re\u0301sume\u0301", authors: [] }, "résumé"), true);
+const unsafe = { ...node("review"), title: '  =SUM(1,2)\n<"literal">', doi: "+123", label: "Paper", authors: ["@Formula"] };
+app.nodes = [unsafe, { ...unsafe, id: "2", key: "HIDDEN", title: "كتاب" }];
+app.data.name = "Sample";
+app.hidden = new Set(["G"]);
+const writing = app.exportAs("papers");
+const csv = requests.at(-1);
+assert.equal(csv.method, "exportText");
+assert.ok(csv.args[1].includes("'  =SUM(1,2)\n<\"\"literal\"\">"));
+assert.ok(csv.args[1].includes("'@Formula"));
+assert.ok(csv.args[1].includes("'+123"));
+assert.ok(csv.args[1].includes('"HIDDEN","كتاب"'));
+receiveMessage({ data: { cgReply: csv.id, ok: true, result: true } });
+await writing;
+console.log("ok - ordered refresh, Unicode search and full-scope spreadsheet-safe CSV");
+
+for (const layout of ["force", "wheel", "neighborhoods", "pathways"]) {
+	let snapshot;
+	context.CustomEvent = class { constructor(type, options) { this.detail = options.detail; } };
+	window.dispatchEvent = event => { snapshot = JSON.parse(event.detail); };
+	app.state.view = "graph";
+	app.state.graph.transforms = {};
+	app.edit = app.saved = 9;
+	app.view = {
+		camera: () => layout === "force" ? [app.state.graph, "transform"] : [app.state.graph.transforms, layout],
+		remember() { const [store, key] = this.camera(); store[key] = [1, 2, 1.5]; }
+	};
+	app.flush();
+	assert.equal(snapshot?.edit, 10, "final camera snapshot for " + layout);
+}
+app.state = null;
+app.el = null;
+await app.refresh();
+assert.ok(app.refreshPending);

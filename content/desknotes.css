@@ -1,0 +1,21 @@
+/* Keep long link captions compact while preserving the complete editable text. */
+.linklabel:not([contenteditable="true"]) { max-width: 440px; overflow: hidden; text-overflow: ellipsis; }
+.linklabel[contenteditable="true"] { user-select: text; cursor: text; }
+
+/* Keep the paper shortcut outside the editable note text. */
+.note.sel { z-index: 1; }
+.note:has(.note-text[contenteditable="true"]) { rotate: none; }
+.note-text[contenteditable="true"] { user-select: text; cursor: text; box-shadow: none; }
+.note-text:empty::before { content: attr(data-placeholder); opacity: .65; pointer-events: none; }
+.note-text[contenteditable="true"]:empty::before { content: "Write a note…"; }
+.note-paper {
+  display: block; max-width: 100%; margin-top: 12px; padding: 3px 4px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  border: none; border-radius: 5px; background: rgb(25 50 80 / 8%);
+  font: 600 12px/1.35 system-ui, sans-serif; color: #234976; cursor: pointer;
+}
+.note-paper::before { content: "↗"; margin-right: 5px; }
+.note-paper:hover, .note-paper:focus-visible {
+  background: rgb(25 50 80 / 14%);
+  text-decoration: underline;
+}

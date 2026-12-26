@@ -1,0 +1,69 @@
+/* global CitationGraph, IOUtils, PathUtils, Zotero */
+/* exported scenario */
+// External XPI driver. Reuse only the isolated test fixture between launches.
+async function scenario(dev) {
+	const path = PathUtils.join(dev.out, "expected.json");
+	const first = !(await IOUtils.exists(path));
+	const { plugin } = dev;
+	let expected;
+	if (first) {
+		const { items, collection, pdfs } = await dev.seed({ pdfDir: CitationGraph.pref("devPDFs", "") });
+		if (!pdfs) throw Error("Need a PDF fixture");
+		await plugin.setStatus([items[0].id], "reading");
+		const scopes = [{ type: "collection", id: collection.id }, plugin.scopeForItems(items.slice(0, 2))];
+		expected = { scopes, ids: items.slice(0, 2).map(item => item.id), text: "Before upgrade 研究", pdfs };
+		for (const scope of scopes) await plugin.openGraph(scope);
+	}
+	else expected = await IOUtils.readJSON(path);
+
+	await dev.step("restore both scopes", async () => {
+		await dev.until(() => plugin._tabs.size === 2, 12000, "two open tabs");
+		for (const scope of expected.scopes) {
+			if (![...plugin._tabs.values()].some(entry => JSON.stringify(entry.scope) === JSON.stringify(scope))) throw Error("Missing scope");
+		}
+		return plugin.version;
+	});
+
+	const tab = await dev.until(() => {
+		const [id, entry] = [...plugin._tabs].find(([, entry]) => entry.scope.type === "collection");
+		const frame = dev.frame(entry.iframe, id);
+		return frame.page.CitationGraphPage.app.view && frame;
+	}, 12000, "collection");
+	dev.win.Zotero_Tabs.select(tab.id);
+	await dev.wait(600);
+	const app = tab.page.CitationGraphPage.app;
+	const [a, b] = expected.ids.map(String);
+	if (first) {
+		await dev.call(tab, "command", "view", "desk");
+		dev.call(tab, "select", []);
+		await dev.call(tab, "command", "desk", "note");
+		// Seed a known non-empty note through the original state writer.
+		// Test editor events and queued saves separately in readiness.js.
+		tab.doc.activeElement.blur();
+		app.state.desk.notes.at(-1).text = expected.text;
+		app.addLink(a, b, "Verify statement");
+		const card = app.views.desk.pos(app.byID.get(a));
+		card.x += 101;
+		expected.x = card.x;
+		app.save();
+		await dev.wait(1500);
+	}
+	await dev.step("desk, tags and attachments", async () => {
+		const desk = app.state.desk;
+		if (app.state.view !== "desk" || desk.notes.at(-1)?.text !== expected.text) throw Error("Desk or note lost");
+		const left = Zotero.Items.get(Number(a));
+		if (desk.cards[left.key].x !== expected.x) throw Error("Position lost");
+		if (!left.hasTag("status:reading")) throw Error("Missing status");
+		if (desk.links[0]?.a !== left.key || desk.links[0].b !== Zotero.Items.get(Number(b)).key || desk.links[0].label !== "Verify statement") throw Error("Wrong manual link");
+		if (app.nodes.filter(n => n.pdf).length !== expected.pdfs) throw Error("Wrong PDF count");
+		return { items: app.nodes.length, pdfs: expected.pdfs, notes: desk.notes.length };
+	});
+	if (!first && plugin.version !== "0.3.0") {
+		expected.text += " ✓";
+		app.state.desk.notes.at(-1).text = expected.text;
+		app.save();
+		await dev.wait(950);
+	}
+	await IOUtils.writeJSON(path, expected);
+	await dev.shot("upgrade-" + plugin.version);
+}

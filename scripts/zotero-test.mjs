@@ -1,0 +1,71 @@
+#!/usr/bin/env node
+// Run one offline scenario. Always allocate new sibling profile/data directories.
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, copyFileSync, existsSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve, sep } from "node:path";
+import { filename, manifest, root } from "./package-files.mjs";
+import { makePDF } from "./fixture-pdf.mjs";
+import { verify } from "./verify-scenario.mjs";
+
+const [binary, name = "selftest", archive] = process.argv.slice(2);
+const scenario = join(root, "dev", "scenarios", name + ".js");
+if (!binary || !/^[a-z0-9-]+$/.test(name) || !existsSync(scenario) || name === "lookup") {
+	throw Error("Usage: node scripts/zotero-test.mjs <Zotero executable> <offline scenario> [--xpi]");
+}
+if (archive && (archive !== "--xpi" || name === "selftest")) throw Error("Use navigation or edgecases for an XPI smoke test");
+if (!archive && name === "lifecycle") throw Error("The lifecycle scenario requires --xpi");
+const run = mkdtempSync(join(realpathSync.native(tmpdir()), "citation-graph-"));
+const profile = join(run, "profile");
+const data = join(run, "data");
+const pdfs = join(run, "pdfs");
+const extensions = join(profile, "extensions");
+const plugin = join(extensions, manifest.applications.zotero.id);
+for (const path of [extensions, data, pdfs]) mkdirSync(path, { recursive: true });
+for (let index = 1; index <= 12; index++) writeFileSync(join(pdfs, index + ".pdf"), makePDF());
+
+const prefs = {
+	"extensions.autoDisableScopes": 0, "extensions.startupScanScopes": 15, "extensions.update.enabled": false,
+	"extensions.zoteroMacWordIntegration.skipInstallation": true, "extensions.zoteroOpenOfficeIntegration.skipInstallation": true,
+	"extensions.zotero.firstRun2": false, "extensions.zotero.httpServer.enabled": false,
+	"extensions.zotero.sync.autoSync": false, "extensions.zotero.sync.reminder.setUp.enabled": false,
+	"extensions.zotero.citationgraph.devQuit": true, "extensions.zotero.citationgraph.devDataDir": data,
+	"extensions.zotero.citationgraph.devPDFs": pdfs
+};
+if (archive) {
+	copyFileSync(join(root, "build", filename), plugin + ".xpi");
+	const driver = join(run, "driver");
+	mkdirSync(driver);
+	const id = "citation-graph-tests@local.invalid";
+	const config = { ...manifest.applications.zotero, id, update_url: "https://example.invalid/updates.json" };
+	writeFileSync(join(driver, "manifest.json"), JSON.stringify({
+		manifest_version: 2, name: "Local scenario runner", version: "1.0", applications: { zotero: config }
+	}));
+	copyFileSync(join(root, "dev/xpi-driver.js"), join(driver, "bootstrap.js"));
+	copyFileSync(join(root, "dev/runner.js"), join(driver, "runner.js"));
+	const driverXPI = join(extensions, id + ".xpi");
+	if (process.platform === "win32") {
+		execFileSync("powershell.exe", ["-NoProfile", "-Command",
+			"Compress-Archive -LiteralPath 'bootstrap.js','manifest.json','runner.js' -DestinationPath 'driver.zip'"], { cwd: driver });
+		copyFileSync(join(driver, "driver.zip"), driverXPI);
+	}
+	else execFileSync("zip", ["-q", driverXPI, "bootstrap.js", "manifest.json", "runner.js"], { cwd: driver });
+	writeFileSync(join(profile, "citation-graph-test.json"), JSON.stringify({
+		scenario, fixture: join(root, "dev/sample-library.json"), version: manifest.version
+	}));
+}
+else {
+	writeFileSync(plugin, root + (root.endsWith(sep) ? "" : sep) + "\n");
+	prefs["extensions.zotero.citationgraph.devScenario"] = scenario;
+}
+writeFileSync(join(profile, "prefs.js"), Object.entries(prefs).map(([key, value]) =>
+	`user_pref("${key}", ${JSON.stringify(value)});\n`).join(""));
+console.log("Test data and screenshots in", run);
+const args = ["-profile", profile, "-datadir", data, "-no-remote", "-purgecaches"];
+const result = spawnSync(resolve(binary), args, { stdio: "inherit", timeout: name === "soak" ? 7500000 : 1800000 });
+if (result.error) throw result.error;
+if (result.status !== 0) throw Error("Zotero exited with " + (result.signal || result.status));
+const error = join(profile, "driver-error.txt");
+if (existsSync(error)) throw Error(readFileSync(error, "utf8"));
+const read = file => JSON.parse(readFileSync(join(data, "citation-graph", file), "utf8"));
+console.log(verify(read("status.json"), read("dev/report.json"), name));

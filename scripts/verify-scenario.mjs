@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { manifest } from "./package-files.mjs";
+
+const expected = {
+	"library-scale": [
+		...[20, 1500, 5000, 10000, 25000, 50000, 100000].flatMap(n => [
+			"fixture " + n, ...[1, 2, 3, 4, 5].map(round => `library ${n} round ${round}`), "child and mixed selection " + n
+		]), "offline"
+	],
+	lifecycle: ["disable clears live resources", "re-enable restores final edit"],
+	interaction: [
+		"keyboard filter and selection", "resize while editing", "open PDF and return",
+		"cache clear synchronizes pane and graph", "save final wheel camera immediately"
+	],
+	edgecases: [
+		"hand-checked fixture",
+		"empty collection with empty child",
+		"undated chapter without DOI or citation evidence",
+		"note, PDF and mixed selection resolve to B once",
+		"three items, nested branch and dual membership",
+		"B in the Citations pane and navigation menu",
+		"two-page Desk attachment and manual link",
+		"non-citation layers leave citation totals unchanged",
+		"force keeps C selected despite matching labels",
+		"neighborhoods keeps C selected despite matching labels",
+		"wheel keeps C selected despite matching labels",
+		"pathways keeps C selected despite matching labels",
+		"timeline keeps C selected despite matching labels",
+		"desk keeps C selected despite matching labels",
+		"reject status change outside the collection",
+		"simulated read-only item skips tag writes",
+		"failure on second tag write rolls back all three",
+		"rolled-back database tags and tag ID cache agree",
+		"screen three selected items and preserve other tags",
+		"hidden group and full-scope paper and link CSVs",
+		"cached missing work E, read-only refusal and refresh after import",
+		"no catalogue requests"
+	],
+	selftest: [
+		"seed", "model", "tab", "native menu entries", "selection shows in Zotero's item pane",
+		"filter", "colour by topic", "graph layouts and focal paper", "timeline", "desk", "turning pages",
+		"desk: link, note, group, arrange, undo", "kept between sessions", "section in the library",
+		"a status tag reaches the open view without moving anything"
+	],
+	navigation: [
+		"paper destinations", "graph navigation and history", "timeline navigation and history",
+		"desk navigation and history", "follow citing papers in all alternative graph layouts",
+		"reveal a hidden paper", "paper to Desk note and back", "open Zotero note and reuse the originating tab",
+		"open Zotero collection and reuse the originating tab", "reference outside the current graph"
+	],
+	readiness: [...[0, 250, 499, 501, 900].map(ms => `close after ${ms} ms`), "reopen desk"],
+	benchmark: Array.from({ length: 5 }, (_, i) => "open " + i),
+	soak: Array.from({ length: 30 }, (_, i) => "cycle " + (i + 1)),
+	scale: ["narrow a large scope", "limited scope reopens safely", "navigate a windowed list"],
+	upgrade: ["restore both scopes", "desk, tags and attachments"],
+	"zotero10-toolbar": ["library toolbar opens the selected collection"],
+	"zotero11-tabs": ["toolbar in each library tab", "graph and item selection in another window"],
+	lookup: ["lookup", "graph"]
+};
+
+export function verify(status, report, scenario, version = manifest.version, major) {
+	assert.equal(status.version, version, "unexpected plugin version");
+	assert.deepEqual(status.errors, [], "startup errors");
+	assert.ok(status.section && status.menus && status.preferencePane, "missing startup registrations");
+	if (major) assert.equal(status.zotero.split(".")[0], String(major), "unexpected Zotero version");
+	const deadline = scenario === "lifecycle" ? report.finished : report.started;
+	assert.ok(Date.parse(status.started) <= Date.parse(deadline), "stale report");
+	assert.ok(Date.parse(report.finished) >= Date.parse(report.started), "incomplete report");
+	assert.equal(report.scenario.split(/[\\/]/).at(-1).replace(/\.js$/, ""), scenario);
+	assert.ok(Object.hasOwn(expected, scenario), "unknown scenario");
+	for (const step of report.steps) assert.equal(step.ok, true, step.name + " failed: " + step.error);
+	const names = expected[scenario].filter(name => name !== "turning pages" || report.steps[0].detail.pdfs);
+	assert.deepEqual(report.steps.map(step => step.name), names, "missing or unexpected step");
+	return `${scenario} passed all ${names.length} steps on Zotero ${status.zotero} with Citation Graph ${status.version}`;
+}
+
+if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+	const [data, scenario, version, major] = process.argv.slice(2);
+	const read = file => JSON.parse(readFileSync(join(data, "citation-graph", file), "utf8"));
+	console.log(verify(read("status.json"), read("dev/report.json"), scenario, version, major));
+}

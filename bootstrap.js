@@ -12,6 +12,7 @@ var CitationGraph;
 var CitationGraphResolver;
 var CitationGraphModel;
 var CitationGraphDesk;
+var pendingShutdown;
 
 function log(msg) {
 	Zotero.debug("Citation Graph: " + msg);
@@ -22,6 +23,9 @@ function install() {
 }
 
 async function startup({ id, version, rootURI }) {
+	// Zotero can reuse this sandbox while the previous shutdown is still
+	// draining Desk writes. Do not unload the newly enabled instance.
+	if (pendingShutdown) await pendingShutdown;
 	log(`starting ${version}`);
 	// resource://citationgraph/… serves the pages. A resource: document gets an ordinary content
 	// principal (a chrome: one would be system-privileged, where innerHTML is sanitised), so the
@@ -60,8 +64,13 @@ function onLibraryViewUnload({ window, libraryView }) {
 }
 
 function shutdown() {
+	pendingShutdown = stopPlugin();
+	return pendingShutdown;
+}
+
+async function stopPlugin() {
 	log("shutting down");
-	CitationGraph?.shutdown();
+	await CitationGraph?.shutdown();
 	CitationGraph = undefined;
 	CitationGraphResolver = undefined;
 	CitationGraphModel = undefined;

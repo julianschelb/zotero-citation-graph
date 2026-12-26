@@ -22,11 +22,16 @@ var CitationGraphResolver = {
 	S2_BATCH: 50,
 	RETRY_DELAYS: [2000, 5000, 12000],   // pauses before the retries of a throttled or failed request
 	RETRY_AFTER_MAX: 30,                 // a longer Retry-After (seconds) means "come back later", not "wait"
+	MAX_INDEX_REFERENCES: 500000,        // beyond this, index identities and compute immediate neighbours on demand
 
 	_cache: null,
+	cacheReadError: "",
 	_stamp: 0,           // bumped on every cache change; indexes compare against it
 	_libraryIndex: new Map(),
+	_duplicateWorks: null,
 	_saving: null,
+	_lookupEpoch: 0,
+	_requests: new Set(),
 
 	log(msg) {
 		Zotero.debug(`Citation Graph: ${msg}`);
@@ -51,22 +56,61 @@ var CitationGraphResolver = {
 		try {
 			if (await IOUtils.exists(this.path)) {
 				let cache = await IOUtils.readJSON(this.path);
-				if (!this._cache && cache && cache.version === this.CACHE_VERSION && cache.items) {
-					this._cache = cache;
-				}
+				if (!cache || cache.version !== this.CACHE_VERSION || !cache.items ||
+					typeof cache.items !== "object" || Array.isArray(cache.items)) throw new Error("Invalid citation cache.");
+				if (!this._cache) this._cache = cache;
 			}
 		}
 		catch (e) {
-			Zotero.logError(e);
+			// A temporary read error must not turn a later lookup into a
+			// destructive replacement of the user's existing citation data.
+			if (!this._cache) {
+				this.cacheReadError = "Cannot read cache.json. Restore the file and restart Zotero, or use Delete Stored Citation Data in Citation Graph settings.";
+				Zotero.logError(new Error(this.cacheReadError));
+			}
 		}
 		if (!this._cache) {
 			this._cache = { version: this.CACHE_VERSION, items: {} };
 		}
 		this._stamp++;
+		await this.duplicateWorks();
 		return this._cache;
 	},
 
+	/** Most OpenAlex IDs have only one primary owner. Record only collisions
+	 * while preparing the cache, before any scope opens. No Zotero item reads
+	 * are needed here. Trashed records and different libraries can produce
+	 * false alarms, which the live library index resolves before drawing. */
+	duplicateWorks() {
+		if (this._duplicateWorks?.stamp !== this._stamp) {
+			const stamp = this._stamp;
+			const ready = this.findDuplicateWorks(this._cache?.items || {}, stamp);
+			this._duplicateWorks = { stamp, ready };
+		}
+		return this._duplicateWorks.ready;
+	},
+
+	async findDuplicateWorks(items, stamp) {
+		const seen = new Set(), duplicate = new Set();
+		let lastYield = Date.now(), count = 0;
+		for (const key of Object.keys(items)) {
+			const id = items[key]?.openalex?.id;
+			if (id) {
+				if (seen.has(id)) duplicate.add(id);
+				else seen.add(id);
+			}
+			if (++count % 1024 === 0 && Date.now() - lastYield >= 12) {
+				await this.sleep(0);
+				if (this._stamp !== stamp) return this.duplicateWorks();
+				lastYield = Date.now();
+			}
+		}
+		return duplicate;
+	},
+
 	async save() {
+		if (this.cacheReadError) throw new Error(this.cacheReadError);
+		await this.duplicateWorks();
 		// Serialise concurrent saves so a slow disk never interleaves two writes
 		this._saving = (this._saving || Promise.resolve()).catch(() => {}).then(async () => {
 			await IOUtils.makeDirectory(this.dir, { ignoreExisting: true });
@@ -76,10 +120,35 @@ var CitationGraphResolver = {
 	},
 
 	async clear() {
-		this._cache = { version: this.CACHE_VERSION, items: {} };
+		this.cancelLookups();
+		const previous = this._cache, readError = this.cacheReadError;
+		const empty = { version: this.CACHE_VERSION, items: {} };
+		this._cache = empty;
+		this.cacheReadError = "";
 		this._stamp++;
 		this._libraryIndex.clear();
-		await this.save();
+		try {
+			await this.save();
+		}
+		catch (error) {
+			if (this._cache === empty) {
+				this._cache = previous;
+				this.cacheReadError = readError;
+				this._stamp++;
+				this._libraryIndex.clear();
+			}
+			throw error;
+		}
+	},
+
+	cancelLookups() {
+		this._lookupEpoch++;
+		for (const cancel of this._requests) cancel();
+		this._requests.clear();
+	},
+
+	checkLookup(epoch) {
+		if (epoch !== this._lookupEpoch) throw new Error("Citation cache was cleared during lookup or the plugin was disabled.");
 	},
 
 	get size() {
@@ -90,8 +159,19 @@ var CitationGraphResolver = {
 		return `${item.libraryID}/${item.key}`;
 	},
 
-	entry(item) {
-		return (this._cache && this._cache.items[this.idOf(item)]) || null;
+	/** Cache keys survive metadata edits and merges. Only reuse answers that
+	 * still identify this work. A matching DOI permits a corrected title. */
+	entry(item, current = null) {
+		const entry = this._cache?.items[this.idOf(item)];
+		if (!entry || item.deleted) return null;
+		const doi = entry.doi || entry.openalex?.doi || entry.s2?.externalIds?.DOI;
+		if (!doi && entry.title === undefined) return entry;
+		const meta = current || this.meta(item);
+		if (doi && meta.doi) return this.normDOI(doi) === meta.doi ? entry : null;
+		if (entry.title !== undefined && entry.title !== meta.title &&
+			this.normTitle(entry.title) !== this.normTitle(meta.title)) return null;
+		if (entry.year && meta.year && Math.abs(entry.year - meta.year) > 2) return null;
+		return entry;
 	},
 
 	isResolved(item) {
@@ -108,31 +188,19 @@ var CitationGraphResolver = {
 		return !!(failed.openalex || (failed.s2 && this.pref("useSemanticScholar", true)));
 	},
 
-	/** Items of a library that have a cache entry (resolved or attempted). */
-	cachedItems(libraryID) {
-		let items = [];
-		if (!this._cache) return items;
-		for (let id of Object.keys(this._cache.items)) {
-			let [lib, key] = id.split("/");
-			if (parseInt(lib) !== libraryID) continue;
-			let item = Zotero.Items.getByLibraryAndKey(libraryID, key);
-			if (item && !item.deleted && item.isRegularItem()) items.push(item);
-		}
-		return items;
-	},
-
 	// ------------------------------------------------------------------ item metadata
 	normTitle(t) {
-		return (t || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+		return String(t || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 	},
 
 	normDOI(doi) {
-		return (doi || "").trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, "").replace(/^doi:\s*/i, "").toLowerCase();
+		return String(doi || "").trim().replace(/^doi:\s*/i, "").replace(/^https?:\/\/(dx\.)?doi\.org\//i, "").toLowerCase();
 	},
 
 	/** Prepare a title for a catalogue's search endpoint. */
 	searchTitle(title, maxLength) {
-		return title.replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, maxLength);
+		return title.normalize("NFKC").replace(/[^\p{L}\p{M}\p{N}\s]/gu, " ").replace(/\s+/g, " ")
+			.trim().slice(0, maxLength).replace(/[\uD800-\uDBFF]$/, "");
 	},
 
 	/** Match a search result conservatively: titles must agree and known years must be close. */
@@ -167,9 +235,9 @@ var CitationGraphResolver = {
 	},
 
 	// ------------------------------------------------------------------ HTTP
-	/** A URL as it may appear in a log or an error message: without the API key. */
+	/** Remove contact details, lookup text and credentials from diagnostic URLs. */
 	redact(url) {
-		return String(url).replace(/([?&]api_key=)[^&]+/, "$1***");
+		return String(url).replace(/([?&](?:api_key|mailto|query|search|filter)=)[^&]*/gi, "$1***");
 	},
 
 	/**
@@ -182,18 +250,44 @@ var CitationGraphResolver = {
 	 * Retry-After says, even if that is several hours.
 	 */
 	async getJSON(url, options = {}) {
+		const epoch = this._lookupEpoch;
 		let headers = Object.assign({ Accept: "application/json" }, options.headers || {});
 		for (let attempt = 0; ; attempt++) {
-			let xhr = await Zotero.HTTP.request(options.method || "GET", url, {
-				headers,
-				body: options.body,
-				responseType: "json",
-				timeout: 60000,
-				successCodes: false
-			});
+			this.checkLookup(epoch);
+			let xhr, cancel;
+			try {
+				xhr = await Zotero.HTTP.request(options.method || "GET", url, {
+					headers,
+					body: options.body,
+					anon: true,
+					logBodyLength: 0,
+					followRedirects: false,
+					cancellerReceiver: callback => {
+						cancel = callback;
+						if (epoch !== this._lookupEpoch) cancel();
+						else this._requests.add(cancel);
+					},
+					responseType: "json",
+					timeout: 60000,
+					successCodes: false
+				});
+			}
+			catch (error) {
+				// Transport errors can echo the original URL or request headers.
+				this.checkLookup(epoch);
+				throw new Error(`Request failed for ${this.redact(url)}`);
+			}
+			finally {
+				if (cancel) this._requests.delete(cancel);
+			}
+			this.checkLookup(epoch);
 			if (xhr.status === 404) return null;
-			if (xhr.status >= 200 && xhr.status < 300) return xhr.response;
-			let retryAfter = parseInt(xhr.getResponseHeader ? xhr.getResponseHeader("Retry-After") : "");
+			if (xhr.status >= 200 && xhr.status < 300) {
+				if (!xhr.response || typeof xhr.response !== "object") throw new Error("Invalid catalogue response.");
+				return xhr.response;
+			}
+			const header = xhr.getResponseHeader?.("Retry-After")?.trim() || "";
+			const retryAfter = /^\d+$/.test(header) ? Number(header) : Math.ceil((Date.parse(header) - Date.now()) / 1000);
 			let retryable = (xhr.status === 429 || xhr.status >= 500) && !(retryAfter > this.RETRY_AFTER_MAX);
 			if (retryable && attempt < this.RETRY_DELAYS.length) {
 				await this.sleep(retryAfter > 0 ? retryAfter * 1000 : this.RETRY_DELAYS[attempt]);
@@ -249,13 +343,25 @@ var CitationGraphResolver = {
 	},
 
 	// ------------------------------------------------------------------ OpenAlex
+	oaResults(response) {
+		if (response === null) return [];
+		if (!Array.isArray(response?.results)) throw new Error("OpenAlex did not return a list of works.");
+		return response.results;
+	},
+
 	_oaWork(work) {
+		if (!work?.id || typeof work.id !== "string" || (work.referenced_works &&
+			(!Array.isArray(work.referenced_works) || work.referenced_works.some(id => !id || typeof id !== "string")))) {
+			throw new Error("Invalid OpenAlex work.");
+		}
 		let abstract = null;
 		const invertedIndex = work.abstract_inverted_index;
 		if (invertedIndex) {
 			const words = [];
 			for (const [word, positions] of Object.entries(invertedIndex)) {
-				for (const position of positions) words[position] = word;
+				for (const position of positions) {
+					if (Number.isInteger(position) && position >= 0 && position < 100000) words[position] = word;
+				}
 			}
 			abstract = words.filter(Boolean).join(" ");
 		}
@@ -288,12 +394,14 @@ var CitationGraphResolver = {
 	 *     items whose lookup ended in an error rather than in an answer; whether OpenAlex throttled us
 	 */
 	async resolveOpenAlex(items, metas, report) {
+		const epoch = this._lookupEpoch;
 		let works = new Map();
 		let failed = new Set();
 		let state = this.breaker();
 		// "," and "|" are operators of the filter syntax: such a DOI would break the whole batch
 		let withDOI = items.filter(it => /^[^,|]+$/.test(metas.get(it.id).doi));
 		for (let i = 0; i < withDOI.length; i += this.OA_BATCH) {
+			this.checkLookup(epoch);
 			let chunk = withDOI.slice(i, i + this.OA_BATCH);
 			if (state.open) {
 				for (let it of chunk) failed.add(it.id);
@@ -303,13 +411,16 @@ var CitationGraphResolver = {
 			let byDOI = new Map();
 			try {
 				let res = await this.getJSON(this.oaURL("/works", { filter, "per-page": 50, select: this.OA_SELECT }));
-				for (let w of (res && res.results) || []) {
+				for (let w of this.oaResults(res)) {
 					let work = this._oaWork(w);
-					if (work.doi) byDOI.set(work.doi, work);
+					if (!work.doi) continue;
+					if (byDOI.has(work.doi) && byDOI.get(work.doi)?.id !== work.id) byDOI.set(work.doi, null);
+					else byDOI.set(work.doi, work);
 				}
 				state.ok();
 			}
 			catch (e) {
+				this.checkLookup(epoch);
 				Zotero.logError(e);
 				state.fail(e);
 				for (let it of chunk) failed.add(it.id);
@@ -317,6 +428,7 @@ var CitationGraphResolver = {
 			for (let it of chunk) {
 				let w = byDOI.get(metas.get(it.id).doi);
 				if (w) works.set(it.id, w);
+				else if (w === null) failed.add(it.id);
 			}
 			report(`OpenAlex: ${Math.min(i + this.OA_BATCH, withDOI.length)} of ${withDOI.length} DOIs looked up`);
 			await this.sleep(150);
@@ -325,9 +437,10 @@ var CitationGraphResolver = {
 		let queue = [...searchable.filter(it => !works.has(it.id)), ...searchable.filter(it => works.has(it.id))];
 		let n = 0;
 		for (let it of queue) {
+			this.checkLookup(epoch);
 			n++;
 			if (state.open) {
-				if (!works.has(it.id)) failed.add(it.id);
+				failed.add(it.id);
 				continue;
 			}
 			let meta = metas.get(it.id);
@@ -336,11 +449,15 @@ var CitationGraphResolver = {
 			try {
 				let res = await this.getJSON(this.oaURL("/works", { search: query, "per-page": 12, select: this.OA_SELECT }));
 				let matches = [];
-				for (let w of (res && res.results) || []) {
+				for (let w of this.oaResults(res)) {
+					if (meta.doi && w.doi && this.normDOI(w.doi) !== meta.doi) continue;
 					if (this.matchesTitleAndYear(meta, w.title || w.display_name, w.publication_year)) {
 						matches.push(this._oaWork(w));
 					}
 				}
+				// A repeated title alone cannot prove that two different DOIs
+				// describe the same work. Reject an ambiguous title match.
+				if (new Set(matches.map(match => match.doi).filter(Boolean)).size > 1) matches = [];
 				let work = works.get(it.id);
 				if (!work && matches.length) {
 					work = matches[0];
@@ -357,9 +474,10 @@ var CitationGraphResolver = {
 				state.ok();
 			}
 			catch (e) {
+				this.checkLookup(epoch);
 				Zotero.logError(e);
 				state.fail(e);
-				if (!works.has(it.id)) failed.add(it.id);
+				failed.add(it.id);
 			}
 			report(`OpenAlex: ${n} of ${queue.length} titles searched`);
 			await this.sleep(150);
@@ -369,6 +487,9 @@ var CitationGraphResolver = {
 
 	// ------------------------------------------------------------------ Semantic Scholar
 	_s2Paper(p) {
+		if (!p?.paperId || typeof p.paperId !== "string" || (p.references && !Array.isArray(p.references))) {
+			throw new Error("Invalid Semantic Scholar paper.");
+		}
 		return {
 			id: p.paperId,
 			title: p.title || "",
@@ -388,9 +509,11 @@ var CitationGraphResolver = {
 	/** Papers for a list of Semantic Scholar IDs ("DOI:…", paper IDs): what was found, and the IDs
 	 *  whose request failed. */
 	async s2Batch(ids, state) {
+		const epoch = this._lookupEpoch;
 		let found = new Map();
 		let failed = new Set();
 		for (let i = 0; i < ids.length; i += this.S2_BATCH) {
+			this.checkLookup(epoch);
 			let chunk = ids.slice(i, i + this.S2_BATCH);
 			if (state.open) {
 				for (let id of chunk) failed.add(id);
@@ -402,12 +525,29 @@ var CitationGraphResolver = {
 					headers: Object.assign({ "Content-Type": "application/json" }, this.s2Headers()),
 					body: JSON.stringify({ ids: chunk })
 				});
-				(res || []).forEach((p, j) => {
-					if (p && p.paperId) found.set(chunk[j], this._s2Paper(p));
-				});
+				if (!Array.isArray(res)) throw new Error("Semantic Scholar did not return a list of papers.");
+				const direct = chunk[0].startsWith("DOI:");
+				const hasIdentity = p => p && (!direct || p.externalIds?.DOI);
+				const keyFor = p => direct ? "DOI:" + this.normDOI(p.externalIds.DOI) : p.paperId;
+				// Honor the documented positions for papers lacking an external ID
+				// only if the identifiable results are all in the expected order.
+				const aligned = res.length === chunk.length && res.every((p, j) => !hasIdentity(p) || keyFor(p) === chunk[j]);
+				const answers = new Map();
+				for (const [j, paper] of res.entries()) {
+					if (paper === null) continue;
+					const key = aligned ? chunk[j] : hasIdentity(paper) ? keyFor(paper) : null;
+					if (!key || !chunk.includes(key)) continue;
+					if (answers.has(key) && answers.get(key)?.id !== paper.paperId) answers.set(key, null);
+					else answers.set(key, this._s2Paper(paper));
+				}
+				for (const id of chunk) {
+					if (answers.get(id)) found.set(id, answers.get(id));
+					else if (!aligned || answers.has(id)) failed.add(id);
+				}
 				state.ok();
 			}
 			catch (e) {
+				this.checkLookup(epoch);
 				Zotero.logError(e);
 				state.fail(e);
 				for (let id of chunk) failed.add(id);
@@ -419,6 +559,7 @@ var CitationGraphResolver = {
 
 	/** @returns {{ papers: Map, failed: Set, throttled: boolean }} as resolveOpenAlex() */
 	async resolveSemanticScholar(items, metas, report) {
+		const epoch = this._lookupEpoch;
 		let papers = new Map();
 		let failed = new Set();
 		let state = this.breaker();
@@ -437,6 +578,7 @@ var CitationGraphResolver = {
 		let foundByTitle = [];
 		let n = 0;
 		for (let it of missing) {
+			this.checkLookup(epoch);
 			n++;
 			if (state.open) {
 				failed.add(it.id);
@@ -447,11 +589,15 @@ var CitationGraphResolver = {
 			if (!query) continue;
 			try {
 				let res = await this.getJSON(`${this.S2}/paper/search?query=${encodeURIComponent(query)}&fields=paperId,title,year&limit=5`, { headers: this.s2Headers() });
-				let hit = ((res && res.data) || []).find(p => this.matchesTitleAndYear(meta, p.title, p.year));
-				if (hit) foundByTitle.push([it, hit.paperId]);
+				if (res && !Array.isArray(res.data) && res.total !== 0) throw new Error("Invalid Semantic Scholar search results.");
+				const matches = (res?.data || []).filter(p => p?.paperId && this.matchesTitleAndYear(meta, p.title, p.year));
+				const exact = matches.filter(p => p.year && p.year === meta.year);
+				const candidates = exact.length ? exact : matches;
+				if (candidates.length === 1) foundByTitle.push([it, candidates[0].paperId]);
 				state.ok();
 			}
 			catch (e) {
+				this.checkLookup(epoch);
 				Zotero.logError(e);
 				state.fail(e);
 				failed.add(it.id);
@@ -460,9 +606,12 @@ var CitationGraphResolver = {
 			await this.sleep(this.s2Pause);
 		}
 		if (foundByTitle.length) {
+			this.checkLookup(epoch);
 			let batch = await this.s2Batch(foundByTitle.map(([, id]) => id), state);
 			for (let [it, id] of foundByTitle) {
 				let p = batch.found.get(id);
+				const doi = metas.get(it.id).doi;
+				if (p?.externalIds?.DOI && doi && this.normDOI(p.externalIds.DOI) !== doi) continue;
 				if (p) {
 					papers.set(it.id, p);
 					failed.delete(it.id);
@@ -487,7 +636,10 @@ var CitationGraphResolver = {
 	 *     fetch); throttled: the services that limited the requests
 	 */
 	async resolveItems(items, { force = false, progress = null } = {}) {
+		const epoch = this._lookupEpoch;
 		let cache = await this.load();
+		this.checkLookup(epoch);
+		if (this.cacheReadError) throw new Error(this.cacheReadError);
 		let pendingItems = items.filter(it => it.isRegularItem() && !it.deleted && (force || this.needsFetch(it)));
 		if (!pendingItems.length) return { attempted: 0, resolved: 0, incomplete: 0, throttled: [] };
 		let metadataByItem = new Map(pendingItems.map(it => [it.id, this.meta(it)]));
@@ -499,21 +651,43 @@ var CitationGraphResolver = {
 		};
 
 		let openAlexResult = await this.resolveOpenAlex(pendingItems, metadataByItem, report);
+		this.checkLookup(epoch);
 		if (this._cache !== cache) throw new Error("Citation cache was cleared during lookup");
 		stage = 1;
 		let semanticResult = { papers: new Map(), failed: new Set(), throttled: false };
 		if (useSemanticScholar) {
 			semanticResult = await this.resolveSemanticScholar(pendingItems, metadataByItem, report);
 		}
+		this.checkLookup(epoch);
 		if (this._cache !== cache) throw new Error("Citation cache was cleared during lookup");
 
 		let resolved = 0, incomplete = 0;
+		const updates = [];
 		for (let it of pendingItems) {
 			let meta = metadataByItem.get(it.id);
-			let old = this.entry(it) || {};
+			// A lookup can outlive an edit, merge or deletion in Zotero.
+			const current = !it.deleted && this.meta(it);
+			if (!current || current.doi !== meta.doi || current.title !== meta.title || current.year !== meta.year) {
+				incomplete++;
+				continue;
+			}
+			const key = this.idOf(it);
+			const compatible = this.entry(it, current);
+			const old = compatible || {};
 			// A service that did not answer (or is switched off) keeps what an earlier lookup found
 			let openalex = openAlexResult.works.get(it.id) || (openAlexResult.failed.has(it.id) && old.openalex) || null;
 			let paper = semanticResult.papers.get(it.id) || ((semanticResult.failed.has(it.id) || !useSemanticScholar) && old.s2) || null;
+			// A DOI hit can be followed by a failed search for preprints and
+			// duplicate records. Keep previously verified aliases until retry.
+			if (openAlexResult.failed.has(it.id) && openalex && openalex !== old.openalex && old.openalex?.id === openalex.id) {
+				const previous = old.openalex;
+				openalex = {
+					...openalex,
+					ids: [...new Set([openalex.id, ...(openalex.ids || []), ...(previous.ids || [])])],
+					referenced_works: openalex.referenced_works?.length ? openalex.referenced_works : previous.referenced_works || [],
+					abstract: openalex.abstract || previous.abstract || null
+				};
+			}
 			let entry = {
 				title: meta.title,
 				doi: meta.doi,
@@ -528,11 +702,29 @@ var CitationGraphResolver = {
 				if (failed.openalex || (useSemanticScholar && failed.s2)) incomplete++;
 			}
 			if (entry.openalex || entry.s2) resolved++;
-			this._cache.items[this.idOf(it)] = entry;
+			// Keep the previous identity on disk if no replacement was found.
+			// It remains invisible unless the original metadata is restored.
+			if (!compatible && cache.items[key] && !openalex && !paper) continue;
+			updates.push({ key, entry, previous: cache.items[key] });
 		}
+		for (const { key, entry } of updates) cache.items[key] = entry;
 		this._stamp++;
 		this._libraryIndex.clear();
-		await this.save();
+		try {
+			await this.save();
+		}
+		catch (error) {
+			// Preserve newer answers if another request completed in the meantime.
+			for (const { key, entry, previous } of updates) {
+				if (cache.items[key] !== entry) continue;
+				if (previous) cache.items[key] = previous;
+				else delete cache.items[key];
+			}
+			this._stamp++;
+			this._libraryIndex.clear();
+			throw error;
+		}
+		this.checkLookup(epoch);
 		if (progress) progress(1, `${resolved} of ${pendingItems.length} items found`);
 		let throttled = [];
 		if (openAlexResult.throttled) throttled.push("OpenAlex");
@@ -547,15 +739,20 @@ var CitationGraphResolver = {
 	 * @returns {Promise<object[]>} one { id, title, year, authors, doi, venue, cited } per ID; title "" if unknown
 	 */
 	async lookupWorks(ids) {
+		const epoch = this._lookupEpoch;
 		let cache = await this.load();
+		this.checkLookup(epoch);
+		if (this.cacheReadError) throw new Error(this.cacheReadError);
 		let known = cache.works || (cache.works = {});
 		let todo = ids.filter(id => !known[id]);
 		for (let i = 0; i < todo.length; i += 50) {
+			this.checkLookup(epoch);
 			let chunk = todo.slice(i, i + 50);
 			let filter = "openalex:" + chunk.map(id => id.replace(/^https?:\/\/openalex\.org\//i, "")).join("|");
 			let res = await this.getJSON(this.oaURL("/works", { filter, "per-page": 50, select: "id,doi,title,publication_year,cited_by_count,authorships,primary_location" }));
+			this.checkLookup(epoch);
 			if (this._cache !== cache) throw new Error("Citation cache was cleared during lookup");
-			for (let w of (res && res.results) || []) {
+			for (let w of this.oaResults(res)) {
 				known[w.id] = {
 					title: w.title || "",
 					year: w.publication_year || null,
@@ -572,54 +769,123 @@ var CitationGraphResolver = {
 	},
 
 	// ------------------------------------------------------------------ edges
-	/**
-	 * Citation edges between the given items: { source: citedItemID, target: citingItemID, via: [...] }.
-	 * A reference is matched by OpenAlex ID (including the duplicates collected as aliases),
-	 * Semantic Scholar ID, DOI, or normalised title.
-	 */
-	buildEdges(items, { related = !!this.pref("includeRelated", true) } = {}) {
-		const byOpenAlexID = new Map();
-		const bySemanticScholarID = new Map();
-		const byDOI = new Map();
-		const byTitle = new Map();
-		const metadata = new Map();
-		for (const item of items) {
-			const meta = this.meta(item);
-			const entry = this.entry(item);
-			metadata.set(item.id, meta);
-			if (meta.doi) byDOI.set(meta.doi, item.id);
-			if (entry && entry.openalex) {
-				for (const id of entry.openalex.ids || [entry.openalex.id]) byOpenAlexID.set(id, item.id);
-				if (entry.openalex.doi) byDOI.set(entry.openalex.doi, item.id);
+	/** null marks an ambiguous identifier. Never pick whichever duplicate
+	 * Zotero returned last, including for two different editions of a title. */
+	addIdentity(index, key, id) {
+		if (!key) return;
+		const previous = index.get(key);
+		if (previous === undefined) index.set(key, id);
+		else if (previous !== id) index.set(key, null);
+	},
+
+	identityIndex() {
+		return {
+			openAlex: new Map(), aliases: new Map(), semantic: new Map(),
+			dois: new Map(), titles: new Map(), metadata: new Map()
+		};
+	},
+
+	indexItem(index, item, semantic = true) {
+		const entry = this.entry(item);
+		const oa = entry?.openalex;
+		if (oa) {
+			this.addIdentity(index.openAlex, oa.id, item.id);
+			for (const alias of oa.ids || []) {
+				if (alias !== oa.id) this.addIdentity(index.aliases, alias, item.id);
 			}
-			if (entry && entry.s2) {
-				bySemanticScholarID.set(entry.s2.id, item.id);
-				const doi = this.normDOI((entry.s2.externalIds || {}).DOI || "");
-				if (doi) byDOI.set(doi, item.id);
-			}
-			const title = this.normTitle(meta.title);
-			if (title.length >= 20) byTitle.set(title, item.id);
 		}
+		if (!semantic) return;
+		const meta = this.meta(item);
+		index.metadata.set(item.id, meta);
+		this.addIdentity(index.dois, meta.doi, item.id);
+		if (oa) this.addIdentity(index.dois, this.normDOI(oa.doi), item.id);
+		if (entry?.s2) {
+			this.addIdentity(index.semantic, entry.s2.id, item.id);
+			this.addIdentity(index.dois, this.normDOI(entry.s2.externalIds?.DOI), item.id);
+		}
+		const title = this.normTitle(meta.title);
+		if (title.length >= 20) this.addIdentity(index.titles, title, item.id);
+	},
+
+	semanticTarget(index, reference) {
+		const id = index.semantic.get(reference.paperId);
+		const doi = this.normDOI(reference.doi);
+		const doiID = doi && index.dois.get(doi);
+		// Prefer a unique paper ID, unless another known identifier disagrees.
+		if (id !== undefined) {
+			if (!id || (doiID && id !== doiID)) return null;
+			const known = index.metadata.get(id).doi;
+			return doi && known && doi !== known ? null : id;
+		}
+		if (doi && doiID !== undefined) return doiID;
+		const candidate = index.titles.get(this.normTitle(reference.title));
+		if (!candidate) return null;
+		const meta = index.metadata.get(candidate);
+		if (doi && meta.doi && doi !== meta.doi) return null;
+		if (reference.year && meta.year && Math.abs(reference.year - meta.year) > 2) return null;
+		return candidate;
+	},
+
+	/** Visit citations of one item. Shared by the graph and the library pane. */
+	visitCitations(index, item, visit) {
+		const entry = this.entry(item);
+		if (!entry) return;
+		for (const reference of entry.openalex?.referenced_works || []) {
+			const cited = index.openAlex.has(reference)
+				? index.openAlex.get(reference) : index.aliases.get(reference);
+			if (cited && cited !== item.id && visit(cited, "openalex") === false) return;
+		}
+		for (const reference of entry.s2?.references || []) {
+			const cited = this.semanticTarget(index, reference);
+			if (cited && cited !== item.id && visit(cited, "semanticscholar") === false) return;
+		}
+	},
+
+	itemIndex(items, related) {
+		const index = this.identityIndex();
+		const semantic = related || items.some(item => this.entry(item)?.s2?.references?.length);
+		for (const item of items) this.indexItem(index, item, semantic);
+		return index;
+	},
+
+	/** Filtering a collection must not promote a preprint alias or a title
+	 * above a stronger match in another collection. Only consult the library
+	 * index for references that could produce such an edge in this scope. */
+	async scopeEdges(items, scope, maxEdges) {
+		if (items.length < 2) return [];
+		let index = this.itemIndex(items, false);
+		if (scope.type !== "library") {
+			const duplicate = await this.duplicateWorks();
+			for (const item of items) {
+				const entry = this.entry(item);
+				const uncertain = (index.aliases.size || duplicate.size) && entry?.openalex?.referenced_works?.some(id =>
+					index.openAlex.has(id) ? duplicate.has(id) : index.aliases.has(id));
+				const semantic = entry?.s2?.references?.some(ref => this.semanticTarget(index, ref));
+				if (uncertain || semantic) {
+					index = await this.libraryEdges(item.libraryID, null, { identitiesOnly: true });
+					break;
+				}
+			}
+		}
+		return this.buildEdges(items, { related: false, maxEdges, index });
+	},
+
+	/** Directed from the cited paper (source) to the citing one (target).
+	 * Return null when the view budget is exceeded, never a partial graph. */
+	buildEdges(items, { related = !!this.pref("includeRelated", true), maxEdges = Infinity, index = null } = {}) {
+		index ||= this.itemIndex(items, related);
+		const inScope = new Set(items.map(item => item.id));
 		const edges = new Map();
 		const add = (citing, cited, via) => {
-			if (citing === cited) return;
+			if (!inScope.has(cited)) return true;
 			const key = `${cited}>${citing}`;
 			if (!edges.has(key)) edges.set(key, { source: cited, target: citing, via: new Set() });
 			edges.get(key).via.add(via);
+			return edges.size <= maxEdges;
 		};
 		for (const item of items) {
-			const entry = this.entry(item);
-			if (!entry) continue;
-			for (const reference of (entry.openalex && entry.openalex.referenced_works) || []) {
-				const cited = byOpenAlexID.get(reference);
-				if (cited) add(item.id, cited, "openalex");
-			}
-			for (const reference of (entry.s2 && entry.s2.references) || []) {
-				const cited = bySemanticScholarID.get(reference.paperId)
-					|| (reference.doi && byDOI.get(this.normDOI(reference.doi)))
-					|| byTitle.get(this.normTitle(reference.title));
-				if (cited) add(item.id, cited, "semanticscholar");
-			}
+			this.visitCitations(index, item, (cited, via) => add(item.id, cited, via));
+			if (edges.size > maxEdges) return null;
 		}
 		if (related) {
 			// Zotero's own "Related" links, directed from the older to the newer item
@@ -634,24 +900,127 @@ var CitationGraphResolver = {
 				}
 				for (let key of related) {
 					let other = ids.get(key);
-					if (!other) continue;
-					const itemYear = metadata.get(it.id).year || 0;
-					const otherYear = metadata.get(other.id).year || 0;
+					if (!other || other.id === it.id) continue;
+					const itemYear = index.metadata.get(it.id).year || 0;
+					const otherYear = index.metadata.get(other.id).year || 0;
 					if (itemYear < otherYear || (itemYear === otherYear && it.id < other.id)) add(other.id, it.id, "related");
 					else add(it.id, other.id, "related");
+					if (edges.size > maxEdges) return null;
 				}
 			}
 		}
 		return [...edges.values()].map(e => ({ source: e.source, target: e.target, via: [...e.via].sort() }));
 	},
 
-	/** Edges among all cached items of a library, memoised until the cache changes. */
-	libraryEdges(libraryID) {
-		let idx = this._libraryIndex.get(libraryID);
-		if (idx && idx.stamp === this._stamp) return idx;
-		let items = this.cachedItems(libraryID);
-		idx = { stamp: this._stamp, items, edges: this.buildEdges(items, { related: false }) };
-		this._libraryIndex.set(libraryID, idx);
-		return idx;
+	/** Construct the library's incoming and outgoing lists once, in batches.
+	 * Only cached papers have outgoing citations. Semantic Scholar can also
+	 * identify uncached targets in this library by DOI or title. */
+	async indexLibrary(libraryID, state) {
+		const index = this.identityIndex();
+		const current = () => this._libraryIndex.get(libraryID) === state && state.stamp === this._stamp;
+		let lastYield = Date.now();
+		const yieldIfBusy = async () => {
+			// setTimeout(0) can take several milliseconds in Zotero. Yield
+			// based on elapsed time, not the number of cheap cache reads.
+			if (Date.now() - lastYield < 12) return;
+			await this.sleep(0);
+			lastYield = Date.now();
+		};
+		const items = [];
+		let semantic = false;
+		let referenceCount = 0;
+		const prefix = `${libraryID}/`;
+		const cache = this._cache?.items || {};
+		for (const id of Object.keys(cache)) {
+			if (!id.startsWith(prefix)) continue;
+			const key = id.slice(prefix.length);
+			let item;
+			try {
+				item = Zotero.Items.getByLibraryAndKey(libraryID, key);
+			}
+			catch (error) {
+				if (!(error instanceof Zotero.Exception.UnloadedDataException)) throw error;
+				item = await Zotero.Items.getByLibraryAndKeyAsync(libraryID, key);
+			}
+			if (!item || item.deleted || !item.isRegularItem()) continue;
+			items.push(item);
+			const s2Count = cache[id]?.s2?.references?.length || 0;
+			if (s2Count) semantic = true;
+			referenceCount += s2Count + (cache[id]?.openalex?.referenced_works?.length || 0);
+			if (items.length % 1024 === 0) {
+				await yieldIfBusy();
+				if (!current()) return null;
+			}
+		}
+
+		const candidates = semantic ? await Zotero.Items.getAll(libraryID, true, false) : items;
+		const byID = new Map();
+		for (let i = 0; i < candidates.length; i += 512) {
+			if (i) await yieldIfBusy();
+			if (!current()) return null;
+			const batch = candidates.slice(i, i + 512);
+			await Zotero.Items.loadDataTypes(batch, ["itemData"]);
+			for (const item of batch) {
+				if (item.deleted || !item.isRegularItem()) continue;
+				byID.set(item.id, item);
+				this.indexItem(index, item, semantic);
+			}
+		}
+		// Avoid keeping two more copies of millions of reference links in memory.
+		// A dense library still returns every neighbour of the requested paper.
+		const lists = async focus => {
+			const cites = new Map(), citedBy = new Map();
+			for (let i = 0; i < items.length; i++) {
+				if (i && i % 128 === 0) {
+					await yieldIfBusy();
+					if (!current()) return null;
+				}
+				const item = items[i];
+				const unique = new Set();
+				this.visitCitations(index, item, id => {
+					if (!focus || item.id === focus || id === focus) unique.add(id);
+				});
+				if (!unique.size) continue;
+				if (!focus || item.id === focus) cites.set(item.id, [...unique].map(id => byID.get(id)));
+				for (const id of unique) {
+					if (focus && id !== focus) continue;
+					if (!citedBy.has(id)) citedBy.set(id, []);
+					citedBy.get(id).push(item);
+				}
+			}
+			return { cites, citedBy, openAlex: index.openAlex, aliases: index.aliases };
+		};
+		return { identities: index, lists, dense: referenceCount > this.MAX_INDEX_REFERENCES };
+	},
+
+	async libraryEdges(libraryID, itemID, { identitiesOnly = false } = {}) {
+		// Share an in-flight build. Drop partial results if an edit or a cache
+		// clear invalidates the index while the event loop is yielding.
+		for (;;) {
+			let state = this._libraryIndex.get(libraryID);
+			if (!state || state.stamp !== this._stamp) {
+				state = { stamp: this._stamp };
+				this._libraryIndex.set(libraryID, state);
+				state.ready = this.indexLibrary(libraryID, state);
+			}
+			try {
+				const index = await state.ready;
+				if (!index || this._libraryIndex.get(libraryID) !== state || state.stamp !== this._stamp) continue;
+				if (identitiesOnly) return index.identities;
+				let result;
+				if (index.dense) result = await index.lists(itemID);
+				else {
+					// Build adjacency only when the item pane actually needs it.
+					index.edges ||= index.lists();
+					result = await index.edges;
+					index.lists = null;
+				}
+				if (result && this._libraryIndex.get(libraryID) === state && state.stamp === this._stamp) return result;
+			}
+			catch (error) {
+				if (this._libraryIndex.get(libraryID) === state) this._libraryIndex.delete(libraryID);
+				throw error;
+			}
+		}
 	}
 };

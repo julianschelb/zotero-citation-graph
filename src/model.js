@@ -17,6 +17,11 @@ var CitationGraphModel = {
 	},
 
 	// ------------------------------------------------------------------ scopes
+	MAX_ITEMS: 2500,
+	MAX_EDGES: 30000,
+	MAX_PAIR_VISITS: 5000000,
+	_selectionKeys: new WeakMap(),
+
 	/** A scope names the set of items a view is built from. */
 	scopeKey(scope) {
 		if (scope.type === "collection") {
@@ -24,13 +29,37 @@ var CitationGraphModel = {
 			return coll ? `${coll.libraryID}-C${coll.key}` : `C${scope.id}`;
 		}
 		if (scope.type === "library") return `${scope.libraryID}-library`;
-		let keys = Zotero.Items.get(scope.itemIDs).filter(Boolean).map(it => it.key).sort().join("");
-		return `${scope.libraryID}-S${Zotero.Utilities.Internal.md5(keys).slice(0, 12)}`;
+		// A tab keeps its original desk even when one paper is deleted. A restored
+		// selection with missing IDs must never overwrite a smaller selection's desk.
+		if (!this._selectionKeys.has(scope)) {
+			const keys = scope.itemIDs.map(id => {
+				const info = Zotero.Items.getLibraryAndKeyFromID
+					? Zotero.Items.getLibraryAndKeyFromID(id) : Zotero.Items.get(id);
+				return info?.key || `[missing:${id}]`;
+			}).sort().join("");
+			this._selectionKeys.set(scope, `${scope.libraryID}-S${Zotero.Utilities.Internal.md5(keys).slice(0, 12)}`);
+		}
+		return this._selectionKeys.get(scope);
+	},
+
+	/** Preserve the original A+B desk when B was removed before a restart.
+	 * The persisted value never becomes part of the tab deduplication key. */
+	restoreSelection(scope, key) {
+		if (scope.type !== "items" || !Array.isArray(scope.itemIDs) || !Number.isSafeInteger(scope.libraryID)) return;
+		if (typeof key !== "string" || !/^\d+-S[0-9a-f]{12}$/.test(key) || !key.startsWith(scope.libraryID + "-S")) return;
+		this._selectionKeys.set(scope, key);
 	},
 
 	descendantItemIDs(collection, out = new Set()) {
-		for (let id of collection.getChildItems(true, false)) out.add(id);
-		for (let child of collection.getChildCollections()) this.descendantItemIDs(child, out);
+		const stack = [collection], visited = new Set();
+		while (stack.length) {
+			const current = stack.pop();
+			if (visited.has(current.id)) continue;
+			visited.add(current.id);
+			for (const id of current.getChildItems(true, false)) out.add(id);
+			const children = current.getChildCollections();
+			for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
+		}
 		return out;
 	},
 
@@ -38,28 +67,63 @@ var CitationGraphModel = {
 		return items.filter(it => it && it.isRegularItem() && !it.deleted);
 	},
 
-	/** Assign each item to its first matching collection, then group the rest under fallback. */
-	groupItems(items, collections, fallback) {
-		let groupOf = new Map();
-		let groups = [];
-		let itemIDs = new Set(items.map(item => item.id));
-
-		for (let collection of collections) {
-			let used = false;
-			for (let id of this.descendantItemIDs(collection)) {
-				if (!itemIDs.has(id) || groupOf.has(id)) continue;
-				groupOf.set(id, collection.name);
-				used = true;
+	/** Trace only the memberships of the requested items. A selection of one
+	 * paper should not enumerate every item in every collection. */
+	groupItems(items, libraryID, collectionID, fallback) {
+		const ancestors = new Map();
+		const groupFor = id => {
+			const path = [];
+			let group = null;
+			while (id && id !== collectionID) {
+				if (ancestors.has(id)) {
+					group = ancestors.get(id);
+					break;
+				}
+				const collection = Zotero.Collections.get(id);
+				if (!collection || collection.libraryID !== libraryID || collection.deleted) break;
+				path.push(id);
+				ancestors.set(id, null); // break a malformed parent cycle
+				if ((collection.parentID || null) === collectionID) {
+					group = collection;
+					break;
+				}
+				id = collection.parentID;
 			}
-			// Empty collections would only use up a colour.
-			if (used && !groups.includes(collection.name)) groups.push(collection.name);
+			for (const key of path) ancestors.set(key, group);
+			return group;
+		};
+
+		let collator;
+		const compare = (a, b) => {
+			collator ||= new Intl.Collator(undefined, { numeric: true });
+			return collator.compare(a.name, b.name) || a.id - b.id;
+		};
+		const owners = new Map(), used = new Map();
+		for (const item of items) {
+			let owner = null;
+			for (const id of item.getCollections()) {
+				const candidate = groupFor(id);
+				if (candidate && (!owner || compare(candidate, owner) < 0)) owner = candidate;
+			}
+			owners.set(item.id, owner?.id);
+			if (owner) used.set(owner.id, owner);
 		}
-		for (let item of items) {
-			if (!groupOf.has(item.id)) groupOf.set(item.id, fallback);
+
+		// Old desks store group names. Preserve them unless two owners share one.
+		const groups = [], labels = new Map(), assigned = new Set();
+		const addGroup = (id, name) => {
+			let label = name;
+			for (let n = 2; assigned.has(label); n++) label = `${name} (${n})`;
+			labels.set(id, label);
+			assigned.add(label);
+			groups.push(label);
+		};
+		for (const group of [...used.values()].sort(compare)) addGroup(group.id, group.name);
+		if (items.some(item => !owners.get(item.id))) {
+			const suffix = collectionID ? "direct items" : "no collection";
+			addGroup(undefined, assigned.has(fallback) ? `${fallback} (${suffix})` : fallback);
 		}
-		if (items.some(item => groupOf.get(item.id) === fallback) && !groups.includes(fallback)) {
-			groups.push(fallback);
-		}
+		const groupOf = new Map(items.map(item => [item.id, labels.get(owners.get(item.id))]));
 		return { groupOf, groups };
 	},
 
@@ -75,43 +139,100 @@ var CitationGraphModel = {
 		return [...out.values()];
 	},
 
-	/** Items of a scope plus a group for each: the subcollections of a collection, the top-level
-	 *  collections of a library. */
-	async collect(scope) {
-		let items = [];
-		let collections = [];
-		let fallback = "Unfiled";
-		let name = "";
-		let libraryID;
-		let collectionID = null;
-		let byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
+	/** Derive a tab title without loading metadata, traversing collections or
+	 * touching attachments. The full view can finish building in the tab. */
+	async scopeName(scope) {
+		if (scope.type === "items") return `${scope.itemIDs.length} items`;
+		if (scope.type === "library") return Zotero.Libraries.get(scope.libraryID).name;
+		const collection = Zotero.Collections.get(scope.id);
+		if (!collection || collection.deleted) throw new Error("The collection no longer exists.");
+		return collection.name;
+	},
+
+	async itemsByIDs(ids) {
+		try {
+			return Zotero.Items.get(ids);
+		}
+		catch (error) {
+			// A restored tab can open before its group library is fully loaded.
+			if (!(error instanceof Zotero.Exception.UnloadedDataException)) throw error;
+			return Zotero.Items.getAsync(ids);
+		}
+	},
+
+	async scopeItems(scope) {
 		if (scope.type === "collection") {
-			let coll = Zotero.Collections.get(scope.id);
-			if (!coll) throw new Error(`collection ${scope.id} not found`);
-			libraryID = coll.libraryID;
-			collectionID = coll.id;
-			name = coll.name;
-			items = this.regular(Zotero.Items.get([...this.descendantItemIDs(coll)]));
-			collections = coll.getChildCollections().sort(byName);
-			fallback = coll.name;
+			const collection = Zotero.Collections.get(scope.id);
+			if (!collection || collection.deleted) throw new Error("The collection no longer exists.");
+			return this.regular(await this.itemsByIDs([...this.descendantItemIDs(collection)]));
 		}
-		else if (scope.type === "library") {
-			libraryID = scope.libraryID;
-			name = Zotero.Libraries.get(libraryID).name;
-			items = this.regular(await Zotero.Items.getAll(libraryID, true, false));
-			collections = Zotero.Collections.getByLibrary(libraryID).sort(byName);
+		if (scope.type === "library") {
+			return this.regular(await Zotero.Items.getAll(scope.libraryID, true, false));
 		}
-		else if (scope.type === "items") {
-			libraryID = scope.libraryID;
-			items = this.regular(Zotero.Items.get(scope.itemIDs));
-			name = `${items.length} items`;
-			collections = Zotero.Collections.getByLibrary(libraryID).sort(byName);
+		if (scope.type === "items") {
+			const items = this.regular(await this.itemsByIDs([...new Set(scope.itemIDs)]));
+			return items.filter(item => item.libraryID === scope.libraryID);
 		}
-		else {
-			throw new Error(`unknown scope ${JSON.stringify(scope)}`);
+		throw new Error("Unknown graph scope.");
+	},
+
+	async checkIDsInScope(scope, ids) {
+		if (!Array.isArray(ids) || !ids.length || ids.length > this.MAX_ITEMS) return false;
+		const requested = new Set(ids.map(Number));
+		if (requested.size !== ids.length) return false;
+		for (const item of await this.scopeItems(scope)) {
+			requested.delete(item.id);
+			if (!requested.size) return true;
 		}
-		let { groupOf, groups } = this.groupItems(items, collections, fallback);
-		await Zotero.Items.loadDataTypes(items);          // creators, tags, relations may be lazy for group libraries
+		return false;
+	},
+
+	/** Page through a large scope without constructing its graph. Load metadata
+	 * only for the current page or for a search, yielding between batches. */
+	async searchScope(scope, query, { offset = 0, limit = 100, shouldCancel = null } = {}) {
+		const all = await this.scopeItems(scope);
+		const start = Math.max(0, Math.trunc(offset) || 0);
+		const size = Math.min(250, Math.max(1, Math.trunc(limit) || 100));
+		const normalize = value => String(value || "").normalize("NFKC").toLowerCase();
+		const words = normalize(query).split(/\s+/).filter(Boolean);
+		const pool = words.length ? all : all.slice(start, start + size);
+		const items = [];
+		let matches = 0;
+		let lastYield = Date.now();
+		for (let i = 0; i < pool.length; i += 512) {
+			if (Date.now() - lastYield >= 12) {
+				await CitationGraphResolver.sleep(0);
+				lastYield = Date.now();
+			}
+			if (shouldCancel?.()) return null;
+			const chunk = pool.slice(i, i + 512);
+			await Zotero.Items.loadDataTypes(chunk, words.length ? ["itemData", "creators"] : ["itemData"]);
+			for (const item of chunk) {
+				const title = item.getField("title") || "";
+				const author = item.getField("firstCreator") || "";
+				const date = item.getField("date") || "";
+				if (words.length) {
+					const names = item.getCreators().map(creator => [creator.firstName, creator.lastName].join(" "));
+					const haystack = normalize([title, author, date, item.getField("DOI"), item.key, ...names].join(" "));
+					if (!words.every(word => haystack.includes(word))) continue;
+					if (matches++ < start || items.length >= size) continue;
+				}
+				const year = CitationGraphResolver.meta(item).year;
+				const label = [author, year].filter(Boolean).join(" ");
+				items.push({ id: String(item.id), key: item.key, title, year, label });
+			}
+		}
+		if (shouldCancel?.()) return null;
+		return { total: all.length, matches: words.length ? matches : all.length, items };
+	},
+
+	async collect(scope, items = null) {
+		if (!items) items = await this.scopeItems(scope);
+		const name = await this.scopeName(scope);
+		const collectionID = scope.type === "collection" ? scope.id : null;
+		const libraryID = collectionID ? Zotero.Collections.get(collectionID).libraryID : scope.libraryID;
+		await Zotero.Items.loadDataTypes(items); // Group libraries can load metadata lazily.
+		const { groupOf, groups } = this.groupItems(items, libraryID, collectionID, collectionID ? name : "Unfiled");
 		return { items, groupOf, groups, name, libraryID, collectionID };
 	},
 
@@ -144,18 +265,47 @@ var CitationGraphModel = {
 	},
 
 	async setStatus(itemIDs, status) {
-		let prefix = this.statusPrefix();
-		let changed = 0;
-		for (let item of Zotero.Items.get(itemIDs)) {
-			if (!item || !item.isEditable()) continue;
-			for (let tag of item.getTags()) {
-				if (tag.tag.startsWith(prefix)) item.removeTag(tag.tag);
-			}
-			if (status) item.addTag(prefix + status);
-			await item.saveTx();
-			changed++;
+		const prefix = this.statusPrefix();
+		const items = this.regular(Zotero.Items.get([...new Set(itemIDs)])).filter(item => item.isEditable());
+		if (!items.length) return 0;
+		const changed = [];
+		const newTag = status && !Zotero.Tags?.getID(prefix + status);
+		try {
+			await Zotero.DB.executeTransaction(async () => {
+				for (const item of items) {
+					const previous = item.getTags().filter(tag => tag.tag.startsWith(prefix));
+					if (status ? previous.length === 1 && previous[0].tag === prefix + status : !previous.length) continue;
+					changed.push(item);
+					for (const tag of previous) item.removeTag(tag.tag);
+					if (status) item.addTag(prefix + status);
+					await item.save();
+				}
+			});
 		}
-		return changed;
+		catch (error) {
+			// A saved item can retain a rolled-back tag ID in Zotero's cache.
+			// A failed save can also leave a pending tag change that shadows
+			// the reloaded database values. Discard only that field.
+			if (newTag && Zotero.Tags?.getID(prefix + status)) {
+				try {
+					await Zotero.Tags.init();
+				}
+				catch (reloadError) {
+					Zotero.logError(reloadError);
+				}
+			}
+			for (const item of changed) {
+				try {
+					item._clearChanged?.("tags");
+					await item.reload(["primaryData", "tags"], true);
+				}
+				catch (reloadError) {
+					Zotero.logError(reloadError);
+				}
+			}
+			throw error;
+		}
+		return changed.length;
 	},
 
 	// ------------------------------------------------------------------ papers
@@ -174,7 +324,8 @@ var CitationGraphModel = {
 
 	/** "meyer|a" — one key per person, tolerant of accents, initials and name order. */
 	authorKey(creator) {
-		let fold = s => String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z ]+/g, " ").trim();
+		const fold = s => String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").normalize("NFC")
+			.toLowerCase().replace(/[^\p{L}\p{M}]+/gu, " ").trim();
 		let last = fold(creator.lastName), first = fold(creator.firstName);
 		if (creator.fieldMode === 1 || !first) {
 			let parts = last.split(/\s+/);
@@ -182,7 +333,7 @@ var CitationGraphModel = {
 			last = parts[parts.length - 1];
 			first = parts[0];
 		}
-		return last ? `${last}|${first.charAt(0)}` : "";
+		return last ? `${last}|${[...first][0] || ""}` : "";
 	},
 
 	/** The first publication field applicable to the item's type and containing a value. */
@@ -211,7 +362,7 @@ var CitationGraphModel = {
 		let venue = this.venueOf(item);
 		let pdf = null;
 		try {
-			let best = await item.getBestAttachment();
+			let best = item.numAttachments?.() === 0 ? null : await item.getBestAttachment();
 			if (best && best.isPDFAttachment()) pdf = best;
 		}
 		catch (err) {
@@ -247,7 +398,7 @@ var CitationGraphModel = {
 
 	// ------------------------------------------------------------------ relations
 	/** Papers that share an author: { s, t, n: shared authors, names } — undirected, s < t. */
-	coauthorEdges(items) {
+	coauthorEdges(items, maxEdges = Infinity) {
 		let byAuthor = new Map();
 		for (let it of items) {
 			for (let c of this.authorsOf(it)) {
@@ -264,7 +415,10 @@ var CitationGraphModel = {
 			for (let i = 0; i < list.length; i++) {
 				for (let j = i + 1; j < list.length; j++) {
 					let k = `${list[i]}|${list[j]}`;
-					if (!pairs.has(k)) pairs.set(k, { s: String(list[i]), t: String(list[j]), n: 0, names: [] });
+					if (!pairs.has(k)) {
+						if (pairs.size >= maxEdges) return null;
+						pairs.set(k, { s: String(list[i]), t: String(list[j]), n: 0, names: [] });
+					}
 					let p = pairs.get(k);
 					p.n++;
 					if (p.names.length < 4) p.names.push(name);
@@ -275,7 +429,7 @@ var CitationGraphModel = {
 	},
 
 	/** Zotero's own "Related" links between the items: { s, t } — undirected, s < t. */
-	relatedEdges(items) {
+	relatedEdges(items, maxEdges = Infinity) {
 		let byKey = new Map(items.map(it => [it.key, it]));
 		let seen = new Set(), out = [];
 		for (let it of items) {
@@ -291,6 +445,7 @@ var CitationGraphModel = {
 				if (!other || other.id === it.id) continue;
 				let [a, b] = it.id < other.id ? [it.id, other.id] : [other.id, it.id];
 				if (seen.has(`${a}|${b}`)) continue;
+				if (out.length >= maxEdges) return null;
 				seen.add(`${a}|${b}`);
 				out.push({ s: String(a), t: String(b) });
 			}
@@ -303,7 +458,7 @@ var CitationGraphModel = {
 		let e = CitationGraphResolver.entry(item);
 		if (!e) return [];
 		if (e.openalex && (e.openalex.referenced_works || []).length) return e.openalex.referenced_works;
-		return ((e.s2 && e.s2.references) || []).map(r => `s2:${r.paperId}`);
+		return ((e.s2 && e.s2.references) || []).filter(r => r?.paperId).map(r => `s2:${r.paperId}`);
 	},
 
 	/**
@@ -311,51 +466,67 @@ var CitationGraphModel = {
 	 * Two papers that cite the same works are about the same thing even if neither cites the other.
 	 * Kept: at least 3 shared references and the strongest few partners of each paper.
 	 */
-	couplingEdges(items, { minShared = 3, minCosine = 0.1, perPaper = 5 } = {}) {
-		let referenceCounts = new Map();
-		let papersByReference = new Map();
-		for (let item of items) {
-			let references = new Set(this.references(item));
-			if (!references.size) continue;
-			referenceCounts.set(item.id, references.size);
-			for (let reference of references) {
-				if (!papersByReference.has(reference)) papersByReference.set(reference, []);
-				papersByReference.get(reference).push(item.id);
+	couplingEdges(items, { minShared = 3, minCosine = 0.1, perPaper = 5, maxPairs = Infinity } = {}) {
+		if (!perPaper) return [];
+		const papers = [...items].sort((a, b) => a.id - b.id);
+		const byReference = new Map();
+		const lengths = papers.map((item, index) => {
+			const references = new Set(this.references(item));
+			for (const reference of references) {
+				if (!byReference.has(reference)) byReference.set(reference, []);
+				byReference.get(reference).push(index);
 			}
+			return references.size;
+		});
+
+		// Estimate pair work before expansion. A popular paper can add millions
+		// of candidate pairs even when almost none would qualify as an edge.
+		const lists = papers.map(() => []);
+		const limit = Math.max(12, papers.length * 0.5);
+		let pairs = 0;
+		for (const indices of byReference.values()) {
+			if (indices.length < 2 || indices.length > limit) continue;
+			pairs += indices.length * (indices.length - 1) / 2;
+			if (pairs > maxPairs) return null;
+			for (const index of indices) lists[index].push(indices);
 		}
-		let sharedCounts = new Map();
-		let commonReferenceLimit = Math.max(12, items.length * 0.5);
-		for (let ids of papersByReference.values()) {
-			// Extremely common references do not help distinguish topics.
-			if (ids.length < 2 || ids.length > commonReferenceLimit) continue;
-			for (let i = 0; i < ids.length; i++) {
-				for (let j = i + 1; j < ids.length; j++) {
-					let pair = ids[i] < ids[j] ? `${ids[i]}|${ids[j]}` : `${ids[j]}|${ids[i]}`;
-					sharedCounts.set(pair, (sharedCounts.get(pair) || 0) + 1);
+
+		// A pair survives the old strongest-first sweep exactly when it is
+		// among either endpoint's first k pairs. Keep just those short lists.
+		// Order ties by numeric item ID to make imports reproducible.
+		const compare = (a, b) => b.w - a.w || a.s - b.s || a.t - b.t;
+		const best = papers.map(() => []);
+		const remember = (list, edge) => {
+			let pos = list.length;
+			while (pos && compare(edge, list[pos - 1]) < 0) pos--;
+			if (pos < perPaper) {
+				list.splice(pos, 0, edge);
+				if (list.length > perPaper) list.pop();
+			}
+		};
+		const counts = new Uint32Array(papers.length);
+		for (let i = 0; i < papers.length; i++) {
+			if (lists[i].length < minShared) continue;
+			const touched = [];
+			for (const indices of lists[i]) {
+				for (const j of indices) {
+					if (j > i && counts[j]++ === 0) touched.push(j);
 				}
 			}
-		}
-		let edges = [];
-		for (let [pair, sharedCount] of sharedCounts) {
-			if (sharedCount < minShared) continue;
-			let [first, second] = pair.split("|").map(Number);
-			let cosine = sharedCount / Math.sqrt(referenceCounts.get(first) * referenceCounts.get(second));
-			if (cosine >= minCosine) {
-				edges.push({ s: String(first), t: String(second), n: sharedCount, w: Math.round(cosine * 1000) / 1000 });
+			for (const j of touched) {
+				const n = counts[j];
+				counts[j] = 0;
+				if (n < minShared) continue;
+				const cosine = n / Math.sqrt(lengths[i] * lengths[j]);
+				if (cosine < minCosine) continue;
+				const w = Math.round(cosine * 1000) / 1000;
+				// For a given i the touched list isn't necessarily sorted by j.
+				const edge = { s: String(papers[i].id), t: String(papers[j].id), n, w };
+				remember(best[i], edge);
+				remember(best[j], edge);
 			}
 		}
-		edges.sort((x, y) => y.w - x.w);
-		let countByPaper = new Map();
-		let kept = [];
-		for (let edge of edges) {
-			let sourceCount = countByPaper.get(edge.s) || 0;
-			let targetCount = countByPaper.get(edge.t) || 0;
-			if (sourceCount >= perPaper && targetCount >= perPaper) continue;
-			countByPaper.set(edge.s, sourceCount + 1);
-			countByPaper.set(edge.t, targetCount + 1);
-			kept.push(edge);
-		}
-		return kept;
+		return [...new Set(best.flat())].sort(compare);
 	},
 
 	/**
@@ -385,12 +556,36 @@ var CitationGraphModel = {
 
 	// ------------------------------------------------------------------ the whole view
 	async build(scope) {
-		let R = CitationGraphResolver;
-		let { items, groupOf, groups, name, libraryID, collectionID } = await this.collect(scope);
-		let nodes = [];
-		for (let it of items) nodes.push(await this.nodeOf(it, groupOf.get(it.id)));
-		let includeRelated = !!this.pref("includeRelated", true);
-		let citation = R.buildEdges(items, { related: false }).map(e => ({ s: String(e.source), t: String(e.target), via: e.via }));
+		const items = await this.scopeItems(scope);
+		const limited = async reason => {
+			const collectionID = scope.type === "collection" ? scope.id : null;
+			const libraryID = collectionID ? Zotero.Collections.get(collectionID).libraryID : scope.libraryID;
+			return {
+				limited: true, reason, total: items.length, limit: this.MAX_ITEMS,
+				name: await this.scopeName(scope), libraryID, collectionID, scope, nodes: []
+			};
+		};
+		if (items.length > this.MAX_ITEMS) return limited("items");
+		const { groupOf, groups, name, libraryID, collectionID } = await this.collect(scope, items);
+		const edges = await CitationGraphResolver.scopeEdges(items, scope, this.MAX_EDGES);
+		if (!edges) return limited("edges");
+		const citation = edges.map(e => ({ s: String(e.source), t: String(e.target), via: e.via }));
+		const coauthor = this.coauthorEdges(items, this.MAX_EDGES - citation.length);
+		if (!coauthor) return limited("edges");
+		const related = this.pref("includeRelated", true)
+			? this.relatedEdges(items, this.MAX_EDGES - citation.length - coauthor.length) : [];
+		if (!related) return limited("edges");
+		const coupling = this.couplingEdges(items, { maxPairs: this.MAX_PAIR_VISITS });
+		if (!coupling || citation.length + coauthor.length + related.length + coupling.length > this.MAX_EDGES) {
+			return limited("edges");
+		}
+
+		// Keep attachment queries bounded and return papers in the original order.
+		const nodes = [];
+		for (let offset = 0; offset < items.length; offset += 16) {
+			const batch = items.slice(offset, offset + 16);
+			nodes.push(...await Promise.all(batch.map(item => this.nodeOf(item, groupOf.get(item.id)))));
+		}
 		return {
 			generated: new Date().toISOString(),
 			name,
@@ -402,12 +597,7 @@ var CitationGraphModel = {
 			statuses: this.statusValues(items),
 			statusPrefix: this.statusPrefix(),
 			nodes,
-			relations: {
-				citation,
-				coauthor: this.coauthorEdges(items),
-				related: includeRelated ? this.relatedEdges(items) : [],
-				coupling: this.couplingEdges(items)
-			},
+			relations: { citation, coauthor, related, coupling },
 			unresolved: nodes.filter(n => !n.resolved).length,
 			incomplete: nodes.filter(n => n.incomplete).length,
 			missing: this.missingWorks(items).length
@@ -416,30 +606,21 @@ var CitationGraphModel = {
 
 	/** What the item-pane section shows for one item: the library items it cites and those citing it. */
 	async neighbours(item) {
-		let R = CitationGraphResolver;
-		let { items, edges } = R.libraryEdges(item.libraryID);
-		let pool = items.some(it => it.id === item.id) ? items : [...items, item];
-		let touching = edges;
-		if (pool !== items) touching = R.buildEdges(pool, { related: false });   // an item never looked up can still be cited
-		let byID = new Map(pool.map(it => [it.id, it]));
-		let cites = [], citedBy = [];
-		for (let e of touching) {
-			if (e.source === item.id && byID.has(e.target)) citedBy.push(byID.get(e.target));
-			else if (e.target === item.id && byID.has(e.source)) cites.push(byID.get(e.source));
-		}
-		let byYear = (a, b) => (R.meta(a).year || 0) - (R.meta(b).year || 0) || a.getField("title").localeCompare(b.getField("title"));
-		let entry = R.entry(item) || {};
-		let oa = entry.openalex || {}, s2 = entry.s2 || {};
-		// The references that are no item of the library, by their OpenAlex IDs
-		let own = new Set();
-		for (let it of pool) {
-			let e = R.entry(it);
-			if (e && e.openalex) for (let id of e.openalex.ids || [e.openalex.id]) own.add(id);
-		}
+		const R = CitationGraphResolver;
+		const { cites, citedBy, openAlex, aliases } = await R.libraryEdges(item.libraryID, item.id);
+		const incoming = citedBy.get(item.id) || [], outgoing = cites.get(item.id) || [];
+		if (incoming.length || outgoing.length) await Zotero.Items.loadDataTypes([...incoming, ...outgoing], ["itemData"]);
+		const ordered = papers => (papers || []).filter(paper => !paper.deleted)
+			.map(paper => ({ paper, ...R.meta(paper) }))
+			.sort((a, b) => (a.year || 0) - (b.year || 0) || a.title.localeCompare(b.title))
+			.map(row => row.paper);
+		const entry = R.entry(item) || {};
+		const oa = entry.openalex || {}, s2 = entry.s2 || {};
+		const references = new Set(oa.referenced_works || []);
 		return {
-			outside: (oa.referenced_works || []).filter(id => !own.has(id)),
-			cites: cites.sort(byYear),
-			citedBy: citedBy.sort(byYear),
+			outside: [...references].filter(id => !openAlex.has(id) && !aliases.has(id)),
+			cites: ordered(outgoing),
+			citedBy: ordered(incoming),
 			resolved: R.isResolved(item),
 			incomplete: this.incomplete(entry),
 			lookedUp: entry.updated || null,

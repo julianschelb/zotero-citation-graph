@@ -45,7 +45,7 @@ const context = vm.createContext({
 	addEventListener() {}, postMessage() {}, cancelAnimationFrame() {}
 });
 context.window = context;
-for (const file of ["lib/d3.min.js", "analysis.js", "viewport.js", "graphlayouts.js", "graphview.js", "app.js"]) {
+for (const file of ["lib/d3.min.js", "analysis.js", "viewport.js", "graphlayouts.js", "graphview.js", "navigation.js", "app.js"]) {
 	vm.runInContext(readFileSync(new URL(`../content/${file}`, import.meta.url), "utf8"), context, { filename: file });
 }
 const app = context.CitationGraphPage.app;
@@ -227,5 +227,108 @@ for (const layout of ["wheel", "neighborhoods", "pathways"]) {
 	checkDrawing();
 	assert.ok(graph.viewport.shows(graph.bounds(), 20), `${layout} fits the complete collection`);
 }
+
+// Exercise a real D3 simulation and supersede it before its next batch.
+const fixtures = (count, year = 2020) => ({
+	groups: ["A"], statuses: [], nodes: Array.from({ length: count }, (_, i) => ({
+		...paper(i + 1, "A"), authors: ["Kim"], year, status: null
+	})),
+	relations: {
+		citation: Array.from({ length: count - 1 }, (_, i) => ({ s: "1", t: String(i + 2) }))
+	}
+});
+const firstForce = count => {
+	app.state = app.defaults();
+	app.setData(fixtures(count), { first: true });
+	assert.ok(graph._layoutJob && !graph.progress.hidden);
+	checkDrawing();
+};
+firstForce(299);
+assert.equal(graph.svg.classes.has("dense"), false);
+const originalJob = graph._layoutJob;
+await app.command("layout", "wheel");
+assert.equal(graph._layoutJob, null, "layout change cancels pending D3 work");
+assert.ok(graph.progress.hidden);
+assert.equal(Object.keys(app.state.graph.positions).length, 0, "a provisional layout cannot overwrite saved positions");
+assert.ok(originalJob.remaining > 0);
+
+firstForce(300);
+assert.equal(graph.svg.classes.has("dense"), true);
+const old = node(1), oldLink = graph.links[0];
+await app.command("view", "timeline");
+assert.equal(graph._layoutJob, null, "changing view stops a pending force layout");
+assert.ok(node(2).y - old.y >= old._r + node(2)._r, "a highly cited paper cannot cover the next row");
+assert.equal(new Set(graph.nodes.map(n => n.y)).size, 300, "a single year uses distinct rows");
+assert.equal(oldLink._p.parent, graph.gLinks, "only the active SVG retains a link");
+app.setData(fixtures(300, null));
+assert.equal(graph.gLanes.children.length, 0, "undated items do not leave empty lanes");
+assert.equal(graph.gAxis.children.at(-1).textContent, "No year");
+checkDrawing();
+
+firstForce(301);
+assert.equal(graph.svg.classes.has("dense"), true);
+const deadline = performance.now() + 10000;
+while (graph._layoutJob && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+assert.equal(graph._layoutJob, null, "the asynchronous layout must complete");
+assert.equal(Object.keys(app.state.graph.positions).length, 301);
+assert.ok(graph.progress.hidden);
+checkDrawing();
+const scale = graph.viewport.t.k;
+graph.viewport.zoomAt(170, 140, 1.05);
+assert.equal(graph._k, scale, "dense zoom reuses the already drawn paths");
+graph.thin();
+assert.equal(graph._k, graph.viewport.t.k, "settled labels and paths use the final zoom");
+let matchCalls = 0;
+app.el.search = { value: "Kim" };
+const matches = app.matches.bind(app);
+app.matches = (...args) => { matchCalls++; return matches(...args); };
+graph.selection();
+assert.equal(matchCalls, 301, "links reuse the match for each paper");
+app.el.search.value = "";
+app.matches = matches;
+
+app.select(["2"]);
+assert.equal(graph.links[0]._p._emphasis, "in");
+assert.equal(graph.links[1]._p._emphasis, "dim");
+app.select(["3"]);
+assert.equal(graph.links[0]._p._emphasis, "dim", "release the previous citation");
+assert.equal(graph.links[1]._p._emphasis, "in");
+assert.ok(node(2)._g.classes.has("dim"));
+assert.ok(!node(1)._g.classes.has("dim"), "the shared neighbour stays visible");
+app.select(["1"], { add: true });
+assert.equal(graph.links[0]._p._emphasis, "out");
+assert.equal(graph.links[1]._p._emphasis, "in", "multi-selection preserves arrow direction");
+app.select([]);
+assert.ok(graph.links.every(link => !link._p._emphasis), "clearing selection restores all links");
+
+firstForce(1500);
+drag(node(2));
+assert.equal(graph._layoutJob, null, "a manual placement supersedes pending physics");
+assert.equal(Object.keys(app.state.graph.positions).length, 1500);
+const dragged = [...app.state.graph.positions.KEY2];
+await app.command("layout", "pathways");
+await app.command("layout", "force");
+assert.deepEqual([node(2).x, node(2).y], dragged);
+const hiddenNode = node(2), hiddenEdge = graph.links[0];
+app.setHidden(["g:A"]);
+assert.equal(hiddenNode._g, null, "release the hidden SVG node");
+assert.equal(hiddenEdge._p, null, "release the hidden SVG path");
+app.setHidden([]);
+const small = fixtures(3);
+small.nodes[0].first_author = "研究".repeat(200);
+small.nodes[1].title = "";
+app.state.graph.positions = { KEY1: [Number.MAX_VALUE, Number.MAX_VALUE], KEY2: [15, 25], KEY3: [16, 25] };
+app.setData(small, { first: true });
+checkDrawing();
+assert.ok(Math.abs(node(1).x) < 1000, "ignore corrupt but finite coordinates");
+assert.deepEqual([node(2).x, node(2).y], [15, 25]);
+assert.ok(node(1)._label.length <= 37, "bound labels from long institutional names");
+node(1).x = node(2).x + 1;
+node(1).y = node(2).y;
+graph.draw();
+assert.equal(graph.links[0]._p.getAttribute("d"), "", "touching dots must never show an arrow pointing backwards");
+const finalNode = node(1), finalLink = graph.links[0];
 graph.unmount();
+assert.equal(finalNode._g, null);
+assert.equal(finalLink._p, null);
 console.log("ok - graph layouts, grouping, focal papers, bundled edges and saved positions");

@@ -1,10 +1,10 @@
 # Citation Graph for Zotero
 
-Citation Graph helps you explore how the papers in a Zotero collection relate to one another. It opens a tab with three views:
+Citation Graph helps you explore how the papers in a Zotero collection relate to one another. The tab has three views.
 
-- **Graph:** papers as nodes, connected by citations and other relationships.
-- **Timeline:** papers arranged by year, with a lane for each subcollection.
-- **Desk:** paper cards you can move, group, link and annotate. Each card can show a page from its PDF.
+- **Graph** connects papers by citations and other relationships.
+- **Timeline** arranges papers by year, with a lane for each subcollection.
+- **Desk** gives you paper cards you can move, group, link and annotate. Each card can show a page from its PDF.
 
 Select a paper to see and edit it in Zotero's item pane, including a *Citations* section showing its connections to other papers in your library. The plugin uses Zotero's menus, item icons and interface styles, including dark mode.
 
@@ -12,7 +12,7 @@ Select a paper to see and edit it in Zotero's item pane, including a *Citations*
 
 ![A desk with reading notes and groups of papers](docs/screenshot-desk.png)
 
-Version 0.3.0 supports Zotero 8 through 11. We tested this release in Zotero 10 and 11 using separate test profiles.
+Citation Graph 0.4.0 supports Zotero 8 through 11.
 
 ## What you can do
 
@@ -26,6 +26,22 @@ The sidebar contains:
 - *Colour*: colour papers by subcollection, topic or status. Topics are clusters based on citation and reference relationships. Click a group to hide it.
 - *Relations*: show citations, shared authors, shared references, Zotero *Related* links and links you have drawn yourself.
 - *Often Cited, Not Here*: find works cited by several papers in the collection. Right-click one to add it.
+
+### Work with a large library
+
+A large graph starts with a provisional layout. You can select a paper and search while the layout settles. In a dense graph, selecting or filtering papers hides unrelated lines until you clear the selection or filter.
+
+When you open more than 2,500 papers, or the connections are too dense to draw safely, a search screen opens. Search by title, author, year, DOI or item key. Choose up to 500 papers across pages and click **Open Selection**. The smaller graph opens in its own tab and your original Desk stays in place. If the selection is still too dense, choose fewer papers.
+
+### Follow a paper
+
+Click a dot, label or Desk card to select a paper. Open **Go To** at the bottom left to see its references, papers that cite it, Zotero notes, linked Desk notes and collections. You can also click a citation or note count in the status bar. If there is only one match, it opens straight away.
+
+Papers in the current view stay in the tab. Use the **Back** and **Forward** arrows to retrace your steps, including trips to linked Desk notes. In Graph and Timeline, Alt+Left and Alt+Right do the same.
+
+If a paper is elsewhere in your library, Zotero selects it there. Choosing a Zotero note selects the note under its parent paper. Choosing a collection selects the paper in that collection. Click the arrow beside the three-circle button above the item list to return to the tab you came from.
+
+You can also start in the library. Right-click a paper, child note or attachment and choose **Show in Citation Graph** to focus the paper. To open a whole collection, right-click the collection and choose **Show Citation Graph**.
 
 ### Graph and timeline
 
@@ -47,8 +63,10 @@ By default, larger dots have more citations in this collection. Hollow dots indi
 The desk shows each paper as a card. If a PDF is attached, you can turn its pages on the card or double-click to open it in Zotero's reader. Papers without a PDF get a page made from their metadata.
 
 - Move cards freely. Hold Shift while dragging to select several.
-- Drag a card's round handle onto another card to link them, then add a label. You can also select two papers in any view and press *L* to link them.
-- Add notes and named groups. Moving a group also moves the papers inside it.
+- Drag a card's round handle onto another card to link them, then add a label. You can also select two papers in any view and click *Link Papers* or press *L*.
+- Select one or more papers before clicking *Add Desk Note* to link the new Desk note to them. Click the paper name on the note to jump back. With no papers selected, the note stands on its own.
+- To link an existing note, select the paper, then right-click the note and choose *Link to Selected Paper*. Desk notes belong to this desk and are separate from Zotero notes.
+- Add named groups. Moving a group also moves the papers inside it.
 - Use *Arrange* to sort by subcollection, topic, year or line of descent. Your own arrangement is saved and can be restored with *Back to My Own Arrangement*. Use Cmd/Ctrl+Z to undo a step.
 - Show relationships for the selected papers, or turn on lines for all papers.
 
@@ -60,9 +78,17 @@ The item pane's *Citations* section lists papers in your library that the select
 
 <img src="docs/screenshot-item-pane.png" alt="The Citations section of the item pane" width="360">
 
-You can set a reading status from a paper's menu or the status line. Statuses are stored as Zotero tags; the defaults are *to read*, *reading* and *read*, and you can choose your own in *Settings → Citation Graph*. You can also export the view as an image and export papers and links as CSV.
+Set a reading status from a paper's menu or the status line. Select several papers to set their status together. Zotero stores statuses as tags. The defaults are *to read*, *reading* and *read*. You can change them in *Settings → Citation Graph*. Papers in read-only libraries keep their existing tags.
+
+An image export shows the visible view. The two CSV exports include every paper or link in the open collection or selection, even if a filter hides it or a layer is off. A CSV cell that could be interpreted as a spreadsheet formula starts with an apostrophe.
 
 Keyboard shortcuts include arrow keys to move between papers, *M* for the selected paper's menu, *1*, *2* and *3* to switch views, and Alt+arrow keys to move sheets on the desk. The display menu has the full list.
+
+### Recover a Desk
+
+The plugin saves the Desk locally, including notes, manual links and page positions. If a save fails, use **Retry** or **Save a Copy** before quitting Zotero. If a tab closes during a failed write, reopen it in the same session to recover the pending edit.
+
+With Zotero closed, back up the `citation-graph/desks` folder inside your Zotero data directory before restoring any files. Each Desk has its own `.json` file. A `.json.bak` holds the previous good save. If two windows made conflicting changes, the second window's edits go into a separate `.conflict-…json` file. To use that copy, replace the matching Desk file with a copy of it, keeping the original filename. Restart Zotero. The plugin does not merge conflicting copies.
 
 ## Install
 
@@ -89,24 +115,29 @@ PDF pages are rendered locally using Zotero's PDF engine; the PDFs are not sent 
 ```
 git clone https://github.com/julianschelb/zotero-citation-graph
 cd zotero-citation-graph
-npm run check      # syntax check of every script
+npm ci --ignore-scripts
+npm run check      # syntax checks
 npm test           # unit tests against a mock of the Zotero API (no Zotero needed)
-npm run lint       # ESLint (after `npm install`)
-npm run build      # build/citation-graph-<version>.xpi + updates.json (needs the `zip` CLI)
+npm run lint       # ESLint
+npm run build      # build/citation-graph-<version>.xpi + updates.json (needs `zip`)
+npm run verify     # compare the archive, checksum and update feed (needs `unzip`)
 ```
 
 To run the plugin from the checkout, put a file named after the plugin ID (`citation-graph@julianschelb.github.io`) containing the absolute path of the checkout (with a trailing slash) into `<Zotero profile>/extensions/`, set `extensions.autoDisableScopes` to `0` and `extensions.startupScanScopes` to `15` in that profile, and start Zotero with `-purgecaches`.
 
-**End-to-end self-test.** `dev/runner.js` runs scenarios inside a real Zotero: it creates a sample library (49 papers with their reference lists, `dev/sample-library.json`), drives the plugin and its pages, takes screenshots and writes a report to `<data dir>/citation-graph/dev/`. Use a **throwaway profile**, never your own library, because the scenarios create collections and items:
+### Test in Zotero
 
-```
-mkdir -p /tmp/cg/profile/extensions /tmp/cg/data && printf '%s' "$PWD/" > "/tmp/cg/profile/extensions/citation-graph@julianschelb.github.io"
-printf 'user_pref("extensions.autoDisableScopes", 0);\nuser_pref("extensions.startupScanScopes", 15);\nuser_pref("extensions.zotero.httpServer.enabled", false);\nuser_pref("extensions.zotero.citationgraph.selfTest", true);\nuser_pref("extensions.zotero.citationgraph.devQuit", true);\n' > /tmp/cg/profile/prefs.js
-/Applications/Zotero.app/Contents/MacOS/zotero -profile /tmp/cg/profile -datadir /tmp/cg/data -no-remote -purgecaches
-cat /tmp/cg/data/citation-graph/dev/report.json
+The test command creates a new profile and an empty data directory with sync disabled. It prints the temporary path so you can inspect `data/citation-graph/dev/report.json` and the screenshots. These scenarios create items and change tags. Keep them separate from everyday libraries.
+
+```sh
+ZOTERO=/Applications/Zotero.app/Contents/MacOS/zotero
+node scripts/zotero-test.mjs "$ZOTERO" selftest
+node scripts/zotero-test.mjs "$ZOTERO" edgecases --xpi
+node scripts/zotero-test.mjs "$ZOTERO" navigation --xpi
+node scripts/zotero-test.mjs "$ZOTERO" readiness --xpi
 ```
 
-The self-test (`dev/scenarios/selftest.js`) needs no network. Set `extensions.zotero.citationgraph.devPDFs` to a folder with `<index>.pdf` files to give the sample papers PDFs, and `…devScenario` to another scenario file, for example `dev/scenarios/lookup.js`, which looks up three real papers online. The released `.xpi` contains no `dev/` folder, so these prefs do nothing there.
+The self-test runs from the checkout. With `--xpi`, a separate driver runs the scenario against the archive in `build/`. The release contains no test code. See the [production readiness plan](docs/PRODUCTION-READINESS.md) and [test matrix](docs/READINESS-TEST-MATRIX.md) for the other scenarios.
 
 ### Layout
 
@@ -119,6 +150,7 @@ src/resolver.js             OpenAlex + Semantic Scholar lookups, the cache, matc
 src/desk.js                 what a view keeps between sessions; PDF bytes and page thumbnails
 content/graph.html          the page of a tab
 content/app.js|css          toolbar, sidebar, status bar, commands, state
+content/scopepicker.js      search and selection for large scopes
 content/graphview.js        graph and timeline
 content/graphlayouts.js     neighborhoods, bundled wheel and citation pathways
 content/deskview.js         the desk
@@ -135,7 +167,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces talk to each
 
 ### Releasing
 
-Bump `version` in `manifest.json` and `package.json`, update `CHANGELOG.md`, tag `vX.Y.Z` and push the tag. The workflow builds the `.xpi` and attaches it together with `updates.json` to the GitHub release, which Zotero polls for updates.
+Update `manifest.json`, `package.json`, `package-lock.json` and `CHANGELOG.md`. Build and verify the XPI, then include the generated `updates.json` in the commit. Run the build workflow manually for the additional Windows and Linux tests. A `vX.Y.Z` tag publishes the verified build artifact, update feed and `SHA256SUMS`. Zotero checks the latest release for updates.
 
 ## License
 

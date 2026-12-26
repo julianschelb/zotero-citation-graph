@@ -23,22 +23,31 @@
 		"introduce introduces introduced provide provides different various several many much across within without given make makes made achieve achieves achieved " +
 		"et al we our it its their").split(/\s+/));
 
+	// Keep non-Latin scripts and combining marks intact when naming topics.
+	function tokenize(text) {
+		return text.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").normalize("NFC")
+			.split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+	}
+
+	function informative(word) {
+		return (word.length > 2 || /\p{Script=Han}/u.test(word)) && !STOP.has(word) && /\p{L}/u.test(word);
+	}
+
 	A.words = function (text) {
-		return String(text || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
-			.split(/[^a-z0-9]+/).filter(w => w.length > 2 && !STOP.has(w) && !/^\d+$/.test(w));
+		return tokenize(String(text || "")).filter(informative);
 	};
 
 	/** Unigrams and bigrams of a text; bigrams only from words that were adjacent in the text. */
 	A.terms = function (text) {
 		const out = new Set();
-		for (const chunk of String(text || "").toLowerCase().split(/[.,;:!?()[\]"–—]+/)) {
-			const raw = chunk.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter(Boolean);
+		for (const chunk of String(text || "").split(/[.,;:!?()[\]"–—。！？、]+/)) {
+			const raw = tokenize(chunk);
 			for (let i = 0; i < raw.length; i++) {
 				const a = raw[i];
-				const okA = a.length > 2 && !STOP.has(a) && !/^\d+$/.test(a);
+				const okA = informative(a);
 				if (okA) out.add(a);
 				const b = raw[i + 1];
-				if (okA && b && b.length > 2 && !STOP.has(b) && !/^\d+$/.test(b)) out.add(`${a} ${b}`);
+				if (okA && b && informative(b)) out.add(`${a} ${b}`);
 			}
 		}
 		return out;

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Citation Graph</title>
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="desknotes.css">
 </head>
 <body>
 <div id="app" class="app" hidden>
@@ -16,12 +17,36 @@
 	<footer class="statusbar" id="statusbar"></footer>
 </div>
 <div id="boot" class="boot">Loading…</div>
+<main id="scope-picker" class="scope-picker" hidden>
+	<h1 id="scope-title"></h1>
+	<p id="scope-summary"></p>
+	<input id="scope-query" type="search" placeholder="Search by title, creator, year, DOI or key" aria-label="Search this collection or library">
+	<div class="scope-actions">
+		<button class="btn" id="scope-prev" disabled>Previous</button>
+		<span role="status" id="scope-status"></span>
+		<button class="btn" id="scope-next" disabled>Next</button>
+	</div>
+	<div id="scope-results"></div>
+	<div class="scope-actions">
+		<button class="btn" id="scope-page" disabled>Select This Page</button>
+		<button class="btn" id="scope-clear">Clear Selection</button>
+		<button class="btn" id="scope-open" disabled>Open Selection</button>
+	</div>
+</main>
+<div id="save-alert" class="save-alert" role="alert" hidden>
+	<span></span>
+	<button class="btn" id="save-retry">Retry</button>
+	<button class="btn" id="save-copy">Save a Copy…</button>
+	<button class="btn" id="save-dismiss">Dismiss</button>
+</div>
 <script src="lib/d3.min.js"></script>
 <script src="analysis.js"></script>
 <script src="viewport.js"></script>
 <script src="graphlayouts.js"></script>
 <script src="graphview.js"></script>
 <script src="deskview.js"></script>
+<script src="navigation.js"></script>
+<script src="scopepicker.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

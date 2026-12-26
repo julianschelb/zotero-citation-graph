@@ -4,7 +4,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const window = { addEventListener() {}, removeEventListener() {} };
+const listeners = new Map();
+const window = {
+	addEventListener(name, callback) { listeners.set(name, callback); },
+	removeEventListener(name, callback) {
+		assert.equal(listeners.get(name), callback);
+		listeners.delete(name);
+	}
+};
 const d3 = {
 	mean(values, select) {
 		return values.length ? values.reduce((sum, value) => sum + select(value), 0) / values.length : undefined;
@@ -42,6 +49,27 @@ viewport.zoomBy(1.5);
 assert.equal(frames.size, 1);
 viewport.fit({ x0: 0, x1: 500, y0: 0, y1: 500 });
 assert.equal(frames.size, 0, "an older animation cannot move the newly fitted layout");
+const valid = { ...viewport.t };
+viewport.set({ x: Infinity, y: 1, k: NaN });
+assert.deepEqual({ ...viewport.t }, valid, "ignore a damaged transform");
+window.matchMedia = query => ({ matches: query === "(prefers-reduced-motion: reduce)" });
+viewport.zoomBy(1.5);
+assert.equal(frames.size, 0, "reduced motion performs an immediate zoom");
+assert.equal(viewport.t.k, 1.5);
+
+element.classList = { add() {}, remove() {} };
+const begin = () => viewport._down({ button: 0, pointerId: 7, clientX: 90, clientY: 40 });
+for (const cause of ["pointercancel", "blur", "destroy"]) {
+	const old = viewport.t.x;
+	begin();
+	listeners.get("pointermove")({ pointerId: 8, clientX: 120, clientY: 70 });
+	assert.equal(viewport.t.x, old, "an unrelated touch does not pan the viewport");
+	listeners.get("pointermove")({ pointerId: 7, clientX: 120, clientY: 70 });
+	assert.equal(viewport.t.x, old + 30);
+	if (cause === "destroy") viewport.destroy();
+	else listeners.get(cause)({});
+	assert.equal(listeners.size, 0, `remove all window listeners on ${cause}`);
+}
 
 const saved = { id: "old", x: 200, y: 100 };
 const near = { id: "near" };

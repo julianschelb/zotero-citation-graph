@@ -10,7 +10,10 @@ const io = { makeDirectory: async () => {}, writeJSON: async () => {} };
 const items = new Map();
 const zotero = {
 	Prefs: { get: () => undefined }, DataDirectory: { dir: "/tmp" }, logError() {}, debug() {},
-	Date: { strToDate: () => ({}) }, Items: { getByLibraryAndKey: (lib, key) => items.get(`${lib}/${key}`) }
+	Date: { strToDate: () => ({}) }, Items: {
+		getByLibraryAndKey: (lib, key) => items.get(`${lib}/${key}`),
+		async loadDataTypes() {}
+	}
 };
 const context = vm.createContext({ Zotero: zotero, IOUtils: io, PathUtils: { join: (...parts) => parts.join("/") }, URL, setTimeout });
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -75,5 +78,32 @@ items.set("1/A", first); items.set("1/B", second);
 resolver._cache = { version: 1, items: { "1/A": {}, "1/B": {} } };
 resolver._stamp++;
 assert.equal(resolver.buildEdges([first, second], { related: true }).length, 1);
-assert.equal(resolver.libraryEdges(1).edges.length, 0);
+assert.equal((await resolver.libraryEdges(1)).cites.size, 0);
 console.log("ok - library citations exclude Zotero Related links");
+
+const previous = resolver._cache;
+io.writeJSON = async () => { throw new Error("storage unavailable"); };
+await assert.rejects(resolver.clear(), /storage unavailable/);
+assert.equal(resolver._cache, previous);
+resolver.resolveOpenAlex = async () => ({ works: new Map([[1, { id: "fresh" }]]), failed: new Set() });
+resolver.resolveSemanticScholar = async () => ({ papers: new Map(), failed: new Set() });
+await assert.rejects(resolver.resolveItems([first], { force: true }), /storage unavailable/);
+assert.equal(resolver.entry(first).openalex, undefined);
+assert.equal(resolver.needsFetch(first), true);
+console.log("ok - failed clear or update restores the previous in-memory citation data");
+
+let writes = 0;
+io.writeJSON = async () => { writes++; };
+io.exists = async () => true;
+for (const read of [() => { throw new Error("truncated"); }, () => ({ version: 1, items: [] })]) {
+	resolver._cache = null;
+	io.readJSON = read;
+	await resolver.load();
+	await assert.rejects(resolver.resolveItems([first]), /Cannot read cache/);
+	await assert.rejects(resolver.save(), /Cannot read cache/);
+	assert.equal(writes, 0);
+}
+await resolver.clear();
+assert.equal(writes, 1);
+assert.ok(!resolver.cacheReadError);
+console.log("ok - unreadable caches are preserved until an explicit reset");

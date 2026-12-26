@@ -40,10 +40,12 @@
 			this._down = (e) => {
 				if (e.button !== 0 && e.button !== 1) return;
 				if (e.button === 0 && (!isBackground(e) || e.shiftKey)) return;
+				if (this.endPan) return;
 				this.stop();
 				const start = { x: e.clientX, y: e.clientY, tx: this.t.x, ty: this.t.y };
 				let dragged = false;
 				const move = (ev) => {
+					if (ev.pointerId !== e.pointerId) return;
 					const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
 					if (!dragged && Math.hypot(dx, dy) < 3) return;
 					dragged = true;
@@ -51,21 +53,30 @@
 					this.set({ x: start.tx + dx, y: start.ty + dy, k: this.t.k });
 					this.moved = true;
 				};
-				const up = () => {
+				// Changing views or losing focus during a drag may skip pointerup.
+				const up = (ev) => {
+					if (ev?.pointerId != null && ev.pointerId !== e.pointerId) return;
 					window.removeEventListener("pointermove", move);
 					window.removeEventListener("pointerup", up);
+					window.removeEventListener("pointercancel", up);
+					window.removeEventListener("blur", up);
+					this.endPan = null;
 					element.classList.remove("panning");
 					this.panned = dragged;                        // lets the click that follows know it was a drag
 					setTimeout(() => { this.panned = false; }, 0);
 				};
+				this.endPan = up;
 				window.addEventListener("pointermove", move);
 				window.addEventListener("pointerup", up);
+				window.addEventListener("pointercancel", up);
+				window.addEventListener("blur", up);
 			};
 			element.addEventListener("wheel", this._wheel, { passive: false });
 			element.addEventListener("pointerdown", this._down);
 		}
 
 		destroy() {
+			this.endPan?.();
 			this.element.removeEventListener("wheel", this._wheel);
 			this.element.removeEventListener("pointerdown", this._down);
 			this.stop();
@@ -79,6 +90,7 @@
 		set(t) {
 			// A resize, a layout switch or a wheel gesture supersedes an animated fit.
 			this.stop();
+			if (!Number.isFinite(t.x) || !Number.isFinite(t.y) || !Number.isFinite(t.k)) return;
 			this.t = { x: t.x, y: t.y, k: Math.max(this.min, Math.min(this.max, t.k)) };
 			this.onChange(this.t);
 		}
@@ -132,6 +144,10 @@
 		}
 
 		animate(to, ms = 220) {
+			if (ms <= 0 || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+				this.set(to);
+				return;
+			}
 			this.stop();
 			const from = this.t;
 			const start = performance.now();

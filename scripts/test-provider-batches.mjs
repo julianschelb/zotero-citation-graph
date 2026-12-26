@@ -1,0 +1,212 @@
+#!/usr/bin/env node
+// F06–08. Exercise the catalogue clients entirely offline with a fake clock.
+import assert from "node:assert/strict";
+import { fixture, library } from "./model-fixture.mjs";
+
+function setup(count) {
+	const env = fixture();
+	const { resolver, zotero, Paper } = env;
+	const errors = [], sleeps = [], calls = [];
+	zotero.logError = e => errors.push(String(e));
+	resolver.sleep = async ms => sleeps.push(ms);
+	resolver.save = async () => {};
+	const papers = Array.from({ length: count }, (_, i) =>
+		new Paper(i + 1, [], { title: "", DOI: "10.0000/" + (i + 1) }));
+	const metas = new Map(papers.map(p => [p.id, resolver.meta(p)]));
+	const respond = fn => {
+		zotero.HTTP = { async request(method, url, options) {
+			const call = { method, url: new URL(url), options };
+			calls.push(call);
+			return fn(call);
+		} };
+	};
+	return { ...env, errors, sleeps, calls, papers, metas, respond };
+}
+const success = response => ({ status: 200, response });
+const noop = () => {};
+
+for (const count of [39, 40, 41]) {
+	const { resolver, calls, papers, metas, respond } = setup(count);
+	respond(({ url }) => {
+		const dois = url.searchParams.get("filter").slice(4).split("|");
+		return success({ results: dois.reverse().map(doi => ({ doi, id: "W" + doi })) });
+	});
+	const { works, failed } = await resolver.resolveOpenAlex(papers, metas, noop);
+	assert.equal(calls.length, Math.ceil(count / 40));
+	assert.equal(failed.size, 0);
+	for (const paper of papers) assert.equal(works.get(paper.id).id, "W" + paper.DOI);
+}
+for (const count of [49, 50, 51]) {
+	const { resolver, calls, papers, respond } = setup(count);
+	const ids = papers.map(p => "DOI:" + p.DOI);
+	respond(({ options }) => success(JSON.parse(options.body).ids.reverse().map(id =>
+		({ paperId: "S" + id, externalIds: { DOI: id.slice(4) } }))));
+	const { found, failed } = await resolver.s2Batch(ids, resolver.breaker());
+	assert.equal(calls.length, Math.ceil(count / 50));
+	assert.equal(failed.size, 0);
+	for (const id of ids) assert.equal(found.get(id).id, "S" + id);
+}
+{
+	const { resolver, papers, respond } = setup(3);
+	respond(() => success([{ paperId: "third", externalIds: { DOI: papers[2].DOI } }, { paperId: "unknown" }]));
+	const ids = papers.map(p => "DOI:" + p.DOI);
+	const { found, failed } = await resolver.s2Batch(ids, resolver.breaker());
+	assert.equal(found.get(ids[2]).id, "third");
+	assert.deepEqual([...failed], ids.slice(0, 2));
+}
+console.log("ok - catalogue batch boundaries, reordered partial answers and unidentified rows");
+
+{
+	const { resolver, calls, sleeps, respond } = setup(1);
+	const url = resolver.oaURL("/works", { search: "private-title", mailto: "private-mail", api_key: "private-key", filter: "private-doi" });
+	respond(() => ({ status: 404 }));
+	assert.equal(await resolver.getJSON(url), null);
+	respond(() => ({ status: 429, getResponseHeader: () => "2" }));
+	await assert.rejects(resolver.getJSON(url), error => error.status === 429 && !/private/.test(error.message));
+	assert.deepEqual(sleeps.splice(0), [2000, 2000, 2000]);
+	respond(() => ({ status: 429, getResponseHeader: () => "3600" }));
+	await assert.rejects(resolver.getJSON(url), error => error.status === 429);
+	assert.equal(sleeps.length, 0);
+	respond(() => ({ status: 503 }));
+	await assert.rejects(resolver.getJSON(url), error => error.status === 503);
+	assert.deepEqual(sleeps.splice(0), [2000, 5000, 12000]);
+	respond(() => success(null));
+	await assert.rejects(resolver.getJSON(url), /Invalid catalogue response/);
+	respond(() => { throw new Error("Timeout " + url + " private-header"); });
+	await assert.rejects(resolver.getJSON(url), error => /Request failed/.test(error.message) && !/private/.test(error.message));
+	assert.equal(calls.length, 12);
+	assert.ok(calls.every(call => call.options.successCodes === false && call.options.timeout === 60000));
+}
+console.log("ok - 404, short and long throttling, bounded 5xx retries, malformed JSON and private transport errors");
+
+{
+	const { resolver, cache, errors, calls, model, papers: [paper], respond, zotero } = setup(1);
+	zotero.Prefs.get = key => ({
+		"citationgraph.openalexMailto": "private-mail", "citationgraph.openalexApiKey": "private-oa",
+		"citationgraph.s2ApiKey": "private-s2"
+	})[key];
+	paper.abstractNote = "private-abstract";
+	paper.extra = "private-note";
+	cache(paper, ["old"]);
+	await model.build(library);
+	await model.neighbours(paper);
+	assert.equal(calls.length, 0);
+	respond(({ method }) => method === "GET" ? success({ nonsense: [] }) :
+		success([{ paperId: "healthy", externalIds: { DOI: paper.DOI } }]));
+	const first = await resolver.resolveItems([paper], { force: true });
+	assert.equal(first.incomplete, 1);
+	assert.equal(resolver.entry(paper).openalex.referenced_works[0], "old");
+	assert.equal(resolver.entry(paper).s2.id, "healthy");
+	assert.ok(resolver.needsFetch(paper));
+	assert.equal(calls.length, 2);
+	assert.equal(calls[0].url.searchParams.get("api_key"), "private-oa");
+	assert.equal(calls[1].options.headers["x-api-key"], "private-s2");
+	assert.doesNotMatch(JSON.stringify(calls[0]), /private-s2|private-abstract|private-note/);
+	assert.doesNotMatch(JSON.stringify(calls[1]), /private-oa|private-mail|private-abstract|private-note/);
+	assert.doesNotMatch(errors.join(" "), /private/);
+	respond(({ method }) => method === "GET" ? success({ results: [{ id: "new", doi: paper.DOI }] }) :
+		success([{ paperId: "healthy" }]));
+	assert.equal((await resolver.resolveItems([paper])).incomplete, 0);
+	assert.ok(!resolver.needsFetch(paper));
+	assert.equal(resolver.entry(paper).openalex.id, "new");
+}
+console.log("ok - offline viewing, per-service privacy, retained good data and recovery");
+
+{
+	const { resolver, papers: [paper], respond, zotero } = setup(1);
+	zotero.Prefs.get = key => key.endsWith("useSemanticScholar") ? false : undefined;
+	respond(() => {
+		const doi = paper.DOI;
+		paper.DOI = "10.0000/edited";
+		return success({ results: [{ id: "wrong", doi }] });
+	});
+	assert.equal((await resolver.resolveItems([paper])).incomplete, 1);
+	assert.equal(resolver.entry(paper), null);
+	respond(() => {
+		resolver.cancelLookups();
+		return success({ results: [{ id: "stale", doi: paper.DOI }] });
+	});
+	await assert.rejects(resolver.resolveItems([paper]), /disabled/);
+	assert.equal(resolver.entry(paper), null);
+}
+console.log("ok - edits during lookup and plugin shutdown cannot publish stale results");
+
+{
+	const { resolver, respond, calls } = setup(1);
+	let cancelled = false;
+	respond(({ options }) => new Promise((resolve, reject) => {
+		options.cancellerReceiver(() => { cancelled = true; reject(new Error("aborted")); });
+	}));
+	const pending = resolver.getJSON("https://example.invalid/");
+	resolver.cancelLookups();
+	await assert.rejects(pending, /disabled/);
+	assert.ok(cancelled);
+	assert.equal(calls[0].options.logBodyLength, 0);
+	assert.ok(calls[0].options.anon);
+	assert.equal(calls[0].options.followRedirects, false);
+	assert.equal(resolver._requests.size, 0);
+}
+console.log("ok - in-flight HTTP cancellation and anonymous requests without body logging");
+
+{
+	const { resolver, cache, model, papers: [a, b], respond } = setup(2);
+	a.title = "Original work with a matching identifier";
+	const stored = cache(a, [], { ...resolver.meta(a), s2: { id: "original" } });
+	cache(b, ["W1"]);
+	assert.equal((await model.build(library)).relations.citation.length, 1);
+	assert.equal((await model.neighbours(b)).cites[0], a);
+	a.DOI = "https://doi.org/10.0000/NEW";
+	a.title = "Entirely different material after a merge";
+	resolver._libraryIndex.clear();
+	assert.ok(resolver.needsFetch(a));
+	assert.equal(resolver.entry(a), null);
+	assert.equal((await model.build(library)).relations.citation.length, 0);
+	assert.equal((await model.neighbours(b)).cites.length, 0);
+	respond(() => ({ status: 503 }));
+	const retry = await resolver.resolveItems([a], { force: true });
+	assert.equal(retry.incomplete, 1);
+	assert.equal(retry.resolved, 0);
+	assert.equal(resolver._cache.items[resolver.idOf(a)], stored);
+	assert.equal(resolver.entry(a), null);
+	assert.equal((await model.neighbours(b)).cites.length, 0);
+	respond(({ method }) => method === "GET" ? success({ results: [{ id: "replacement", doi: a.DOI }] }) :
+		({ status: 503 }));
+	assert.equal((await resolver.resolveItems([a])).resolved, 1);
+	assert.equal(resolver.entry(a).openalex.id, "replacement");
+	assert.equal(resolver.entry(a).s2, null);
+	assert.equal((await model.build(library)).relations.citation.length, 0);
+	a.DOI = "";
+	cache(a, [], resolver.meta(a));
+	a.title = "Other title with no DOI";
+	assert.ok(resolver.needsFetch(a));
+}
+console.log("ok - stale identities cannot supply old citations, including failed provider refreshes");
+
+{
+	const { resolver, cache, model, papers: [a, b], respond, zotero } = setup(2);
+	zotero.Prefs.get = key => key.endsWith("useSemanticScholar") ? false : undefined;
+	cache(a, []);
+	b.title = "Work with a separately indexed preprint";
+	const doi = { id: "W2", doi: b.DOI, referenced_works: [] };
+	const preprint = { id: "preprint", title: b.title, referenced_works: ["W1"] };
+	let throttled = false;
+	respond(({ url }) => {
+		if (url.searchParams.has("filter")) return success({ results: [doi] });
+		if (throttled) return { status: 429, getResponseHeader: () => "600" };
+		return success({ results: [preprint] });
+	});
+	assert.equal((await resolver.resolveItems([b])).incomplete, 0);
+	assert.equal((await model.build(library)).relations.citation.length, 1);
+	throttled = true;
+	const failed = await resolver.resolveItems([b], { force: true });
+	assert.deepEqual([...failed.throttled], ["OpenAlex"]);
+	assert.equal(failed.incomplete, 1);
+	assert.ok(resolver.needsFetch(b));
+	assert.deepEqual([...resolver.entry(b).openalex.ids], ["W2", "preprint"]);
+	assert.equal((await model.neighbours(b)).cites[0], a);
+	assert.equal((await model.build(library)).relations.citation.length, 1);
+	throttled = false;
+	assert.equal((await resolver.resolveItems([b])).incomplete, 0);
+	assert.ok(!resolver.needsFetch(b));
+}
+console.log("ok - title enrichment throttled after DOI success preserves preprint evidence for retry");

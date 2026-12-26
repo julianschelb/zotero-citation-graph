@@ -1,0 +1,22 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+export const root = fileURLToPath(new URL("../", import.meta.url));
+export const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url)));
+export const filename = `citation-graph-${manifest.version}.xpi`;
+
+// Keep this list explicit. Local screenshots, scratch files, test hooks and
+// credentials must never enter a release through a recursive directory copy.
+export const files = [
+	"LICENSE", "manifest.json", "bootstrap.js", "prefs.js",
+	"locale/en-US/citation-graph.ftl",
+	...["desk", "model", "plugin", "resolver"].map(name => `src/${name}.js`),
+	...[
+		"analysis.js", "app.css", "app.js", "desknotes.css", "deskview.js", "graph.html",
+		"graphlayouts.js", "graphview.js", "navigation.js", "preferences.js", "preferences.xhtml",
+		"scopepicker.js", "viewport.js", "zotero.css", "lib/LICENSE-d3.txt", "lib/d3.min.js",
+		"icons/fetch16.svg", "icons/glyph16.svg", "icons/glyph20.svg", "icons/icon.svg",
+		"icons/icon48.png", "icons/icon96.png", "icons/open16.svg", "icons/section16-dark.svg",
+		"icons/section16.svg", "icons/section20-dark.svg", "icons/section20.svg"
+	].map(path => "content/" + path)
+].sort();

@@ -30,6 +30,13 @@ var CitationGraphDev = {
 
 	async run(plugin, scenarioPath) {
 		this.plugin = plugin;
+		const canonical = path => path.replace(/^\/private\/tmp\//, "/tmp/");
+		const expected = String(plugin.pref("devDataDir", ""));
+		if (!expected || canonical(expected) !== canonical(Zotero.DataDirectory.dir) ||
+			canonical(PathUtils.profileDir) !== canonical(PathUtils.join(PathUtils.parent(expected), "profile")) ||
+			PathUtils.filename(expected) !== "data" || Zotero.Prefs.get("sync.autoSync") !== false) {
+			throw new Error("Scenarios require isolated sibling profile and data folders, devDataDir and sync disabled.");
+		}
 		this.report = { scenario: scenarioPath || "selftest", started: new Date().toISOString(), steps: [] };
 		await IOUtils.makeDirectory(this.out, { ignoreExisting: true });
 		let scope = { Zotero, Services, IOUtils, PathUtils, CitationGraph, CitationGraphResolver };
@@ -50,7 +57,8 @@ var CitationGraphDev = {
 		}
 		this.report.finished = new Date().toISOString();
 		await IOUtils.writeJSON(PathUtils.join(this.out, "report.json"), this.report);
-		plugin.log(`dev scenario finished: ${JSON.stringify(this.report).slice(0, 2000)}`);
+		plugin.log(`dev scenario finished with ${this.report.steps.length} steps`);
+		if (this.quitRequested || plugin.pref("devQuit", false)) Services.startup.quit(Services.startup.eForceQuit);
 	},
 
 	// ------------------------------------------------------------------ report
@@ -98,7 +106,7 @@ var CitationGraphDev = {
 	},
 
 	quit() {
-		Services.startup.quit(Services.startup.eForceQuit);
+		this.quitRequested = true;
 	},
 
 	// ------------------------------------------------------------------ window and pages
@@ -297,10 +305,10 @@ var CitationGraphDev = {
 	 * A large synthetic library for scale tests: n items in `collections` top-level collections,
 	 * with a citation structure (each item cites a few older ones, mostly of its own collection).
 	 */
-	async seedSynthetic({ n = 1500, collections = 12, name = "Scale test" } = {}) {
+	async seedSynthetic({ n = 1500, collections = 12, name = "Scale test", seed = 42 } = {}) {
 		let libraryID = Zotero.Libraries.userLibraryID;
 		let rand = (() => {
-			let s = 42;
+			let s = seed;
 			return () => (s = (s * 1664525 + 1013904223) % 4294967296) / 4294967296;
 		})();
 		let topics = ["Graph", "Neural", "Bayesian", "Latin", "Medieval", "Quantum", "Urban", "Marine", "Protein", "Climate", "Legal", "Music"];

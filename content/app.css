@@ -195,6 +195,13 @@ svg.i16 { width: 16px; height: 16px; }
 /* ---------- status bar ---------- */
 .statusbar { flex: none; height: max(28px, 1.5em); display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px; font-size: calc(var(--font-size) - 1px); border-top: var(--material-panedivider); background: var(--material-toolbar); color: var(--fill-secondary); white-space: nowrap; }
 .statusbar .msg { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.paper-navigation { display: flex; flex: none; align-items: center; gap: 2px; }
+.paper-navigation:not(:has(button:not([hidden]))) { display: none; }
+.statusbar .paper-navigation #paper-go { color: var(--accent-blue); gap: 5px; font-weight: 500; }
+.statusbar .paper-navigation #paper-go .caret { width: 8px; height: 8px; }
+.statusbar .paper-navigation button:enabled, .statusbar .link { cursor: pointer; }
+.statusbar .link[data-go] { color: var(--fill-secondary); }
+.statusbar .link[data-go]:is(:hover, :focus-visible) { color: var(--accent-blue); }
 .statusbar .msg b { font-weight: 500; color: var(--fill-primary); }
 .statusbar .key { display: inline-block; width: 14px; height: 0; border-top: 2px solid var(--k); vertical-align: middle; margin: 0 3px 2px 8px; }
 .statusbar .grow { flex: 1; }
@@ -248,8 +255,10 @@ svg.graph.panning { cursor: grabbing; }
 .link.in { stroke: var(--accent-orange); stroke-width: 2px; stroke-opacity: 1; }
 .link.out { stroke: var(--accent-blue); stroke-width: 2px; stroke-opacity: 1; }
 .link.dim { opacity: .12; }
+/* In dense views, paint only the focused connections during selection or filtering. */
+svg.graph.dense .link.dim { visibility: hidden; }
 .link.lit { opacity: 1; stroke-opacity: 1; stroke-width: 2px; }
-.node { cursor: default; }
+.node { cursor: pointer; }
 .node circle.body { fill: var(--c); stroke: var(--material-background); stroke-width: 1.5px; }
 :where(svg.graph:not(.timeline)) .node circle.body { stroke: var(--graph-surface); stroke-width: 2px; }
 /* Avoid a separate SVG filter surface per paper in large collections. */
@@ -260,7 +269,7 @@ svg.graph:not(.timeline, .dense) .node circle.body { filter: drop-shadow(0 1px 2
 .node.selected circle.sel { opacity: 1; }
 .node.focus circle.sel { opacity: 1; stroke-dasharray: 3 2.5; }
 .node.selected.focus circle.sel { stroke-dasharray: none; }
-.node .lab text { text-anchor: middle; fill: var(--fill-primary); paint-order: stroke; stroke: var(--material-background); stroke-width: 3px; stroke-linejoin: round; font-size: 12px; pointer-events: none; }
+.node .lab text { text-anchor: middle; fill: var(--fill-primary); paint-order: stroke; stroke: var(--material-background); stroke-width: 3px; stroke-linejoin: round; font-size: 12px; pointer-events: visible; }
 .node .lab.right text { text-anchor: start; }
 .node .lab.left text { text-anchor: end; }
 .node .lab text.sub { fill: var(--fill-secondary); font-size: 11px; }
@@ -373,10 +382,7 @@ svg.graph:not(.timeline, .dense) .node circle.body { filter: drop-shadow(0 1px 2
   .note { filter: brightness(.85); }
 }
 .note.sel { outline: 2px solid var(--accent-blue); }
-.note.tall, .note[contenteditable="true"] { rotate: none; }
-.note[contenteditable="true"] { -moz-user-select: text; user-select: text; cursor: text; }
-.note:empty::before { content: attr(data-placeholder); opacity: .65; pointer-events: none; }
-.note[contenteditable="true"]:empty::before { content: "Write a note…"; }
+.note.tall { rotate: none; }
 .rubber { position: absolute; border: 1px solid var(--accent-blue); background: var(--accent-blue10); pointer-events: none; z-index: 30; }
 /* Keep authors legible at overview scale. */
 .card .cap .who { font-size: clamp(13px, calc(8.7px / var(--k, 1)), 28px); }
@@ -403,3 +409,20 @@ svg.graph:focus-visible, .desk:focus-visible { box-shadow: none; outline: 2px so
 .world > svg.links .link { opacity: .55; }
 .world > svg.links .link.manual, .world > svg.links .link.in, .world > svg.links .link.out, .world > svg.links .link.lit { opacity: 1; }
 .world > svg.links .link.dim { opacity: .1; }
+
+/* Recovery controls stay available even if the graph needs to be narrowed. */
+.layout-progress { position: absolute; right: 12px; bottom: 12px; padding: 5px 9px; border-radius: 6px; background: var(--material-background); color: var(--fill-secondary); font-size: 12px; pointer-events: none; }
+.save-alert { position: fixed; z-index: 100; inset: auto 8px 36px; padding: 10px; border: 1px solid var(--accent-orange); background: var(--material-toolbar); border-radius: 8px; overflow-wrap: anywhere; }
+.save-alert button { margin-inline-start: 8px; }
+.scope-picker { height: 100%; max-width: 860px; margin: auto; padding: clamp(12px, 3vw, 30px); display: flex; flex-direction: column; gap: 12px; overflow: auto; }
+.scope-picker h1 { font-size: 1.35em; margin: 0; overflow-wrap: anywhere; }
+.scope-picker p { margin: 0; line-height: 1.5; color: var(--fill-secondary); }
+.scope-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.scope-actions button:last-child { margin-inline-start: auto; }
+.scope-picker input[type="search"] { padding: 8px; color: inherit; background: var(--material-background); border: 1px solid var(--color-border); border-radius: 6px; }
+#scope-results { flex: 1; min-height: 140px; border-block: var(--material-panedivider); overflow-y: auto; }
+#scope-results label { display: flex; gap: 10px; align-items: center; padding: 8px; cursor: pointer; overflow-wrap: anywhere; }
+#scope-results label:is(:hover, :focus-within), #scope-results label:has(:checked) { background: var(--accent-blue10); }
+#scope-results input { flex: none; }
+#scope-open:enabled { color: white; background: var(--accent-blue); }
+.rowlist.windowed .paper { height: calc(var(--row) + 18px); flex: none; }

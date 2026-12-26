@@ -21,12 +21,17 @@ citation-graph-collection-open =
     .label = Show Citation Graph
 citation-graph-collection-fetch =
     .label = Look Up Citations…
+citation-graph-item-focus =
+    .label = Show in Citation Graph
 citation-graph-item-open =
     .label = Show Citation Graph of Selected Items
 citation-graph-item-fetch =
     .label = Look Up Citations of Selected Items…
 citation-graph-toolbar-open =
     .tooltiptext = Show Citation Graph of This Collection
+citation-graph-toolbar-back =
+    .tooltiptext = Back to Citation Graph
+    .aria-label = Back to Citation Graph
 
 ## The tab's item pane
 citation-graph-pane-none = { $count } items in this view
@@ -38,7 +43,7 @@ citation-graph-section-header =
 citation-graph-section-sidenav =
     .tooltiptext = Citations
 citation-graph-section-button-open =
-    .tooltiptext = Show in the Citation Graph of Its Collection
+    .tooltiptext = Show in Citation Graph
 citation-graph-section-button-fetch =
     .tooltiptext = Look Up the Citations of This Item
 citation-graph-section-cites = Builds on ({ $count })

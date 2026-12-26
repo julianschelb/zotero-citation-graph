@@ -48,6 +48,8 @@ const Zotero = {
 	DataDirectory: { dir: "/tmp" },
 	Date: { strToDate: s => ({ year: (String(s).match(/\d{4}/) || [])[0] }) },
 	Items: {
+		getAll: async lib => [...items.values()].filter(item => item.libraryID === lib),
+		async loadDataTypes() {},
 		get: id => (Array.isArray(id) ? id.map(i => items.get(i)) : items.get(id)),
 		getByLibraryAndKey: (lib, key) => [...items.values()].find(i => i.libraryID === lib && i.key === key) || false
 	},
@@ -119,12 +121,12 @@ await test("edges: no self-citations, no edges to items outside the set", () => 
 	const edges = R.buildEdges([gector]);
 	assert.equal(edges.length, 0);
 });
-await test("libraryEdges is memoised until the cache changes", () => {
-	const a = R.libraryEdges(1);
-	const b = R.libraryEdges(1);
+await test("libraryEdges is memoised until the cache changes", async () => {
+	const a = await R.libraryEdges(1);
+	const b = await R.libraryEdges(1);
 	assert.equal(a, b);
 	R._stamp++;
-	assert.notEqual(R.libraryEdges(1), a);
+	assert.notEqual(await R.libraryEdges(1), a);
 });
 await test("OpenAlex abstract is rebuilt from the inverted index", () => {
 	const w = R._oaWork({ id: "W", abstract_inverted_index: { the: [0, 3], cat: [1], sat: [2], mat: [4] }, referenced_works: [] });

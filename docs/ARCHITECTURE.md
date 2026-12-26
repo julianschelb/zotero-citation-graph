@@ -39,26 +39,35 @@ The page is served from `resource://citationgraph/` (registered in `bootstrap.js
 
 ## The host API
 
-The page posts to its own window; the plugin listens on the page's `<browser>` element in the capture phase — every event for the content window passes through it, and the listener survives reloads. The page posts `{cg:"ready"}` when its script has run; the plugin answers `{cg:"start"}` once a host is attached, answers every `{cg:"call", id, method, args}` with `{cgReply:id, ok, result|error}`, sends `{cg:"refresh"}` when the data behind a page changed (a lookup, a status tag, any change of the library), and `{cg:"select", ids}` when a paper is chosen elsewhere (a row of the *Citations* section inside the tab's item pane). Only own methods of the host object can be called.
+The page posts to its own window; the plugin listens on the page's `<browser>` element in the capture phase — every event for the content window passes through it, and the listener survives reloads. The page posts `{cg:"ready"}` when its script has run; the plugin answers `{cg:"start"}` once a host is attached, answers every `{cg:"call", id, method, args}` with `{cgReply:id, ok, result|error}`, sends `{cg:"refresh"}` when the data behind a page changed (a lookup, a status tag, any change of the library), and `{cg:"select", ids}` when a paper is chosen elsewhere (a row of the *Citations* section inside the tab's item pane). Calls must come from the current plugin document. The host checks its own method list and validates paper IDs against the tab. Graph responses carry a sequence number so late results cannot replace a newer view. Changes received during startup cause a fresh request after the first render.
 
 | method | does |
 |---|---|
 | `getGraph()` | the papers and relations of the tab's scope, as a JSON string |
+| `searchScope(query, offset, limit)` and `openSubset(ids)` | page through large scopes and validate a selection before opening its own tab |
 | `getSettings()` | font, density, platform of the main window; an item to focus |
-| `getState()` / `saveState(json)` | the view state of the scope (see below) |
+| `getState()`, `recoveryWarning()`, `saveState(json, edit)` | the view state of the scope (see below) |
 | `fetch(force)` / `fetchItems(ids)` | looks citations up with a progress window; returns the summary and the new graph |
 | `select(ids)` | shows the selection in the tab's item pane |
+| `navigation(id, section)` | lists references, citing papers, child notes and collection paths for a paper in the tab. The notes shortcut skips citation lookup |
+| `navigate(sourceID, kind, targetID, preferLocal)` | checks the relationship again before following it in the current graph or library |
 | `showInLibrary(id)`, `openPDF(id, pageIndex)`, `openURL(url)` | leave the tab (only `http(s)` links are opened) |
 | `setStatus(ids, status)` | replaces the status tag; returns the new graph |
 | `menu(items, x, y)` | opens a native menu over the page; resolves with the chosen id |
 | `togglePane(open)` | shows or hides the item pane |
 | `itemIcons(types)` | Zotero's item-type icons as data URLs |
-| `thumb(id, page)`, `saveThumb(id, page, bytes, version)`, `pdf(id)`, `pdfLib()` | the desk's page images; PDF bytes carry a file version so an old render cannot overwrite a newer thumbnail |
+| `pdfVersion(id)`, `thumb(id, page, version)`, `saveThumb(id, page, bytes, version)`, `pdf(id)`, `pdfLib()` | the desk's page images; PDF bytes carry a file version so an old render cannot overwrite a newer thumbnail |
 | `suggestions()`, `addWork(doi)` | works cited often and not in the collection; add one with Zotero's own lookup |
 | `makeCollection(name, ids)` | a subcollection from a topic |
 | `exportImage(name)`, `exportText(name, text)` | save a picture of the page or a CSV through a file dialog |
 
 Menus are built by the plugin as native `<menupopup>`s from a plain description, so the page never draws a menu itself. The item pane is the same `<item-details>` element Zotero uses in the library and next to the reader; the plugin sets its `item` and calls `render()`.
+
+### Navigation
+
+`content/navigation.js` keeps up to 60 previous selections in memory per tab. Each entry captures the active view, search, hidden groups and viewport. Returning to a selection keeps the current graph layout and only reapplies the saved framing when the layout and grouping still match. Desk notes store linked paper keys in the optional `paperKeys` array. The host resolves library destinations on demand using local citation data.
+
+When a destination opens in Zotero's library, `src/plugin.js` associates a return button with that library view and the original graph tab. It drops the association when the user returns or either view closes.
 
 ## Graph data
 
@@ -89,18 +98,22 @@ The Constellation layout reads and writes `graph.positions` by Zotero item key. 
 
 A *scope* names the items of a view: a collection (all descendants), a library (all top-level regular items) or a list of item IDs. Groups are the immediate subcollections of the collection (items placed directly in it get the collection's own name) and, for a library or a selection, the top-level collections. Topics are computed in the page (`analysis.js`): Louvain community detection on the citations, the similar-reference pairs, shared authors and hand-drawn links, each with its own weight; a cluster is named by the two terms that are frequent in its titles and abstracts and rare in the others.
 
+The model visits the collection tree iteratively, resolves overlapping memberships once and distinguishes repeated names. Lookups prefer unique provider identities and check weaker matches against the rest of the library. Changed identifiers invalidate stale evidence. The library index is built in batches, invalidated on item and cache changes, and switches to a single-paper calculation when retaining every relation would cost too much memory.
+
+A full view is limited to 2,500 papers, 30,000 computed relations and five million shared-reference pair visits. Exceeding any budget returns a `limited` response without a partial graph. `scopepicker.js` requests 100 results per page. Opening a subset always uses a different scope. The original Desk is retained. The item list in a normal graph mounts a moving window of rows above 250 papers. Force layouts at 300 or more papers become interactive before the simulation settles.
+
 ## What is stored
 
 Everything lives in `<Zotero data directory>/citation-graph/`:
 
 - `cache.json` — per item (`"<libraryID>/<itemKey>"`) the OpenAlex work (ID, alias IDs, DOI, year, citation count, `referenced_works`, abstract, venue, topic) and the Semantic Scholar paper (ID, external IDs, citation count, references). An entry also records which service did not answer the last time (`failed`), so that such items are looked up again and a failed lookup never replaces data an earlier one found. `works` keeps the titles of works looked up for *Often Cited, Not Here*.
-- `desks/<scope key>.json` — the state of a tab: the view, the display options, the graph positions (by item key), and the desk: card positions and pages, notes, groups, column headings, hand-drawn links. Written half a second after the last change.
+- `desks/<scope key>.json` — the state of a tab: the view, the display options, the graph positions (by item key), and the desk: card positions and pages, notes, groups, column headings, hand-drawn links. Saves normally wait half a second. A synchronous close event hands the host the final snapshot before the browser goes away. Reads and writes share a queue per file. A previous valid revision becomes a backup, while simultaneous edits to different windows create conflict files. A failed close-time save can be recovered from memory in the same session.
 - `thumbnails/` — page images keyed by attachment, page and PDF file version. Old versions can be removed using the thumbnail cache setting.
 - `status.json` — what the last start registered; `dev/` — reports and screenshots of scenario runs.
 
 ## Session restore
 
-Zotero persists open tabs and restores them at startup, but has no restore hook for plugin tab types; an unknown type would abort the restoration of the remaining tabs. The plugin therefore removes its tabs from the saved session state after Zotero initialises (and registers a no-op restore hook in every main window as a second line of defence), keeps its own list of open scopes in a preference, and reopens them, unselected, once the UI is ready.
+Zotero persists open tabs and restores them at startup, but has no restore hook for plugin tab types; an unknown type would abort the restoration of the remaining tabs. The plugin therefore removes its tabs from the saved session state after Zotero initialises (and registers a no-op restore hook in every main window as a second line of defence), keeps its own list of open scopes in a preference, and reopens them, unselected, once the UI is ready. A separate preference stores selection Desk identities, so deleting one item does not orphan a restored Desk or overwrite the Desk of a smaller selection.
 
 ## Tests
 

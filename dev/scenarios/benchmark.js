@@ -1,0 +1,95 @@
+/* Paired offline benchmarks. Uses real Zotero tabs. Never seed an everyday library. */
+/* global CitationGraph */
+/* exported scenario */
+async function scenario(dev) {
+	try {
+		const count = Number(CitationGraph.pref("benchSize", 49));
+		const rounds = Number(CitationGraph.pref("benchRounds", 5));
+		const samples = Number(CitationGraph.pref("benchSamples", 20));
+		await dev.resize(1440, 900);
+		const { items, collection } = count === 49 ? await dev.seed() : await dev.seedSynthetic({ n: count });
+		await dev.wait(1000);
+		const scope = { type: "collection", id: collection.id };
+		const clock = () => dev.win.performance.now();
+		const paint = () => new Promise(resolve => dev.win.requestAnimationFrame(() => dev.win.requestAnimationFrame(() => resolve())));
+		for (let round = 0; round < rounds; round++) {
+			await dev.step("open " + round, async () => {
+				const start = clock();
+				const id = await dev.plugin.openGraph(scope);
+				const tab = await dev.until(() => {
+					const tab = dev.tab();
+					return tab.id === id && tab.page.CitationGraphPage.app.view && tab;
+				}, 60000, "usable graph");
+				const app = tab.page.CitationGraphPage.app;
+				const select = i => dev.call(tab, "select", [String(items[i % count].id)]);
+				select(1);
+				await paint();
+				const result = { count, open: clock() - start, views: {}, select: [], filter: [], frames: [] };
+				if (!app.selected.has(String(items[1].id)) || app.nodes.length !== count) throw Error("selection or count");
+				for (let i = 0; i < samples; i++) {
+					let time = clock();
+					select(i + 2);
+					await paint();
+					result.select.push(clock() - time);
+					const input = tab.doc.getElementById("search");
+					time = clock();
+					input.value = i % 2 ? "" : count === 49 ? "Neubig" : "study 2";
+					input.dispatchEvent(new tab.win.Event("input", { bubbles: true }));
+					await paint();
+					result.filter.push(clock() - time);
+				}
+				// Include the navigation round trip through the real host, without
+				// counting the time a user would spend reading a menu.
+				if (app.navigation && app.links.citation.length) {
+					const { s, t } = app.links.citation[0];
+					result.follow = [];
+					result.back = [];
+					dev.call(tab, "select", [t]);
+					await paint();
+					for (let i = 0; i < samples; i++) {
+						let time = clock();
+						await app.navigatePaper(t, "paper", s);
+						await paint();
+						result.follow.push(clock() - time);
+						if (!app.selected.has(s)) throw Error("wrong cited item");
+						time = clock();
+						app.navigation.move("back");
+						await paint();
+						result.back.push(clock() - time);
+						if (!app.selected.has(t)) throw Error("wrong return item");
+					}
+				}
+				result.edges = app.links.citation.length;
+				const pan = Number(CitationGraph.pref("benchPan", 0));
+				if (!round && pan) {
+					const vp = app.view.viewport;
+					const old = vp.t;
+					let last = clock();
+					const end = last + pan;
+					while (last < end) {
+						vp.set(dev.into(tab, { ...old, x: old.x + Math.sin(last / 300) * 50, k: old.k * (1 + 0.1 * Math.cos(last / 500)) }));
+						await new Promise(resolve => dev.win.requestAnimationFrame(() => resolve()));
+						result.frames.push(clock() - last);
+						last = clock();
+					}
+					vp.set(old);
+				}
+				for (const view of ["timeline", "desk", "graph"]) {
+					const time = clock();
+					await dev.call(tab, "command", "view", view);
+					select(2);
+					await paint();
+					result.views[view] = clock() - time;
+					if (!app.selected.has(String(items[2].id))) throw Error("selection missing in " + view);
+				}
+				await dev.wait(900);
+				dev.win.Zotero_Tabs.close(id);
+				await dev.wait(300);
+				return result;
+			});
+		}
+	}
+	finally {
+		if (CitationGraph.pref("devQuit", false)) dev.quit();
+	}
+}
