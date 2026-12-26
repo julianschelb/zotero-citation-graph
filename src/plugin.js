@@ -27,6 +27,7 @@ var CitationGraph = {
 	_tabs: new Map(),                   // tab ID -> { win, iframe, scope, key, pane, deck, details, message, sidenav, … }
 	_opening: new Map(),                // scope key -> in-flight tab creation
 	_windows: new Set(),
+	_toolbarButtons: new Set(),
 	_shuttingDown: false,
 
 	log(msg) {
@@ -105,7 +106,7 @@ var CitationGraph = {
 	async runDev(scenario) {
 		let scope = { Zotero, Services, IOUtils, PathUtils, CitationGraph: this, CitationGraphResolver, CitationGraphModel, CitationGraphDesk };
 		try {
-			Services.scriptloader.loadSubScript(this.rootURI + "dev/runner.js", scope);
+			Services.scriptloader.loadSubScriptWithOptions(this.rootURI + "dev/runner.js", { target: scope, allowUnsafeURL: true });
 		}
 		catch (e) {
 			this.log("the developer tools are not part of the released plugin: link a checkout (see README)");
@@ -171,7 +172,12 @@ var CitationGraph = {
 			link.rel = "stylesheet";
 			link.href = this.rootURI + "content/zotero.css";
 			doc.documentElement.appendChild(link);
-			this.addToolbarButton(win);
+			if (win.ZoteroPane && Array.isArray(win.ZoteroPane.libraryViews)) {
+				for (let view of win.ZoteroPane.libraryViews) this.onLibraryViewLoad(win, view);
+			}
+			else {
+				this.addToolbarButton(win);
+			}
 			// Belt and braces for the session-restore problem described in startup()
 			let hooks = win.Zotero_Tabs && win.Zotero_Tabs.tabHooks;
 			if (hooks && hooks.restoreState) {
@@ -193,6 +199,12 @@ var CitationGraph = {
 			let doc = win.document;
 			let hooks = win.Zotero_Tabs && win.Zotero_Tabs.tabHooks;
 			if (hooks && hooks.restoreState) delete hooks.restoreState[this.TAB_TYPE];
+			for (let button of this._toolbarButtons) {
+				if (button.ownerDocument === doc) {
+					button.remove();
+					this._toolbarButtons.delete(button);
+				}
+			}
 			for (let selector of [`#${this.STYLE_ID}`, `#${this.BUTTON_ID}`, "link[href=\"citation-graph.ftl\"]"]) {
 				let element = doc.querySelector(selector);
 				if (element) element.remove();
@@ -204,19 +216,34 @@ var CitationGraph = {
 	},
 
 	/** A button in the toolbar above the item list: the view of the collection that is selected. */
-	addToolbarButton(win) {
+	onLibraryViewLoad(win, libraryView) {
+		if (!libraryView || libraryView.loaded === false) return;
+		this.addToolbarButton(win, libraryView);
+	},
+
+	onLibraryViewUnload(win, libraryView) {
+		let toolbar = libraryView && libraryView.getElement("zotero-items-toolbar");
+		let button = toolbar && toolbar.querySelector(`.${this.BUTTON_ID}`);
+		if (button) {
+			button.remove();
+			this._toolbarButtons.delete(button);
+		}
+	},
+
+	addToolbarButton(win, libraryView = null) {
 		let doc = win.document;
-		let toolbar = doc.getElementById("zotero-items-toolbar");
-		if (!toolbar || doc.getElementById(this.BUTTON_ID)) return;
+		let toolbar = libraryView ? libraryView.getElement("zotero-items-toolbar") : doc.getElementById("zotero-items-toolbar");
+		if (!toolbar || toolbar.querySelector(`.${this.BUTTON_ID}`)) return;
 		let button = doc.createXULElement("toolbarbutton");
-		button.id = this.BUTTON_ID;
-		button.className = "zotero-tb-button";
+		button.id = libraryView ? `${this.BUTTON_ID}-${libraryView.tabID}` : this.BUTTON_ID;
+		button.className = `zotero-tb-button ${this.BUTTON_ID}`;
 		button.setAttribute("tabindex", "-1");
 		button.setAttribute("data-l10n-id", "citation-graph-toolbar-open");
-		button.addEventListener("command", () => this.openGraphForSelection());
-		let after = doc.getElementById("zotero-tb-note-add");
+		button.addEventListener("command", () => this.openGraphForSelection(win, libraryView));
+		let after = libraryView ? libraryView.getElement("zotero-tb-note-add") : doc.getElementById("zotero-tb-note-add");
 		if (after && after.parentNode === toolbar) after.after(button);
 		else toolbar.appendChild(button);
+		this._toolbarButtons.add(button);
 	},
 
 	scrubSessionState() {
@@ -278,10 +305,10 @@ var CitationGraph = {
 				l10nID: "citation-graph-tools-submenu",
 				icon,
 				menus: [
-					{ menuType: "menuitem", l10nID: "citation-graph-menu-open-selection", onCommand: () => this.openGraphForSelection() },
-					{ menuType: "menuitem", l10nID: "citation-graph-menu-open-items", onShowing: needsItems, onCommand: (ev, ctx) => this.openGraph(this.scopeForItems(ctx.items)) },
+					{ menuType: "menuitem", l10nID: "citation-graph-menu-open-selection", onCommand: (ev) => this.openGraphForSelection(ev.target.ownerDocument.defaultView) },
+					{ menuType: "menuitem", l10nID: "citation-graph-menu-open-items", onShowing: needsItems, onCommand: (ev, ctx) => this.openGraph(this.scopeForItems(ctx.items), { win: ev.target.ownerDocument.defaultView }) },
 					{ menuType: "separator" },
-					{ menuType: "menuitem", l10nID: "citation-graph-menu-fetch-selection", onCommand: () => this.runFetchCommand(() => this.fetchForSelection()) },
+					{ menuType: "menuitem", l10nID: "citation-graph-menu-fetch-selection", onCommand: (ev) => this.runFetchCommand(() => this.fetchForSelection(ev.target.ownerDocument.defaultView)) },
 					{ menuType: "menuitem", l10nID: "citation-graph-menu-fetch-items", onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchItems(ctx.items)) },
 					{ menuType: "separator" },
 					{ menuType: "menuitem", l10nID: "citation-graph-menu-clear-cache", onCommand: () => this.clearCache() },
@@ -294,7 +321,7 @@ var CitationGraph = {
 			pluginID: this.pluginID,
 			target: "main/library/collection",
 			menus: [
-				{ menuType: "menuitem", l10nID: "citation-graph-collection-open", icon, onCommand: (ev, ctx) => this.openGraph(this.scopeForRows(ctx.collectionTreeRows)) },
+				{ menuType: "menuitem", l10nID: "citation-graph-collection-open", icon, onCommand: (ev, ctx) => this.openGraph(this.scopeForRows(ctx.collectionTreeRows), { win: ev.target.ownerDocument.defaultView }) },
 				{ menuType: "menuitem", l10nID: "citation-graph-collection-fetch", icon, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchScope(this.scopeForRows(ctx.collectionTreeRows))) }
 			]
 		});
@@ -303,7 +330,7 @@ var CitationGraph = {
 			pluginID: this.pluginID,
 			target: "main/library/item",
 			menus: [
-				{ menuType: "menuitem", l10nID: "citation-graph-item-open", icon, onShowing: needsItems, onCommand: (ev, ctx) => this.openGraph(this.scopeForItems(ctx.items)) },
+				{ menuType: "menuitem", l10nID: "citation-graph-item-open", icon, onShowing: needsItems, onCommand: (ev, ctx) => this.openGraph(this.scopeForItems(ctx.items), { win: ev.target.ownerDocument.defaultView }) },
 				{ menuType: "menuitem", l10nID: "citation-graph-item-fetch", icon, onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchItems(ctx.items)) }
 			]
 		});
@@ -320,7 +347,7 @@ var CitationGraph = {
 					type: "cg-open",
 					icon: this.rootURI + "content/icons/open16.svg",
 					l10nID: "citation-graph-section-button-open",
-					onClick: ({ item }) => this.openGraphForItem(item)
+					onClick: ({ item, doc }) => this.openGraphForItem(item, doc?.defaultView?.top)
 				},
 				{
 					type: "cg-fetch",
@@ -390,8 +417,17 @@ var CitationGraph = {
 		return { type: "items", libraryID: items[0].libraryID, itemIDs: items.map(it => it.id).sort((a, b) => a - b) };
 	},
 
-	scopeForSelection() {
-		let zp = Zotero.getActiveZoteroPane();
+	scopeForSelection(win = null, libraryView = null) {
+		if (libraryView && typeof libraryView.getCollectionTreeRows === "function") {
+			let rows = libraryView.getCollectionTreeRows();
+			return rows.length ? this.scopeForRows(rows) : null;
+		}
+		let zp = (win && win.ZoteroPane) || Zotero.getActiveZoteroPane();
+		if (!zp) return null;
+		if (typeof zp.getCollectionTreeRows === "function") {
+			let rows = zp.getCollectionTreeRows();
+			return rows.length ? this.scopeForRows(rows) : null;
+		}
 		let coll = zp.getSelectedCollection();
 		if (coll) return { type: "collection", id: coll.id };
 		return { type: "library", libraryID: zp.getSelectedLibraryID() };
@@ -431,8 +467,8 @@ var CitationGraph = {
 		return this.fetchItems(items, Object.assign({ name }, options));
 	},
 
-	async fetchForSelection() {
-		return this.fetchScope(this.scopeForSelection());
+	async fetchForSelection(win = null, libraryView = null) {
+		return this.fetchScope(this.scopeForSelection(win, libraryView));
 	},
 
 	/**
@@ -497,14 +533,14 @@ var CitationGraph = {
 	},
 
 	// ------------------------------------------------------------------ the tab
-	async openGraphForSelection() {
-		return this.openGraph(this.scopeForSelection());
+	async openGraphForSelection(win = null, libraryView = null) {
+		return this.openGraph(this.scopeForSelection(win, libraryView), { win });
 	},
 
-	async openGraphForItem(item) {
+	async openGraphForItem(item, win = null) {
 		let collIDs = item.getCollections();
 		let scope = collIDs.length ? { type: "collection", id: collIDs[0] } : { type: "library", libraryID: item.libraryID };
-		return this.openGraph(scope, { focus: String(item.id) });
+		return this.openGraph(scope, { focus: String(item.id), win: win?.Zotero_Tabs ? win : null });
 	},
 
 	/**
@@ -514,7 +550,7 @@ var CitationGraph = {
 	 * @param {boolean} [options.select] - bring the tab to the front (default true)
 	 * @param {string} [options.focus] - an item to select and centre in the view
 	 */
-	async openGraph(scope, { select = true, focus = null } = {}) {
+	async openGraph(scope, { select = true, focus = null, win = null } = {}) {
 		if (!scope) {
 			return null;
 		}
@@ -522,10 +558,10 @@ var CitationGraph = {
 		// A second request waits for the first tab to finish opening, then reuses it.
 		if (this._opening.has(key)) {
 			await this._opening.get(key);
-			return this.openGraph(scope, { select, focus });
+			return this.openGraph(scope, { select, focus, win });
 		}
 		for (const [tabID, open] of this._tabs) {
-			if (open.key !== key) {
+			if (open.key !== key || (win && open.win !== win)) {
 				continue;
 			}
 			if (select) {
@@ -537,7 +573,7 @@ var CitationGraph = {
 			}
 			return tabID;
 		}
-		let opening = this.createGraphTab(scope, key, { select, focus });
+		let opening = this.createGraphTab(scope, key, { select, focus, win });
 		this._opening.set(key, opening);
 		try {
 			return await opening;
@@ -547,8 +583,8 @@ var CitationGraph = {
 		}
 	},
 
-	async createGraphTab(scope, key, { select, focus }) {
-		let win = Zotero.getMainWindow();
+	async createGraphTab(scope, key, { select, focus, win = null }) {
+		win = win || Zotero.getMainWindow();
 		let { name } = await CitationGraphModel.collect(scope);
 		let tab = win.Zotero_Tabs.add({
 			type: this.TAB_TYPE,
@@ -810,7 +846,7 @@ var CitationGraph = {
 	 * items: [{ id, label, type: "checkbox"|"radio", checked, disabled } | { separator: true } | { label, items: […] }]
 	 */
 	showMenu(frame, items, x, y) {
-		let win = frame.ownerGlobal;
+		let win = frame.ownerDocument.defaultView;
 		let doc = win.document;
 		return new Promise((resolve) => {
 			let popup = doc.createXULElement("menupopup");
@@ -829,9 +865,12 @@ var CitationGraph = {
 		});
 	},
 
-	async selectItem(itemID) {
-		let win = Zotero.getMainWindow();
-		win.Zotero_Tabs.select("zotero-pane");
+	async selectItem(itemID, win = null) {
+		win = win || Zotero.getMainWindow();
+		// Zotero 11 selects or creates an appropriate library view in selectItem().
+		if (typeof win.ZoteroPane.openLibraryViewForLibrary !== "function") {
+			win.Zotero_Tabs.select("zotero-pane");
+		}
 		await win.ZoteroPane.selectItem(parseInt(itemID));
 	},
 
@@ -841,11 +880,11 @@ var CitationGraph = {
 		Zotero.launchURL(String(url));
 	},
 
-	async openPDF(itemID, pageIndex = null) {
+	async openPDF(itemID, pageIndex = null, win = null) {
 		let attachment = await CitationGraphDesk.attachment(itemID);
 		if (!attachment) return false;
 		let location = Number.isInteger(pageIndex) && pageIndex >= 0 ? { pageIndex } : null;
-		await Zotero.Reader.open(attachment.id, location);
+		await Zotero.Reader.open(attachment.id, location, { window: win });
 		return true;
 	},
 
@@ -919,7 +958,7 @@ var CitationGraph = {
 			getGraph: graph,
 			getSettings() {
 				let root = iframe.ownerDocument.documentElement;
-				let style = iframe.ownerGlobal.getComputedStyle(root);
+				let style = iframe.ownerDocument.defaultView.getComputedStyle(root);
 				let focus = entry.focus;
 				entry.focus = null;
 				return {
@@ -951,7 +990,7 @@ var CitationGraph = {
 				return self.showSelection(entry, [].concat(ids || []));
 			},
 			showInLibrary(itemID) {
-				return self.selectItem(itemID);
+				return self.selectItem(itemID, iframe.ownerDocument.defaultView);
 			},
 			async setStatus(ids, status) {
 				await self.setStatus(ints(ids), status ? String(status) : null);
@@ -967,7 +1006,7 @@ var CitationGraph = {
 				self.openURL(url);
 			},
 			openPDF(itemID, pageIndex) {
-				return self.openPDF(itemID, pageIndex);
+				return self.openPDF(itemID, pageIndex, iframe.ownerDocument.defaultView);
 			},
 			itemIcons(types) {
 				return self.itemIcons([].concat(types || []));
@@ -1020,16 +1059,16 @@ var CitationGraph = {
 			},
 			// ---- export
 			async exportImage(name) {
-				return !!(await self.saveFile(iframe.ownerGlobal, String(name || "citation-graph.png"), self.snapshot(iframe)));
+				return !!(await self.saveFile(iframe.ownerDocument.defaultView, String(name || "citation-graph.png"), self.snapshot(iframe)));
 			},
 			async exportText(name, text) {
-				return !!(await self.saveFile(iframe.ownerGlobal, String(name || "citation-graph.csv"), String(text)));
+				return !!(await self.saveFile(iframe.ownerDocument.defaultView, String(name || "citation-graph.csv"), String(text)));
 			},
 			openSettings() {
 				self.openPreferences();
 			},
 			showText(title, text) {
-				Services.prompt.alert(iframe.ownerGlobal, String(title), String(text));
+				Services.prompt.alert(iframe.ownerDocument.defaultView, String(title), String(text));
 			},
 			log(msg) {
 				self.log(`page: ${msg}`);
@@ -1090,7 +1129,7 @@ var CitationGraph = {
 		let tab = this.tabOf(body);
 		let go = (target) => {
 			if (tab) this.post(tab.iframe, { cg: "select", ids: [String(target.id)], centre: true });
-			else this.selectItem(target.id);
+			else this.selectItem(target.id, body.ownerDocument.defaultView);
 		};
 		let list = (labelID, items) => this.appendSectionItems(body, labelID, items, go);
 		if (!info.resolved) {

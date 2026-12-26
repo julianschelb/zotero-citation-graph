@@ -35,7 +35,12 @@ var CitationGraphDev = {
 		let scope = { Zotero, Services, IOUtils, PathUtils, CitationGraph, CitationGraphResolver };
 		let url = scenarioPath ? Services.io.newFileURI(Zotero.File.pathToFile(scenarioPath)).spec : plugin.rootURI + "dev/scenarios/selftest.js";
 		try {
-			Services.scriptloader.loadSubScript(url, scope);
+			if (Services.scriptloader.loadSubScriptWithOptions) {
+				Services.scriptloader.loadSubScriptWithOptions(url, { target: scope, allowUnsafeURL: true });
+			}
+			else {
+				Services.scriptloader.loadSubScript(url, scope);
+			}
 			await this.wait(2500);
 			await scope.scenario(this);
 		}
@@ -163,7 +168,7 @@ var CitationGraphDev = {
 
 	/** Synthesised mouse event on an element of a page. */
 	mouse(element, type = "click", init = {}) {
-		let win = element.ownerGlobal;
+		let win = element.documentGlobal || element.ownerGlobal || element.ownerDocument.defaultView;
 		let rect = element.getBoundingClientRect();
 		let options = Object.assign({ bubbles: !/enter|leave/.test(type), cancelable: true, view: win, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }, init);
 		element.dispatchEvent(new win.MouseEvent(type, options));
@@ -185,8 +190,10 @@ var CitationGraphDev = {
 	},
 
 	async selectCollection(collection) {
-		this.win.Zotero_Tabs.select("zotero-pane");
-		await this.win.ZoteroPane.collectionsView.selectCollection(collection.id);
+		let pane = this.win.ZoteroPane;
+		let libraryView = pane.libraryView;
+		this.win.Zotero_Tabs.select(libraryView ? libraryView.tabID : "zotero-pane");
+		await (libraryView ? libraryView.collectionsView : pane.collectionsView).selectCollection(collection.id);
 		await this.wait(600);
 	},
 

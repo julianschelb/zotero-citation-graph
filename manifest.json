@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Citation Graph",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "How the papers of a collection relate to each other, inside Zotero: a citation graph, a timeline, and a desk with a page of every PDF. Citations come from the OpenAlex and Semantic Scholar reference lists of your own items.",
   "author": "Julian Schelb",
   "homepage_url": "https://github.com/julianschelb/zotero-citation-graph",
@@ -14,7 +14,7 @@
       "id": "citation-graph@julianschelb.github.io",
       "update_url": "https://github.com/julianschelb/zotero-citation-graph/releases/latest/download/updates.json",
       "strict_min_version": "8.0",
-      "strict_max_version": "10.*"
+      "strict_max_version": "11.*"
     }
   }
 }

@@ -6,6 +6,7 @@
  */
 
 /* global Components, Services, Zotero */
+/* exported onLibraryViewLoad, onLibraryViewUnload */
 
 var CitationGraph;
 var CitationGraphResolver;
@@ -34,7 +35,10 @@ async function startup({ id, version, rootURI }) {
 		resProto.setSubstitution("citationgraph", contentURI);
 	}
 	for (let file of ["resolver", "model", "desk", "plugin"]) {
-		Services.scriptloader.loadSubScript(`${rootURI}src/${file}.js`);
+		Services.scriptloader.loadSubScriptWithOptions(`${rootURI}src/${file}.js`, {
+			target: globalThis,
+			allowUnsafeURL: true
+		});
 	}
 	await CitationGraph.startup({ id, version, rootURI });
 }
@@ -45,6 +49,14 @@ function onMainWindowLoad({ window }) {
 
 function onMainWindowUnload({ window }) {
 	CitationGraph?.onMainWindowUnload(window);
+}
+
+function onLibraryViewLoad({ window, libraryView }) {
+	CitationGraph?.onLibraryViewLoad(window, libraryView);
+}
+
+function onLibraryViewUnload({ window, libraryView }) {
+	CitationGraph?.onLibraryViewUnload(window, libraryView);
 }
 
 function shutdown() {

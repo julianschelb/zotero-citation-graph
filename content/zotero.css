@@ -7,7 +7,7 @@
 	-moz-context-properties: fill, fill-opacity;
 	fill: var(--fill-secondary);
 }
-#citation-graph-tb {
+#citation-graph-tb, .citation-graph-tb {
 	list-style-image: url("icons/glyph20.svg");
 	-moz-context-properties: fill, fill-opacity;
 	fill: currentColor;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2 - 2026-12-26
+
+- Support Zotero 11 library tabs and windows, including toolbar buttons, item selection and PDF opening.
+- Update window and script-loading APIs for Zotero 11 while retaining compatibility with Zotero 10.
+- Rewrite the README for clarity.
+
 ## 0.2.1 — 2026-12-21
 
 - Improved code readability and structure across the plugin and its views without intentionally changing features.

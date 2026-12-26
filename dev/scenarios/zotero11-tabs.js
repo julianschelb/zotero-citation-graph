@@ -1,0 +1,61 @@
+/* Test Zotero 11's separate library tabs in a throwaway data directory. */
+/* global Zotero, CitationGraph */
+/* exported scenario */
+
+async function scenario(dev) {
+	const win = dev.win;
+	const { collection, items } = await dev.seed();
+	const first = win.ZoteroPane.libraryView;
+	const child = collection.getChildCollections()[0];
+	const buttonFor = view => view.getElement("zotero-items-toolbar").querySelector(".citation-graph-tb");
+
+	await dev.step("toolbar in each library tab", async () => {
+		if (!first || !buttonFor(first)) throw new Error("first library toolbar has no plugin button");
+		await first.collectionsView.selectCollection(collection.id);
+		const secondID = win.Zotero_Tabs.addLibraryTab({ select: true });
+		const second = await dev.until(() => {
+			const view = win.ZoteroPane.getLibraryView(secondID);
+			return view && view.loaded && buttonFor(view) ? view : null;
+		}, 15000, "second library view and toolbar");
+		if (second === first || buttonFor(first) === buttonFor(second)) throw new Error("library views share a toolbar button");
+		await second.collectionsView.selectCollection(child.id);
+		buttonFor(second).dispatchEvent(new win.Event("command"));
+		const childTab = await dev.until(() => [...dev.plugin._tabs.values()].find(tab => tab.scope.type === "collection" && tab.scope.id === child.id), 10000, "graph for second library collection");
+		if (childTab.win !== win) throw new Error("graph opened in a different window");
+		win.Zotero_Tabs.select(first.tabID);
+		buttonFor(first).dispatchEvent(new win.Event("command"));
+		await dev.until(() => [...dev.plugin._tabs.values()].find(tab => tab.scope.type === "collection" && tab.scope.id === collection.id), 10000, "graph for first library collection");
+		win.Zotero_Tabs.select(secondID);
+		await dev.plugin.selectItem(items[0].id, win);
+		if (!win.Zotero_Tabs.selectedIsLibrary) throw new Error("show item did not select a library tab");
+		win.Zotero_Tabs.close(secondID);
+		return { first: first.tabID, second: secondID, collection: child.id };
+	});
+	await dev.step("graph and item selection in another window", async () => {
+		const secondWindow = Zotero.openMainWindow();
+		try {
+			const view = await dev.until(() => {
+				const libraryView = secondWindow.ZoteroPane?.libraryView;
+				return libraryView?.loaded && buttonFor(libraryView) ? libraryView : null;
+			}, 20000, "second window library view and toolbar");
+			await secondWindow.ZoteroPane.waitForLibraryView(view.tabID);
+			const scope = dev.plugin.scopeForSelection(secondWindow, view);
+			if (!scope) throw new Error("second window has no selected scope");
+			buttonFor(view).dispatchEvent(new secondWindow.Event("command"));
+			const graph = await dev.until(() => [...dev.plugin._tabs.values()].find(tab =>
+				tab.win === secondWindow && JSON.stringify(tab.scope) === JSON.stringify(scope)),
+			10000, "graph in second window");
+			try {
+				await graph.iframe._cgHost.showInLibrary(items[0].id);
+			}
+			catch (error) {
+				throw new Error(`show in library failed: ${error.message || error}`);
+			}
+			if (!secondWindow.Zotero_Tabs.selectedIsLibrary) throw new Error("item was not shown in the originating window");
+		}
+		finally {
+			secondWindow.close();
+		}
+	});
+	if (CitationGraph.pref("devQuit", false)) dev.quit();
+}
