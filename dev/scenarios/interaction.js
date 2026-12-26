@@ -16,11 +16,23 @@ async function scenario(dev) {
 	const saved = PathUtils.join(plugin.resolver().dir, "desks", collection.libraryID + "-C" + collection.key + ".json");
 	const command = (...args) => dev.call(tab, "command", ...args);
 
-	// Listen for the actual Zotero popup, not just the page's click event.
-	const checkMenu = async () => {
-		const item = await dev.until(() => win.document.querySelector('menuitem[label="Select Connected Items"]'), 5000, "native paper menu");
-		item.closest("menupopup").hidePopup();
-		await dev.until(() => !item.isConnected, 3000, "dismissed paper menu");
+	// Some Linux window managers dismiss a popup between two polling ticks.
+	// Observe the native popupshown event even when its lifetime is short.
+	const checkMenu = async open => {
+		let popup;
+		const shown = event => {
+			if (event.target.querySelector('menuitem[label="Select Connected Items"]')) popup = event.target;
+		};
+		win.document.addEventListener("popupshown", shown, true);
+		try {
+			open();
+			await dev.until(() => popup, 5000, "native paper menu");
+			popup.hidePopup();
+			await dev.until(() => !popup.isConnected, 3000, "dismissed paper menu");
+		}
+		finally {
+			win.document.removeEventListener("popupshown", shown, true);
+		}
 	};
 	await dev.step("keyboard filter and selection", async () => {
 		await dev.resize(690, 790);
@@ -32,8 +44,7 @@ async function scenario(dev) {
 		const first = tab.doc.activeElement.dataset.item;
 		if (!first || !app.selected.has(first)) throw Error("Incorrect filter focus");
 		await dev.shot("keyboard");
-		press("m");
-		await checkMenu();
+		await checkMenu(() => press("m"));
 		await dev.type(tab, "#search", "");
 		await command("sort", "oldest");
 		await dev.wait(150);
@@ -45,11 +56,10 @@ async function scenario(dev) {
 		await command("view", "desk");
 		const row = tab.doc.querySelector("#papers .paper");
 		const rect = row.getBoundingClientRect();
-		row.dispatchEvent(new tab.win.PointerEvent("contextmenu", {
+		await checkMenu(() => row.dispatchEvent(new tab.win.PointerEvent("contextmenu", {
 			bubbles: true, cancelable: true, button: 2, pointerType: "mouse",
 			clientX: rect.left + 5, clientY: rect.top + 5
-		}));
-		await checkMenu();
+		})));
 		dev.call(tab, "select", []);
 		await command("desk", "note");
 		const field = tab.doc.querySelector('[contenteditable="true"]');
