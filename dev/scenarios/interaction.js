@@ -16,22 +16,30 @@ async function scenario(dev) {
 	const saved = PathUtils.join(plugin.resolver().dir, "desks", collection.libraryID + "-C" + collection.key + ".json");
 	const command = (...args) => dev.call(tab, "command", ...args);
 
-	// Some Linux window managers dismiss a popup between two polling ticks.
-	// Observe the native popupshown event even when its lifetime is short.
+	// Record short-lived native popups too. A handled key alone doesn't prove
+	// that the user saw the menu.
 	const checkMenu = async open => {
 		let popup;
-		const shown = event => {
-			if (event.target.querySelector('menuitem[label="Select Connected Items"]')) popup = event.target;
+		const events = [];
+		const types = ["popupshowing", "popupshown", "popuphidden"];
+		const observe = event => {
+			if (!event.target.querySelector('menuitem[label="Select Connected Items"]')) return;
+			events.push(event.type);
+			if (event.type === "popupshown") popup = event.target;
 		};
-		win.document.addEventListener("popupshown", shown, true);
+		for (const type of types) win.document.addEventListener(type, observe, true);
 		try {
-			open();
+			if (open()) throw Error("Paper menu event went unhandled");
 			await dev.until(() => popup, 5000, "native paper menu");
-			popup.hidePopup();
+			if (popup.isConnected) popup.hidePopup();
 			await dev.until(() => !popup.isConnected, 3000, "dismissed paper menu");
 		}
+		catch (error) {
+			const target = tab.doc.activeElement;
+			throw Error(`${error.message} (focus ${target?.id || target?.tagName}, popup events ${events.join(", ") || "none"})`);
+		}
 		finally {
-			win.document.removeEventListener("popupshown", shown, true);
+			for (const type of types) win.document.removeEventListener(type, observe, true);
 		}
 	};
 	await dev.step("keyboard filter and selection", async () => {
@@ -43,8 +51,8 @@ async function scenario(dev) {
 		press("ArrowDown");
 		const first = tab.doc.activeElement.dataset.item;
 		if (!first || !app.selected.has(first)) throw Error("Incorrect filter focus");
-		await dev.shot("keyboard");
 		await checkMenu(() => press("m"));
+		await dev.shot("keyboard");
 		await dev.type(tab, "#search", "");
 		await command("sort", "oldest");
 		await dev.wait(150);

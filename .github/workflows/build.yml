@@ -62,11 +62,15 @@ jobs:
         env:
           VERSION: ${{ matrix.version }}.0
         run: |
+          # Native menus need an active window. Xvfb alone provides only a display.
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends openbox
           curl -fsSL --retry 2 "https://download.zotero.org/client/release/$VERSION/Zotero-${VERSION}_linux-x86_64.tar.xz" -o "$RUNNER_TEMP/zotero.tar.xz"
           mkdir "$RUNNER_TEMP/app"
           tar -xJf "$RUNNER_TEMP/zotero.tar.xz" -C "$RUNNER_TEMP/app" --strip-components=1
           for scenario in edgecases interaction readiness; do
-            xvfb-run -a -s '-screen 0 1600x1000x24' node scripts/zotero-test.mjs "$RUNNER_TEMP/app/zotero" "$scenario" --xpi
+            xvfb-run -a -s '-screen 0 1600x1000x24' sh -c 'openbox --sm-disable & exec "$@"' sh \
+              node scripts/zotero-test.mjs "$RUNNER_TEMP/app/zotero" "$scenario" --xpi
           done
       - name: Test the XPI in Zotero for Windows
         if: runner.os == 'Windows'
