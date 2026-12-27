@@ -58,6 +58,10 @@ async function checkNavigation(dev) {
 			await command("view", view);
 			select(sourceID);
 			await dev.wait(350);
+			// A stationary pointer can land on a different paper after switching
+			// views. Its hover highlight hides unrelated captions on purpose.
+			const toolbar = tab.doc.getElementById("toolbar").getBoundingClientRect();
+			sendMouse(tab.win, "mousemove", toolbar.left + 5, toolbar.top + 5);
 			// Clear first. The selected title and wrapped status bar can move
 			// a label, so never click coordinates from the previous layout.
 			dev.call(tab, "select", []);
@@ -75,12 +79,8 @@ async function checkNavigation(dev) {
 			const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
 			const hit = tab.doc.elementFromPoint(x, y);
 			if (hit?.closest("[data-item]")?.dataset.item !== sourceID) throw new Error("Paper label cannot be clicked");
-			for (const type of ["mousedown", "mouseup"]) {
-				if (tab.win.synthesizeMouseEvent) {
-					tab.win.synthesizeMouseEvent(type, x, y, { button: 0, clickCount: 1, inputSource: tab.win.MouseEvent.MOZ_SOURCE_MOUSE }, { isDOMEventSynthesized: true });
-				}
-				else tab.win.windowUtils.sendMouseEvent(type, x, y, 0, 1, 0);
-			}
+			sendMouse(tab.win, "mousedown", x, y);
+			sendMouse(tab.win, "mouseup", x, y);
 			await dev.until(() => selected(sourceID), 2000, "selection by paper caption");
 			await dev.wait(500);
 			if (!tab.doc.getElementById("paper-go")?.getBoundingClientRect().width) throw new Error("Missing navigation button");
@@ -207,6 +207,14 @@ async function checkNavigation(dev) {
 		await chooseCitationRow(dev, small, referenceID);
 		await inLibrary(referenceID);
 	});
+}
+
+function sendMouse(win, type, x, y) {
+	const clickCount = type === "mousemove" ? 0 : 1;
+	if (win.synthesizeMouseEvent) {
+		win.synthesizeMouseEvent(type, x, y, { button: 0, clickCount, inputSource: win.MouseEvent.MOZ_SOURCE_MOUSE }, { isDOMEventSynthesized: true });
+	}
+	else win.windowUtils.sendMouseEvent(type, x, y, 0, clickCount, 0);
 }
 
 async function chooseCitationRow(dev, tab, id) {
