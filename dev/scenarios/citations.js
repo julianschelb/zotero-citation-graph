@@ -229,9 +229,9 @@ async function scenario(dev) {
 			const preview = await previewFor(String(source.id));
 			const expected = new Set([String(source.id), ...preview.neighbours]);
 			assert([...expected].some(itemID => !entry.itemIDs.has(itemID)), "Expected a citation outside the collection");
+			await dev.shot("citation-preview");
 			const open = preview.body.querySelector(".cg-mini-open");
 			assert(open?.getBoundingClientRect().width, "Missing full graph button");
-			await dev.shot("citation-preview");
 			dev.mouse(open);
 			const expanded = await dev.until(() => {
 				const frame = dev.tab();
@@ -286,8 +286,12 @@ async function scenario(dev) {
 			root.open = false;
 			await dev.until(() => !preview.body.childElementCount, 2000, "collapse collection graph");
 			root.open = true;
-			const expand = await dev.until(() => root.querySelector(".cg-mini-open"), 5000, "reopen collection graph");
+			await dev.until(() => root.querySelector(".cg-mini-open"), 5000, "reopen collection graph");
 			await dev.shot("collection-preview");
+			// A native item count refresh can arrive between painting and clicking.
+			const expand = root.querySelector(".cg-mini-open");
+			assert(expand?.getBoundingClientRect().width, "Missing collection graph button");
+			preview.schedule();
 			dev.mouse(expand);
 			await dev.until(() => win.Zotero_Tabs.selectedID === id &&
 				tab.page.CitationGraphPage.app.state.view === "graph", 6000, "full collection graph");

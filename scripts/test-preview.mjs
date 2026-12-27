@@ -71,3 +71,33 @@ for (const [side, itemType, year] of [["focus", "conferencePaper", 2007], ["citi
 	assert.equal(node["aria-label"], "Test\nLee" + (year ? " " + year : ""));
 }
 console.log("ok - item icons in preview labels retain names, years and accessible titles");
+
+// Keep the old preview interactive during a refresh of the same collection.
+// Neither a superseded calculation nor a detached button may act on a new one.
+{
+	let scheduled, selected = { id: 1 };
+	context.setTimeout = callback => { scheduled = callback; };
+	context.clearTimeout = () => {};
+	const plugin = { tabOf: () => null };
+	const pane = new context.CitationGraphCollectionPreview(plugin);
+	pane.root = { open: true };
+	pane.body = { replaceChildren() {} };
+	pane.current = () => selected;
+	Preview.prototype.render = () => {};
+	pane.schedule();
+	await scheduled();
+	const first = pane.body._cgSection;
+	assert.ok(first.active());
+	pane.schedule();
+	const stale = scheduled;
+	assert.ok(first.active(), "a pending refresh must not disable the displayed controls");
+	pane.schedule();
+	await stale();
+	assert.equal(pane.body._cgSection, first);
+	await scheduled();
+	assert.ok(!first.active(), "the replaced section is inactive");
+	const replacement = pane.body._cgSection;
+	assert.ok(replacement.active());
+	selected = { id: 2 };
+	assert.ok(!replacement.active(), "a click must not follow the previously selected collection");
+}

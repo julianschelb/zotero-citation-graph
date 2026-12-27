@@ -11,6 +11,7 @@ The macOS runs used the packaged extension in disposable Zotero profiles with sy
 - **Drag a paper.** Graph updates the links touching the paper being dragged. It reuses label measurements and allows room for long labels around the wheel.
 - **Close a Desk while editing.** A hidden editor could lose line breaks. The Desk keeps the last multiline draft. Adding a linked note also checks whether the paper changed while Zotero was loading the note.
 - **Return from a PDF.** Windows tests intermittently timed out waiting for Citations after resizing the reader. A hidden pane could be marked as pinned before Zotero accepted the request. The plugin now checks the pin and retries when the sidebar opens. The test verifies the exact PDF, active tab, selected paper and visible section before clearing the cache.
+- **Expand a collection preview during a refresh.** Updating the collection count could briefly disable the visible graph. The test now triggers a refresh immediately before clicking **Open full graph**. Buttons stay active for the same collection until the next preview replaces them.
 
 ## Checks in Zotero
 

@@ -208,13 +208,16 @@ var CitationGraphCollectionPreview = class {
 		this.scope = { type: "collection", id: collection.id };
 		this.root.hidden = false;
 		if (!this.root.open) return;
-		const active = () => version === this.version && this.current()?.id === collection.id;
+		// A new refresh cancels the previous calculation. The visible graph
+		// stays clickable until it is replaced or the user leaves this collection.
+		const visible = () => this.root.open && !this.root.hidden && this.current()?.id === collection.id;
+		const active = () => version === this.version && visible();
 		this.timer = setTimeout(async () => {
 			try {
 				if (!active()) return;
 				const data = await CitationGraphPreview.collection(this.scope, active);
 				if (!data || !active()) return;
-				const context = { active, scope: this.scope, win: this.win };
+				const context = { active: visible, scope: this.scope, win: this.win };
 				const section = new CitationGraphPreview(this.plugin, this.body, data.item, context);
 				this.body._cgSection = section;
 				section.render(data);
