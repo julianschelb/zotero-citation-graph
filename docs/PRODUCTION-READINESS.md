@@ -2,7 +2,7 @@
 
 **Decision to make** • Can someone use this build on their everyday Zotero library, understand the evidence behind a citation, and recover their work after interruption? Which library sizes and layouts have we actually verified?
 
-**Status** • This is the original test plan for 0.4.0. Its thresholds are proposed targets. The [test matrix and study protocol](READINESS-TEST-MATRIX.md) define the cases to run.
+**Status** • This is the original test plan for 0.4.0. See the [production review](PRODUCTION-REVIEW.md) for the measured results and release decision. The [test matrix and study protocol](READINESS-TEST-MATRIX.md) define the cases to run.
 
 ## What to test first
 

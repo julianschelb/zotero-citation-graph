@@ -35,7 +35,7 @@ When you open more than 2,500 papers, or the connections are too dense to draw s
 
 ### Follow a paper
 
-Click a dot, label or Desk card to select a paper. Open **Go To** at the bottom left to see its references, papers that cite it, Zotero notes, linked Desk notes and collections. You can also click a citation or note count in the status bar. If there is only one match, it opens straight away.
+Click a dot, label or Desk card to select a paper. Open **Go To** at the bottom left to see its references, papers that cite it, Zotero notes, linked Desk notes and collections. You can also click a citation or note count in the status bar. “Here” counts papers in the current graph. Even if that count is zero, the menu can have matches elsewhere in the library. If there is only one match, it opens straight away.
 
 Papers in the current view stay in the tab. Use the **Back** and **Forward** arrows to retrace your steps, including trips to linked Desk notes. In Graph and Timeline, Alt+Left and Alt+Right do the same.
 
@@ -78,7 +78,7 @@ The item pane's *Citations* section lists papers in your library that the select
 
 <img src="docs/screenshot-item-pane.png" alt="The Citations section of the item pane" width="360">
 
-Set a reading status from a paper's menu or the status line. Select several papers to set their status together. Zotero stores statuses as tags. The defaults are *to read*, *reading* and *read*. You can change them in *Settings → Citation Graph*. Papers in read-only libraries keep their existing tags.
+Set a reading status from a paper's menu or the status line. Select several papers to set their status together. Each change replaces all tags with the configured prefix on the selected editable papers. The default prefix is `status:` and the default values are *to read*, *reading* and *read*. You can change them in *Settings → Citation Graph*. Papers in read-only libraries keep their existing tags.
 
 An image export shows the visible view. The two CSV exports include every paper or link in the open collection or selection, even if a filter hides it or a layer is off. A CSV cell that could be interpreted as a spreadsheet formula starts with an apostrophe.
 
@@ -106,9 +106,11 @@ API keys are optional. Both services limit requests, and a key can help when you
 
 ## Privacy
 
-Citation lookups send item titles and DOIs to api.openalex.org and api.semanticscholar.org. *Often Cited, Not Here* sends OpenAlex work IDs to api.openalex.org. Optional email and API keys are sent only to their respective service.
+Citation lookups can send both titles and DOIs to api.openalex.org and api.semanticscholar.org, even for papers with a DOI. *Often Cited, Not Here* sends OpenAlex work IDs to api.openalex.org. Optional email and API keys are sent only to their respective service.
 
-PDF pages are rendered locally using Zotero's PDF engine; the PDFs are not sent to those services. The plugin changes your library only when you ask it to, such as when you set a status tag, add a work or edit an item.
+The collection or library command looks up the entire collection or library, even when the item list is filtered. To look up just a few papers, select them and choose *Look Up Citations of Selected Items*.
+
+Desk renders PDF pages locally using Zotero's PDF engine and caches previews in `<Zotero data directory>/citation-graph/thumbnails/`. The PDFs stay on your computer during citation lookup. The plugin changes your library only when you ask it to, such as when you set a status tag, add a work or edit an item.
 
 ## Development
 
@@ -135,9 +137,12 @@ node scripts/zotero-test.mjs "$ZOTERO" selftest
 node scripts/zotero-test.mjs "$ZOTERO" edgecases --xpi
 node scripts/zotero-test.mjs "$ZOTERO" navigation --xpi
 node scripts/zotero-test.mjs "$ZOTERO" readiness --xpi
+node scripts/zotero-test.mjs "$ZOTERO" structure --xpi
+node scripts/zotero-test.mjs "$ZOTERO" pdf-edges --xpi
+CG_BENCH_SIZE=1500 node scripts/zotero-test.mjs "$ZOTERO" benchmark --xpi
 ```
 
-The self-test runs from the checkout. With `--xpi`, a separate driver runs the scenario against the archive in `build/`. The release contains no test code. See the [production readiness plan](docs/PRODUCTION-READINESS.md) and [test matrix](docs/READINESS-TEST-MATRIX.md) for the other scenarios.
+The self-test runs from the checkout. With `--xpi`, a separate driver runs the scenario against the archive in `build/`. The release contains no test code. The [0.4.0 review](docs/PRODUCTION-REVIEW.md) covers the test results, performance measurements and remaining limits. See the [production readiness plan](docs/PRODUCTION-READINESS.md) and [test matrix](docs/READINESS-TEST-MATRIX.md) for the other scenarios.
 
 ### Layout
 
