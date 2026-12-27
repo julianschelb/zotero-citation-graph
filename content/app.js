@@ -518,6 +518,7 @@
 				<button class="tb text" id="tb-overview" title="Filter by collection, publication year or item type" hidden>Overview</button>
 				<span class="grow"></span>
 				<button class="tb text only-graph" id="tb-layout" aria-haspopup="menu" aria-label="${T.layout}">${icon("arrange")}<span>${T.layout}</span>${icon("caret", "caret")}</button>
+				<button class="tb text only-desk" id="tb-canvas" aria-pressed="false" title="Temporary canvas for this tab">${icon("desk")}Canvas</button>
 				<button class="tb text only-desk" id="tb-arrange" aria-haspopup="menu" aria-label="${T.arrange}" title="${T.arrange}">${icon("arrange")}<span>${T.arrange}</span>${icon("caret", "caret")}</button>
 				<button class="tb text only-desk" id="tb-card-details" aria-haspopup="menu" aria-label="${T.cardDetails}" title="${T.cardDetails}">${icon("list")}<span>${T.cardDetails}</span>${icon("caret", "caret")}</button>
 				<button class="tb only-desk" id="tb-note" title="${T.addNote}" aria-label="${T.addNote}">${icon("note")}</button>
@@ -553,6 +554,7 @@
 			$("#tb-layout").onclick = e => this.menu(e.currentTarget, this.layoutMenu());
 			$("#tb-display").onclick = e => this.menu(e.currentTarget, this.displayMenu());
 			$("#tb-export").onclick = e => this.menu(e.currentTarget, this.exportMenu());
+			$("#tb-canvas").onclick = () => this.command("desk", "canvas");
 			$("#tb-arrange").onclick = e => this.menu(e.currentTarget, this.arrangeMenu());
 			$("#tb-card-details").onclick = e => this.menu(e.currentTarget, this.cardDetailsMenu());
 			$("#tb-lookup").onclick = () => this.command("lookup");
@@ -848,6 +850,10 @@
 				: `<div class="hint">${this.query ? "No item matches “" + esc(this.query) + "”." : "No visible items."}</div>`;
 			for (const b of rows.querySelectorAll(".paper")) {
 				if (b.dataset.item === focused) b.focus({ preventScroll: true });
+				if (this.view?.canvas?.active) {
+					b.draggable = true;
+					b.ondragstart = e => e.dataTransfer.setData("application/x-citation-graph-paper", b.dataset.item);
+				}
 				b.onclick = e => this.select([b.dataset.item], { centre: true, add: e.metaKey || e.ctrlKey || e.shiftKey });
 				b.ondblclick = () => this.command("open", b.dataset.item);
 				b.oncontextmenu = e => this.paperMenu(e, b.dataset.item);
@@ -1150,6 +1156,7 @@
 		async paperMenu(event, id) {
 			event.preventDefault();
 			if (!this.selected.has(id)) this.select([id]);
+			if (this.view?.canvas?.active) return this.view.canvas.paperMenu(event, id);
 			const ids = [...this.selected];
 			const n = this.byID.get(id);
 			const one = ids.length === 1;

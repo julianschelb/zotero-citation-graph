@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { manifest } from "./package-files.mjs";
 
 const expected = {
+	"desk-canvas": ["independent page pins", "paper, note and local image", "move and connect", "remove and undo", "keep canvas separate from Desk"],
+	demo: ["sample library", "open collection"],
 	citations: [
 		"headings, icons and totals", "sort all groups without another lookup", "file in nested collection and library",
 		"open a PDF in a separate tab", "open metadata in a separate tab", "follow citation in the current tab",

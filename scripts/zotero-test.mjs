@@ -6,15 +6,19 @@ import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { filename, manifest, root } from "./package-files.mjs";
-import { makePDF } from "./fixture-pdf.mjs";
+import { makePDF, makeReadingSheet } from "./fixture-pdf.mjs";
 import { verify } from "./verify-scenario.mjs";
 
-const [binary, name = "selftest", archive] = process.argv.slice(2);
+const [binary, name = "selftest", mode] = process.argv.slice(2);
+const interactive = mode === "--interactive";
+const archive = mode === "--xpi";
 const scenario = join(root, "dev", "scenarios", name + ".js");
 if (!binary || !/^[a-z0-9-]+$/.test(name) || !existsSync(scenario) || name === "lookup") {
-	throw Error("Usage: node scripts/zotero-test.mjs <Zotero executable> <offline scenario> [--xpi]");
+	throw Error("Usage: node scripts/zotero-test.mjs <Zotero executable> <offline scenario> [--xpi] or demo --interactive");
 }
-if (archive && (archive !== "--xpi" || name === "selftest")) throw Error("Use navigation or edgecases for an XPI smoke test");
+if (process.argv.length > 5 || (mode && !archive && !interactive)) throw Error("Expected --xpi or --interactive");
+if (interactive && name !== "demo") throw Error("Only the demo scenario supports --interactive");
+if (archive && ["selftest", "demo"].includes(name)) throw Error("Use navigation or edgecases for an XPI smoke test");
 if (!archive && name === "lifecycle") throw Error("The lifecycle scenario requires --xpi");
 const run = mkdtempSync(join(realpathSync.native(tmpdir()), "citation-graph-"));
 const profile = join(run, "profile");
@@ -23,7 +27,6 @@ const pdfs = join(run, "pdfs");
 const extensions = join(profile, "extensions");
 const plugin = join(extensions, manifest.applications.zotero.id);
 for (const path of [extensions, data, pdfs]) mkdirSync(path, { recursive: true });
-for (let index = 1; index <= 12; index++) writeFileSync(join(pdfs, index + ".pdf"), makePDF());
 
 const prefs = {
 	// Older releases schedule a startup check after 30 seconds. Keep update
@@ -35,9 +38,23 @@ const prefs = {
 	"extensions.zotero.sync.autoSync": false, "extensions.zotero.sync.fulltext.enabled": false,
 	"extensions.zotero.sync.reminder.setUp.enabled": false, "extensions.zotero.sync.reminder.autoSync.enabled": false,
 	"extensions.zotero.showPostUpgradeBanner": false,
-	"extensions.zotero.citationgraph.devQuit": true, "extensions.zotero.citationgraph.devDataDir": data,
+	"extensions.zotero.citationgraph.devQuit": !interactive, "extensions.zotero.citationgraph.devDataDir": data,
 	"extensions.zotero.citationgraph.devPDFs": pdfs
 };
+if (name === "demo" || name === "desk-canvas") {
+	const size = name === "demo" ? Number(process.env.CG_DEMO_SIZE || 0) : 0;
+	if (!Number.isInteger(size) || (size && (size < 2 || size > 10000))) throw Error("CG_DEMO_SIZE must be 2 to 10000");
+	prefs["extensions.zotero.citationgraph.demoSize"] = size;
+	if (!size) {
+		const { items } = JSON.parse(readFileSync(join(root, "dev/sample-library.json"), "utf8"));
+		for (const i of [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 19, 21]) {
+			writeFileSync(join(pdfs, i + ".pdf"), makeReadingSheet(items[i]));
+		}
+	}
+}
+else {
+	for (let i = 1; i <= 12; i++) writeFileSync(join(pdfs, i + ".pdf"), makePDF());
+}
 if (name === "benchmark") {
 	const size = Number(process.env.CG_BENCH_SIZE || 49);
 	if (!Number.isInteger(size) || size < 2 || size > 2500) throw Error("CG_BENCH_SIZE must be 2 to 2500");
@@ -75,7 +92,9 @@ writeFileSync(join(profile, "prefs.js"), Object.entries(prefs).map(([key, value]
 console.log("Running", name, "with test data and screenshots in", run);
 const args = ["-profile", profile, "-datadir", data, "-no-remote", "-purgecaches"];
 if (process.platform === "win32") args.push("-wait-for-browser");
-const result = spawnSync(resolve(binary), args, { stdio: "inherit", timeout: name === "soak" ? 7500000 : 1800000 });
+if (interactive) console.log("Using a disposable Zotero library. Quit the demo window when you finish.");
+const timeout = interactive ? 0 : name === "soak" ? 7500000 : 1800000;
+const result = spawnSync(resolve(binary), args, { stdio: "inherit", timeout });
 if (result.error) throw result.error;
 if (result.status !== 0) throw Error("Zotero exited with " + (result.signal || result.status));
 const error = join(profile, "driver-error.txt");

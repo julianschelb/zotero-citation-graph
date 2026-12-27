@@ -38,7 +38,7 @@ export default [
 	},
 	{
 		// the page of a tab: plain scripts sharing a few globals
-		files: ["content/app.js", "content/navigation.js", "content/scopepicker.js", "content/analysis.js", "content/viewport.js", "content/graphlayouts.js", "content/graphview.js", "content/desknotes.js", "content/deskview.js"],
+		files: ["content/app.js", "content/navigation.js", "content/scopepicker.js", "content/analysis.js", "content/viewport.js", "content/graphlayouts.js", "content/graphview.js", "content/desknotes.js", "content/deskcanvas.js", "content/deskview.js"],
 		languageOptions: {
 			sourceType: "script",
 			globals: { ...globals.browser, d3: "readonly", module: "readonly", CGAnalysis: "readonly", CGViewport: "readonly", CGGraphLayouts: "readonly", CGGraphView: "readonly", CGDeskView: "readonly" }

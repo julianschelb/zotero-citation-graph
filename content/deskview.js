@@ -293,6 +293,7 @@
 		}
 
 		unmount() {
+			if (this.canvas?.active) this.canvas.close();
 			this.cancelDrag?.();
 			this.finishNote?.();
 			this.pages.destroy();
@@ -466,6 +467,7 @@
 
 		restyle({ refreshNotes = true } = {}) {
 			const revision = this.generation();
+			if (this.canvas?.active) this.canvas.refreshPapers(revision);
 			if (refreshNotes) this.refreshNoteLinks();
 			this.refreshCaptions();
 			for (const n of this.nodes) {
@@ -1112,6 +1114,7 @@
 		}
 
 		goToNote(id) {
+			if (this.canvas?.active) this.canvas.close();
 			const note = this.desk.notes.find(entry => entry.id === id);
 			if (!note) return false;
 			this.pick({ type: "note", id });
@@ -1482,6 +1485,13 @@
 
 		// ---------------------------------------------------------------- commands
 		command(what, { record = true } = {}) {
+			if (what === "canvas" || what === "pinpage") {
+				this.canvas ||= new window.CGDeskCanvas(this);
+				if (what === "canvas" && this.canvas.active) return this.canvas.close();
+				this.canvas.open();
+				if (what === "pinpage") this.canvas.addPaper(this.canvas.selectedPaper(), true);
+				return;
+			}
 			const r = this.root.getBoundingClientRect();
 			const centre = this.viewport.toWorld(r.width / 2, r.height / 2);
 			if (what === "note") {
@@ -1527,6 +1537,8 @@
 		paperMenu(ids) {
 			return [
 				{ separator: true },
+				...(ids.length === 1 && this.app.byID.get(ids[0])?.pdf
+					? [{ id: "desk:pinpage", label: "Pin This Page to Canvas" }] : []),
 				{ id: "desk:frame", label: ids.length > 1 ? "Group These Items" : "Put in a New Group" }
 			];
 		}
@@ -1754,6 +1766,7 @@
 		// ---------------------------------------------------------------- selection, search, hover
 		selection() {
 			if (!this.nodes) return;
+			if (this.canvas?.active) this.canvas.updateTools();
 			const app = this.app, sel = app.selected, q = app.query;
 			const near = new Set();
 			if (sel.size) {
@@ -1793,14 +1806,17 @@
 		}
 
 		fit(animate) {
+			if (this.canvas?.active) return this.canvas.fit(animate);
 			this.viewport.fit(this.bounds(), { animate, padding: 36, maxZoom: 1 });
 		}
 
 		zoom(factor) {
+			if (this.canvas?.active) return this.canvas.viewport.zoomBy(factor);
 			this.viewport.zoomBy(factor);
 		}
 
 		centre(id) {
+			if (this.canvas?.active) return this.canvas.findPaper(id);
 			const n = this.app.byID.get(id);
 			if (!n || !this.cards.has(id)) return;
 			const p = this.pos(n);
@@ -1808,6 +1824,10 @@
 		}
 
 		resized() {
+			if (this.canvas?.active) {
+				if (!this.canvas.viewport.moved) this.canvas.fit(false);
+				return;
+			}
 			this.noteTools?.place();
 			if (!this.viewport.moved) this.fit(false);
 			this.loadVisibleSoon();
@@ -1832,6 +1852,7 @@
 
 		/** Arrow keys walk from card to card; Page Up / Page Down turn the pages of the selected paper. */
 		key(e) {
+			if (this.canvas?.active) return this.canvas.key(e);
 			const mod = e.metaKey || e.ctrlKey;
 			if (mod && e.key.toLowerCase() === "z") {
 				this.undo();

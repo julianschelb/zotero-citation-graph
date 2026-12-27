@@ -12,7 +12,7 @@ export const files = [
 	"locale/en-US/citation-graph.ftl",
 	...["citations", "desk", "model", "plugin", "preview", "resolver"].map(name => `src/${name}.js`),
 	...[
-		"analysis.js", "app.css", "app.js", "desknotes.css", "desknotes.js", "deskview.js", "graph.html",
+		"analysis.js", "app.css", "app.js", "deskcanvas.css", "deskcanvas.js", "desknotes.css", "desknotes.js", "deskview.js", "graph.html",
 		"graphlayouts.js", "graphview.js", "navigation.js", "preferences.js", "preferences.xhtml",
 		"scopepicker.js", "viewport.js", "zotero.css", "lib/LICENSE-d3.txt", "lib/d3.min.js",
 		"icons/fetch16.svg", "icons/glyph16.svg", "icons/glyph20.svg", "icons/icon.svg",
