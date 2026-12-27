@@ -14,11 +14,13 @@ node scripts/zotero-test.mjs /Applications/Zotero.app/Contents/MacOS/zotero demo
 
 The demo starts a separate profile with sync and catalogue lookups disabled. Its 32 papers include 12 generated two-page reading sheets. Close the demo when you finish. Each run starts with a fresh library.
 
-1. Click PDF in the toolbar. Click Omelianchuk 2020 in the graph, then click Awasthi 2019 and Malmi 2019. The right pane should follow the selected paper without opening a new tab.
-2. Drag the divider to give the PDF more room. Hide the Items list with the leftmost toolbar button if the graph feels cramped.
+1. The collection “2 · Graph Reader” opens with Omelianchuk 2020 selected and its PDF on the right. Click Awasthi 2019 and Malmi 2019. The preview should follow the selected paper without opening a new tab.
+2. Drag the divider to give the PDF more room. Use the leftmost toolbar button to show the Items list.
 3. Use the arrows below the PDF to turn to page two. Choose Open PDF to continue there in Zotero’s reader. Return to the graph and check that Malmi 2019 is still selected.
 4. Switch quickly between several papers, ending on Reid 2022. It has no PDF. The previous page should disappear immediately. Select several items and then a single paper with a PDF.
 5. Try the same selection in Timeline. Close the preview with × or the PDF button. The item pane should show the current paper at its previous width.
+
+The demo opens the preview for you. In a regular graph, click PDF in the toolbar to turn it on. The optional `CG_DEMO_SIZE` override creates a synthetic library without sample PDFs and skips the initial preview.
 
 ## What to compare
 

@@ -94,13 +94,19 @@ const args = ["-profile", profile, "-datadir", data, "-no-remote", "-purgecaches
 if (process.platform === "win32") args.push("-wait-for-browser");
 if (interactive) console.log("Using a disposable Zotero library. Quit the demo window when you finish.");
 const timeout = interactive ? 0 : name === "soak" ? 7500000 : 1800000;
-const result = spawnSync(resolve(binary), args, { stdio: "inherit", timeout });
+// Give each interactive macOS demo its own app instance. Launch Services
+// keeps the window alive after the script verifies the initial screen.
+const executable = resolve(binary);
+const launchApp = interactive && process.platform === "darwin" && executable.endsWith(".app/Contents/MacOS/zotero");
+const result = launchApp
+	? spawnSync("/usr/bin/open", ["-n", "-a", resolve(executable, "../../.."), "--args", ...args], { stdio: "inherit" })
+	: spawnSync(executable, args, { stdio: "inherit", timeout });
 if (result.error) throw result.error;
 if (result.status !== 0) throw Error("Zotero exited with " + (result.signal || result.status));
 const error = join(profile, "driver-error.txt");
-// The Windows launcher may return as soon as the GUI process starts.
+// The launcher can return before Zotero has initialized the sample library.
 const report = join(data, "citation-graph/dev/report.json");
-if (process.platform === "win32") {
+if (launchApp || process.platform === "win32") {
 	const deadline = Date.now() + (name === "soak" ? 7500000 : 150000);
 	while (!existsSync(report) && !existsSync(error) && Date.now() < deadline) await wait(500);
 }
