@@ -16,6 +16,15 @@ async function scenario(dev) {
 	const saved = PathUtils.join(plugin.resolver().dir, "desks", collection.libraryID + "-C" + collection.key + ".json");
 	const command = (...args) => dev.call(tab, "command", ...args);
 
+	// Opening the destination repeatedly can block file replacement on Windows.
+	// Wait for the normal autosave acknowledgement, then check the file itself.
+	const readSaved = async label => {
+		const edit = app.edit;
+		await dev.until(() => app.saved >= edit || app.failedSave, 15000, "autosave of " + label);
+		if (app.failedSave) throw Error(label + ": " + tab.doc.querySelector("#save-alert span").textContent);
+		return IOUtils.readJSON(saved);
+	};
+
 	// Record short-lived native popups too. A handled key alone doesn't prove
 	// that the user saw the menu.
 	const checkMenu = async (open, choice = null) => {
@@ -71,7 +80,8 @@ async function scenario(dev) {
 		await dev.until(() => selected()?.querySelector(".primary")?.textContent === author, 3000, "author above title");
 		if (selected().querySelector(".sub").textContent !== paper.title || selected().dataset.item !== first ||
 			tab.doc.getElementById("search").value !== "Neubig" || list() !== order) throw Error("Display changed the filtered list");
-		await dev.until(async () => (await IOUtils.readJSON(saved)).sidebar.itemDisplay === "authorFirst", 4000, "saved item display");
+		const stored = await readSaved("item display");
+		if (stored.sidebar.itemDisplay !== "authorFirst") throw Error("Item display missing from saved view");
 		await command("item-display", "titleFirst");
 		await dev.type(tab, "#search", "");
 		await command("sort", "oldest");
@@ -122,11 +132,11 @@ async function scenario(dev) {
 		await checkDeskIcon(card.querySelector(".cap .who"), paper);
 		if (pos().page !== page || pos().x !== x || pos().y !== y) throw Error("Card details changed page or position");
 		if (JSON.stringify(app.state.sidebar) !== sidebar) throw Error("Card details changed Items preferences");
-		const stored = await dev.until(async () => {
-			const state = await IOUtils.readJSON(saved);
-			const fields = state.cardDetails;
-			return fields?.order === "titleFirst" && fields.showVenue && fields.showCitations && fields.showNotes && fields.showReferences && state;
-		}, 4000, "saved card details");
+		const stored = await readSaved("card details");
+		const fields = stored.cardDetails;
+		if (fields?.order !== "titleFirst" || !fields.showVenue || !fields.showCitations || !fields.showNotes || !fields.showReferences) {
+			throw Error("Card details missing from saved view");
+		}
 		const restored = app.restoreState(dev.into(tab, stored)).cardDetails;
 		if (restored.order !== "titleFirst" || !restored.showVenue || !restored.showCitations) throw Error("Card details lost on restore");
 		await command("card-detail", "authorFirst");
@@ -173,9 +183,8 @@ async function scenario(dev) {
 			throw Error("Wrong paper note placed or selected");
 		}
 		await checkDeskIcon(card().querySelector(".note-paper"), app.byID.get(paperID));
-		const stored = await dev.until(async () => (await IOUtils.readJSON(saved)).desk.notes.find(n => n.id === pin.id),
-			4000, "saved Zotero note link");
-		if (stored.zoteroKey !== source.key || JSON.stringify(stored).includes("Literal")) throw Error("Expected only a link to the note");
+		const stored = (await readSaved("Zotero note link")).desk.notes.find(n => n.id === pin.id);
+		if (stored?.zoteroKey !== source.key || JSON.stringify(stored).includes("Literal")) throw Error("Expected only a link to the note");
 		await choose();
 		await dev.until(() => app.view.selectedNoteID() === pin.id, 4000, "existing note revealed");
 		if (pins().length !== 1) throw Error("Duplicate Zotero note on Desk");
@@ -222,7 +231,8 @@ async function scenario(dev) {
 			if (entry.pane.collapsed !== (win.innerWidth < 1100)) throw Error("Pane at " + win.innerWidth);
 			if (app.state.desk.notes.at(-1)?.text !== text) throw Error("Note lost on resize");
 		}
-		await dev.until(async () => (await IOUtils.readJSON(saved)).desk.notes.at(-1)?.text === text);
+		const before = await readSaved("note after resize");
+		if (before.desk.notes.at(-1)?.text !== text) throw Error("Saved note lost text after resize");
 		const note = app.state.desk.notes.at(-1);
 		const selection = tab.doc.getSelection();
 		selection.setBaseAndExtent(field.firstChild, 0, field.firstChild, 7);
@@ -238,10 +248,10 @@ async function scenario(dev) {
 		if (editor().querySelector("b i")?.textContent !== "Private") throw Error("Missing styled text after redraw");
 		await checkMenu(() => editor().parentElement.querySelector(".note-menu").click(), "Green");
 		await dev.until(() => note.colour === "sage", 3000, "new note colour");
-		await dev.until(async () => {
-			const stored = (await IOUtils.readJSON(saved)).desk.notes.at(-1);
-			return stored.marks?.[0]?.style === "bi" && stored.colour === "sage";
-		}, 4000, "saved note formatting");
+		const stored = (await readSaved("note formatting")).desk.notes.find(n => n.id === note.id);
+		if (stored?.marks?.[0]?.style !== "bi" || stored.colour !== "sage" || stored.text !== text) {
+			throw Error("Saved note lost its text, colour or formatting");
+		}
 		editor().dispatchEvent(new tab.win.MouseEvent("dblclick", { bubbles: true }));
 		const key = (name, options) => editor().dispatchEvent(new tab.win.KeyboardEvent("keydown", {
 			key: name, bubbles: true, cancelable: true, ...options
