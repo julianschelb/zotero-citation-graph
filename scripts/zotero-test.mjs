@@ -26,10 +26,15 @@ for (const path of [extensions, data, pdfs]) mkdirSync(path, { recursive: true }
 for (let index = 1; index <= 12; index++) writeFileSync(join(pdfs, index + ".pdf"), makePDF());
 
 const prefs = {
+	// Older releases schedule a startup check after 30 seconds. Keep update
+	// checks outside the short UI scenarios, including on fresh installations.
+	"app.update.timerFirstInterval": 120000, "app.update.checkInstallTime": false,
 	"extensions.autoDisableScopes": 0, "extensions.startupScanScopes": 15, "extensions.update.enabled": false,
 	"extensions.zoteroMacWordIntegration.skipInstallation": true, "extensions.zoteroOpenOfficeIntegration.skipInstallation": true,
 	"extensions.zotero.firstRun2": false, "extensions.zotero.httpServer.enabled": false,
-	"extensions.zotero.sync.autoSync": false, "extensions.zotero.sync.reminder.setUp.enabled": false,
+	"extensions.zotero.sync.autoSync": false, "extensions.zotero.sync.fulltext.enabled": false,
+	"extensions.zotero.sync.reminder.setUp.enabled": false, "extensions.zotero.sync.reminder.autoSync.enabled": false,
+	"extensions.zotero.showPostUpgradeBanner": false,
 	"extensions.zotero.citationgraph.devQuit": true, "extensions.zotero.citationgraph.devDataDir": data,
 	"extensions.zotero.citationgraph.devPDFs": pdfs
 };
