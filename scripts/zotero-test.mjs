@@ -67,7 +67,7 @@ else {
 }
 writeFileSync(join(profile, "prefs.js"), Object.entries(prefs).map(([key, value]) =>
 	`user_pref("${key}", ${JSON.stringify(value)});\n`).join(""));
-console.log("Test data and screenshots in", run);
+console.log("Running", name, "with test data and screenshots in", run);
 const args = ["-profile", profile, "-datadir", data, "-no-remote", "-purgecaches"];
 if (process.platform === "win32") args.push("-wait-for-browser");
 const result = spawnSync(resolve(binary), args, { stdio: "inherit", timeout: name === "soak" ? 7500000 : 1800000 });
@@ -86,4 +86,4 @@ if (!existsSync(report)) {
 	throw Error(existsSync(status) ? "Zotero started but no test report was written" : "The plugin did not start");
 }
 const read = file => JSON.parse(readFileSync(join(data, "citation-graph", file), "utf8"));
-console.log(verify(read("status.json"), read("dev/report.json"), name));
+console.log(verify(read("status.json"), read("dev/report.json"), name, manifest.version, process.env.CG_ZOTERO_MAJOR));

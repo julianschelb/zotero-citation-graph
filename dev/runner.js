@@ -56,7 +56,9 @@ var CitationGraphDev = {
 			Zotero.logError(e);
 		}
 		this.report.finished = new Date().toISOString();
-		await IOUtils.writeJSON(PathUtils.join(this.out, "report.json"), this.report);
+		// The Windows launcher can return early. Only expose the completed report.
+		const report = PathUtils.join(this.out, "report.json");
+		await IOUtils.writeJSON(report, this.report, { tmpPath: report + ".tmp" });
 		plugin.log(`dev scenario finished with ${this.report.steps.length} steps`);
 		if (this.quitRequested || plugin.pref("devQuit", false)) Services.startup.quit(Services.startup.eForceQuit);
 	},

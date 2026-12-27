@@ -43,11 +43,12 @@ async function runReadiness(dev) {
 			app.save();
 			if (delay) await dev.wait(delay);
 			dev.win.Zotero_Tabs.close(tab.id);
-			await dev.wait(850);
-			const state = await load();
-			if (state?.desk.notes.find(n => n.id === last)?.text !== text) throw Error("lost note or final edits");
-			if (state.desk.cards[key]?.x !== expected) throw Error("lost card move");
-			if (plugin._tabs.size) throw Error("retained tab");
+			// Keep the close timing exact, but let the asynchronous final write finish.
+			await dev.until(async () => {
+				const state = await load();
+				return state?.desk.notes.find(n => n.id === last)?.text === text &&
+					state.desk.cards[key]?.x === expected && !plugin._tabs.size;
+			}, 5000, "saved note, card move and closed tab after " + delay + " ms");
 		});
 	}
 	await dev.step("reopen desk", async () => {
