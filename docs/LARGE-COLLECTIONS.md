@@ -21,9 +21,9 @@ These are screen measurements. They do not measure reading speed, comprehension 
 
 ## How to check it
 
-The [light](screenshot-overview.png) and [dark](screenshot-overview-dark.png) screenshots show 29 of 625 papers after choosing the 2000s and one collection. Both were captured in Zotero using a generated library.
+The [before and after screenshots](SCREENSHOTS.md#large-collections) show how choosing the 2000s and one collection narrows 625 papers to 29. They were captured in Zotero 11 using a generated library in light and dark mode.
 
-The [test commands](../README.md#development) create temporary profiles with sync disabled. Run the following scenarios against the packaged XPI.
+The [test commands](../README.md#test-in-zotero) create temporary profiles with sync disabled. Run the following scenarios against the packaged XPI.
 
 - `overview` checks the chart totals, undated items, the intersection of several filters, opening all matches across two pages, switching views, navigation and Desk recovery.
 - `structure` exercises the collection finder with 1,000 sibling collections, 200 levels and a paper belonging to 20 branches.
