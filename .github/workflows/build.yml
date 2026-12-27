@@ -55,6 +55,9 @@ jobs:
       CG_ZOTERO_MAJOR: ${{ matrix.version }}
       VERSION: ${{ matrix.version }}.0
       SCENARIOS: overview edgecases citations interaction readiness retention
+      # Scenarios share a disposable installation. Keep its version fixed
+      # across restarts even if Zotero offers an automatic upgrade.
+      TEST_POLICIES: '{"policies":{"DisableAppUpdate":true}}'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,6 +78,8 @@ jobs:
             "https://download.zotero.org/client/release/$VERSION/Zotero-${VERSION}_linux-x86_64.tar.xz" -o "$RUNNER_TEMP/zotero.tar.xz"
           mkdir "$RUNNER_TEMP/app"
           tar -xJf "$RUNNER_TEMP/zotero.tar.xz" -C "$RUNNER_TEMP/app" --strip-components=1
+          mkdir -p "$RUNNER_TEMP/app/distribution"
+          printf '%s\n' "$TEST_POLICIES" > "$RUNNER_TEMP/app/distribution/policies.json"
       - name: Test the XPI in Zotero for Linux
         if: runner.os == 'Linux'
         run: |
@@ -93,6 +98,9 @@ jobs:
         run: |
           $binary = Get-ChildItem "$env:RUNNER_TEMP/app" -Recurse -Filter zotero.exe | Select-Object -First 1
           if (!$binary) { throw "No Zotero executable found" }
+          $distribution = Join-Path $binary.DirectoryName "distribution"
+          New-Item -ItemType Directory -Force -Path $distribution | Out-Null
+          Set-Content -LiteralPath (Join-Path $distribution "policies.json") -Value $env:TEST_POLICIES -Encoding ascii
           foreach ($scenario in $env:SCENARIOS.Split(' ')) {
             node scripts/zotero-test.mjs $binary.FullName $scenario --xpi
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
