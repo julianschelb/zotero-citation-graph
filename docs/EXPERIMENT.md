@@ -2,7 +2,7 @@
 
 Can you compare two passages, add your own figure and leave a trail back to the source without rearranging an entire collection?
 
-Desk → Canvas opens an empty board in the current tab. The paper list stays on the left. The canvas keeps only the material you place on it, so two pages of a paper can sit on opposite sides of a note. Arrows express your own reasoning and have no effect on citation counts.
+Desk → Canvas opens a board in the current tab. The demo starts with an editable example. Other collections start empty. The paper list stays on the left. The canvas keeps only the material you place on it, so two pages of a paper can sit on opposite sides of a note. Arrows express your own reasoning and have no effect on citation counts.
 
 The board is temporary. You can switch views and return to it in this tab. Closing or reloading the tab clears the board. Use sample material.
 
@@ -18,11 +18,13 @@ Run this from the `experiment/desk-canvas` checkout. It opens a disposable Zoter
 node scripts/zotero-test.mjs /Applications/Zotero.app/Contents/MacOS/zotero demo --interactive
 ```
 
-1. Open Desk and choose Canvas. Drag Malmi 2019 from Items onto the board. You can also select a paper and click Place Paper.
-2. Select Malmi. Enter 1 beside Pin Page, click Pin Page and repeat for page 2. Drag the two pages apart. Double-click a page to open the corresponding location in Zotero’s reader.
-3. Choose Image or drop a local PNG or JPEG onto the board. Press N to add a note. Write a question about the figure, then move the note by its heading.
-4. Drag the round handle on one card onto any other card. Try connecting the paper to one page, that page to the note and the note to the figure. You can also press Enter on each of two handles. Use Escape to cancel.
-5. Select the note, click Remove and then Undo. Check the note and its two connections. Drag the background to pan. Use the normal zoom controls and press 0 to fit everything.
+The demo opens directly in 3 · Desk Canvas. Two pages from Malmi 2019 sit beside a GECToR paper card, a question and a sample chart. The chart uses invented numbers for this exercise. All five cards and their connections are editable. The automated test screenshot above uses a Malmi paper card in place of GECToR.
+
+1. Drag the pinned pages apart. Double-click page 2 to open the corresponding location in Zotero’s reader.
+2. Select GECToR. Enter 1 beside Pin Page, then click Pin Page. Drag another paper from Items onto the board or select one and click Place Paper.
+3. Edit the existing question. Press N to add your own note and move it by its heading. Choose Image or drop a local PNG or JPEG onto the board.
+4. Drag the round handle on one card onto any other card. Try connecting the new page to your note. You can also press Enter on each of two handles. Use Escape to cancel.
+5. Select the sample note, click Remove and then Undo. Check the note and its two connections. Drag the background to pan. Use the normal zoom controls and press 0 to fit everything.
 6. Choose Back to Desk and turn a page on the original card. Right-click it and choose Pin This Page to Canvas. Check that the earlier pins still show their original pages. Switch to Graph and back to Desk → Canvas.
 
 ## What to measure
