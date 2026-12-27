@@ -10,15 +10,16 @@ The macOS runs used the packaged extension in disposable Zotero profiles with sy
 - **Read a long list.** Each Citations list now renders up to 150 entries at a time. Sorting applies to the whole list. Switching views keeps the selected paper visible even when the Items list renders only a few rows.
 - **Drag a paper.** Graph updates the links touching the paper being dragged. It reuses label measurements and allows room for long labels around the wheel.
 - **Close a Desk while editing.** A hidden editor could lose line breaks. The Desk keeps the last multiline draft. Adding a linked note also checks whether the paper changed while Zotero was loading the note.
+- **Return from a PDF.** Windows tests intermittently timed out waiting for Citations after resizing the reader. A hidden pane could be marked as pinned before Zotero accepted the request. The plugin now checks the pin and retries when the sidebar opens. The test verifies the exact PDF, active tab, selected paper and visible section before clearing the cache.
 
 ## Checks in Zotero
 
-All 108 steps passed across 16 runs. Each row lists the scenarios run on those versions of Zotero for macOS.
+All 118 steps passed across 18 runs. Each row lists the scenarios run on those versions of Zotero for macOS.
 
 | Versions | Scenarios | Steps passed |
 | --- | --- | ---: |
 | 8.0, 9.0, 10.0.11, 11.0 | Citations, including import to a nested collection, sorting, new tabs and both sidebar previews | 36 |
-| 10.0.11, 11.0 | Keyboard selection, resize during editing, PDF navigation, cache clearing and saved zoom | 10 |
+| 8.0, 9.0, 10.0.11, 11.0 | Keyboard selection, resize during editing, PDF navigation, cache clearing and saved zoom | 20 |
 | 11.0 | Navigation and library tabs | 12 |
 | 11.0 | Scale, overview, collection hierarchy, edge cases, PDF failures, readiness, lifecycle and retention | 50 |
 

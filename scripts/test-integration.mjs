@@ -55,12 +55,52 @@ await plugin.showSelection(entry, [1]);
 finishCollect({ items: [item] });
 await emptySelection;
 assert.equal(entry.deck.selectedPanel, entry.details, "an older empty selection must not hide a newer selected item");
+
+// A narrow window hides the pane when the first paper is selected. Zotero
+// may defer a request to pin a custom section until a later render.
+{
+	let ready = false, pin = "", scrolls = 0;
+	const tab = {
+		pane: { collapsed: true }, win: { innerWidth: 900 }, splitter: { setAttribute() {} }, deck: {},
+		details: {
+			async render() {},
+			get pinnedPane() { return pin; },
+			set pinnedPane(value) { if (ready) pin = value; },
+			async scrollToPane() { scrolls++; }
+		}
+	};
+	plugin._paneID = "citations";
+	await plugin.showSelection(tab, [1]);
+	assert.equal(scrolls, 0);
+	plugin.togglePane(tab, true);
+	await new Promise(resolve => setImmediate(resolve));
+	assert.ok(!tab.pinned, "a deferred pin must not be recorded as successful");
+	ready = true;
+	await plugin.showSelection(tab, [2]);
+	assert.equal(pin, "citations");
+	assert.equal(scrolls, 1);
+	tab.details.pinnedPane = "info";
+	await plugin.showSelection(tab, [3]);
+	assert.equal(pin, "info", "respect the user's subsequent selection");
+	tab.pinned = false;
+	plugin.togglePane(tab, false);
+	plugin.togglePane(tab, true);
+	await new Promise(resolve => setImmediate(resolve));
+	assert.equal(scrolls, 2, "opening a hidden pane retries a pending pin");
+	tab.pinned = false;
+	tab.details.pinnedPane = "";
+	tab.details.skipRender = true;
+	await plugin.showSelection(tab, [1]);
+	assert.equal(pin, "citations", "a restored background tab still receives the initial pin");
+	assert.equal(scrolls, 2, "let Zotero scroll when the tab becomes active");
+	plugin._paneID = null;
+}
 let logged;
 context.Zotero.logError = e => { logged = e; };
 const failure = new Error("lookup failed");
 await plugin.runFetchCommand(async () => { throw failure; });
 assert.equal(logged, failure, "menu command failures are handled and logged");
-console.log("5 integration tests passed");
+console.log("Integration tests passed");
 
 const resolver = context.CitationGraphResolver;
 resolver._lookupEpoch = 0;

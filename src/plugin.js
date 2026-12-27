@@ -919,17 +919,14 @@ var CitationGraph = {
 				entry.deck.selectedPanel = entry.details;
 				await entry.details.render();
 				if (token !== entry.selectionToken) return;
-				// In this tab the question is how the paper relates to the others: its "Citations" section
-				// is pinned, so it is what the pane shows first for every paper (Info is one click away)
-				if (!entry.pinned && this._paneID) {
+				// Zotero can defer the pin until the custom section is ready.
+				// Once accepted, leave any subsequent pin changes to the user.
+				if (!entry.pinned && this._paneID && !entry.pane?.collapsed) {
+					entry.details.pinnedPane = this._paneID;
+					if (entry.details.pinnedPane !== this._paneID) return;
+					// Background tabs scroll to the pin when Zotero activates them.
+					if (!entry.details.skipRender) await entry.details.scrollToPane(this._paneID, "instant");
 					entry.pinned = true;
-					try {
-						entry.details.pinnedPane = this._paneID;
-						await entry.details.scrollToPane(this._paneID, "instant");
-					}
-					catch (e) {
-						Zotero.logError(e);
-					}
 				}
 				return;
 			}
@@ -955,6 +952,10 @@ var CitationGraph = {
 		entry.pane.collapsed = !show;
 		entry.splitter.setAttribute("state", show ? "" : "collapsed");
 		if (entry.win.innerWidth >= 1100) this.setPref("paneOpen", show);   // what a narrow window forces is not a preference
+		// The first paper may have been selected while the window was narrow.
+		if (show && !entry.pinned && entry.selected.length === 1) {
+			this.showSelection(entry, entry.selected);
+		}
 		return show;
 	},
 

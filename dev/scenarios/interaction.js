@@ -286,8 +286,9 @@ async function scenario(dev) {
 		// requested window width, and the reader can leave another section in view.
 		if (entry.pane.collapsed) plugin.togglePane(entry);
 		select(paper);
-		await dev.until(() => entry.details.item?.id === paper.id && entry.details.getBoundingClientRect().width &&
-			entry.details.pinnedPane === plugin._paneID, 6000, "selected paper with Citations pinned");
+		await dev.until(() => entry.details.item?.id === paper.id, 6000, "selected paper in item details");
+		await dev.until(() => entry.details.getBoundingClientRect().width, 6000, "visible item details");
+		await dev.until(() => entry.details.pinnedPane === plugin._paneID, 6000, "Citations pinned");
 		await entry.details.scrollToPane(plugin._paneID, "instant");
 		const section = () => entry.details.querySelector(".citation-graph-section");
 		const rows = () => section()?.querySelectorAll(".row[data-item]") || [];
