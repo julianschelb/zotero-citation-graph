@@ -517,6 +517,7 @@
 				<div class="views" role="group" aria-label="View">${Object.entries(T.views).map(([k, v]) => `<button data-view="${k}" aria-pressed="false" aria-label="${v}" title="${v}">${icon(k)}<span>${v}</span></button>`).join("")}</div>
 				<button class="tb text" id="tb-overview" title="Filter by collection, publication year or item type" hidden>Overview</button>
 				<span class="grow"></span>
+				<button class="tb text" id="tb-reader" title="Show or hide the selected paper’s PDF" aria-label="PDF preview" aria-pressed="${!!this.settings.readerOpen}" ${this.settings.readerAvailable ? "" : "hidden"}>${icon("pane")}<span>PDF</span></button>
 				<button class="tb text only-graph" id="tb-layout" aria-haspopup="menu" aria-label="${T.layout}">${icon("arrange")}<span>${T.layout}</span>${icon("caret", "caret")}</button>
 				<button class="tb text only-desk" id="tb-arrange" aria-haspopup="menu" aria-label="${T.arrange}" title="${T.arrange}">${icon("arrange")}<span>${T.arrange}</span>${icon("caret", "caret")}</button>
 				<button class="tb text only-desk" id="tb-card-details" aria-haspopup="menu" aria-label="${T.cardDetails}" title="${T.cardDetails}">${icon("list")}<span>${T.cardDetails}</span>${icon("caret", "caret")}</button>
@@ -549,6 +550,7 @@
 
 			for (const b of this.el.toolbar.querySelectorAll(".views button")) b.onclick = () => this.setView(b.dataset.view);
 			$("#tb-sidebar").onclick = () => this.command("sidebar");
+			$("#tb-reader").onclick = () => host.setReader(!this.settings.readerOpen);
 			$("#tb-overview").onclick = () => this.command("overview");
 			$("#tb-layout").onclick = e => this.menu(e.currentTarget, this.layoutMenu());
 			$("#tb-display").onclick = e => this.menu(e.currentTarget, this.displayMenu());
@@ -589,6 +591,10 @@
 				this._resize = setTimeout(() => {
 					this.fitSidebar();
 					if (this.view) this.view.resized();
+					if (this.settings.readerOpen && this.view && this.view === this.views.graph && this.selected.size === 1) {
+						// Opening or widening the PDF can push a zoomed paper outside the stage.
+						this.view.centre(this.selected.values().next().value);
+					}
 				}, 120);
 			});
 			this.fitSidebar();
@@ -1473,6 +1479,10 @@
 			else p.reject(new Error(m.error || "host call failed"));
 		}
 		else if (m.cg === "start") App.start();
+		else if (m.cg === "reader" && App.settings) {
+			App.settings.readerOpen = !!m.open;
+			$("#tb-reader")?.setAttribute("aria-pressed", String(!!m.open));
+		}
 		else if (m.cg === "refresh") App.refresh();
 		else if (m.cg === "expandGraph") App.expandGraph(m.focus);
 		else if (m.cg === "notice") host.showText("Citation Graph", m.message);

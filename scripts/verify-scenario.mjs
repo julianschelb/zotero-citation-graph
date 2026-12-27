@@ -5,6 +5,11 @@ import { fileURLToPath } from "node:url";
 import { manifest } from "./package-files.mjs";
 
 const expected = {
+	demo: ["sample library", "open collection"],
+	"graph-reader": [
+		"opt in and follow selection", "hand page two to Zotero", "latest selection wins",
+		"unattached missing and multiple papers", "resize and return from overview", "restore item pane and clean up"
+	],
 	citations: [
 		"headings, icons and totals", "sort all groups without another lookup", "file in nested collection and library",
 		"open a PDF in a separate tab", "open metadata in a separate tab", "follow citation in the current tab",

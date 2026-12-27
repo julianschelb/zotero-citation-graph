@@ -6,7 +6,7 @@
  * the plugin through a small "host" API (see makeHost).
  */
 
-/* global Zotero, Services, Components, IOUtils, PathUtils, ChromeUtils, Localization, CitationGraphResolver, CitationGraphModel, CitationGraphDesk, CitationGraphSection, CitationGraphPreview, CitationGraphCollectionPreview */
+/* global Zotero, Services, Components, IOUtils, PathUtils, ChromeUtils, Localization, CitationGraphResolver, CitationGraphModel, CitationGraphDesk, CitationGraphSection, CitationGraphPreview, CitationGraphCollectionPreview, CitationGraphReader */
 
 "use strict";
 
@@ -800,6 +800,8 @@ var CitationGraph = {
 
 	finishTab(entry) {
 		entry.closed = true;
+		entry.reader?.destroy();
+		entry.reader = null;
 		entry.selectionToken++;
 		entry.win.removeEventListener("resize", entry.onResize);
 		try {
@@ -895,6 +897,7 @@ var CitationGraph = {
 
 	/** Give the canvas more space in a narrow window; restore the pane when it widens. */
 	resizeTabPane(entry) {
+		if (entry.reader && entry.win.innerWidth < 700) this.setReader(entry, false);
 		let narrow = entry.win.innerWidth < 1100;
 		if (narrow && !entry.pane.collapsed) {
 			entry.autoClosed = true;
@@ -906,12 +909,33 @@ var CitationGraph = {
 		}
 	},
 
+	/** Preview and item details share the right side, with independent splitters.
+	 * Switching between them never writes the user's item pane preferences. */
+	setReader(entry, open) {
+		if (entry.closed || open === !!entry.reader || (open && entry.limited)) return;
+		if (open && entry.win.innerWidth < 700) {
+			this.post(entry.iframe, { cg: "notice", message: "Widen the Zotero window to preview a PDF." });
+			return;
+		}
+		if (open) {
+			entry.reader = new CitationGraphReader(entry, () => this.setReader(entry, false));
+		}
+		else {
+			entry.reader.destroy();
+			entry.reader = null;
+		}
+		for (const element of [entry.pane, entry.splitter, entry.sidenav]) element.hidden = open || entry.limited;
+		this.post(entry.iframe, { cg: "reader", open });
+		if (!entry.limited) this.showSelection(entry, entry.selected);
+	},
+
 	/** Zotero's item pane shows the paper selected on the canvas; a line of text when it is none or several. */
 	async showSelection(entry, ids) {
 		let token = entry.selectionToken = (entry.selectionToken || 0) + 1;
 		entry.selected = ids.map(String);
 		let items = Zotero.Items.get(ids.map(id => parseInt(id))).filter(Boolean);
 		try {
+			if (entry.reader) return entry.reader.select(items);
 			if (items.length === 1) {
 				let item = items[0];
 				entry.details.editable = item.isEditable() && !item.deleted;
@@ -1488,9 +1512,10 @@ var CitationGraph = {
 				if (entry.deck) {
 					// The overview has no selected item. Give it the full width
 					// without changing the saved visibility or width of the pane.
-					for (const element of [entry.pane, entry.splitter, entry.sidenav]) element.hidden = entry.limited;
+					if (entry.limited && entry.reader) self.setReader(entry, false);
+					for (const element of [entry.pane, entry.splitter, entry.sidenav]) element.hidden = entry.limited || !!entry.reader;
 					const selected = entry.selected.filter(id => entry.itemIDs.has(id));
-					if (!selected.length || selected.length !== entry.selected.length) await self.showSelection(entry, selected);
+					if (entry.reader || !selected.length || selected.length !== entry.selected.length) await self.showSelection(entry, selected);
 				}
 			}
 			return JSON.stringify(data);
@@ -1549,6 +1574,8 @@ var CitationGraph = {
 					density: root.getAttribute("zoteroUIDensity") || "comfortable",
 					platform: Zotero.isMac ? "mac" : Zotero.isWin ? "win" : "linux",
 					paneOpen: !entry.pane.collapsed,
+					readerAvailable: typeof Zotero.Reader?.openPreview === "function",
+					readerOpen: !!entry.reader,
 					focus, graphOnly
 				};
 			},
@@ -1596,6 +1623,9 @@ var CitationGraph = {
 			},
 			menu(items, x, y) {
 				return self.showMenu(iframe, items, x, y);
+			},
+			setReader(open) {
+				if (typeof Zotero.Reader?.openPreview === "function") self.setReader(entry, !!open);
 			},
 			togglePane(open) {
 				return self.togglePane(entry, open === undefined ? null : open);
