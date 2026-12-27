@@ -1,6 +1,6 @@
 # Citation Graph 0.6.0 release checks
 
-27 December 2026 · [Screenshots](SCREENSHOTS.md) · [Run the tests](../README.md#test-in-zotero)
+27 December 2026 · [Screenshots](SCREENSHOTS.md) · [Run the tests](DEVELOPMENT.md#test-in-zotero)
 
 The macOS runs used the packaged extension in disposable Zotero profiles with sync disabled. Scripts performed the user tasks. No people took part in these tests. The citation scenarios used saved data, so they do not measure live catalogue availability.
 
