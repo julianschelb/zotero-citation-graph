@@ -5,7 +5,7 @@ async function scenario(dev) {
 	const { plugin } = dev;
 	plugin.resolver().getJSON = async () => { throw Error("Catalogue lookups are disabled in this demo."); };
 	const size = plugin.pref("demoSize", 0);
-	const name = "3 · Desk Canvas";
+	const name = "Canvas · Reading board";
 	const { collection, items, pdfs } = size
 		? await dev.seedSynthetic({ n: size, name })
 		: await dev.seed({ pdfDir: plugin.pref("devPDFs", ""), limit: 32, name });
@@ -39,29 +39,34 @@ async function showCanvas(dev, tab) {
 	const gector = app.nodes.find(n => n.pdf && n.title.startsWith("GECToR"));
 	if (!malmi || !gector) throw Error("The comparison needs both sample papers");
 	await dev.call(tab, "command", "view", "desk");
-	await dev.call(tab, "select", [malmi.id]);
+	if (app.settings.paneOpen) await dev.call(tab, "command", "pane");
+	await dev.call(tab, "select", [gector.id]);
 	await dev.call(tab, "command", "desk", "canvas");
 	const board = app.view.canvas;
 	const at = (x, y) => dev.into(tab, { x, y });
 	const pin = page => dev.into(tab, { key: malmi.key, attachment: malmi.pdf.key, page });
 	board.add("page", pin(1), at(106, 152));
 	board.add("page", pin(2), at(106, 514));
-	board.addPaper(gector, false, at(440, 136));
+	board.add("paper", dev.into(tab, {
+		key: gector.key, attachment: gector.pdf.key, page: 1, w: 354, h: 530
+	}), at(466, 330));
 	board.add("note", dev.into(tab, {
-		text: "Compare Malmi and GECToR. Which edits would need a second pass?"
-	}), at(440, 516));
-	await board.addImage(await sampleChart(tab), at(774, 326));
+		text: "Compare the edits\n\nWhich edits can GECToR make in one pass? Which ones need a second look?",
+		marks: [{ start: 0, end: 17, style: "b" }], size: "large", w: 254, h: 216
+	}), at(850, 466));
+	await board.addImage(await sampleChart(tab), at(850, 177));
 	if (board.cards.length !== 5) throw Error("Failed to load the sample image");
 	const [page1, page2, paper, note, figure] = board.cards;
 	board.connect(paper.id, page1.id);
 	board.connect(page1.id, page2.id);
-	board.connect(page2.id, note.id);
-	board.connect(paper.id, figure.id);
+	board.connect(page2.id, paper.id);
+	board.connect(paper.id, note.id);
 	board.connect(note.id, figure.id);
 	board.history.length = 0;
-	board.pick(page1.id);
+	board.pick(paper.id);
 	board.fit(false);
 	await dev.until(() => tab.doc.querySelectorAll(".scratch-page canvas").length === 2 &&
+		tab.doc.querySelector(".scratch-paper canvas") && tab.doc.querySelector(".scratch-note b") &&
 		tab.doc.querySelector(".scratch-image img")?.naturalWidth && board.links.length === 5,
 		20000, "both Malmi pages and the sample chart");
 	await dev.wait(450);

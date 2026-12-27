@@ -1489,7 +1489,12 @@
 				this.canvas ||= new window.CGDeskCanvas(this);
 				if (what === "canvas" && this.canvas.active) return this.canvas.close();
 				this.canvas.open();
-				if (what === "pinpage") this.canvas.addPaper(this.canvas.selectedPaper(), true);
+				if (what === "pinpage") {
+					// This command came from the Desk, where a different page
+					// of the same PDF may be open.
+					const paper = this.canvas.selectedPaper();
+					if (paper?.pdf) this.canvas.addPin(paper, this.pageOf(paper.id) + 1);
+				}
 				return;
 			}
 			const r = this.root.getBoundingClientRect();
@@ -1825,6 +1830,7 @@
 
 		resized() {
 			if (this.canvas?.active) {
+				this.canvas.notes.place();
 				if (!this.canvas.viewport.moved) this.canvas.fit(false);
 				return;
 			}

@@ -1,59 +1,43 @@
-# A blank canvas on the Desk
+# A reading board in Zotero
 
-Can you compare two passages, add your own figure and leave a trail back to the source without rearranging an entire collection?
+[Canvas feature list and priorities](CANVAS.md)
 
-Desk → Canvas opens a board in the current tab. The demo starts with an editable example. Other collections start empty. The paper list stays on the left. The canvas keeps only the material you place on it, so two pages of a paper can sit on opposite sides of a note. Arrows express your own reasoning and have no effect on citation counts.
+Desk → Canvas keeps the papers you place on a board, independent of the collection’s usual Desk arrangement. Put two passages beside a note or figure and connect them with arrows. The arrows have no effect on citation counts.
 
-The board is temporary. You can switch views and return to it in this tab. Closing or reloading the tab clears the board. Use sample material.
+The board is temporary. Switching views keeps it in the current tab. Closing or reloading the tab clears it, so use sample material.
 
-[![Two pinned pages of Malmi 2019, a paper card, a note and a sample figure connected in Zotero 11](desk-canvas.png)](desk-canvas.png)
+[![Two pinned pages of Malmi 2019, a PDF with page controls, a formatted note and a sample figure connected in Zotero](desk-canvas.png)](desk-canvas.png)
 
 ## Try it locally
 
-On macOS, double-click [try-experiment.command](../scripts/try-experiment.command) in Finder. You can also start the demo from Terminal.
-
-Run this from the `experiment/desk-canvas` checkout. It opens a disposable Zotero library with 32 papers and twelve generated two-page reading sheets. The launcher disables sync and the demo blocks citation lookups.
+On macOS, double-click [try-experiment.command](../scripts/try-experiment.command) in Finder. You can also run the command below from the `experiment/desk-canvas` checkout. It opens a disposable Zotero library with 32 papers and twelve generated two-page reading sheets. The launcher disables sync and the demo blocks catalogue lookups.
 
 ```sh
 node scripts/zotero-test.mjs /Applications/Zotero.app/Contents/MacOS/zotero demo --interactive
 ```
 
-The demo opens directly in 3 · Desk Canvas. Two pages from Malmi 2019 sit beside a GECToR paper card, a question and a sample chart. The chart uses invented numbers for this exercise. All five cards and their connections are editable. The automated test screenshot above uses a Malmi paper card in place of GECToR.
+The example board has two pins from Malmi 2019, a paper by Omelianchuk et al., a comparison question and a sample chart. The chart uses invented numbers for this exercise. All five cards and their connections are editable.
 
-1. Drag the pinned pages apart. Double-click page 2 to open the corresponding location in Zotero’s reader.
-2. Select GECToR. Enter 1 beside Pin Page, then click Pin Page. Drag another paper from Items onto the board or select one and click Place Paper.
-3. Edit the existing question. Press N to add your own note and move it by its heading. Choose Image or drop a local PNG or JPEG onto the board.
-4. Drag the round handle on one card onto any other card. Try connecting the new page to your note. You can also press Enter on each of two handles. Use Escape to cancel.
-5. Select the sample note, click Remove and then Undo. Check the note and its two connections. Drag the background to pan. Use the normal zoom controls and press 0 to fit everything.
-6. Choose Back to Desk and turn a page on the original card. Right-click it and choose Pin This Page to Canvas. Check that the earlier pins still show their original pages. Switch to Graph and back to Desk → Canvas.
+1. Select the middle paper. Use the arrows beneath it, type a page number, or press Page Up and Page Down. Click Pin, turn the page again and check that the pin stays on the page you chose. Double-click the pin to open that page in Zotero.
+2. Drag the lower right corner of a paper, page, figure or note. The image keeps its proportions as the card changes shape. You can also focus the corner with Tab and resize with the arrow keys. Hold Shift for larger steps.
+3. Double-click the note. Select a phrase and apply bold, italic, underline or strikethrough. Click outside to keep your edit, or press Escape to cancel. The three-dot menu changes the colour and text size. Press N to start a new note.
+4. Drag a paper from Items, or select it and choose Place Paper. Choose Image or drop a local PNG or JPEG onto the board.
+5. Drag the round handle on one card onto another. You can also press Enter on each of two handles. Use Escape to cancel.
+6. Select a card, click Remove, then Undo and Redo. Check the connections after each step. Drag the background to pan and press 0 to fit everything.
+7. Choose Back to Desk and turn a page on the original card. Right-click it and choose Pin This Page to Canvas. Check that the Desk and Canvas each kept their own reading position.
 
-## What to measure
+## Limits
 
-Ask a reader to compare the same two passages and figure first on the regular Desk and then on Canvas. Reverse the order for the next person. Record time to place both passages, wrong-page opens, accidental moves, abandoned actions and whether the reader can return to the source after a minute away.
+- The board holds up to 50 cards and the last 20 edits in memory. Turning a page does not consume an undo step. Notes use the regular Desk editor and its six colours and three text sizes.
+- Local images up to 6 MiB are resized to a maximum side of 1,200 pixels. They stay out of Zotero attachments and saved Desk files.
+- Pins refer to the paper, its PDF attachment and a one-based page number. Replacing the attachment can make a pin unavailable. Editing a PDF in place can change what its page contains.
+- Canvas arrows have no labels yet. Named boards, recovery, groups, linked Zotero annotations and export are on the [feature list](CANVAS.md).
 
-| Task | Pass condition |
-| --- | --- |
-| Place evidence | Both pages remain visible independently. A reader can add a figure and a note without leaving the tab. |
-| Follow a connection | After pan and zoom, each arrow still points at the intended card. The reader can explain the direction. |
-| Recover from a mistake | Removing a card clears its arrows. One Undo restores the card, its text and all attached arrows. |
-| Return to the collection | Regular Desk positions, notes, groups, links and citation counts are unchanged by canvas edits. |
-| Handle missing material | A paper without a PDF can still be placed. Invalid pages and unsupported images produce feedback. |
-
-A useful next trial would compare two ways to mark related evidence, labelled arrows and resizable groups. Ask readers which kept the argument clear after adding fifteen more cards. Before considering a release, test long sessions, keyboard-only placement and recovery from tab closure.
-
-## Scope of this branch
-
-- Cards, connections and the last 20 edits live in memory. The prototype caps the board at 50 cards. Images up to 6 MiB are resized locally to a maximum side of 1,200 pixels. They stay out of Zotero attachments and saved Desk files.
-- Pins track a paper key, PDF attachment key and one-based page number. Reopening the canvas renders the page again through the Desk’s existing PDF queue. Replacing the attachment can make a pin unavailable. Editing a PDF in place can change what its page contains.
-- Canvas notes are plain text. Rich Desk notes, groups and the regular citation layers remain available on the original Desk. Canvas arrows have no labels yet. Persistent boards, shared edits, file interchange and export are outside this trial.
-- A saved version would need a separate, versioned board file per scope, local image storage, recovery copies and explicit handling of updated or missing PDFs.
-
-## Repeat the automated check
+## Repeat the automated checks
 
 ```sh
 node scripts/zotero-test.mjs /Applications/Zotero.app/Contents/MacOS/zotero desk-canvas
+node scripts/zotero-test.mjs /Applications/Zotero.app/Contents/MacOS/zotero interaction
 ```
 
-This runs in another disposable profile. It exercises independent page pins, a generated PNG, an editable note, card movement, connections, deletion, undo and switching views. The launcher prints the directory containing `data/citation-graph/dev/report.json` and `desk-canvas.png`. The real file chooser, clipboard and a reader’s ability to find each control need a manual walkthrough.
-
-The five checks passed on Zotero 10.0.11 and 11.0 on macOS. The screenshot above is from the Zotero 11 run. It shows a synthetic chart and the demo reading sheets. The timed comparison with readers is still an open question.
+These commands run in disposable profiles. The first checks independent page pins, fast page turns, formatted notes, a local image, movement, connections, resizing, undo, redo and switching views. The second covers the regular Desk and other interactions. Each prints the directory containing its report and screenshots under `data/citation-graph/dev/`. The native file chooser, clipboard and research workflow still need a manual walkthrough.

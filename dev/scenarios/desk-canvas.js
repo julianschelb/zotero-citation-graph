@@ -38,7 +38,7 @@ async function scenario(dev) {
 	const initial = savedItems();
 	click("#tb-canvas");
 	const board = desk.canvas;
-	const page = find('.scratch input[type="number"]');
+	const page = find(".scratch-pin input");
 	page.value = 3;
 	tool("page");
 	check(!board.cards.length && find(".scratch-feedback").textContent.includes("between"), "An invalid page was accepted");
@@ -56,11 +56,70 @@ async function scenario(dev) {
 	const row = find('.paper[data-item="' + source.id + '"]');
 	check(row.draggable, "Items cannot be dragged onto the canvas");
 	tool("paper");
+	const paperCanvas = () => find(".scratch-paper canvas");
+	const read = page => dev.until(() => paperCanvas()?.getAttribute("aria-label")?.includes("page " + page + " of 2"),
+		12000, "paper card page " + page);
+	await read(2);
+	const controls = () => find(".scratch-pages");
+	const previous = () => controls().querySelector('[aria-label="Previous page"]');
+	const next = () => controls().querySelector('[aria-label="Next page"]');
+	check(next().disabled && !previous().disabled, "Final page button state");
+	previous().click();
+	next().click();
+	previous().click();
+	await read(1);
+	check(page.value === "1" && desk.pageOf(source.id) === 1 && board.cards[1].page === 2, "Page crossed into a different card");
+	const jump = controls().querySelector("input");
+	jump.value = 99;
+	jump.dispatchEvent(new tab.win.Event("change"));
+	check(jump.value === "1", "Accepted out-of-range page");
+	jump.value = 2;
+	jump.dispatchEvent(new tab.win.Event("change"));
+	await read(2);
+	controls().querySelector('[aria-label="Pin current page"]').click();
+	await dev.until(() => tab.doc.querySelectorAll(".scratch-page canvas").length === 3);
+	check(board.cards.at(-1).page === 2, "Pin did not use the current page");
+	tool("remove");
+	board.pick(board.cards[2].id);
+	board.root.focus();
+	board.root.dispatchEvent(new tab.win.KeyboardEvent("keydown", { key: "PageUp", bubbles: true, cancelable: true }));
+	await read(1);
+	dev.ok("turn, jump and pin pages independently");
+
 	tool("note");
-	const textarea = find(".scratch textarea");
+	const field = find(".scratch-note .note-text");
 	const note = "Which edits need a second pass? Compare the examples with the original sentence.";
-	textarea.value = note;
-	textarea.dispatchEvent(new tab.win.Event("input", { bubbles: true }));
+	check(field.isContentEditable && find(".scratch .note-tools"), "Missing note toolbar");
+	field.textContent = note;
+	field.dispatchEvent(new tab.win.Event("input", { bubbles: true }));
+	tab.doc.getSelection().setBaseAndExtent(field.firstChild, 0, field.firstChild, 11);
+	click('.scratch .note-tools [data-format="bold"]');
+	await dev.until(() => board.cards.at(-1).marks?.[0]?.style === "b", 3000, "bold text");
+	board.notes.finish();
+	check(field.querySelector("b")?.textContent === "Which edits" && !find(".scratch .note-tools"), "Lost formatting");
+	let popup;
+	const choose = event => {
+		const item = event.target.querySelector('menuitem[label="Green"]');
+		if (!item) return;
+		popup = event.target;
+		item.dispatchEvent(new dev.win.Event("command"));
+	};
+	dev.win.document.addEventListener("popupshown", choose, true);
+	try {
+		click(".scratch-note .note-menu");
+		await dev.until(() => popup, 5000, "note colour menu");
+		if (popup.isConnected) popup.hidePopup();
+		await dev.until(() => field.parentElement.dataset.colour === "sage", 3000, "green note");
+	}
+	finally {
+		dev.win.document.removeEventListener("popupshown", choose, true);
+	}
+	field.dispatchEvent(new tab.win.MouseEvent("dblclick", { bubbles: true }));
+	field.textContent = "Discard this change";
+	field.dispatchEvent(new tab.win.Event("input", { bubbles: true }));
+	field.dispatchEvent(new tab.win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+	check(field.textContent === note && field.querySelector("b"), "Escape lost prior text or formatting");
+	dev.ok("format, recolour and cancel a note");
 	await board.addImage(new tab.win.File(["bad"], "skip.svg", { type: "image/svg+xml" }));
 	check(board.cards.length === 4 && find(".scratch-feedback").textContent.includes("PNG"), "Unexpected image type");
 	const image = tab.doc.createElement("canvas");
@@ -96,8 +155,8 @@ async function scenario(dev) {
 	};
 	place(page1, 0, 0);
 	place(page2, 0, 362);
-	place(paper, 350, 60);
-	place(text, 350, 416);
+	place(paper, 320, 0);
+	place(text, 350, 510);
 	place(figure, 700, 230);
 	board.fit(false);
 	const link = (a, b) => drag(locate(a).querySelector(".port"), point(locate(b)));
@@ -114,18 +173,42 @@ async function scenario(dev) {
 	await dev.shot("desk-canvas");
 	dev.ok("move and connect");
 
+	const line = () => find(".scratch .links g path").getAttribute("d");
+	const before = line();
+	const grip = locate(paper).querySelector(".scratch-resize");
+	const start = point(grip);
+	const width = paper.w, height = paper.h;
+	drag(grip, { x: start.x + 42 * board.viewport.t.k, y: start.y + 55 * board.viewport.t.k });
+	check(Math.abs(paper.w - width - 42) < 3 && Math.abs(paper.h - height - 55) < 3, "Wrong dimensions after scaling");
+	check(line() !== before && paperCanvas(), "Arrow did not follow resized paper");
+	const size = paper.w;
+	tool("undo");
+	check(board.cards[2].w === width && line() === before, "Resize undo failed");
+	tool("redo");
+	check(board.cards[2].w === size && board.cards[2].page === 1, "Resize redo changed page");
+	const noteGrip = locate(text).querySelector(".scratch-resize");
+	noteGrip.dispatchEvent(new tab.win.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+	check(board.cards[3].w === text.w + 8, "Arrow key resize");
+	await read(1);
+	dev.ok("resize and redo at canvas zoom");
+
 	drag(locate(text).querySelector("header"), point(locate(text).querySelector("header")));
 	tool("remove");
 	check(board.cards.length === 4 && board.links.length === 3, "Dangling links");
 	tool("undo");
-	check(board.cards.length === 5 && board.links.length === 5 && find(".scratch textarea").value === note, "Undo lost an edit");
+	check(board.cards.length === 5 && board.links.length === 5 && find(".scratch-note .note-text").textContent === note && find(".scratch-note b"), "Undo lost an edit");
 	dev.ok("remove and undo");
 
 	await changeView("graph");
 	check(!find(".scratch") && !tab.doc.documentElement.classList.contains("canvas-open"), "Board controls leaked into Graph");
 	await changeView("desk");
 	click("#tb-canvas");
-	check(find(".scratch textarea")?.value === note, "View switch cleared notes");
+	check(find(".scratch-note .note-text")?.textContent === note && find(".scratch-note b") && find(".scratch-note").dataset.colour === "sage", "View switch cleared notes");
+	await read(1);
+	board.pick(paper.id);
+	tool("close");
+	await dev.call(tab, "command", "desk", "pinpage");
+	check(board.cards.at(-1).kind === "page" && board.cards.at(-1).page === 2, "Desk pin used the Canvas reading position");
 	tool("close");
 	check(savedItems() === initial && !JSON.stringify(app.state).includes(note) && desk.pageOf(source.id) === 1,
 		"Temporary items changed the saved Desk");
