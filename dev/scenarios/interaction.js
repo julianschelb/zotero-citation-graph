@@ -265,24 +265,40 @@ async function scenario(dev) {
 		const pdf = items.find(item => app.byID.get(String(item.id)).pdf);
 		select(pdf);
 		await command("open", String(pdf.id));
-		await dev.until(() => win.Zotero_Tabs.selectedID !== id, 10000, "reader");
-		const readerID = win.Zotero_Tabs.selectedID;
+		const attachmentID = Number(app.byID.get(String(pdf.id)).pdf.id);
+		const readerID = await dev.until(() => {
+			const current = win.Zotero_Tabs.selectedID;
+			return Zotero.Reader.getByTabID(current)?.itemID === attachmentID && current;
+		}, 10000, "the selected paper's PDF");
 		await dev.resize(900, 800);
 		win.Zotero_Tabs.select(id);
+		await dev.until(() => win.Zotero_Tabs.selectedID === id && !entry.details.skipRender, 6000, "active graph tab");
 		if (!app.selected.has(String(pdf.id))) throw Error("Paper changed on return");
 		win.Zotero_Tabs.close(readerID);
 		await dev.resize(1440, 900);
+		await dev.until(() => win.Zotero_Tabs.selectedID === id && !Zotero.Reader.getByTabID(readerID), 6000, "closed reader");
+		if (entry.pane.collapsed !== (win.innerWidth < 1100)) throw Error("Pane after reader at " + win.innerWidth);
 	});
 	await dev.step("cache clear synchronizes pane and graph", async () => {
 		await command("view", "graph");
 		const paper = items.find(item => item.getField("title").startsWith("GECToR"));
+		// Zotero only renders visible sections. A desktop may constrain the
+		// requested window width, and the reader can leave another section in view.
+		if (entry.pane.collapsed) plugin.togglePane(entry);
 		select(paper);
-		const rows = () => entry.details.querySelectorAll(".citation-graph-section .row[data-item]");
+		await dev.until(() => entry.details.item?.id === paper.id && entry.details.getBoundingClientRect().width &&
+			entry.details.pinnedPane === plugin._paneID, 6000, "selected paper with Citations pinned");
+		await entry.details.scrollToPane(plugin._paneID, "instant");
+		const section = () => entry.details.querySelector(".citation-graph-section");
+		const rows = () => section()?.querySelectorAll(".row[data-item]") || [];
+		await dev.until(() => section()?._cgItemID === paper.id && section().getBoundingClientRect().width,
+			6000, "visible Citations for the selected paper");
 		await dev.until(() => rows().length === 9, 8000, "nine citations");
 		const old = rows()[0].querySelector(".box");
 		await plugin.resolver().clear();
 		plugin.refreshViews();
-		await dev.until(() => !app.links.citation.length && rows().length === 0, 6000, "fresh pane");
+		await dev.until(() => !app.links.citation.length && section()?._cgItemID === paper.id &&
+			section().querySelector(".cg-note") && rows().length === 0, 6000, "fresh pane");
 		dev.mouse(old);
 		await dev.wait(300);
 		if (!app.selected.has(String(paper.id))) throw Error("Stale row selected another paper");
