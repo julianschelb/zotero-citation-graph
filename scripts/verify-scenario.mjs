@@ -59,6 +59,7 @@ const expected = {
 	readiness: [...[0, 250, 499, 501, 900].map(ms => `close after ${ms} ms`), "reopen desk"],
 	benchmark: Array.from({ length: 5 }, (_, i) => "open " + i),
 	soak: Array.from({ length: 30 }, (_, i) => "cycle " + (i + 1)),
+	retention: ["close five populated tabs", "release closed graph objects"],
 	scale: ["narrow a large scope", "limited scope reopens safely", "navigate a windowed list"],
 	upgrade: ["restore both scopes", "desk, tags and attachments"],
 	"zotero10-toolbar": ["library toolbar opens the selected collection"],

@@ -412,6 +412,8 @@ var CitationGraph = {
 			},
 			onDestroy: ({ body }) => {
 				body._cgToken = (body._cgToken || 0) + 1;
+				body._cgItemID = null;
+				body.replaceChildren();
 				this._sections.delete(body);
 			},
 			onItemChange: ({ body, item, setEnabled }) => {
@@ -710,6 +712,24 @@ var CitationGraph = {
 		try {
 			const page = entry.iframe.contentWindow;
 			if (page) page.dispatchEvent(new page.Event("citation-graph-flush"));
+		}
+		catch (error) {
+			Zotero.logError(error);
+		}
+		this.releaseItemPane(entry.details);
+	},
+
+	/** A detached native section can keep its siblings alive. First let
+	 * Zotero disconnect the whole pane, then separate its discarded sections. */
+	releaseItemPane(details) {
+		if (!details?.isConnected || !details.getPanes) return;
+		try {
+			const sections = Array.from(details.getPanes());
+			details.parentNode?.removeChild(details);
+			for (const section of sections) {
+				// Some Zotero elements override remove() to edit the item.
+				if (!section.isConnected) section.parentNode?.removeChild(section);
+			}
 		}
 		catch (error) {
 			Zotero.logError(error);
@@ -1439,12 +1459,15 @@ var CitationGraph = {
 		if (token !== body._cgToken) return;                 // another item was selected meanwhile
 		let h = (tag, className, text) => this.sectionElement(doc, tag, className, text);
 		body.replaceChildren();
-		let tab = this.tabOf(body);
-		// An unrelated refresh may have started while this row is still
-		// visible. Check the actual paper and current relationship on click.
-		const active = () => body.isConnected && body._cgItemID === item.id && !item.deleted &&
-			(!tab || (!tab.closed && tab.selected.length === 1 && tab.selected[0] === String(item.id)));
+		// Zotero can retain detached item-pane rows. Keep only the tab ID in
+		// their listeners so a closed tab's browser and Desk can be collected.
+		const tabID = this.tabOf(body)?.tabID;
 		const go = async target => {
+			const tab = this._tabs.get(tabID);
+			// A refresh can start while this row is still visible. Check both
+			// the source paper and the relationship again before navigating.
+			const active = () => body.isConnected && body._cgItemID === item.id && !item.deleted &&
+				(!tabID || (tab && !tab.closed && tab.selected.length === 1 && tab.selected[0] === String(item.id)));
 			if (!active() || target.deleted) return;
 			const current = await CitationGraphModel.neighbours(item);
 			if (!active() || target.deleted) return;
