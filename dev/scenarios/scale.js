@@ -53,7 +53,10 @@ async function scenario(dev) {
 		const tab = await open(plugin.scopeForItems(items.slice(0, 1500)));
 		const app = tab.page.CitationGraphPage.app;
 		await dev.wait(400);
-		const rows = tab.doc.querySelector("#papers");
+		await dev.until(() => tab.doc.querySelector("svg.graph defs image[href]"), 5000, "native article icon");
+		if (tab.doc.querySelectorAll("svg.graph defs image").length !== 1 ||
+			tab.doc.querySelectorAll(".node .lab use.ti").length !== 1500) throw Error("Graph icons are not shared by type");
+		let rows = tab.doc.querySelector("#papers");
 		if (rows.childElementCount >= 1500 || app.paperList.length !== 1500) throw Error("row count");
 		for (const key of ["End", "ArrowUp", "Home", "ArrowDown"]) {
 			const row = rows.querySelector('[aria-selected="true"]') || rows.firstElementChild;
@@ -63,7 +66,28 @@ async function scenario(dev) {
 			const expected = { End: 1499, ArrowUp: 1498, Home: 0, ArrowDown: 1 }[key];
 			const id = app.paperList[expected].id;
 			if (!app.selected.has(id) || tab.doc.activeElement.dataset.item !== id) throw Error("Bad keyboard selection " + key);
+			const icon = tab.doc.activeElement.querySelector("img.ti");
+			if (icon?.dataset.type !== app.byID.get(id).type || !icon.naturalWidth) throw Error("Wrong icon after " + key);
+			// Switching to single-line rows at the end must keep the last
+			// paper visible and the next ArrowUp on the same virtual page.
+			if (key === "End") {
+				const lastVisible = () => {
+					const current = rows.querySelector('[aria-selected="true"]');
+					if (current?.dataset.item !== id || current.querySelector(".sub")) return false;
+					const bounds = current.getBoundingClientRect();
+					const viewport = rows.parentElement.getBoundingClientRect();
+					return bounds.top >= viewport.top - 1 && bounds.bottom <= viewport.bottom + 1;
+				};
+				await dev.call(tab, "command", "item-display", "titleOnly");
+				await dev.until(lastVisible, 3000, "last item visible after changing the display");
+				// Rebuilding the sidebar in a new view must reveal the same paper.
+				await dev.call(tab, "command", "view", "timeline");
+				rows = tab.doc.querySelector("#papers");
+				await dev.until(lastVisible, 3000, "last item visible in Timeline");
+			}
 		}
+		await dev.call(tab, "command", "item-display", "titleFirst");
+		await dev.call(tab, "command", "view", "graph");
 		for (const layout of ["wheel", "neighborhoods", "pathways", "force"]) {
 			await dev.call(tab, "command", "layout", layout);
 			if (app.state.graph.layout !== layout || app.nodes.length !== 1500) throw Error(layout);

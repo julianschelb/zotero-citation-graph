@@ -86,6 +86,7 @@ console.log("ok - a restored cached key invalidates OpenAlex-only lists");
 {
 	const node = () => ({
 		children: [], focus() {}, append(...children) { this.children.push(...children); },
+		insertAdjacentHTML(position, html) { this.children.push(html); },
 		replaceChildren(fragment) { this.children = fragment?.children || []; },
 		querySelectorAll() { return this.children.map(row => row.children[0]); }
 	});
@@ -97,10 +98,14 @@ console.log("ok - a restored cached key invalidates OpenAlex-only lists");
 	vm.runInContext(readFileSync(new URL("../content/scopepicker.js", import.meta.url), "utf8"), context);
 	const pending = [];
 	const host = { searchScope(query) { return new Promise(resolve => pending.push({ query, resolve })); } };
-	const picker = new context.window.CGScopePicker({ host });
+	const picker = new context.window.CGScopePicker({
+		host,
+		typeIcon: item => item.type,
+		loadIcons: () => new Promise(() => {}) // A slow icon request must not block a search or selection.
+	});
 	const refresh = () => picker.show({ total: 3000, limit: 2500, subsetLimit: 500, reason: "items" });
 	const complete = async (request, id) => {
-		request.resolve({ matches: 1, items: [{ id, title: "Paper " + id }] });
+		request.resolve({ matches: 1, items: [{ id, title: "Paper " + id, type: id === "2" ? "book" : "journalArticle" }] });
 		await new Promise(resolve => setImmediate(resolve));
 	};
 	const boxes = () => picker.results.querySelectorAll("input");
@@ -123,6 +128,7 @@ console.log("ok - a restored cached key invalidates OpenAlex-only lists");
 	await complete(pending[3], "2");
 	await complete(pending[2], "3");
 	assert.equal(boxes()[0].value, "2", "late background response discarded");
+	assert.equal(picker.results.children[0].children[1], "book");
 	assert.equal(pending.length, 4);
 	refresh();
 	refresh();

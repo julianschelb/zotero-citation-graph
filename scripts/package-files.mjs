@@ -10,13 +10,13 @@ export const filename = `citation-graph-${manifest.version}.xpi`;
 export const files = [
 	"LICENSE", "manifest.json", "bootstrap.js", "prefs.js",
 	"locale/en-US/citation-graph.ftl",
-	...["desk", "model", "plugin", "resolver"].map(name => `src/${name}.js`),
+	...["citations", "desk", "model", "plugin", "preview", "resolver"].map(name => `src/${name}.js`),
 	...[
-		"analysis.js", "app.css", "app.js", "desknotes.css", "deskview.js", "graph.html",
+		"analysis.js", "app.css", "app.js", "desknotes.css", "desknotes.js", "deskview.js", "graph.html",
 		"graphlayouts.js", "graphview.js", "navigation.js", "preferences.js", "preferences.xhtml",
 		"scopepicker.js", "viewport.js", "zotero.css", "lib/LICENSE-d3.txt", "lib/d3.min.js",
 		"icons/fetch16.svg", "icons/glyph16.svg", "icons/glyph20.svg", "icons/icon.svg",
-		"icons/icon48.png", "icons/icon96.png", "icons/open16.svg", "icons/section16-dark.svg",
+		"icons/icon48.png", "icons/icon96.png", "icons/open16.svg", "icons/preview.svg", "icons/section16-dark.svg",
 		"icons/section16.svg", "icons/section20-dark.svg", "icons/section20.svg"
 	].map(path => "content/" + path)
 ].sort();

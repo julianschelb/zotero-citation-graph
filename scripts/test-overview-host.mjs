@@ -73,7 +73,7 @@ console.log("ok - exact overview threshold, duplicate memberships and early exit
 	assert.equal((await graph(host, "overview")).reason, "overview");
 	assert.equal((await graph(host)).reason, "overview");
 	assert.equal(entry.itemIDs.size, 0, "no stale item permissions");
-	await assert.rejects(host.setStatus(["1"], "reading"), /no longer in this view/);
+	await assert.rejects(host.makeCollection("Private", ["1"]), /no longer in this view/);
 	await assert.rejects(host.openSubset(ids(total)), /fewer|selection/i);
 	assert.equal(plugin._tabs.size, 1);
 }
@@ -193,3 +193,45 @@ console.log("ok - hard item limit, revalidation and independent, deduplicated su
 	assert.equal((await graph(hostFor(subset))).relations.citation.length, 1);
 }
 console.log("ok - item focus, hard edge limit and recovery with a smaller graph");
+
+{
+	const { plugin, win, hostFor, Paper, cache, collection } = workspace();
+	const group = collection("Methods");
+	const centre = new Paper(1, [group]);
+	cache(centre, ["W2", "W3"]);
+	cache(new Paper(2), []);
+	cache(new Paper(3), ["W1"]);
+	cache(new Paper(4), ["W1"]);
+	cache(new Paper(5, [group]), ["W2"]);
+	const id = await plugin.openLocalGraph(centre, win);
+	const host = hostFor(id);
+	const settings = host.getSettings();
+	assert.equal(settings.focus, "1");
+	assert.equal(settings.graphOnly, true);
+	assert.equal(host.getSettings().graphOnly, false, "expansion is a one-time request");
+	assert.deepEqual((await graph(host)).nodes.map(node => node.id), ids(4), "both directions, no duplicates or second-hop papers");
+	const frame = plugin._tabs.get(id).iframe;
+	frame._cgReady = true;
+	let message;
+	frame.contentWindow.postMessage = data => { message = data; };
+	assert.equal(await plugin.openLocalGraph(centre, win), id);
+	assert.equal(message.cg, "expandGraph");
+	assert.equal(message.focus, "1");
+	const full = await plugin.openGraph({ type: "collection", id: group.id }, { win, graphOnly: true });
+	assert.notEqual(full, id);
+	assert.equal(hostFor(full).getSettings().graphOnly, true);
+	assert.deepEqual((await graph(hostFor(full))).nodes.map(node => node.id), ["1", "5"]);
+}
+console.log("ok - preview expansion includes all direct neighbours and reuses the correct tab");
+
+{
+	const { plugin, win, model, Paper, hostFor } = workspace();
+	const centre = new Paper(1);
+	const citedBy = Array.from({ length: model.OVERVIEW_THRESHOLD }, (_, index) => new Paper(index + 2));
+	model.neighbours = async () => ({ cites: [], citedBy });
+	const host = hostFor(await plugin.openLocalGraph(centre, win));
+	assert.equal((await graph(host)).reason, "overview");
+	model.MAX_ITEMS = citedBy.length;
+	assert.equal((await graph(host, "detail")).reason, "items");
+}
+console.log("ok - expanding a large local graph honours readability and rendering limits");

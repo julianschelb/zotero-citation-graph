@@ -15,8 +15,13 @@ class Element {
 	get innerText() { return this.textContent; }
 	getBoundingClientRect() { return { left: 0, bottom: 600, width: 800, height: 600 }; }
 	appendChild(child) { this.children.push(child); child.parentElement = this; }
+	insertAdjacentHTML(position, html) { this[position] = html; }
 	replaceChildren() { this.children = []; }
-	querySelector() { return null; }
+	querySelector(selector) {
+		if (selector === ".note-paper[data-paper-key]") return this.children.find(child => child.dataset.paperKey);
+		if (selector.startsWith(".note-")) return this.children.find(child => child.className === selector.slice(1));
+		return null;
+	}
 	addEventListener(name, fn) { this.listeners[name] = fn; }
 	removeEventListener(name) { delete this.listeners[name]; }
 	setAttribute() {}
@@ -25,11 +30,12 @@ class Element {
 
 const document = { createElement: () => new Element(), getSelection: () => ({ selectAllChildren() {} }) };
 const context = vm.createContext({ window: {}, document, setTimeout: fn => fn(), clearTimeout() {} });
+vm.runInContext(readFileSync(new URL("../content/desknotes.js", import.meta.url), "utf8"), context);
 vm.runInContext(readFileSync(new URL("../content/deskview.js", import.meta.url), "utf8"), context);
 
 const papers = [
-	{ id: "1", key: "PAPER1", label: "Long 2023", title: "First" },
-	{ id: "2", key: "PAPER2", label: "Long 2023", title: "Second" }
+	{ id: "1", key: "PAPER1", type: "conferencePaper", label: "Long 2023", title: "First" },
+	{ id: "2", key: "PAPER2", type: "journalArticle", label: "Long 2023", title: "Second" }
 ];
 let nextChoice, menu, destination;
 const history = [];
@@ -37,6 +43,7 @@ const app = {
 	state: { desk: { cards: { PAPER1: { x: 100, y: 120 }, PAPER2: { x: 100, y: 430 } }, notes: [], frames: [], labels: [], links: [] } },
 	byID: new Map(papers.map(n => [n.id, n])),
 	byKey: new Map(papers.map(n => [n.key, n])),
+	typeIcon: paper => `<img class="ti" data-type="${paper.type}">`,
 	selected: new Set(["1"]),
 	select(ids) { this.selected = new Set(ids); },
 	goToPaper(id) { destination = { id, from: this.view.selectedNoteID() }; },
@@ -57,6 +64,85 @@ view.viewport = {
 };
 view.paintLinks = view.fit = () => {};
 view.setData = () => view.renderNotes();
+
+// Missing catalogue data and a known zero should look different on the Desk.
+app.state.cardDetails = {};
+const counts = { resolved: true, cited: 1, refs: 0, notes: 1 };
+assert.equal(view.cardStats(counts), "");
+app.state.cardDetails = { showCitations: true, showReferences: true };
+assert.equal(view.cardStats(counts), "1 citation · 0 refs");
+app.state.cardDetails.showNotes = true;
+assert.equal(view.cardStats(counts), "1 cit. · 0 refs · 1 note");
+assert.equal(view.cardStats({ resolved: false, notes: 0 }), "– cit. · – refs · 0 notes");
+
+{
+	const paper = { ...papers[0], authors: ["Long"] };
+	const desk = new context.window.CGDeskView({ ...app, itemLines: n => [n.label, n.title] });
+	desk.nodes = [paper];
+	let writes = 0;
+	const caption = { dataset: {}, set innerHTML(html) { this.html = html; writes++; } };
+	const card = { querySelector: () => caption };
+	desk.cards.set(paper.id, card);
+	desk.refreshCaptions();
+	paper.authors.push("Wu");
+	desk.refreshCaptions();
+	assert.match(card.title, /Long; Wu/);
+	assert.equal(writes, 1, "metadata refresh preserves an unchanged caption and its icon");
+	paper.type = "book";
+	desk.refreshCaptions();
+	assert.equal(writes, 2);
+	assert.match(caption.html, /data-type="book"/);
+}
+
+// Changing the selection in place must cancel a pin. Replacing the Set
+// during a metadata refresh can leave the same paper selected.
+{
+	const requests = [];
+	const paper = papers[0];
+	const source = { key: "NOTE1", title: "Original", text: "A private draft" };
+	const local = {
+		...app,
+		state: { desk: { cards: app.state.desk.cards, notes: [] } },
+		selected: new Set([paper.id]),
+		navigation: { remember() {}, update() {} },
+		host: { deskNote: () => new Promise(resolve => requests.push(resolve)) }
+	};
+	const desk = local.view = new context.window.CGDeskView(local);
+	Object.assign(desk, {
+		elNotes: new Element(), elFrames: new Element(), root: new Element(), nodes: papers,
+		viewport: { ...view.viewport }, paintLinks() {}
+	});
+	const stale = desk.pinZoteroNote(paper, source);
+	local.selected.add(papers[1].id);
+	requests.shift()(source);
+	await stale;
+	assert.equal(desk.desk.notes.length, 0);
+
+	local.select([paper.id]);
+	const pin = desk.pinZoteroNote(paper, source);
+	local.select([paper.id]);
+	requests.shift()(source);
+	await pin;
+	const [linked] = desk.desk.notes;
+	assert.equal(linked.zoteroKey, source.key);
+	assert.doesNotMatch(JSON.stringify(desk.desk), /private draft/);
+
+	const refresh = desk.refreshZoteroNote(linked);
+	desk.renderNotes();
+	assert.equal(requests.length, 1, "a redraw reuses the pending note read");
+	requests.shift()({ ...source, text: "Changed in Zotero" });
+	await refresh;
+	assert.equal(desk.noteElements.get(linked).firstChild.textContent, "Changed in Zotero");
+	const earlier = desk.refreshZoteroNote(linked);
+	const removal = desk.refreshZoteroNote(linked);
+	requests.pop()(null);
+	await removal;
+	requests.shift()(source);
+	await earlier;
+	assert.equal(desk.noteElements.get(linked).firstChild.textContent, "Note unavailable");
+	assert.equal(desk.zoteroNotes.size, 0);
+	console.log("ok - asynchronous note pinning, redraws and removal");
+}
 
 // Fill each neighbouring slot before placing a note for the first paper.
 view.desk.notes = [
@@ -86,6 +172,12 @@ assert.equal(view.undoStack.length, stack, "typing does not add one undo step pe
 await button.listeners.click();
 assert.equal(note.text, "Compare methods", "the shortcut label stays out of editable text");
 assert.equal(button.textContent, "Long 2023");
+assert.equal(button.afterbegin, app.typeIcon(papers[0]), "the note link uses its paper's item type");
+papers[0].type = "book";
+view.refreshNoteLinks();
+assert.equal(button.afterbegin, app.typeIcon(papers[0]), "changing the paper type refreshes the link");
+assert.equal(view.noteElements.get(note).firstChild, editor, "metadata refresh keeps the note editor");
+papers[0].type = "conferencePaper";
 assert.deepEqual(destination, { id: "1", from: note.id });
 lateBlur();
 assert.equal(view.undoStack.length, stack + 1, "following the paper commits just once");
@@ -120,17 +212,20 @@ app.select(["1", "2"]);
 nextChoice = "add";
 await view.noteMenu(event, note);
 assert.deepEqual([...note.paperKeys], ["PAPER1", "PAPER2"], "linking skips duplicates");
+assert.equal(view.noteElements.get(note).children[1].afterbegin, undefined, "a group has no single paper icon");
 nextChoice = "2";
 await view.noteElements.get(note).children[1].listeners.click();
 assert.ok(menu[0].label.includes("First") && menu[1].label.includes("Second"));
+assert.deepEqual(Array.from(menu, item => item.itemType), papers.map(paper => paper.type));
 assert.deepEqual(destination, { id: "2", from: note.id });
 
 nextChoice = "PAPER1";
 await view.noteMenu(event, note);
 assert.deepEqual([...note.paperKeys], ["PAPER2"]);
+assert.equal(view.noteElements.get(note).children[1].afterbegin, app.typeIcon(papers[1]), "the icon follows the remaining link");
 nextChoice = "clear";
 await view.noteMenu(event, note);
-assert.equal(view.noteElements.get(note).children.length, 1, "an unlinked note has no button");
+assert.equal(view.noteElements.get(note).children.some(el => el.className === "note-paper"), false, "an unlinked note has no shortcut");
 view.undo();
 const restored = view.desk.notes[0];
 assert.deepEqual([...restored.paperKeys], ["PAPER2"]);
@@ -144,7 +239,7 @@ assert.equal(restored.text, "Compare methods");
 assert.deepEqual([...restored.paperKeys], ["PAPER2"]);
 app.byKey.delete("PAPER2");
 view.renderNotes();
-assert.equal(view.noteElements.get(restored).children.length, 1, "removed papers have no dangling shortcuts");
+assert.equal(view.noteElements.get(restored).children.some(el => el.className === "note-paper"), false, "removed papers have no dangling shortcuts");
 app.select([]);
 view.command("note");
 const freeNote = view.desk.notes.at(-1);

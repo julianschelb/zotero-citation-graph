@@ -27,6 +27,7 @@ class Element {
 	}
 	getAttribute(key) { return this.attributes[key]; }
 	getComputedTextLength() { return this.textContent.length * 7; }
+	getContext() { return { measureText: text => ({ width: text.length * 7 }) }; }
 	getBoundingClientRect() { return { left: 0, top: 0, width: 1100, height: 750 }; }
 	querySelectorAll() { return []; }
 	addEventListener(name, callback) { this.listeners[name] = callback; }
@@ -42,7 +43,8 @@ const document = {
 };
 const context = vm.createContext({
 	document, setTimeout, clearTimeout, setInterval, clearInterval, performance,
-	addEventListener() {}, postMessage() {}, cancelAnimationFrame() {}
+	addEventListener() {}, postMessage() {}, cancelAnimationFrame() {},
+	getComputedStyle: () => ({ fontFamily: "sans-serif" })
 });
 context.window = context;
 for (const file of ["lib/d3.min.js", "analysis.js", "viewport.js", "graphlayouts.js", "graphview.js", "navigation.js", "app.js"]) {
@@ -57,11 +59,12 @@ for (const method of ["renderSidebar", "renderStatus", "paintList", "loadIcons",
 function paper(id, group) {
 	return {
 		id: String(id), key: `KEY${id}`, title: `Paper ${id}`, first_author: `Author ${id}`,
-		group, year: id === 6 ? null : 2000 + id, resolved: true, status: id % 2 ? "Read" : null
+		group, year: id === 6 ? null : 2000 + id, resolved: true,
+		type: id === 6 ? null : id % 2 ? "conferencePaper" : "book"
 	};
 }
 const data = {
-	groups: ["A", "B", "C"], statuses: ["Read"],
+	groups: ["A", "B", "C"],
 	nodes: ["A", "A", "A", "B", "B", "C"].map((group, i) => paper(i + 1, group)),
 	relations: {
 		citation: [{ s: "1", t: "2" }, { s: "2", t: "3" }, { s: "2", t: "4" }],
@@ -72,19 +75,47 @@ const data = {
 // A pre-upgrade collection already has hand-placed papers and a custom zoom.
 const positions = Object.fromEntries(data.nodes.map((n, i) => [n.key, [i * 60, i * 15]]));
 app.state = app.merge(app.defaults(), { graph: { positions: structuredClone(positions), transform: [245, 270, 1.25] } });
+let sidebarRenders = 0;
+app.renderSidebar = () => sidebarRenders++;
 app.setData(structuredClone(data), { first: true });
+assert.equal(sidebarRenders, 1, "initial load builds one list");
 const graph = app.view;
 const node = id => app.byID.get(String(id));
 const zoom = () => ({ ...graph.viewport.t });
 const forceZoom = zoom();
 assert.equal(app.state.graph.layout, "force");
 assert.deepEqual(forceZoom, { x: 245, y: 270, k: 1.25 });
+{
+	const measure = graph.metrics.measureText;
+	let calls = 0;
+	graph.metrics.measureText = text => { calls++; return measure(text); };
+	graph.restyle();
+	assert.equal(calls, 0, "metadata refresh reuses measured names");
+	graph.metrics.measureText = measure;
+}
+assert.equal(graph.icons.size, 2, "one SVG image per type");
+assert.equal(node(6)._g._label.children.length, 2, "items without a type keep a plain label");
+app.icons.set("book", { light: "light-book", dark: "dark-book" });
+graph.refreshIcons();
+assert.equal(graph.icons.get("book").getAttribute("href"), "light-book");
+app.iconTheme = { matches: true };
+graph.refreshIcons();
+assert.equal(graph.icons.get("book").getAttribute("href"), "dark-book");
+assert.deepEqual(zoom(), forceZoom);
+for (const where of ["left", "right", "above", "below"]) {
+	const n = node(2);
+	graph.placeLabel(n, where);
+	const [main, , icon] = n._g._label.children;
+	assert.equal(icon.getAttribute("href"), "#" + graph.icons.get("book").getAttribute("id"));
+	assert.equal(+main.getAttribute("x") - Number(icon.getAttribute("x")), 18);
+	assert.equal(n._labelWidth, n._label.length * 7 + 18);
+}
 
 // Keep the paper name legible in a narrow viewport. The full title can
 // return as soon as the user zooms in or widens the view.
 {
 	const paper = node(1);
-	const subtitle = paper._g.children[3].children[1];
+	const subtitle = paper._g._label.children[1];
 	const original = paper._subtitle;
 	paper._subtitle = "A long paper title that cannot fit in a narrow view";
 	app.selected.add(paper.id);
@@ -114,7 +145,11 @@ function checkDrawing() {
 	assert.equal(graph.gLinks.children.length, graph.links.length);
 	for (const n of graph.nodes) {
 		assert.ok(Number.isFinite(n.x) && Number.isFinite(n.y), `valid coordinates for ${n.key}`);
-		assert.doesNotMatch(n._g.children[3].getAttribute("transform"), /NaN|Infinity|undefined/);
+		assert.doesNotMatch(n._g._label.getAttribute("transform"), /NaN|Infinity|undefined/);
+		if (!n.type || n._g.classes.has("nolabel")) continue;
+		const [main, , icon] = n._g._label.children;
+		assert.ok(Number.isFinite(Number(icon.getAttribute("x"))));
+		assert.equal(Number(main.getAttribute("x")) - Number(icon.getAttribute("x")), 18);
 	}
 	for (const link of graph.links) {
 		assert.doesNotMatch(link._p.getAttribute("d"), /NaN|Infinity|undefined/);
@@ -122,7 +157,17 @@ function checkDrawing() {
 	}
 }
 
-drag(node(1));
+{
+	const links = graph.links;
+	graph.links = new Proxy(links, {
+		get(target, name) {
+			assert.notEqual(name, Symbol.iterator, "dragging one paper must not scan unrelated links");
+			return target[name];
+		}
+	});
+	drag(node(1));
+	graph.links = links;
+}
 positions.KEY1 = [40, 20];
 assert.deepEqual([...app.state.graph.positions.KEY1], positions.KEY1, "dragging accounts for the current zoom");
 await app.command("layout", "neighborhoods");
@@ -130,17 +175,14 @@ checkDrawing();
 assert.equal(guides("ellipse").length, 3);
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 assert.ok(distance(node(1), node(2)) < distance(node(1), node(4)), "collection members are close together");
-await app.command("colour", "status");
-assert.equal(guides("ellipse").length, 2, "the current colour setting defines the groups");
-app.setHidden(["s:Read"]);
+app.setHidden(["g:A"]);
 assert.equal(graph.nodes.length, 3);
-assert.equal(guides("ellipse").length, 1, "hidden groups leave no guide behind");
+assert.equal(guides("ellipse").length, 2, "hidden groups leave no guide behind");
 const update = structuredClone(data);
-update.nodes[0].status = null;
+update.nodes[0].group = "B";
 app.setData(update);
-assert.equal(graph.nodes.length, 4, "a status edit moves the paper out of the hidden group");
+assert.equal(graph.nodes.length, 4, "moving to a visible collection reveals the paper");
 app.setData(structuredClone(data));
-await app.command("colour", "group");
 app.setHidden(app.groups.map(g => g.key));
 checkDrawing();
 assert.equal(graph.nodes.length, 0);
@@ -150,13 +192,21 @@ app.setHidden([]);
 await app.command("layout", "wheel");
 checkDrawing();
 assert.equal(guides("path").length, 3, "one wheel arc per visible group");
+{
+	const measure = graph.metrics.measureText;
+	graph.metrics.measureText = text => ({ width: [...text].length * 12 });
+	const text = "分布式研究和原始文献";
+	assert.equal(graph.wheelText(text, 60, text.length * 12), "分布式研…");
+	assert.equal(graph.wheelText(text, 200, text.length * 12), text);
+	graph.metrics.measureText = measure;
+}
 const beforeDrag = [node(1).x, node(1).y];
 drag(node(1));
 assert.deepEqual([node(1).x, node(1).y], beforeDrag, "dragging cannot break the wheel");
 const radius = Math.hypot(node(1).x, node(1).y);
 for (const n of graph.nodes) {
 	assert.ok(Math.abs(Math.hypot(n.x, n.y) - radius) < 1e-6);
-	assert.match(n._g.children[3].getAttribute("transform"), /rotate/);
+	assert.match(n._g._label.getAttribute("transform"), /rotate/);
 }
 for (const link of graph.links) assert.match(link._p.getAttribute("d"), /C/, "a bundled cubic curve");
 function controls(link) {
@@ -196,8 +246,12 @@ assert.ok(!node(2)._g.classes.has("dim"), "the hidden selection does not dim eve
 app.setHidden([]);
 assert.ok(node(6).x < node(2).x, "restore a temporarily hidden focal paper");
 
+const restoredSelections = [];
+app.paintList = () => restoredSelections.push([...app.selected]);
 await app.command("view", "timeline");
 await app.command("view", "graph");
+assert.deepEqual(restoredSelections, [["6"], ["6"]], "switching views reveals the active paper in the sidebar");
+app.paintList = () => {};
 assert.ok(node(6).x < node(2).x);
 await app.command("layout", "wheel");
 assert.deepEqual(zoom(), wheelZoom, "each layout has independent pan and zoom");
@@ -210,7 +264,7 @@ assert.deepEqual(zoom(), forceZoom);
 assert.equal(graph.guides.children.length, 0);
 for (const n of graph.nodes) {
 	assert.deepEqual([n.x, n.y], positions[n.key], "restore the original hand-placed coordinates");
-	assert.doesNotMatch(n._g.children[3].getAttribute("transform"), /rotate/);
+	assert.doesNotMatch(n._g._label.getAttribute("transform"), /rotate/);
 }
 
 // Unseen papers need a real position when the user returns to the free layout.
@@ -249,8 +303,8 @@ for (const layout of ["wheel", "neighborhoods", "pathways"]) {
 
 // Exercise a real D3 simulation and supersede it before its next batch.
 const fixtures = (count, year = 2020) => ({
-	groups: ["A"], statuses: [], nodes: Array.from({ length: count }, (_, i) => ({
-		...paper(i + 1, "A"), authors: ["Kim"], year, status: null
+	groups: ["A"], nodes: Array.from({ length: count }, (_, i) => ({
+		...paper(i + 1, "A"), authors: ["Kim"], year
 	})),
 	relations: {
 		citation: Array.from({ length: count - 1 }, (_, i) => ({ s: "1", t: String(i + 2) }))

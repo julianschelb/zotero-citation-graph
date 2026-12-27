@@ -53,6 +53,17 @@ async function exerciseOverview(dev) {
 		if (actual !== list.map(item => String(item.id)).sort().join()) throw Error("Incorrect filter result");
 		if (ui.results.childElementCount !== Math.min(list.length - ui.offset, 100)) throw Error("Wrong page size");
 	};
+	const verifyIcons = async () => {
+		const rows = [...ui.results.querySelectorAll("label")];
+		const icons = [...tab.doc.querySelectorAll("#scope-type img.ti, #scope-results img.ti")];
+		await dev.until(() => icons.every(image => image.naturalWidth > 0), 5000, "overview icons");
+		for (const row of rows) {
+			const item = Zotero.Items.get(Number(row.querySelector("input").value));
+			const icon = row.querySelector("img.ti");
+			const key = bar("type", item.itemTypeID).querySelector("img.ti");
+			if (icon?.dataset.type !== item.itemType || icon.src !== key?.src) throw Error("Wrong icon for " + item.itemType);
+		}
+	};
 	const year = item => Number(item.getField("date"));
 	await dev.step("overview totals without a graph", async () => {
 		const open = Date.now() - start;
@@ -61,6 +72,7 @@ async function exerciseOverview(dev) {
 			const total = [...tab.doc.querySelectorAll("#scope-" + key + " .scope-bar")].reduce((sum, b) => sum + count(b), 0);
 			if (total !== 625) throw Error("Bad " + key + " total " + total);
 		}
+		await verifyIcons();
 		await dev.wait(200);
 		await dev.shot("overview");
 		return { open };
@@ -85,6 +97,7 @@ async function exerciseOverview(dev) {
 		await click(ui.reset);
 		await click(bar("year", "unknown"));
 		verifyMatches([book]);
+		await verifyIcons();
 		if (!ui.results.textContent.includes("<draft>") || el("#scope-results draft")) throw Error("Incorrect literal title");
 		await click(ui.reset);
 	});
@@ -93,6 +106,7 @@ async function exerciseOverview(dev) {
 		verifyMatches(group);
 		if (group.length <= 100) throw Error("Need more than one page");
 		await click(ui.next);
+		await verifyIcons();
 		await click(ui.matches);
 		const child = await dev.until(() => {
 			const current = dev.tab();

@@ -13,7 +13,8 @@ async function scenario(dev) {
 	field.dispatchEvent(new tab.win.Event("input", { bubbles: true }));
 	const restarted = await dev.restartPlugin();
 	await dev.step("disable clears live resources", () => {
-		if (plugin._tabs.size || plugin._sections.size || plugin._graphReturns.size || plugin._windows.size) throw Error("Leaked plugin resources");
+		if (plugin._tabs.size || plugin._sections.size || plugin._graphReturns.size || plugin._windows.size ||
+			plugin._collectionPreviews.size || plugin._previewPaneID) throw Error("Leaked plugin resources");
 	});
 	await dev.step("re-enable restores final edit", async () => {
 		const entry = await dev.until(() => [...restarted._tabs.values()].find(tab => tab.scope.id === collection.id), 15000, "restored tab");

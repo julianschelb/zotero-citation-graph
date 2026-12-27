@@ -1,4 +1,4 @@
-/* Citation Graph — developer tools: a scenario runner for a throwaway Zotero profile.
+/* Runs a Citation Graph scenario in a disposable Zotero profile.
  *
  * Loaded by the plugin only from a checkout (the released .xpi has no dev/ folder) and only when
  * one of two prefs is set:
@@ -224,7 +224,7 @@ var CitationGraphDev = {
 	// ------------------------------------------------------------------ test libraries
 	/**
 	 * Creates the sample collection of dev/sample-library.json (or another file of that shape):
-	 * a collection with one subcollection per group, the items, their status tags, the cache entries
+	 * a collection with one subcollection per group, the items, their tags, the cache entries
 	 * (so no lookup is needed) and, from pdfDir, "<index>.pdf" as the attachment of item <index>.
 	 * @returns {{ collection: Zotero.Collection, items: Zotero.Item[], sample: object }}
 	 */
@@ -270,7 +270,6 @@ var CitationGraphDev = {
 					let [last, first] = a.split(", ");
 					return { lastName: last, firstName: first || "", creatorType: "author" };
 				}));
-				if (spec.status) item.addTag(`status:${spec.status}`);
 				for (let tag of spec.tags || []) item.addTag(tag);
 				item.setCollections([(sub.get(spec.group) || collection).id]);
 				await item.save();

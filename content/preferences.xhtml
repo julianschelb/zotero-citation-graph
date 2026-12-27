@@ -3,7 +3,7 @@
       id="citation-graph-prefs" onload="CitationGraphPrefs.init()">
 	<groupbox>
 		<label><html:h2>Citation data</html:h2></label>
-		<description style="white-space: pre-wrap">Reference lists are looked up in OpenAlex and, optionally, Semantic Scholar — two open catalogues of scholarly works — and stored in a file in your Zotero data directory. Looking up sends the titles and DOIs of the items; nothing in your library is changed. Lookups run only when you start them.</description>
+		<description style="white-space: pre-wrap">When you start a citation lookup, the plugin sends titles and DOIs to OpenAlex and, if enabled, Semantic Scholar. It saves reference lists in your Zotero data directory and leaves your library items unchanged.</description>
 		<checkbox id="cg-use-s2" label="Also query Semantic Scholar (slower without an API key, but finds more references)" preference="extensions.zotero.citationgraph.useSemanticScholar" native="true"/>
 		<hbox align="center">
 			<label value="Semantic Scholar API key (optional):" control="cg-s2-key"/>
@@ -13,7 +13,7 @@
 			<label value="OpenAlex API key (optional):" control="cg-oa-key"/>
 			<html:input id="cg-oa-key" type="password" style="flex: 1" preference="extensions.zotero.citationgraph.openalexApiKey"/>
 		</hbox>
-		<description style="white-space: pre-wrap">Without a key, OpenAlex gives all users of your network a small shared daily budget (about 100 title searches). A free key from openalex.org/settings/api has its own, ten times larger one.</description>
+		<description style="white-space: pre-wrap">Without a key, you share the daily OpenAlex request limit with others on your network. Get a free key at openalex.org/settings/api for a separate limit.</description>
 		<hbox align="center">
 			<label value="E-mail for OpenAlex's polite pool (optional):" control="cg-mailto"/>
 			<html:input id="cg-mailto" type="text" style="flex: 1" preference="extensions.zotero.citationgraph.openalexMailto"/>
@@ -22,18 +22,6 @@
 		<hbox align="center">
 			<label id="cg-cache-info" value=""/>
 			<button id="cg-clear" label="Delete Stored Citation Data…" oncommand="CitationGraphPrefs.clearCache()"/>
-		</hbox>
-	</groupbox>
-	<groupbox>
-		<label><html:h2>Status</html:h2></label>
-		<description style="white-space: pre-wrap">A tag with this prefix says where you are with an item — in your own words. The views show it, colour and filter by it, and set it from an item’s context menu or the status line. Words that your items already carry are offered too.</description>
-		<hbox align="center">
-			<label value="Tag prefix:" control="cg-prefix"/>
-			<html:input id="cg-prefix" type="text" style="width: 12em" preference="extensions.zotero.citationgraph.statusTagPrefix"/>
-		</hbox>
-		<hbox align="center">
-			<label value="Status values (comma-separated):" control="cg-values"/>
-			<html:input id="cg-values" type="text" style="flex: 1" preference="extensions.zotero.citationgraph.statusValues"/>
 		</hbox>
 	</groupbox>
 </vbox>

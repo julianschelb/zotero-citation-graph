@@ -258,6 +258,7 @@
 				button.title = row.label + " (" + row.count.toLocaleString() + ")";
 				button.setAttribute("aria-pressed", this.filters[key] === row.value);
 				button.style.setProperty("--share", (100 * row.count / peak) + "%");
+				if (key === "type") button.insertAdjacentHTML("beforeend", this.app.typeIcon(row));
 				button.append(element("span", row.label), element("i"), element("b", row.count.toLocaleString()));
 				button.onclick = () => this.filter(key, row);
 				bars.append(button);
@@ -290,6 +291,8 @@
 				this.matchIDs = matchIDs;
 				if (facets) this.renderFacets(facets);
 				this.renderRows(items);
+				// Type filters also include the types on later result pages.
+				this.app.loadIcons((facets?.types || items).map(row => row.type));
 				if (!background) this.results.scrollTop = 0;
 				this.prev.disabled = !this.offset;
 				this.next.disabled = this.offset + items.length >= matches;
@@ -321,7 +324,9 @@
 				};
 				const text = element("span");
 				text.append(element("strong", item.title || "Untitled"), element("small", item.label || item.key));
-				row.append(box, text);
+				row.append(box);
+				row.insertAdjacentHTML("beforeend", this.app.typeIcon(item));
+				row.append(text);
 				rows.append(row);
 			}
 			this.results.replaceChildren(rows);

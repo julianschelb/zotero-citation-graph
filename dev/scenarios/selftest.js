@@ -1,13 +1,12 @@
-/* End-to-end self-test, offline: the sample library of dev/sample-library.json is created with its
- * citation data, then the plugin is used the way a person would use it — the tab, Zotero's item
- * pane beside it, the three views, the desk with links, notes and groups, what is kept between
- * sessions, the item-pane section, a status tag. Report: <data dir>/citation-graph/dev/report.json
+/* The offline self-test loads dev/sample-library.json with its citation data.
+ * It checks the three views, Zotero's item pane, Desk links, notes, groups,
+ * saved state and Zotero tag updates. Results go to <data dir>/citation-graph/dev/report.json.
  *
  * Optional pref extensions.zotero.citationgraph.devPDFs: a folder with "<index>.pdf" files to attach
  * to the sample items, so that the desk has real pages to show.
  */
 
-/* global Zotero, CitationGraph, CitationGraphModel, CitationGraphDesk */
+/* global CitationGraph, CitationGraphModel, CitationGraphDesk */
 /* exported scenario */
 
 async function scenario(dev) {
@@ -47,17 +46,17 @@ async function scenario(dev) {
 		let popup = doc.createXULElement("menupopup");
 		let selected = null;
 		plugin.buildMenuItems(doc, popup, [
-			{ label: "Status", items: [{ id: "reading", label: "Reading", type: "radio", checked: true }] },
+			{ label: "Sort", items: [{ id: "title", label: "Title", type: "radio", checked: true }] },
 			{ separator: true },
 			{ id: "disabled", label: "Disabled", disabled: true }
 		], "top", id => { selected = id; });
-		let choice = popup.querySelector("menuitem[label='Reading']");
+		let choice = popup.querySelector("menuitem[label='Title']");
 		let disabled = popup.querySelector("menuitem[label='Disabled']");
 		if (!choice || choice.getAttribute("checked") !== "true" || disabled.getAttribute("disabled") !== "true") {
 			throw new Error("native menu entries are incomplete");
 		}
 		choice.dispatchEvent(new dev.win.Event("command"));
-		if (selected !== "reading") throw new Error("native menu command was not delivered");
+		if (selected !== "title") throw new Error("native menu command was not delivered");
 	});
 
 	await dev.step("selection shows in Zotero's item pane", async () => {
@@ -126,8 +125,8 @@ async function scenario(dev) {
 		if (frames !== 9) throw new Error(`${frames} groups on a new desk, expected the 9 subcollections`);
 		let pages = 0;
 		if (pdfs) {
-			await dev.until(() => tab.doc.querySelectorAll(".card img").length >= Math.min(pdfs, 10), 30000, "page images");
-			pages = tab.doc.querySelectorAll(".card img").length;
+			await dev.until(() => tab.doc.querySelectorAll(".card .sheet img").length >= Math.min(pdfs, 10), 30000, "page images");
+			pages = tab.doc.querySelectorAll(".card .sheet img").length;
 		}
 		await dev.wait(600);
 		await dev.shot("selftest-desk");
@@ -136,11 +135,12 @@ async function scenario(dev) {
 
 	if (pdfs) {
 		await dev.step("turning pages", async () => {
-			let withPDF = items.find(it => tab.doc.querySelector(`.card[data-item="${it.id}"] img`));
+			let withPDF = items.find(it => tab.doc.querySelector(`.card[data-item="${it.id}"] .sheet img`));
 			let card = tab.doc.querySelector(`.card[data-item="${withPDF.id}"]`);
-			let first = card.querySelector("img").src;
+			const pageImage = () => card.querySelector(".sheet img")?.src;
+			let first = pageImage();
 			card.querySelector(".next").click();
-			await dev.until(() => card.querySelector("img") && card.querySelector("img").src !== first && /^2 \/ \d+/.test(card.querySelector(".pn").textContent), 20000, "page 2");
+			await dev.until(() => pageImage() && pageImage() !== first && /^2 \/ \d+/.test(card.querySelector(".pn").textContent), 20000, "page 2");
 			return card.querySelector(".pn").textContent;
 		});
 	}
@@ -203,13 +203,14 @@ async function scenario(dev) {
 		return { rows, heads: [...body.querySelectorAll(".cg-subhead")].map(e => e.textContent) };
 	});
 
-	await dev.step("a status tag reaches the open view without moving anything", async () => {
-		let layouts = tab.page.CitationGraphPage.stats().layouts;
-		await plugin.setStatus(gector.id, "reading");
-		await dev.until(() => app.byID.get(String(gector.id)).status === "reading", 6000, "the status in the page");
-		if (plugin.statusOf(Zotero.Items.get(gector.id)) !== "reading") throw new Error("the tag was not set");
-		let offered = [...app.data.statuses];
-		if (!offered.includes("to read") || !offered.includes("adopted")) throw new Error(`status words offered: ${offered.join(", ")}`);
+	await dev.step("a Zotero tag becomes searchable without moving papers", async () => {
+		const layouts = tab.page.CitationGraphPage.stats().layouts;
+		const tag = "method:seq2labels";
+		const matches = () => app.matches(app.byID.get(String(gector.id)), tag);
+		if (matches()) throw new Error("the sample already matches the new tag");
+		gector.addTag(tag);
+		await gector.saveTx();
+		await dev.until(matches, 6000, "updated tag in the search index");
 		if (tab.page.CitationGraphPage.stats().layouts !== layouts) throw new Error("the view was laid out again");
 	});
 

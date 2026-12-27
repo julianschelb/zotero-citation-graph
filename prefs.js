@@ -2,8 +2,6 @@
 // pref lives under extensions.zotero.citationgraph.* and can be changed in
 // Settings → Citation Graph.
 
-pref("extensions.zotero.citationgraph.statusTagPrefix", "status:");
-pref("extensions.zotero.citationgraph.statusValues", "to read, reading, read");
 pref("extensions.zotero.citationgraph.useSemanticScholar", true);
 pref("extensions.zotero.citationgraph.s2ApiKey", "");
 pref("extensions.zotero.citationgraph.openalexApiKey", "");
@@ -15,5 +13,7 @@ pref("extensions.zotero.citationgraph.devPDFs", "");        // developers only: 
 pref("extensions.zotero.citationgraph.devQuit", false);      // developers only: quit when the scenario is done
 pref("extensions.zotero.citationgraph.selectionDesks", "[]"); // original desk IDs for restored selections
 pref("extensions.zotero.citationgraph.openTabs", "[]");      // the views that were open, to bring them back
+pref("extensions.zotero.citationgraph.sectionSort", "oldest");
+pref("extensions.zotero.citationgraph.collectionPreview", true);
 pref("extensions.zotero.citationgraph.paneOpen", true);
 pref("extensions.zotero.citationgraph.paneWidth", 360);

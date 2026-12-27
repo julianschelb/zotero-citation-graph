@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.0 - 2026-12-27
+
+- Reused Zotero’s item type icons in graph labels, Timeline, Desk captions, linked notes, sidebar previews and the large collection overview.
+- Added compact citation graphs to the paper and collection sidebars. Click a neighbour to follow it or choose **Open full graph** to see all direct links for a paper or the entire collection.
+- Desk notes have a new look, six colours, three text sizes and a formatting toolbar. Double-click to edit a note.
+- Choose **Add Zotero Note to Desk…** on a paper to show a linked preview of an attached note. The preview follows edits in Zotero.
+- Removed the coloured strip from Desk previews. Use **Card Details** to choose what appears below each paper. The Desk remembers these settings separately from the Items list.
+- The Items list now puts the title above the author and year. Use **Item List Display** next to the sort menu to change the order or hide fields.
+- Removed the plugin’s reading status controls, preferences, colour mode and CSV column. Existing Zotero tags are unchanged. Saved views that used these colours reopen grouped by collection.
+- The Citations pane groups papers under **References** and **Cited by**. Sort by date, author or title. The totals, source and lookup date appear below a divider in the same layout as Zotero’s Info fields.
+- Missing references have item icons and a **+** menu. Save them to the library or a specific collection, including nested collections.
+- Right-click a paper in the library lists and choose **Open in New Tab** to keep the current selection.
+- Long citation lists open in batches of 150 papers. Switching between Graph, Timeline and Desk keeps the selected paper visible in the Items list.
+- Fixed lost line breaks in notes saved from a background tab and missing citation data when a lookup finishes during an import.
+
 ## 0.5.0 - 2026-12-27
 
 - Start with an overview when opening more than 100 papers. Filter by collection, decade, year and item type, or search for individual papers.
@@ -33,12 +48,12 @@
 - Update window and script-loading APIs for Zotero 11 while retaining compatibility with Zotero 10.
 - Rewrite the README for clarity.
 
-## 0.2.1 — 2026-12-21
+## 0.2.1 - 2026-12-21
 
 - Improved code readability and structure across the plugin and its views without intentionally changing features.
 - Updated architecture and code conventions for contributors.
 
-## 0.2.0 — 2026-12-20
+## 0.2.0 - 2026-12-20
 
 The view was rebuilt to look and behave like a part of Zotero, and gained a third view, the desk. The changes follow two rounds of a simulated usability study with six personas (first-time user, large-library user, systematic reviewer, humanities scholar, spatial thinker, keyboard and small-screen user); see docs/USER-STUDY.md.
 
@@ -46,7 +61,7 @@ Release review: hardened cache and desk writes against overlapping operations, r
 
 Looks like Zotero
 
-- The tab holds the canvas and, beside it, **Zotero's own item pane** for the selected paper — editable, with all its sections, opening on *Citations*; its rail has the usual button to show and hide it. The custom detail panel is gone.
+- The tab shows **Zotero's own item pane** beside the canvas. It opens on *Citations* and lets you edit the selected paper. Use the usual button on the right to show or hide it.
 - One toolbar in Zotero's style (Graph · Timeline · Desk), native menus, a sidebar, a status line. The headline, the legend rows, the hint box, the help panel and the footer paragraph are gone.
 - The *Citations* section of the item pane is drawn into the pane with the rows and item icons of Zotero's *Related* section instead of an embedded page.
 - A button in the toolbar above the item list; the tab is named after the collection and has its own icon.
@@ -54,13 +69,13 @@ Looks like Zotero
 
 Understanding a collection
 
-- A **list of the papers** in the sidebar, ranked by how many papers of the collection build on them (or by citations overall, year, author, title), with a filter that reports how many match.
+- The sidebar lists papers by citation count within the collection. Sort by total citations, year, author or title, and filter the list to see how many papers match.
 - **Relations** as layers: citations, shared authors, shared references (bibliographic coupling), Zotero's *Related*, links drawn by hand (in any view).
 - **Topics**: clusters from those relations, named by the terms that set them apart; colour or arrange by them, or turn one into a subcollection.
 - **Often Cited, Not Here**: works that several papers cite and the collection lacks, with their titles, to add with one command. The *Citations* section lists, on request, the references of an item that are not in the library.
 - Coverage is said, not implied: a paper the catalogues do not know is a hollow dot and marked in the list; the status line counts what was not looked up, what was not found and for how many papers a reference list is known.
 - Status in the user's words: *to read, reading, read* by default, any word the items already carry is offered too; set from the status line or the menu, shown in the list and on the desk, a colour and a filter (*Colour: Status*).
-- Labels read *Author Year* at a fixed size; when zoomed out the most cited papers keep theirs. The selected paper's links are orange (builds on) and blue (built on by), explained in the status line.
+- Labels show *Author Year* at a fixed size. The most cited papers keep their labels as you zoom out. The status line explains the selected paper's orange links to references and blue links to citing papers.
 - Timeline: laid out for the width of the window; runs of years without a paper are left out and marked.
 - A collection without citation data says so in plain words and offers the lookup; the lookup reports what was not found.
 
@@ -92,7 +107,7 @@ Fixes
 - Minimum version raised to Zotero 8: the menus are registered with `Zotero.MenuManager`, which Zotero 7 does not have (the plugin installed there, but without any menu).
 - `npm run lint` works (the ESLint configuration rejected every file); unit tests cover throttling, cache merging and selection handling; the self-test checks tab reuse and that a refresh keeps the layout.
 
-## 0.1.0 — 2026-09-12
+## 0.1.0 - 2026-09-12
 
 - Citation graph of a collection, a subcollection, a whole library or a selection of items in a Zotero tab: force layout and year × group timeline, colour by subcollection, size by in-graph or global citations, status-tag rings, search, detail panel with abstract and notes.
 - "Citations" section in the item pane: the selected paper with the library items it cites and the items citing it; click to navigate.

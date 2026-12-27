@@ -95,7 +95,7 @@ async function seedEdgeCases(dev, resolver) {
 		item.setCreators([{ creatorType: "author", lastName: author }]);
 		item.setCollections(collections.map(c => c.id));
 		item.addTag(`keep-${code}`);
-		if (code === "B") item.addTag("status:reading");
+		if (code === "B") item.addTag("region:north");
 		await item.saveTx();
 		papers[code] = item;
 		if (refs) {
@@ -114,7 +114,7 @@ async function seedEdgeCases(dev, resolver) {
 	await add("D", "Outside the review", "Khan", 2018, [other], []);
 	const B = await add("B", "=2+3", "Smith", 2021, [late, early], ["A", "D", "E"]);
 	const A = await add("A", 'River ice, "origins" <draft>', "Chen", 2021, [root], []);
-	await add("F", "雪と氷の歴史 — تاريخ الثلج", "田中", null, [books], null, "bookSection");
+	await add("F", "雪と氷の歴史 / تاريخ الثلج", "田中", null, [books], null, "bookSection");
 	A.addRelatedItem(C);
 	C.addRelatedItem(A);
 	await A.saveTx();
@@ -279,12 +279,13 @@ async function checkCollection(dev, fixture) {
 		equal([...section.querySelectorAll(".cg-subhead, .row[data-item]")].map(e => e.dataset.item || e.textContent),
 			expected, "ordered pane headings and item IDs");
 		const targets = await host.navigation(B);
-		equal(targets.cites.map(item => item.id), ids("DA"), "B builds on D and A in library");
-		equal(targets.citedBy.map(item => item.id), [C], "C builds on B");
+		equal(targets.cites.map(item => item.id), ids("DA"), "B cites D and A in the library");
+		equal(targets.citedBy.map(item => item.id), [C], "C cites B");
 		equal(targets.notes.map(item => item.id), [String(note.id)], "B child note");
 		members(targets.collections.map(item => `${item.id}:${item.title}`),
 			[early, late].map(c => `${c.id}:${root.name} › ${c.name}`), "membership paths");
-		equal(tab.doc.querySelector('[data-go="cites"]').textContent, "builds on 1 here", "within scope");
+		equal(tab.doc.querySelector('[data-go="cites"]').textContent, "References (1 here)", "references in this view");
+		equal(tab.doc.querySelector('[data-go="citedBy"]').textContent, "Cited by (1 here)", "citing papers in this view");
 		return expected;
 	});
 
@@ -328,40 +329,44 @@ async function checkCollection(dev, fixture) {
 	}
 
 	await command("view", "graph");
-	await dev.step("reject status change outside the collection", async () => {
-		await rejects(() => host.setStatus(ids("AD"), "blocked"), /no longer in this view/);
-		checkTags(papers, false);
+	await dev.step("reject a subcollection containing an out-of-scope item", async () => {
+		await rejects(() => host.makeCollection("Outside scope", ids("AD")), /no longer in this view/);
+		members(Zotero.Collections.getByParent(root.id).map(c => c.id), [early.id, late.id], "unchanged branches");
 	});
-	await dev.step("simulated read-only item skips tag writes", async () => {
-		let notice;
-		await temporarily(host, "showText", (title, message) => { notice = message; }, async () => {
-			await temporarily(papers.B, "isEditable", () => false, async () => {
-				const data = JSON.parse(await host.setStatus([B], "blocked"));
-				equal(data.nodes.find(n => n.id === B).editable, false, "read-only flag");
-				checkTags(papers, false);
-			});
-			await dev.until(() => notice, 4000, "read-only notice");
-			equal(/read-only/.test(notice), true, "permission feedback");
+	await dev.step("reject subcollection creation in a read-only library", async () => {
+		const library = Zotero.Libraries.get(root.libraryID);
+		await temporarily(library, "editable", false, async () => {
+			await rejects(() => host.makeCollection("Read-only", ids("ABC")), /read-only/);
 		});
+		members(Zotero.Collections.getByParent(root.id).map(c => c.id), [early.id, late.id], "unchanged branches");
 	});
-	await dev.step("failure on second tag write rolls back all three", async () => {
-		await temporarily(papers.B, "save", async () => { throw new Error("Injected save error"); }, async () => {
-			await rejects(() => host.setStatus(ids("ABC"), "screened"), /Injected save error/);
-		});
-		checkTags(papers, false);
+	await dev.step("combine a Zotero tag and author in search", async () => {
+		try {
+			await dev.type(tab, "#search", "REGION:north Smith");
+			equal(shown(tab, "#papers .paper"), [B], "matching tag and author");
+			await dev.type(tab, "#search", "region:north Chen");
+			equal(shown(tab, "#papers .paper"), [], "mismatched tag and author");
+		}
+		finally {
+			await dev.type(tab, "#search", "");
+		}
 	});
-	await dev.step("rolled-back database tags and tag ID cache agree", async () => {
-		await checkStoredTags(papers, false);
-		const id = await Zotero.DB.valueQueryAsync("SELECT tagID FROM tags WHERE name = ?", ["status:screened"]);
-		equal(Zotero.Tags.getID("status:screened"), id || false, "screened tag ID");
-	});
-	await dev.step("screen three selected items and preserve other tags", async () => {
+	await dev.step("keep three papers selected across views", async () => {
 		select("CAB");
-		await host.setStatus([...app.selected], "screened");
-		await dev.until(() => app.nodes.every(n => n.status === "screened"), 6000, "screened in the page");
-		members(app.selected, ids("ABC"), "selection");
-		checkTags(papers, true);
-		await checkStoredTags(papers, true);
+		for (const view of ["timeline", "desk", "graph"]) {
+			await command("view", view);
+			members(app.selected, ids("ABC"), "selection in " + view);
+			members(shown(tab, '.paper[aria-selected="true"]'), ids("ABC"), "sidebar in " + view);
+		}
+	});
+	await dev.step("preserve Zotero tags in memory and on disk", async () => {
+		for (const [letter, item] of Object.entries(papers)) {
+			const expected = [`keep-${letter}`];
+			if (letter === "B") expected.push("region:north");
+			const stored = await Zotero.DB.columnQueryAsync("SELECT name FROM itemTags JOIN tags USING (tagID) WHERE itemID = ?", [item.id]);
+			members(item.getTags().map(tag => tag.tag), expected, `tags of ${letter}`);
+			members(stored, expected, `stored tags of ${letter}`);
+		}
 	});
 	await dev.step("hidden group and full-scope paper and link CSVs", async () => {
 		select("");
@@ -410,26 +415,6 @@ async function rejects(run, expected) {
 	throw new Error(`Expected rejection matching ${expected}`);
 }
 
-function expectedTags(code, screened) {
-	const expected = [`keep-${code}`];
-	if (screened && "ABC".includes(code)) expected.push("status:screened");
-	else if (code === "B") expected.push("status:reading");
-	return expected;
-}
-
-function checkTags(papers, screened) {
-	for (const [code, item] of Object.entries(papers)) {
-		members(item.getTags().map(tag => tag.tag), expectedTags(code, screened), `tags of ${code}`);
-	}
-}
-
-async function checkStoredTags(papers, screened) {
-	for (const [code, item] of Object.entries(papers)) {
-		const stored = await Zotero.DB.columnQueryAsync("SELECT name FROM itemTags JOIN tags USING (tagID) WHERE itemID = ?", [item.id]);
-		members(stored, expectedTags(code, screened), `stored tags of ${code}`);
-	}
-}
-
 async function checkExports(host, command, papers) {
 	const output = {};
 	await temporarily(host, "exportText", (name, text) => {
@@ -442,6 +427,7 @@ async function checkExports(host, command, papers) {
 	function rows(name) {
 		const text = output[`Review-${name}.csv`];
 		equal(text.includes("Private note for B"), false, "private note in export");
+		equal(text.includes("region:north"), false, "private tag in export");
 		return text.trimEnd().split("\n").slice(1).map(line =>
 			[...line.matchAll(/"((?:[^"]|"")*)"(?:,|$)/g)].map(m => m[1].replace(/""/g, '"')));
 	}
@@ -451,7 +437,7 @@ async function checkExports(host, command, papers) {
 		const item = papers[code];
 		const row = data.find(r => r[0] === item.key);
 		const title = code === "B" ? "'=2+3" : item.getField("title");
-		equal([row[1], row[7], row[8], row[9]], [title, "screened", cited, builds], code);
+		equal([row[1], row[7], row[8]], [title, cited, builds], code);
 	}
 	const codeFor = key => Object.keys(papers).find(k => papers[k].key === key);
 	const links = rows("links").map(([kind, from, , to]) => {

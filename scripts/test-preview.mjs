@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const papers = Array.from({ length: 10 }, (_, index) => ({ id: index + 1, year: 2000 + index }));
+const edges = [
+	{ source: 2, target: 4 }, { source: 4, target: 10 },
+	{ source: 1, target: 4 }, { source: 4, target: 8 },
+	{ source: 5, target: 6 }
+];
+let items = papers;
+let reads = 0;
+const model = { scopeItems: async () => items, MAX_ITEMS: 2500, MAX_EDGES: 30000 };
+const resolver = {
+	meta: paper => paper,
+	async scopeEdges(batch, scope, limit) {
+		assert.equal(scope.type, "collection");
+		assert.equal(limit, model.MAX_EDGES);
+		assert.equal(batch, items);
+		return edges;
+	}
+};
+const context = vm.createContext({
+	CitationGraphResolver: resolver, CitationGraphModel: model,
+	Zotero: { Items: { async loadDataTypes() { reads++; } } }
+});
+for (const name of ["citations", "preview"]) {
+	vm.runInContext(readFileSync(new URL("../src/" + name + ".js", import.meta.url), "utf8"), context);
+}
+const Preview = context.CitationGraphPreview;
+const scope = { type: "collection", id: 1 };
+const render = (active = () => true) => Preview.collection(scope, active);
+const preview = await render();
+assert.equal(preview.item, papers[3]);
+assert.deepEqual(Array.from(preview.cites, item => item.id), [1, 2]);
+assert.deepEqual(Array.from(preview.citedBy, item => item.id), [8, 10]);
+assert.deepEqual(Array.from(Preview.sample(papers), item => item.id), [1, 3, 6, 8, 10]);
+assert.equal(Preview.sample(papers.slice(0, 5)).length, 5);
+assert.equal(Preview.sample([]).length, 0);
+assert.equal(await render(() => false), null);
+items = [];
+assert.equal((await render()).item, undefined);
+items = new Array(100000);
+assert.equal((await render()).limited, true);
+assert.equal(reads, 1, "skip metadata for cancelled, empty or oversized collections");
+items = papers;
+resolver.scopeEdges = async () => null;
+assert.equal((await render()).limited, true, "never present a partial set of edges as complete");
+console.log("ok - preview direction, bounded year sampling, cancellation and collection budgets");
+
+const body = {
+	ownerDocument: {
+		createElement() {
+			return {
+				dataset: {}, style: {}, children: [], addEventListener() {},
+				setAttribute(name, value) { this[name] = value; },
+				append(...children) { this.children.push(...children); }
+			};
+		}
+	}
+};
+const section = new Preview({ tabOf: () => null }, body, preview.item);
+for (const [side, itemType, year] of [["focus", "conferencePaper", 2007], ["citing", "book"], ["references"]]) {
+	const node = section.node({ id: 5, getField: () => "Lee", itemType, year, title: "Test" }, side, 36);
+	const [name, meta] = node.children[0].children;
+	const [icon, date] = meta.children;
+	assert.equal(name.textContent, "Lee");
+	assert.equal(icon.dataset.itemType, itemType || "journalArticle");
+	assert.equal(icon["aria-hidden"], "true");
+	assert.equal(date?.textContent, year);
+	assert.equal(node["aria-label"], "Test\nLee" + (year ? " " + year : ""));
+}
+console.log("ok - item icons in preview labels retain names, years and accessible titles");

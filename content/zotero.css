@@ -1,4 +1,4 @@
-/* Citation Graph — what the plugin adds to Zotero's own window. Loaded into the main window, so
+/* Citation Graph styles for Zotero's main window. Loaded into the main window, so
    Zotero's style variables apply directly. */
 
 /* the icon of the tab and of the toolbar button */
@@ -28,17 +28,172 @@
 .citation-graph-pane-message { color: var(--fill-secondary); padding: 24px; text-align: center; }
 
 /* the "Citations" section of the item pane: rows like those of Zotero's Related section */
-.citation-graph-section { display: flex; flex-direction: column; gap: 2px; }
-.citation-graph-section .cg-subhead { color: var(--fill-secondary); padding-inline-start: 16px; padding-block: 2px; }
+.citation-graph-section, .citation-graph-section .cg-outside { display: flex; flex-direction: column; gap: 2px; }
+.citation-graph-section .cg-heading {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px;
+	min-height: 22px;
+	padding-inline: 16px 10px;
+	margin-block-start: 6px;
+}
+.citation-graph-section .cg-heading:first-child { margin-block-start: 0; }
+.citation-graph-section .cg-outside { margin-block-start: 6px; }
+.citation-graph-section .cg-subhead,
+.citation-graph-section .cg-outside-label { color: var(--fill-primary); font-weight: 600; }
 .citation-graph-section .row { display: flex; gap: 4px; align-items: flex-start; padding-inline-start: 12px; }
 [zoteroUIDensity="comfortable"] .citation-graph-section .row { padding-block: 2px; }
 .citation-graph-section .box { display: flex; align-items: flex-start; gap: 4px; padding-inline: 4px; border-radius: 5px; flex: 1; overflow: hidden; }
 .citation-graph-section .box:hover { background-color: var(--fill-quinary); }
+.citation-graph-section .box:active { background-color: var(--fill-quarternary); }
 .citation-graph-section .box:focus-visible { outline: none; box-shadow: 0 0 0 var(--width-focus-border) var(--color-focus-border) inset; }
-.citation-graph-section .icon { flex: none; margin-block: 1px; }
-.citation-graph-section .label { display: flex; flex-direction: column; min-width: 0; }
+.citation-graph-section .icon { flex: none; margin-block-start: .25em; }
+.citation-graph-section .label { display: flex; flex-direction: column; min-width: 0; padding-block: 2px; }
 .citation-graph-section .cg-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .citation-graph-section .cg-meta { color: var(--fill-secondary); }
 .citation-graph-section .cg-note { color: var(--fill-secondary); padding: 2px 16px; }
 .citation-graph-section .cg-lookup { align-self: flex-start; margin: 4px 16px; }
-.citation-graph-section .cg-more .label { color: var(--accent-blue); }
+.citation-graph-section .cg-button {
+	appearance: none;
+	font: inherit;
+	color: var(--fill-secondary);
+	background: none;
+	border: 0;
+	border-radius: 5px;
+	padding: 2px 6px;
+	margin: 0;
+	min-width: 0;
+	white-space: nowrap;
+	flex: none;
+}
+.citation-graph-section .cg-button:hover { background-color: var(--fill-quinary); }
+.citation-graph-section .cg-button:focus-visible { outline: 2px solid var(--color-focus-border); }
+.citation-graph-section .cg-sort::after {
+	content: "";
+	display: inline-block;
+	width: 5px;
+	height: 5px;
+	border: solid currentColor;
+	border-width: 0 1.5px 1.5px 0;
+	transform: rotate(45deg);
+	vertical-align: 3px;
+	margin-inline: 6px 2px;
+}
+.citation-graph-section .cg-more { color: var(--accent-blue); }
+.citation-graph-section .cg-next { align-self: flex-start; margin-inline-start: 10px; }
+.citation-graph-section .cg-add {
+	width: 22px;
+	height: 22px;
+	margin-inline-end: 10px;
+	padding: 0;
+}
+.citation-graph-section .cg-add::before {
+	content: "";
+	display: block;
+	height: 16px;
+	background-color: currentColor;
+	mask: url("chrome://zotero/skin/16/universal/plus.svg") center / contain no-repeat;
+}
+.citation-graph-section .cg-add:hover { color: var(--accent-blue); }
+.citation-graph-section .cg-add:disabled { opacity: 0.45; }
+/* Match the label and value columns in Zotero's Info section. */
+.citation-graph-section .cg-footer {
+	display: grid;
+	grid-template-columns: fit-content(48%) minmax(0, 1fr);
+	gap: 2px 8px;
+	border-block-start: var(--material-border, 1px solid var(--color-border));
+	margin: 8px 16px 2px;
+	padding-block-start: 6px;
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+.citation-graph-section .cg-key,
+.citation-graph-section .cg-value {
+	margin: 0;
+	padding-block: 2px;
+}
+[zoteroUIDensity="comfortable"] .citation-graph-section .cg-footer > * { padding-block: 3px; }
+.citation-graph-section .cg-key {
+	color: var(--fill-secondary);
+	font-weight: normal;
+	text-align: end;
+}
+.citation-graph-section .cg-value {
+	color: var(--fill-primary);
+	padding-inline: var(--editable-text-padding-inline, 4px);
+}
+
+/* The native item pane supplies density, type and theme. The preview has no
+   force simulation, scrolling layer or independent zoom state. */
+.cg-collection-preview {
+	width: min(390px, 100%); max-width: 100%; min-width: 0;
+	margin: 16px 0 0; text-align: start; color: var(--fill-primary); font-size: 13px;
+}
+.cg-collection-preview[hidden] { display: none; }
+.cg-collection-preview > summary {
+	padding: 8px 14px; cursor: pointer; font-weight: 600; border-top: 1px solid var(--fill-quarternary);
+}
+.cg-mini {
+	--ref: #168579; --citing: #8462c2; --paper: #3478cc;
+	box-sizing: border-box; display: flex; flex-direction: column; min-width: 0;
+	padding: 4px 10px 6px; gap: 7px; color: var(--fill-primary);
+	text-align: start; overflow: hidden;
+}
+@media (prefers-color-scheme: dark) {
+	.cg-mini { --ref: #5fcdbb; --citing: #b69af7; --paper: #78afff; }
+}
+.cg-mini .references { --tone: var(--ref); }
+.cg-mini .citing { --tone: var(--citing); }
+.cg-mini-caption {
+	color: var(--fill-secondary); font-size: .94em; line-height: 1.4;
+	display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.cg-mini-head, .cg-mini-footer {
+	display: flex; align-items: center; justify-content: space-between;
+	font-size: .93em; color: var(--fill-secondary); column-gap: 4px; flex-wrap: wrap;
+}
+.cg-mini-head > span { display: flex; align-items: center; gap: 5px; font-weight: 550; }
+.cg-mini-head > span::before, .cg-mini-node::before {
+	content: ""; background: var(--tone); width: 7px; height: 7px; flex: none; border-radius: 50%;
+}
+.cg-mini-head .citing { flex-direction: row-reverse; }
+.cg-mini-plot { position: relative; direction: ltr; }
+.cg-mini-plot svg { width: 100%; height: 100%; position: absolute; inset: 0; pointer-events: none; }
+.cg-mini-plot path { fill: none; vector-effect: non-scaling-stroke; stroke: var(--tone); stroke-width: 1.25; opacity: .53; }
+.cg-mini button {
+	appearance: none; min-width: 0; border: 0; background: none;
+	color: inherit; margin: 0; padding: 0; font: inherit; border-radius: 5px;
+}
+.cg-mini button:hover { background-color: var(--fill-quinary); }
+.cg-mini button:focus-visible { outline: 2px solid var(--color-focus-border); }
+.cg-mini button.cg-mini-node {
+	position: absolute; transform: translateY(-50%); display: flex; align-items: center;
+	/* Zotero caps ordinary buttons at a single line. Both lines here are clickable. */
+	gap: 5px; box-sizing: border-box; width: calc(31% + 4px); height: 34px; max-height: none; font-size: .89em;
+}
+.cg-mini-node.references { left: 0; flex-direction: row-reverse; text-align: right; }
+.cg-mini-node.citing { right: 0; text-align: left; }
+.cg-mini-node::before { width: 8px; height: 8px; }
+.cg-mini-node:hover::before, .cg-mini-node:focus-visible::before { box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone) 20%, transparent); }
+.cg-mini-label { display: flex; flex-direction: column; white-space: nowrap; min-width: 0; line-height: 1.18; }
+.cg-mini-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.cg-mini-meta { display: flex; align-items: center; gap: 3px; }
+.cg-mini-meta .icon { width: 14px; height: 14px; flex: none; }
+.cg-mini-node.references .cg-mini-meta { justify-content: flex-end; }
+.cg-mini-node.focus .cg-mini-meta { justify-content: center; }
+.cg-mini-year { color: var(--fill-secondary); font-variant-numeric: tabular-nums; font-size: .94em; }
+.cg-mini button.focus {
+	--tone: var(--paper); left: 35.5%; width: 29%; height: auto; text-align: center;
+	flex-direction: column; transform: translateY(-9px); font-weight: 600; gap: 6px;
+}
+.cg-mini-node.focus::before { width: 18px; height: 18px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--tone) 17%, transparent); }
+.cg-mini-node.focus .cg-mini-label { width: 100%; }
+.cg-mini-footer button.cg-mini-open {
+	display: flex; gap: 6px; align-items: center; margin-inline-start: auto; padding: 3px 4px;
+	color: var(--accent-blue);
+}
+.cg-mini-open::after {
+	content: ""; height: 12px; width: 12px; background: url("icons/open16.svg") center/contain no-repeat;
+	-moz-context-properties: fill; fill: currentColor;
+}

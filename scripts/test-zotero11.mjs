@@ -70,8 +70,10 @@ await plugin.selectItem("43", window10);
 assert.equal(tabSelected, "zotero-pane");
 assert.equal(selected, 43);
 let section;
-context.Zotero.ItemPaneManager = { registerSection(config) { section = config; } };
+context.Zotero.ItemPaneManager = { registerSection(config) { section = config; return config.paneID; } };
 context.Zotero.debug = () => {};
+plugin.registerSection(true);
+assert.equal(plugin._previewPaneID, "citation-graph-preview");
 plugin.registerSection();
 const sectionWindow = { Zotero_Tabs: {} };
 sectionWindow.top = sectionWindow;
@@ -93,9 +95,12 @@ assert.equal(readerArgs[2].window, win, "PDF opens in the graph's window");
 console.log("ok - Zotero 11 per-view toolbar and library selection; Zotero 10 fallback");
 
 // The menu uses the full library, even when only one paper is in the graph.
-const reference = { id: 8, libraryID: 1, getField: () => "Smith" };
+const reference = { id: 8, libraryID: 1, itemType: "conferencePaper", getField: () => "Smith" };
 const citing = { id: 9, libraryID: 1, getField: () => "Jones" };
-const child = { id: 12, libraryID: 1, topLevelItem: item, isRegularItem: () => false, getNoteTitle: () => "Results" };
+const child = {
+	id: 12, key: "TESTNOTE", libraryID: 1, parentID: item.id, topLevelItem: item,
+	isRegularItem: () => false, isNote: () => true, getNoteTitle: () => "Results"
+};
 const entries = new Map([item, reference, citing, child].map(entry => [entry.id, entry]));
 item.getNotes = () => [child.id];
 context.Zotero.Items = {
@@ -117,11 +122,15 @@ const navigationHost = plugin.makeHost(graphEntry.tabID, graphEntry);
 await navigationHost.getGraph();
 const destinations = await navigationHost.navigation("7");
 assert.equal(destinations.cites[0].id, "8");
+assert.equal(destinations.cites[0].itemType, "conferencePaper");
+assert.equal(plugin.itemIconURI("conferencePaper", "dark"), "chrome://zotero/skin/item-type/16/dark/conference-paper.svg");
+assert.equal(plugin.itemIconURI("../invalid", "light"), "");
 assert.equal(destinations.citedBy[0].label, "Jones 2020");
 assert.equal(destinations.notes[0].title, "Results");
 assert.equal(destinations.collections[0].title, "Library › Studies");
 const notesOnly = await navigationHost.navigation("7", "notes");
 assert.equal(notesOnly.notes[0].title, "Results");
+assert.equal(notesOnly.notes[0].key, child.key);
 assert.equal(lookups, 1, "using the notes shortcut skips a second library citation search");
 await assert.rejects(navigationHost.navigation("8"), /no longer in the graph/);
 await assert.rejects(navigationHost.navigate("7", "paper", 42), /no longer linked/);
@@ -129,6 +138,62 @@ await assert.rejects(navigationHost.navigate("7", "collection", 10), /no longer 
 item.getNotes = () => [];
 await assert.rejects(navigationHost.navigate("7", "note", 12), /no longer linked/);
 item.getNotes = () => [child.id];
+
+// Only the explicitly pinned note may cross the host boundary, as plain
+// text. Recheck all relationships if a library change races the async load.
+{
+	const html = "<p>A &amp; B</p><p>Second paragraph</p>";
+	let reads = 0, loads = 0, duringLoad;
+	child.getNote = () => { reads++; return html; };
+	context.Components = {
+		interfaces: { nsIParserUtils: 1 },
+		classes: { "@mozilla.org/parserutils;1": { getService: () => ({
+			convertToPlainText(value) {
+				assert.equal(value, html);
+				return "A & B\n\nSecond paragraph\n";
+			}
+		}) } }
+	};
+	const items = context.Zotero.Items;
+	const other = { ...child, key: "OTHERKEY", id: 13, getNote() { throw Error("Read an unpinned note"); } };
+	item.getNotes = () => [child.id, other.id];
+	items.getByLibraryAndKey = (libraryID, key) => {
+		assert.equal(libraryID, item.libraryID);
+		return [child, other].find(entry => entry.key === key);
+	};
+	const load = items.loadDataTypes;
+	items.loadDataTypes = async (rows, fields) => {
+		assert.deepEqual([...rows], [child]);
+		assert.ok(fields.includes("note"));
+		loads++;
+		duringLoad?.();
+	};
+	const preview = () => navigationHost.deskNote("7", child.key);
+	assert.deepEqual({ ...await preview() }, { id: "12", key: child.key, title: "Results", text: "A & B\n\nSecond paragraph" });
+	await assert.rejects(navigationHost.deskNote("8", child.key), /no longer in the graph/);
+	assert.equal(await navigationHost.deskNote("7", "DEADNOTE"), null);
+	assert.equal(await navigationHost.deskNote("7", {}), null);
+	for (const change of [{ deleted: true }, { parentID: 8 }, { libraryID: 2 }, { isNote: () => false }]) {
+		const before = { ...child };
+		Object.assign(child, change);
+		assert.equal(await preview(), null);
+		delete child.deleted;
+		Object.assign(child, before);
+	}
+	assert.equal(loads, 1, "reject stale and unrelated notes before loading any bodies");
+	duringLoad = () => { item.getNotes = () => []; };
+	assert.equal(await preview(), null);
+	item.getNotes = () => [child.id];
+	duringLoad = () => { graphEntry.itemIDs.clear(); };
+	await assert.rejects(preview(), /no longer in the graph/);
+	graphEntry.itemIDs.add("7");
+	duringLoad = () => { graphEntry.closed = true; };
+	assert.equal(await preview(), null);
+	graphEntry.closed = false;
+	assert.equal(reads, 1, "never return note contents after losing access");
+	items.loadDataTypes = load;
+	console.log("ok - Desk previews load one attached note and recheck access after library changes");
+}
 
 let back;
 let selectedCollection;

@@ -1,4 +1,4 @@
-/* Citation Graph — Zotero bootstrap entry point.
+/* Zotero bootstrap entry point for Citation Graph.
  *
  * Zotero loads this file into a privileged sandbox and calls the lifecycle
  * functions below. The real code lives in src/; it is loaded into the same
@@ -12,6 +12,9 @@ var CitationGraph;
 var CitationGraphResolver;
 var CitationGraphModel;
 var CitationGraphDesk;
+var CitationGraphSection;
+var CitationGraphPreview;
+var CitationGraphCollectionPreview;
 var pendingShutdown;
 
 function log(msg) {
@@ -38,7 +41,7 @@ async function startup({ id, version, rootURI }) {
 	else {
 		resProto.setSubstitution("citationgraph", contentURI);
 	}
-	for (let file of ["resolver", "model", "desk", "plugin"]) {
+	for (let file of ["resolver", "model", "desk", "citations", "preview", "plugin"]) {
 		Services.scriptloader.loadSubScriptWithOptions(`${rootURI}src/${file}.js`, {
 			target: globalThis,
 			allowUnsafeURL: true
@@ -75,6 +78,9 @@ async function stopPlugin() {
 	CitationGraphResolver = undefined;
 	CitationGraphModel = undefined;
 	CitationGraphDesk = undefined;
+	CitationGraphSection = undefined;
+	CitationGraphPreview = undefined;
+	CitationGraphCollectionPreview = undefined;
 	try {
 		Services.io.getProtocolHandler("resource").QueryInterface(Components.interfaces.nsISubstitutingProtocolHandler).setSubstitution("citationgraph", null);
 	}

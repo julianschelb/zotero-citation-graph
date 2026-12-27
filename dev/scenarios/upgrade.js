@@ -9,7 +9,8 @@ async function scenario(dev) {
 	if (first) {
 		const { items, collection, pdfs } = await dev.seed({ pdfDir: CitationGraph.pref("devPDFs", "") });
 		if (!pdfs) throw Error("Need a PDF fixture");
-		await plugin.setStatus([items[0].id], "reading");
+		items[0].addTag("project:translation");
+		await items[0].saveTx();
 		const scopes = [{ type: "collection", id: collection.id }, plugin.scopeForItems(items.slice(0, 2))];
 		expected = { scopes, ids: items.slice(0, 2).map(item => item.id), text: "Before upgrade 研究", pdfs };
 		for (const scope of scopes) await plugin.openGraph(scope);
@@ -47,10 +48,13 @@ async function scenario(dev) {
 		await dev.call(tab, "command", "view", "desk");
 		dev.call(tab, "select", []);
 		await dev.call(tab, "command", "desk", "note");
-		// Seed a known non-empty note through the original state writer.
-		// Test editor events and queued saves separately in readiness.js.
-		tab.doc.activeElement.blur();
-		app.state.desk.notes.at(-1).text = expected.text;
+		// A background window may not dispatch blur. Enter the text through
+		// the active editor so it can't overwrite the fixture on the next save.
+		const editor = tab.doc.querySelector('.note [contenteditable="true"]');
+		if (!editor) throw Error("Missing note editor in the original version");
+		editor.textContent = expected.text;
+		editor.dispatchEvent(new tab.win.Event("input", { bubbles: true }));
+		app.views.desk.finishNote();
 		app.addLink(a, b, "Verify statement");
 		const card = app.views.desk.pos(app.byID.get(a));
 		card.x += 101;
@@ -63,7 +67,7 @@ async function scenario(dev) {
 		if (app.state.view !== "desk" || desk.notes.at(-1)?.text !== expected.text) throw Error("Desk or note lost");
 		const left = Zotero.Items.get(Number(a));
 		if (desk.cards[left.key].x !== expected.x) throw Error("Position lost");
-		if (!left.hasTag("status:reading")) throw Error("Missing status");
+		if (!left.hasTag("project:translation")) throw Error("Missing Zotero tag");
 		if (desk.links[0]?.a !== left.key || desk.links[0].b !== Zotero.Items.get(Number(b)).key || desk.links[0].label !== "Verify statement") throw Error("Wrong manual link");
 		if (app.nodes.filter(n => n.pdf).length !== expected.pdfs) throw Error("Wrong PDF count");
 		return { items: app.nodes.length, pdfs: expected.pdfs, notes: desk.notes.length };

@@ -8,9 +8,9 @@ const window = {};
 vm.runInNewContext(readFileSync(new URL("../content/navigation.js", import.meta.url), "utf8"), { window });
 
 const destinations = {
-	cites: [{ id: "2", label: "Ray 2020", title: "Beta" }, { id: "9", title: "Outside" }],
+	cites: [{ id: "2", label: "Ray 2020", title: "Beta", itemType: "book" }, { id: "9", title: "Outside" }],
 	citedBy: [{ id: "3", title: "Gamma" }],
-	notes: [{ id: "4", title: "Reading\n  group" }],
+	notes: [{ id: "4", key: "NOTE1", title: "Reading\n  group" }],
 	collections: [{ id: "5", title: "Methods / Editing" }]
 };
 
@@ -30,7 +30,7 @@ function fixture() {
 			] }
 		},
 		byID: new Map([
-			["1", { id: "1", key: "A", g: "a", title: "Alpha", pdf: true }],
+			["1", { id: "1", key: "A", g: "a", title: "Alpha", pdf: true, notes: 1 }],
 			["2", { id: "2", key: "B", g: "b", title: "Beta" }],
 			["3", { id: "3", key: "C", g: "c", title: "Gamma" }]
 		]),
@@ -66,7 +66,7 @@ function fixture() {
 		}
 	};
 	const nav = new window.CGNavigation(app);
-	nav.controls = { go, back: {}, forward: {} };
+	nav.controls = { go, back: {}, forward: {}, chooseNote: { ...go } };
 	nav.update();
 	return { app, nav, go };
 }
@@ -142,9 +142,11 @@ function fixture() {
 	const items = app.host.items;
 	const group = label => items.find(entry => entry.label?.startsWith(label)).items;
 	assert.ok(items.some(entry => entry.id === "open"));
+	assert.ok(items.some(entry => entry.label === "Add Zotero Note to Desk…"));
 	assert.equal(group("References")[0].id, "paper:2");
+	assert.equal(group("References")[0].itemType, "book");
 	assert.match(group("References")[1].label, /in Library/);
-	assert.equal(group("Cited By")[0].id, "paper:3");
+	assert.equal(group("Cited by")[0].id, "paper:3");
 	assert.equal(group("Zotero Notes")[0].label, "Reading group");
 	assert.equal(group("Collections")[0].id, "collection:5");
 	assert.equal(group("Desk Notes").length, 1, "show only Desk notes linked to the selected key");
@@ -161,6 +163,87 @@ function fixture() {
 	app.host.navigation = () => assert.fail("Desk notes need no library lookup");
 	await nav.menu(nav.controls.go, "sticky");
 	assert.deepEqual(app.destination, ["1", "sticky", "linked"]);
+}
+
+{
+	const { app, nav } = fixture();
+	const { chooseNote } = nav.controls;
+	assert.ok(chooseNote.hidden, "the toolbar picker belongs to the Desk");
+	app.setView("desk");
+	nav.update();
+	assert.equal(chooseNote.hidden, false);
+	app.select(["1", "2"]);
+	assert.ok(chooseNote.hidden, "no bulk pinning");
+	app.select(["2"]);
+	assert.ok(chooseNote.hidden, "no note picker on a paper without notes");
+	app.select(["1"]);
+	const history = nav.back.length;
+	await nav.menu(chooseNote, "choose-note");
+	assert.equal(app.host.items.length, 1, "offer a choice even with one Zotero note");
+	assert.equal(app.host.items[0].checked, false);
+	assert.equal(nav.back.length, history, "cancelling the picker leaves navigation alone");
+}
+
+{
+	const { app, nav } = fixture();
+	const selections = ["choose-note", "NOTE1"];
+	const queries = [];
+	app.host.navigation = (paper, section) => {
+		queries.push([paper, section]);
+		return destinations;
+	};
+	app.host.menu = () => selections.shift();
+	app.view.pinZoteroNote = async (paper, note, options) => {
+		assert.equal(app.state.view, "desk");
+		assert.equal(options.record, false);
+		assert.equal(paper, app.byID.get("1"));
+		assert.equal(note, destinations.notes[0]);
+		app.state.desk.notes.push({ id: "pin", paperKeys: [paper.key], zoteroKey: note.key });
+		app.view.goToNote("pin");
+	};
+	await nav.menu();
+	assert.deepEqual(queries, [["1", null], ["1", "notes"]]);
+	assert.equal(app.note, "pin");
+	assert.equal(nav.back.length, 1);
+	nav.move("back");
+	assert.equal(app.state.view, "graph", "the source view can be restored");
+	const labels = () => nav.deskNoteItems(app.byID.get("1"));
+	assert.equal(labels().at(-1).label, "Zotero Note");
+	assert.equal(nav.deskNoteItems(app.byID.get("1"), destinations.notes).at(-1).label, "Reading group");
+	app.views = { desk: { zoteroNotes: new Map([["pin", { title: "Reading group" }]]) } };
+	assert.equal(labels().at(-1).label, "Reading group");
+	app.host.menu = (items, x, y) => {
+		assert.deepEqual([x, y], [55, 80]);
+		assert.equal(items[0].type, "checkbox");
+		assert.ok(items[0].checked, "a pinned note gets a check mark");
+		return items[0].id;
+	};
+	app.view.pinZoteroNote = () => app.view.goToNote("pin");
+	await nav.menu(null, "choose-note", { left: 55, top: 80 });
+	assert.equal(app.note, "pin");
+}
+
+for (const method of ["navigation", "menu"]) {
+	const { app, nav } = fixture();
+	let respond;
+	app.host[method] = () => new Promise(resolve => { respond = resolve; });
+	const pending = nav.menu(nav.controls.chooseNote, "choose-note");
+	await new Promise(resolve => setImmediate(resolve));
+	app.select(["2"]);
+	respond(method === "navigation" ? destinations : "NOTE1");
+	await pending;
+	assert.equal(app.state.view, "graph", "a stale picker cannot switch to Desk");
+	assert.equal(nav.back.length, 1, "only the new selection affects history");
+	if (method === "navigation") assert.equal(app.host.items, undefined);
+}
+
+{
+	const { app, nav } = fixture();
+	app.host.choice = "NOTE1";
+	app.view.pinZoteroNote = () => { throw Error("Source no longer available"); };
+	app.host.showText = (title, message) => { app.error = message; };
+	await nav.menu(nav.controls.chooseNote, "choose-note");
+	assert.match(app.error, /still attached/);
 }
 
 {

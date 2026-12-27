@@ -34,16 +34,18 @@ async function scenario(dev) {
 			const paper = items[1];
 			dev.call(tab, "select", [String(paper.id)]);
 			const card = await dev.until(() => {
-				const sheet = tab.doc.querySelector(`.card[data-item="${paper.id}"]`);
-				return sheet?.querySelector("img") && sheet;
+				const card = tab.doc.querySelector(`.card[data-item="${paper.id}"]`);
+				return card?.querySelector(".sheet img")?.naturalWidth && card;
 			}, 15000, "PDF ready");
 			card.querySelector(i % 2 ? ".prev" : ".next").click();
 			const page = i % 2 ? 1 : 2;
-			await dev.until(() => card.querySelector(".sheet").dataset.page === String(page), 10000, "PDF page " + page);
+			await dev.until(() => card.querySelector(`.sheet[data-page="${page}"] img`)?.naturalWidth, 10000, "PDF page " + page);
 		}
 		if (i < 5) await dev.seedSynthetic({ n: 200, seed: 137 + i, name: "Import " + i });
-		await plugin.setStatus([items[i].id], "Read");
-		await dev.wait(1100);
+		const tag = "batch-" + i;
+		items[i].addTag(tag);
+		await items[i].saveTx();
+		await dev.until(() => app.byID.get(String(items[i].id))?.tags.includes(tag), 10000, "Zotero tag refresh");
 		dev.call(tab, "select", []);
 		await dev.call(tab, "command", "desk", "note");
 		const field = tab.doc.querySelector('[contenteditable="true"]');

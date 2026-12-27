@@ -1,4 +1,4 @@
-/* Citation Graph — the graph and the timeline: every paper a dot, every relation a line.
+/* Graph and Timeline draw papers as dots and relations as lines.
  *
  * The graph keeps a manual arrangement across sessions. Structured layouts
  * use temporary coordinates, as does the timeline with its year columns.
@@ -10,6 +10,9 @@
 	"use strict";
 
 	const NS = "http://www.w3.org/2000/svg";
+	const ICON_SIZE = 13;
+	// Leave room for the label's outline even at fractional Timeline zoom.
+	const ICON_SPACE = ICON_SIZE + 5;
 	const short = (text, limit) => {
 		if (!text || text.length <= limit) return text || "";
 		return text.slice(0, limit).replace(/\s+\S*$|[\uD800-\uDBFF]$/, "") + "…";
@@ -74,9 +77,12 @@
 			this.stage = stage;
 			this.svg = el("svg", { class: `graph ${mode}`, tabindex: "0", role: "application", "aria-label": mode === "timeline" ? "Timeline of the papers" : "Graph of the papers" }, stage);
 			const defs = el("defs", {}, this.svg);
+			this.iconDefs = el("g", {}, defs);
+			this.icons = new Map();
+			this.metrics = document.createElement("canvas").getContext("2d");
 			const marker = el("marker", { id: "arrow", viewBox: "0 -4 8 8", refX: "7.2", refY: "0", markerWidth: "7", markerHeight: "7", orient: "auto", markerUnits: "userSpaceOnUse" }, defs);
-			// Graph: zooming moves the papers apart, it does not enlarge them — dots, labels and lines keep
-			// their size on screen. Timeline: a drawing with fixed proportions that is scaled as a whole.
+			// In Graph, zoom changes spacing while dots, labels and lines keep their size.
+			// Timeline scales the entire drawing.
 			this.scaled = mode === "timeline";
 			el("path", { d: "M0,-3.2L8,0L0,3.2Z", fill: "context-stroke" }, marker);
 			this.world = el("g", { class: "world" }, this.svg);
@@ -118,6 +124,7 @@
 			for (const l of this.links) l._p = null;
 			this.world = this.gNodes = this.gLinks = this.gAxis = this.gLanes = this.guides = null;
 			this.svg = this.viewport = this.structure = this.hover = this.pressed = null;
+			this.icons = this.iconDefs = this.metrics = null;
 			this.nodes = this.links = null;
 			this.incident = this.focusLinks = this.near = null;
 		}
@@ -210,12 +217,11 @@
 		/** Create the SVG elements for one paper and attach its interaction handlers. */
 		createNode(node) {
 			const group = el("g", { class: "node", "data-item": node.id }, this.gNodes);
-			el("circle", { class: "ring" }, group);
-			el("circle", { class: "body" }, group);
-			el("circle", { class: "sel" }, group);
-			const label = el("g", { class: "lab" }, group);
-			el("text", { class: "main" }, label);
-			el("text", { class: "sub", y: "13" }, label);
+			group._body = el("circle", { class: "body" }, group);
+			group._selection = el("circle", { class: "sel" }, group);
+			group._label = el("g", { class: "lab" }, group);
+			el("text", { class: "main" }, group._label);
+			el("text", { class: "sub", y: "13" }, group._label);
 			this.bind(group, node);
 			return group;
 		}
@@ -242,9 +248,7 @@
 				n.moved = true;
 				const k = this.viewport.t.k;
 				g.setAttribute("transform", `translate(${n.x * k},${n.y * k}) scale(${this._z})`);
-				for (const link of this.links) {
-					if (link.source === n || link.target === n) this.drawLink(link, k, this._z);
-				}
+				for (const link of this.incident.get(n.id)) this.drawLink(link, k, this._z);
 			});
 			g.addEventListener("pointerup", (e) => {
 				if (!press) return;
@@ -326,28 +330,77 @@
 			return this.app.state.labels === "title" ? short(title, 30) : short(n.label || title, 36);
 		}
 
+		// Store the artwork once per type, even if a collection has thousands
+		// of articles. Each label carries a small local reference to its image.
+		labelIcon(label, type) {
+			if (label._type === type) return;
+			label._type = type;
+			label._iconX = null;
+			if (!type) {
+				label._icon?.remove();
+				label._icon = null;
+				label.children[0].setAttribute("x", 0);
+				label.children[0].style.removeProperty("text-anchor");
+				return;
+			}
+			if (!this.icons.has(type)) {
+				const id = "paper-icon-" + this.icons.size;
+				const image = el("image", { id, width: ICON_SIZE, height: ICON_SIZE }, this.iconDefs);
+				this.icons.set(type, image);
+				const url = this.app.iconURL({ type });
+				if (url) image.setAttribute("href", url);
+			}
+			label._icon ??= el("use", { class: "ti", y: -11, "aria-hidden": "true" }, label);
+			label._icon.setAttribute("href", "#" + this.icons.get(type).getAttribute("id"));
+			label.children[0].style.setProperty("text-anchor", "start");
+		}
+
+		refreshIcons() {
+			for (const [type, image] of this.icons) {
+				const url = this.app.iconURL({ type });
+				if (url && image.getAttribute("href") !== url) image.setAttribute("href", url);
+			}
+		}
+
+		// Position the icon and the first line together. The optional second
+		// line keeps its own text anchor and can be wider than the first.
+		placeIcon(node, where, width = node._labelWidth) {
+			const label = node._g._label;
+			if (!label._icon) return;
+			const x = where === "left" ? -width : where === "right" ? 0 : -width / 2;
+			if (label._iconX === x) return;
+			label._iconX = x;
+			label._icon.setAttribute("x", x);
+			label.children[0].setAttribute("x", x + ICON_SPACE);
+		}
+
 		style() {
-			// Status is shown where there is room for a word (the list, the cards of the desk) and by
-			// "Colour: Status"; a second colour code around every dot would only blur the first one
-			const rings = false;
+			// Measure offscreen to avoid forcing an SVG layout for each paper.
+			const font = this.scaled ? "500 12px" : this.layoutName === "wheel" ? "550 11px" : "550 12px";
+			this.metrics.font = font + " " + getComputedStyle(this.svg).fontFamily;
+			const labelFont = this.metrics.font;
 			for (const n of this.nodes) {
 				const g = n._g, r = this.radius(n);
 				n._r = r;
 				n._importance = n.local * 100 + Math.log10(1 + Math.max(0, n.cited || 0));
 				g.style.setProperty("--c", n.c);
-				if (rings && n.s) g.style.setProperty("--s", n.s);
-				else g.style.removeProperty("--s");
 				g.classList.toggle("unresolved", !n.resolved);
-				g.children[0].setAttribute("r", r + 3.6);
-				g.children[1].setAttribute("r", r);
-				g.children[2].setAttribute("r", r + (rings && n.s ? 7.2 : 4.2));
+				g._body.setAttribute("r", r);
+				g._selection.setAttribute("r", r + 4.2);
 				const text = this.labelOf(n);
-				n._label = text;
-				n._labelWidth = textWidth(text);
-				const lab = g.children[3];
-				lab.children[0].textContent = text;
+				if (text !== n._label || n._labelFont !== labelFont) {
+					n._label = text;
+					n._labelFont = labelFont;
+					n._textWidth = Math.ceil(this.metrics.measureText(text).width);
+				}
+				n._wheelWidth = undefined;
+				n._labelWidth = n._textWidth + (n.type ? ICON_SPACE : 0);
+				const lab = g._label;
+				this.labelIcon(lab, n.type);
+				if (this.scaled) this.placeIcon(n, "right");
+				if (lab.children[0].textContent !== text) lab.children[0].textContent = text;
 				n._subtitle = this.mode === "graph" && this.app.state.labels !== "title" ? short(n.title, 44) : "";
-				lab.children[1].textContent = n._subtitle;
+				if (lab.children[1].textContent !== n._subtitle) lab.children[1].textContent = n._subtitle;
 			}
 		}
 
@@ -741,7 +794,7 @@
 			this._z = z;
 			for (const n of this.nodes) {
 				n._g.setAttribute("transform", `translate(${n.x * k},${n.y * k}) scale(${z})`);
-				if (tl) n._g.children[3].setAttribute("transform", `translate(${n._r + 7},4)`);
+				if (tl) n._g._label.setAttribute("transform", `translate(${n._r + 7},4)`);
 				else if (wheel) this.placeWheelLabel(n, wheel.get(n).angle, z);
 				else this.placeLabel(n, n._where || "below");
 			}
@@ -854,7 +907,7 @@
 					const width = Math.max(n._labelWidth, textWidth(n._subtitle) * 0.9) + 4;
 					place = positions(cx, cy, r, width, 29).find(free);
 					// Prefer a readable author and year over a title obscured by dots.
-					const line = n._g.children[3].children[1];
+					const line = n._g._label.children[1];
 					const title = place ? n._subtitle : "";
 					if (line.textContent !== title) line.textContent = title;
 				}
@@ -872,12 +925,26 @@
 
 		/** Radial labels point away from the wheel, but always read left to right. */
 		placeWheelLabel(node, angle, z) {
-			const label = node._g.children[3];
+			const label = node._g._label;
 			const reverse = angle > Math.PI;
 			const degrees = angle * 180 / Math.PI - 90 + (reverse ? 180 : 0);
 			const distance = (node._r + 20 / z) * (reverse ? -1 : 1);
+			this.placeIcon(node, reverse ? "left" : "right", node._wheelWidth);
 			label.setAttribute("class", reverse ? "lab left" : "lab right");
 			label.setAttribute("transform", `rotate(${degrees}) translate(${distance},${4 / z}) scale(${1 / z})`);
+		}
+
+		// A fixed character budget clips wide glyphs. Only measure shortened
+		// candidates for spokes whose full label would cross the window edge.
+		wheelText(text, room, width) {
+			if (width <= room) return text;
+			let low = 0, high = text.length - 1;
+			while (low < high) {
+				const mid = Math.ceil((low + high) / 2);
+				if (this.metrics.measureText(short(text, mid)).width <= room) low = mid;
+				else high = mid - 1;
+			}
+			return short(text, low);
 		}
 
 		/** Check only adjacent angular slots. The available arc grows outwards,
@@ -901,25 +968,34 @@
 						if (Math.min(gap, turn - gap) < minAngle) show = false;
 					}
 				}
+				// Find the distance along this spoke from the dot to the screen edge.
+				const dx = Math.sin(angle), dy = -Math.cos(angle);
+				const edgeX = dx ? (dx > 0 ? width - x : -x) / dx : Infinity;
+				const edgeY = dy ? (dy > 0 ? height - y : -y) / dy : Infinity;
+				const room = Math.min(edgeX, edgeY) - radius * k - node._r * this._z - 28;
+				const space = node.type ? ICON_SPACE : 0;
+				show = show && room >= space + 12;
 				node._g.classList.toggle("nolabel", !show);
 				if (!show) continue;
 				taken.set(slot, angle);
-				// Find the distance along this spoke from the dot to the screen edge.
-				const dx = Math.sin(angle), dy = -Math.cos(angle);
-				const edgeX = (dx > 0 ? width - x : -x) / dx;
-				const edgeY = (dy > 0 ? height - y : -y) / dy;
-				const room = Math.min(edgeX, edgeY) - radius * k - node._r * this._z - 28;
-				const limit = Math.max(4, Math.floor(room / 6.5));
-				const [main, sub] = node._g.children[3].children;
-				main.textContent = short(node._label, limit);
-				sub.textContent = short(node._subtitle, limit);
+				const [main, sub] = node._g._label.children;
+				const title = this.wheelText(node._label, room - space, node._textWidth);
+				if (main.textContent !== title) main.textContent = title;
+				if (node._subtitle && this.app.selected.has(node.id)) {
+					const subtitle = this.wheelText(node._subtitle, room, this.metrics.measureText(node._subtitle).width);
+					if (sub.textContent !== subtitle) sub.textContent = subtitle;
+				}
+				node._wheelWidth = title === node._label ? node._labelWidth
+					: Math.ceil(this.metrics.measureText(title).width) + space;
+				this.placeIcon(node, angle > Math.PI ? "left" : "right", node._wheelWidth);
 			}
 		}
 
 		/** Puts the label of a paper under, above, right or left of its dot. */
 		placeLabel(n, where) {
-			const lab = n._g.children[3], z = this._z || 1, r = n._r;
+			const lab = n._g._label, z = this._z || 1, r = n._r;
 			n._where = where;
+			this.placeIcon(n, where);
 			lab.setAttribute("class", `lab ${where}`);
 			const lines = lab.children[1].textContent && this.app.selected.has(n.id) ? 2 : 1;
 			const at = {

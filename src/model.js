@@ -1,8 +1,7 @@
-/* Citation Graph — the model: what a view shows.
+/* The Citation Graph data model.
  *
- * Turns a scope (a collection, a library, a list of items) into plain data for the pages:
- * the papers, the groups they are coloured by, and the relations between them, one list per
- * kind — citations (from the resolver's cache), shared authors, Zotero's "Related" links and
+ * Turns a collection, library or list of items into papers, groups and relations for the views.
+ * Separate lists hold cached citations, shared authors, Zotero's "Related" links and
  * similar reference lists (bibliographic coupling). Nothing here touches the network or the UI.
  */
 
@@ -157,10 +156,15 @@ var CitationGraphModel = {
 		return [...out.values()];
 	},
 
-	/** Derive a tab title without loading metadata, traversing collections or
-	 * touching attachments. The full view can finish building in the tab. */
+	/** Only a single-paper tab needs the item's title before the view opens. */
 	async scopeName(scope) {
-		if (scope.type === "items") return `${scope.itemIDs.length} items`;
+		if (scope.type === "items") {
+			if (scope.itemIDs.length !== 1) return `${scope.itemIDs.length} items`;
+			const [paper] = await this.scopeItems(scope);
+			if (!paper) return "1 item";
+			await Zotero.Items.loadDataTypes([paper], ["itemData"]);
+			return paper.getField("title") || "Untitled item";
+		}
 		if (scope.type === "library") return Zotero.Libraries.get(scope.libraryID).name;
 		const collection = Zotero.Collections.get(scope.id);
 		if (!collection || collection.deleted) throw new Error("The collection no longer exists.");
@@ -230,14 +234,20 @@ var CitationGraphModel = {
 		};
 		return {
 			ownerOf: collections.ownerOf,
-			count(owner, year, type) {
+			count(owner, year, item) {
+				const typeID = item.itemTypeID;
 				const inGroup = !filters.group || filters.group === groupValue(owner);
 				const inYear = range ? year !== null && year >= firstYear && year <= lastYear
 					: !filters.year || filters.year === yearValue(year);
-				const inType = !filters.type || filters.type === String(type);
+				const inType = !filters.type || filters.type === String(typeID);
 				if (inYear && inType) increment(groups, owner);
 				if (inGroup && inType) increment(years, year);
-				if (inGroup && inYear) increment(types, type);
+				if (inGroup && inYear) {
+					if (!types.has(typeID)) {
+						types.set(typeID, { value: String(typeID), label: typeLabel(typeID), type: item.itemType, count: 0 });
+					}
+					types.get(typeID).count++;
+				}
 				return inGroup && inYear && inType;
 			},
 			summary() {
@@ -253,7 +263,7 @@ var CitationGraphModel = {
 					years: Array.from(years, ([year, count]) => ({
 						value: yearValue(year), label: String(year ?? "Undated"), count
 					})).sort((a, b) => (Number(b.value) || 0) - (Number(a.value) || 0)),
-					types: Array.from(types, ([id, count]) => ({ value: String(id), label: typeLabel(id), count })).sort(byCount)
+					types: [...types.values()].sort(byCount)
 				};
 			}
 		};
@@ -268,7 +278,7 @@ var CitationGraphModel = {
 	overviewRow(item, year) {
 		const title = item.getField("title") || "";
 		const label = [item.getField("firstCreator"), year].filter(Boolean).join(" ");
-		return { id: String(item.id), key: item.key, title, year, label };
+		return { id: String(item.id), key: item.key, type: item.itemType, title, year, label };
 	},
 
 	/** Cache just the last query's matching numeric IDs and counts per tab.
@@ -318,7 +328,7 @@ var CitationGraphModel = {
 					if (!words.every(word => haystack.includes(word))) continue;
 				}
 				const year = this.overviewYear(item);
-				if (facets && !facets.count(owner, year, item.itemTypeID)) continue;
+				if (facets && !facets.count(owner, year, item)) continue;
 				if (scan) {
 					matches++;
 					if (index) ids.push(item.id);
@@ -348,89 +358,12 @@ var CitationGraphModel = {
 		return { items, groupOf, groups, name, libraryID, collectionID };
 	},
 
-	// ------------------------------------------------------------------ status tags
-	/** The status words offered: the ones set in the settings, then any other the given items already carry. */
-	statusValues(items = []) {
-		let values = String(this.pref("statusValues", "to read, reading, read")).split(",").map(s => s.trim()).filter(Boolean);
-		for (let it of items) {
-			let status = this.statusOf(it);
-			if (status && !values.includes(status)) values.push(status);
-		}
-		return values;
-	},
-
-	statusPrefix() {
-		return String(this.pref("statusTagPrefix", "status:"));
-	},
-
-	statusOf(item) {
-		let prefix = this.statusPrefix();
-		for (let tag of item.getTags()) {
-			if (tag.tag.startsWith(prefix)) return tag.tag.slice(prefix.length).trim();
-		}
-		return null;
-	},
-
+	// ------------------------------------------------------------------ papers
 	incomplete(entry) {
 		let failed = entry && entry.failed;
 		return !!(failed && (failed.openalex || (failed.s2 && this.pref("useSemanticScholar", true))));
 	},
 
-	async setStatus(itemIDs, status) {
-		const prefix = this.statusPrefix();
-		const items = this.regular(Zotero.Items.get([...new Set(itemIDs)])).filter(item => item.isEditable());
-		if (!items.length) return 0;
-		const changed = [];
-		const newTag = status && !Zotero.Tags?.getID(prefix + status);
-		// Zotero 8's Tags.init() never clears IDs rolled back by SQLite.
-		// Allocate a new tag first there, so we can purge just that unused
-		// tag on failure. All paper changes still share one transaction.
-		let allocated;
-		if (newTag && parseInt(Zotero.version, 10) === 8) {
-			await Zotero.DB.executeTransaction(async () => {
-				if (!Zotero.Tags.getID(prefix + status)) allocated = await Zotero.Tags.create(prefix + status);
-			});
-		}
-		try {
-			await Zotero.DB.executeTransaction(async () => {
-				for (const item of items) {
-					const previous = item.getTags().filter(tag => tag.tag.startsWith(prefix));
-					if (status ? previous.length === 1 && previous[0].tag === prefix + status : !previous.length) continue;
-					changed.push(item);
-					for (const tag of previous) item.removeTag(tag.tag);
-					if (status) item.addTag(prefix + status);
-					await item.save();
-				}
-			});
-		}
-		catch (error) {
-			// A saved item can retain a rolled-back tag ID in Zotero's cache.
-			// A failed save can also leave a pending tag change that shadows
-			// the reloaded database values. Discard only that field.
-			if (newTag && Zotero.Tags?.getID(prefix + status)) {
-				try {
-					if (allocated) await Zotero.DB.executeTransaction(() => Zotero.Tags.purge([allocated]));
-					else await Zotero.Tags.init();
-				}
-				catch (reloadError) {
-					Zotero.logError(reloadError);
-				}
-			}
-			for (const item of changed) {
-				try {
-					item._clearChanged?.("tags");
-					await item.reload(["primaryData", "tags"], true);
-				}
-				catch (reloadError) {
-					Zotero.logError(reloadError);
-				}
-			}
-			throw error;
-		}
-		return changed.length;
-	},
-
-	// ------------------------------------------------------------------ papers
 	authorsOf(item) {
 		let primary = null;
 		try {
@@ -444,7 +377,7 @@ var CitationGraphModel = {
 		return authors.length ? authors : creators;
 	},
 
-	/** "meyer|a" — one key per person, tolerant of accents, initials and name order. */
+	/** Match authors by keys like "meyer|a", allowing for accents, initials and name order. */
 	authorKey(creator) {
 		const fold = s => String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").normalize("NFC")
 			.toLowerCase().replace(/[^\p{L}\p{M}]+/gu, " ").trim();
@@ -490,21 +423,20 @@ var CitationGraphModel = {
 		catch (err) {
 			pdf = null;
 		}
-		let prefix = this.statusPrefix();
 		return {
 			id: String(item.id),
 			key: item.key,
 			type: item.itemType,
 			title: meta.title,
 			authors: names,
+			creator: item.getField("firstCreator") || "",
 			first_author: authors.length ? (authors[0].lastName || "").trim() : "",
 			year: meta.year || openAlex.year || semanticScholar.year || null,
 			venue: venue || openAlex.venue || "",
 			doi: meta.doi || openAlex.doi || "",
 			abstract: (item.getField("abstractNote") || openAlex.abstract || "").slice(0, 900),
 			group,
-			status: this.statusOf(item),
-			tags: item.getTags().map(t => t.tag).filter(t => !t.startsWith(prefix)),
+			tags: item.getTags().map(t => t.tag),
 			editable: item.isEditable(),
 			resolved: resolver.isResolved(item),
 			notFound: !resolver.isResolved(item) && !!entry.updated && !this.incomplete(entry),
@@ -519,7 +451,7 @@ var CitationGraphModel = {
 	},
 
 	// ------------------------------------------------------------------ relations
-	/** Papers that share an author: { s, t, n: shared authors, names } — undirected, s < t. */
+	/** Undirected links { s, t, n, names } with s < t and n shared authors. */
 	coauthorEdges(items, maxEdges = Infinity) {
 		let byAuthor = new Map();
 		for (let it of items) {
@@ -550,7 +482,7 @@ var CitationGraphModel = {
 		return [...pairs.values()];
 	},
 
-	/** Zotero's own "Related" links between the items: { s, t } — undirected, s < t. */
+	/** Zotero's undirected "Related" links use { s, t } with s < t. */
 	relatedEdges(items, maxEdges = Infinity) {
 		let byKey = new Map(items.map(it => [it.key, it]));
 		let seen = new Set(), out = [];
@@ -660,6 +592,7 @@ var CitationGraphModel = {
 		for (let it of items) {
 			let e = CitationGraphResolver.entry(it);
 			if (e && e.openalex) for (let id of e.openalex.ids || [e.openalex.id]) own.add(id);
+			for (const id of e?.referenceIDs || []) own.add(id);
 		}
 		let counts = new Map();
 		for (let it of items) {
@@ -720,8 +653,6 @@ var CitationGraphModel = {
 			libraryID,
 			collectionID,
 			groups,
-			statuses: this.statusValues(items),
-			statusPrefix: this.statusPrefix(),
 			nodes,
 			relations: { citation, coauthor, related, coupling },
 			unresolved: nodes.filter(n => !n.resolved).length,

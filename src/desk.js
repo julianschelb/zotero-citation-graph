@@ -1,4 +1,4 @@
-/* Citation Graph — what a view keeps between sessions, and the PDFs behind the cards.
+/* Saved views, Desk cards and their PDF attachments.
  *
  * One JSON file per scope in <data dir>/citation-graph/desks/ holds the state of its tab: the
  * view that was open, the positions of the papers, and everything the user put on the desk

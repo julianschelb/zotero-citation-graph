@@ -1,4 +1,4 @@
-/* Citation Graph — resolver.
+/* Citation Graph resolver.
  *
  * Finds every Zotero item in OpenAlex and Semantic Scholar, stores the two
  * reference lists in a cache file in the Zotero data directory, and turns
@@ -707,6 +707,8 @@ var CitationGraphResolver = {
 				s2: paper,
 				updated: new Date().toISOString()
 			};
+			// A later lookup can return another OpenAlex record for the same DOI.
+			if (old.referenceIDs) entry.referenceIDs = old.referenceIDs;
 			let failed = { openalex: openAlexResult.failed.has(it.id), s2: useSemanticScholar ? semanticResult.failed.has(it.id) : !!old.failed?.s2 };
 			if (failed.openalex || failed.s2) {
 				entry.failed = failed;
@@ -750,40 +752,69 @@ var CitationGraphResolver = {
 		}
 	},
 
+	/** Map an OpenAlex record to a Zotero item type and retain the full
+	 * author list for import. The sidebar only needs a short preview. */
+	referenceMetadata(work) {
+		const source = work.primary_location?.source;
+		const types = {
+			book: "book", "book-chapter": "bookSection", dissertation: "thesis",
+			report: "report", preprint: "preprint", dataset: "dataset"
+		};
+		const itemType = Object.hasOwn(types, work.type) ? types[work.type]
+			: source?.type === "conference" ? "conferencePaper" : "journalArticle";
+		const names = (work.authorships || []).map(a => a.author?.display_name || a.raw_author_name).filter(Boolean);
+		const { volume, issue, first_page, last_page } = work.biblio || {};
+		const pages = first_page && last_page && first_page !== last_page ? first_page + "-" + last_page : first_page;
+		return {
+			title: work.title || "", itemType, year: work.publication_year || null,
+			date: work.publication_date, doi: this.normDOI(work.doi), cited: work.cited_by_count || 0,
+			authors: names.slice(0, 3), more: Math.max(0, names.length - 3),
+			otherAuthors: names.slice(3), venue: source?.display_name || "", volume, issue, pages
+		};
+	},
+
 	/**
 	 * Title, authors and year of OpenAlex works that are not items of the library (the "often cited,
 	 * not in your library" list). One request per 50 works; what was learnt stays in the cache file.
 	 * @param {string[]} ids - OpenAlex work IDs
 	 * @returns {Promise<object[]>} one { id, title, year, authors, doi, venue, cited } per ID; title "" if unknown
 	 */
-	async lookupWorks(ids) {
+	async lookupWorks(ids, { refresh = false } = {}) {
 		const epoch = this._lookupEpoch;
 		let cache = await this.load();
 		this.checkLookup(epoch);
 		if (this.cacheReadError) throw new Error(this.cacheReadError);
 		let known = cache.works || (cache.works = {});
-		let todo = ids.filter(id => !known[id]);
+		let todo = ids.filter(id => refresh || !known[id]);
 		for (let i = 0; i < todo.length; i += 50) {
 			this.checkLookup(epoch);
 			let chunk = todo.slice(i, i + 50);
 			let filter = "openalex:" + chunk.map(id => id.replace(/^https?:\/\/openalex\.org\//i, "")).join("|");
-			let res = await this.getJSON(this.oaURL("/works", { filter, "per-page": 50, select: "id,doi,title,publication_year,cited_by_count,authorships,primary_location" }));
+			const select = "id,doi,title,type,publication_year,publication_date,cited_by_count,authorships,primary_location,biblio";
+			let res = await this.getJSON(this.oaURL("/works", { filter, "per-page": 50, select }));
 			this.checkLookup(epoch);
 			if (this._cache !== cache) throw new Error("Citation cache was cleared during lookup");
 			for (let w of this.oaResults(res)) {
-				known[w.id] = {
-					title: w.title || "",
-					year: w.publication_year || null,
-					doi: this.normDOI(w.doi),
-					cited: w.cited_by_count || 0,
-					authors: (w.authorships || []).slice(0, 3).map(a => (a.author || {}).display_name).filter(Boolean),
-					more: Math.max(0, (w.authorships || []).length - 3),
-					venue: (((w.primary_location || {}).source) || {}).display_name || ""
-				};
+				if (chunk.includes(w.id)) known[w.id] = this.referenceMetadata(w);
 			}
 		}
 		if (todo.length) await this.save();
+		this.checkLookup(epoch);
 		return ids.map(id => Object.assign({ id, title: "" }, known[id] || {}));
+	},
+
+	/** Link an imported item immediately. An OpenAlex ID identifies the
+	 * target, but doesn't tell us anything about its own bibliography. */
+	async rememberReference(item, id) {
+		const cache = this._cache;
+		const key = this.idOf(item);
+		const current = this.entry(item);
+		if (current?.openalex?.id === id || current?.openalex?.ids?.includes(id) || current?.referenceIDs?.includes(id)) return;
+		const entry = { ...this.meta(item), ...current, referenceIDs: [...(current?.referenceIDs || []), id] };
+		// Adding an alias supplies no bibliography. Keep the sequence of the
+		// last provider answer so an in-flight lookup can still fill it in.
+		const sequence = this._entrySequence.get(current) || 0;
+		await this.storeAnswers(cache, [{ key, entry, previous: cache.items[key] }], sequence);
 	},
 
 	// ------------------------------------------------------------------ edges
@@ -805,6 +836,7 @@ var CitationGraphResolver = {
 
 	indexItem(index, item, semantic = true) {
 		const entry = this.entry(item);
+		for (const id of entry?.referenceIDs || []) this.addIdentity(index.aliases, id, item.id);
 		const oa = entry?.openalex;
 		if (oa) {
 			this.addIdentity(index.openAlex, oa.id, item.id);

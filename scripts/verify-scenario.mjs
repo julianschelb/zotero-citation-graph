@@ -5,6 +5,11 @@ import { fileURLToPath } from "node:url";
 import { manifest } from "./package-files.mjs";
 
 const expected = {
+	citations: [
+		"headings, icons and totals", "sort all groups without another lookup", "file in nested collection and library",
+		"open a PDF in a separate tab", "open metadata in a separate tab", "follow citation in the current tab",
+		"keep the active collection tab", "collection preview and full graph", "offline"
+	],
 	overview: [
 		"overview totals without a graph", "decade, year, collection and type",
 		"open matches across pages in all views", "show all and retain Desk edits",
@@ -40,11 +45,11 @@ const expected = {
 		"pathways keeps C selected despite matching labels",
 		"timeline keeps C selected despite matching labels",
 		"desk keeps C selected despite matching labels",
-		"reject status change outside the collection",
-		"simulated read-only item skips tag writes",
-		"failure on second tag write rolls back all three",
-		"rolled-back database tags and tag ID cache agree",
-		"screen three selected items and preserve other tags",
+		"reject a subcollection containing an out-of-scope item",
+		"reject subcollection creation in a read-only library",
+		"combine a Zotero tag and author in search",
+		"keep three papers selected across views",
+		"preserve Zotero tags in memory and on disk",
 		"hidden group and full-scope paper and link CSVs",
 		"cached missing work E, read-only refusal and refresh after import",
 		"dismiss lookup and reopen an uncached collection",
@@ -54,7 +59,7 @@ const expected = {
 		"seed", "model", "tab", "native menu entries", "selection shows in Zotero's item pane",
 		"filter", "colour by topic", "graph layouts and focal paper", "timeline", "desk", "turning pages",
 		"desk: link, note, group, arrange, undo", "kept between sessions", "section in the library",
-		"a status tag reaches the open view without moving anything"
+		"a Zotero tag becomes searchable without moving papers"
 	],
 	navigation: [
 		"paper destinations", "graph navigation and history", "timeline navigation and history",

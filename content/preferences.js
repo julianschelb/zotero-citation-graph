@@ -1,5 +1,4 @@
-/* Citation Graph — settings pane logic. Runs in Zotero's preferences window;
- * the plugin object is reachable as Zotero.CitationGraph. */
+/* Runs in Zotero's preferences window, where Zotero.CitationGraph exposes the plugin. */
 
 /* global Zotero, document */
 

@@ -113,20 +113,19 @@ console.log("ok - clear during collection and restored selection desk identity")
 	};
 	const ctx = vm.createContext({ Zotero: zotero, CitationGraphModel: model, CitationGraphResolver: resolver });
 	vm.runInContext(readFileSync(new URL("../src/plugin.js", import.meta.url), "utf8"), ctx);
-	const notices = [];
-	const iframe = { contentWindow: { postMessage: message => notices.push(message) } };
+	const iframe = { contentWindow: { postMessage() {} } };
 	const host = ctx.CitationGraph.makeHost("group", { scope: { type: "collection", id: group.id }, iframe });
 	const graph = JSON.parse(await host.getGraph());
 	assert.notEqual(graph.key, model.scopeKey({ type: "collection", id: personal.id }));
 	assert.deepEqual(graph.relations.citation.map(({ s, t }) => [s, t]), [["3", "4"]]);
 	assert.deepEqual(Array.from((await host.navigation("4")).cites, item => item.id), ["3"]);
-	await assert.rejects(host.setStatus(["1"], "screened"), /no longer in this view/);
-	await host.setStatus(["3", "4"], "screened");
-	assert.match(notices[0].message, /Changed 0 of 2 items. 2 are read-only/);
+	assert.equal(host.setStatus, undefined);
+	await assert.rejects(host.makeCollection("Private", ["1"]), /no longer in this view/);
+	assert.ok(graph.nodes.every(node => !node.editable));
 	await assert.rejects(host.makeCollection("Private", ["3"]), /read-only/);
 	assert.equal(JSON.parse(await host.suggestions())[0].doi, doi);
 	await assert.rejects(host.addWork(doi), /read-only/);
 	group.items.pop();
-	await assert.rejects(host.setStatus(["4"], "screened"), /collection changed/);
+	await assert.rejects(host.makeCollection("Private", ["4"]), /collection changed/);
 }
-console.log("ok - group citations, status, suggestions and writes stay in the correct library");
+console.log("ok - group citations, suggestions and writes stay in the correct library");

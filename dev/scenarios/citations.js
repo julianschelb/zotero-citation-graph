@@ -1,0 +1,301 @@
+/* Test the Citations pane and its native menus in a disposable profile. */
+/* global Zotero, CitationGraph */
+/* exported scenario */
+async function scenario(dev) {
+	const { plugin, win } = dev;
+	const resolver = plugin.resolver();
+	const { collection, items } = await dev.seed({ pdfDir: CitationGraph.pref("devPDFs", ""), limit: 32 });
+	const source = items[7];
+	const pdf = items[9];
+	const metadata = items[15];
+	const cache = await resolver.load();
+	const record = resolver.entry(source).openalex;
+	const refs = items.map(item => resolver.entry(item)?.openalex?.id);
+	const missing = [
+		{ title: "Working with translation archives", year: 2011, authors: ["Anna Boyd"], itemType: "book" },
+		{ title: "A study of editing patterns", year: 2024, authors: ["Eli Park"], itemType: "journalArticle", doi: "10.5555/cg-example" },
+		{ title: "Style and syntax", year: 2018, authors: ["María Santos"], itemType: "conferencePaper" }
+	];
+	record.referenced_works = record.referenced_works.filter(id => refs.includes(id));
+	for (const [index, work] of missing.entries()) {
+		const id = "https://openalex.org/W990089" + index;
+		record.referenced_works.push(id);
+		(cache.works ||= {})[id] = work;
+	}
+	resolver._stamp++;
+	resolver._libraryIndex.clear();
+	await resolver.save();
+	const child = new Zotero.Collection();
+	child.name = "Notes to review";
+	child.libraryID = collection.libraryID;
+	child.parentID = source.getCollections()[0];
+	await child.saveTx();
+
+	const assert = (ok, message) => { if (!ok) throw Error(message); };
+	const original = resolver.getJSON;
+	let requests = 0;
+	resolver.getJSON = async () => { requests++; throw Error("Unexpected network request"); };
+	try {
+		await dev.resize(1280, 900);
+		const id = await plugin.openGraph({ type: "collection", id: collection.id });
+		const tab = await dev.until(() => dev.tab()?.page.CitationGraphPage.app.view && dev.tab());
+		const entry = plugin._tabs.get(id);
+		const select = paper => dev.call(tab, "select", [String(paper.id)]);
+		select(source);
+		const body = await dev.until(() => {
+			const section = entry.details.querySelector(".citation-graph-section");
+			return section?.querySelector(".cg-more") && section;
+		}, 9000, "Citations section");
+		const rows = selector => [...body.querySelectorAll(selector)];
+		const local = paper => body.querySelector('.row[data-item="' + paper.id + '"] .box');
+		const external = () => rows(".row[data-work]");
+		const choose = async (control, labels, context = false) => {
+			control.scrollIntoView({ block: "nearest" });
+			if (context) dev.mouse(control, "contextmenu", { button: 2 });
+			else control.click();
+			const popup = await dev.until(() => [...win.document.querySelectorAll("menupopup")]
+				.find(menu => menu.state === "open" && menu.querySelector('[label="' + labels[0] + '"]')), 4500, "menu for " + labels[0]);
+			let menu = popup;
+			try {
+				for (const label of labels) {
+					const item = await dev.until(() => [...menu.children].find(el => el.getAttribute("label") === label), 3000, label);
+					if (item.localName === "menu") {
+						menu = item.querySelector("menupopup");
+						item.open = true;
+						await dev.until(() => menu.state === "open", 2500, "submenu for " + label);
+					}
+					else item.dispatchEvent(new win.Event("command"));
+				}
+			}
+			finally {
+				popup.hidePopup();
+			}
+			await dev.until(() => !popup.isConnected, 4000, "dismissed menu");
+		};
+
+		await dev.step("headings, icons and totals", async () => {
+			const heads = rows(".cg-subhead").map(e => e.textContent);
+			assert(heads[0].startsWith("References") && heads[1].startsWith("Cited by"), heads.join());
+			const keys = rows(".cg-footer dt");
+			const values = rows(".cg-footer dd");
+			assert(keys.map(key => key.textContent).join("|") === "Total References|Total Citations|Source|Last Checked", "Missing citation fields");
+			assert(values[0].textContent === record.referenced_works.length.toLocaleString(), "Unexpected reference total");
+			assert(values[2].textContent.includes("OpenAlex") && values[3].textContent, "Missing source or date");
+			const column = values[0].getBoundingClientRect().left;
+			assert(values.every(value => value.getBoundingClientRect().left === column), "Citation fields are misaligned");
+			const footer = body.querySelector(".cg-footer");
+			assert(footer.scrollWidth <= footer.clientWidth, "Citation fields overflow the pane");
+			body.querySelector(".cg-more").click();
+			await dev.until(() => external().length === 3);
+			for (const row of external()) {
+				assert(row.querySelector(".icon-item-type").dataset.itemType && row.querySelector(".cg-add"), "Missing controls");
+			}
+			const links = [];
+			const openURL = plugin.openURL;
+			plugin.openURL = url => links.push(url);
+			try {
+				const box = external()[0].querySelector(".box");
+				for (const key of ["Enter", " "]) {
+					box.dispatchEvent(new win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+				}
+				assert(links.length === 2, "Each keystroke must open the link once");
+			}
+			finally {
+				plugin.openURL = openURL;
+			}
+			await dev.wait(400);
+			await dev.shot("citation-rows");
+		});
+		await dev.step("sort all groups without another lookup", async () => {
+			const first = () => external()[0].querySelector(".cg-title").textContent;
+			assert(first() === missing[0].title, "Expected oldest first");
+			await choose(body.querySelector(".cg-sort"), ["Newest first"]);
+			await dev.until(() => first() === missing[1].title);
+			assert(rows(".row[data-item]")[0].dataset.item !== String(metadata.id), "Local order unchanged");
+			await choose(body.querySelector(".cg-sort"), ["Author"]);
+			await dev.until(() => first() === missing[0].title);
+			await choose(body.querySelector(".cg-sort"), ["Title"]);
+			await dev.until(() => first() === missing[1].title);
+			assert(plugin.pref("sectionSort") === "title", "Sort was not saved");
+			await choose(body.querySelector(".cg-sort"), ["Oldest first"]);
+			await dev.until(() => first() === missing[0].title);
+			// Exercise paging in the real pane with the small offline fixture.
+			const section = body._cgSection;
+			const batchSize = section.constructor.batchSize;
+			const localIDs = () => rows(".row[data-item]").map(row => row.dataset.item);
+			const expected = localIDs();
+			try {
+				section.constructor.batchSize = 2;
+				section.render(section.info);
+				const next = () => rows(".cg-next");
+				assert(localIDs().length === 4 && next().length === 2, "Unbounded local lists");
+				next()[0].click();
+				assert(localIDs().length === 5 && next().length === 1, "Wrong initial page");
+				next()[0].click();
+				next()[0].click();
+				assert(!next().length && localIDs().join() === expected.join(), "Missing or reordered citations after paging");
+				assert(external().length === 3, "Local paging lost external references");
+			}
+			finally {
+				section.constructor.batchSize = batchSize;
+				section.visibleRows.clear();
+				section.render(section.info);
+			}
+		});
+		await dev.step("file in nested collection and library", async () => {
+			const parent = Zotero.Collections.get(child.parentID);
+			await choose(external()[0].querySelector(".cg-add"), ["Add to Collection", collection.name, parent.name, child.name]);
+			const saved = await dev.until(() => child.getChildItems()[0], 8000, "new collection member");
+			assert(saved.getField("title") === missing[0].title && saved.itemType === "book", "Incorrect imported book");
+			await dev.until(() => local(saved) && external().length === 2, 8000, "reference moved into library group");
+			const same = await plugin.addReference({ ...missing[0], id: "https://openalex.org/W9900890" }, collection.libraryID, child.id);
+			assert(same.id === saved.id && child.getChildItems().length === 1, "Duplicate import");
+			await choose(external()[1].querySelector(".box"), ["Add to Library"], true);
+			await dev.until(() => external().length === 1 && rows(".row[data-item]").length === 11, 8000, "library reference");
+			const imported = rows(".row[data-item]").find(row => row.querySelector(".cg-title").textContent === missing[1].title);
+			assert(imported && Zotero.Items.get(Number(imported.dataset.item)).getCollections().length === 0, "Wrong destination");
+			assert(Zotero.Items.get(Number(imported.dataset.item)).getField("DOI") === missing[1].doi, "Missing DOI");
+		});
+		await dev.step("open a PDF in a separate tab", async () => {
+			await choose(local(pdf), ["Open in New Tab"], true);
+			const readerID = await dev.until(() => win.Zotero_Tabs.selectedID !== id && win.Zotero_Tabs.selectedID, 9000, "reader tab");
+			await dev.until(() => Zotero.Reader.getByTabID(readerID)?.itemID === pdf.getAttachments()[0], 8000, "expected PDF");
+			win.Zotero_Tabs.close(readerID);
+			win.Zotero_Tabs.select(id);
+			assert(entry.selected[0] === String(source.id), "Source selection changed");
+		});
+		await dev.step("open metadata in a separate tab", async () => {
+			await choose(local(metadata), ["Open in New Tab"], true);
+			const newID = await dev.until(() => win.Zotero_Tabs.selectedID !== id && win.Zotero_Tabs.selectedID, 9000, "metadata tab");
+			if (win.Zotero_Tabs.addLibraryTab) {
+				const view = await win.ZoteroPane.waitForLibraryView(newID);
+				await dev.until(() => view.itemsView.getSelectedItems(true).includes(metadata.id), 8000, "new library selection");
+			}
+			else {
+				await dev.until(() => plugin._tabs.get(newID)?.selected.includes(String(metadata.id)), 8000, "new graph selection");
+			}
+			win.Zotero_Tabs.close(newID);
+			win.Zotero_Tabs.select(id);
+			assert(entry.selected[0] === String(source.id), "Source selection changed");
+		});
+		const checkPreviewIcons = container => {
+			const nodes = container.querySelectorAll(".cg-mini-node");
+			assert(nodes.length, "Empty preview");
+			for (const node of nodes) {
+				const item = Zotero.Items.get(Number(node.dataset.item));
+				const icon = node.querySelector(".icon-item-type");
+				assert(icon?.dataset.itemType === item.itemType, "Unexpected icon for " + item.itemType);
+				const bounds = node.getBoundingClientRect();
+				const rect = icon.getBoundingClientRect();
+				assert(rect.width && rect.height && win.getComputedStyle(icon).backgroundImage !== "none", "Invisible preview icon");
+				assert(rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1 &&
+					rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1,
+					"Icon outside preview button for " + node.textContent);
+			}
+		};
+		const previewFor = async paperID => {
+			await dev.until(() => entry.selected[0] === paperID && entry.details.item?.id === Number(paperID),
+				5000, "selected paper in item pane");
+			await entry.details.scrollToPane(plugin._previewPaneID, "instant");
+			const body = await dev.until(() => {
+				const section = entry.details.querySelector(".citation-graph-preview");
+				return section?._cgItemID === Number(paperID) && section.querySelector(".cg-mini")?.getBoundingClientRect().height && section;
+			}, 8000, "local graph for " + paperID);
+			const { cites, citedBy } = await tab.iframe._cgHost.navigation(paperID);
+			const neighbours = new Set([...cites, ...citedBy].map(paper => paper.id));
+			const buttons = [...body.querySelectorAll(".cg-mini button[data-item]")].filter(button => button.dataset.item !== paperID);
+			assert(buttons.length && buttons.length <= 10, "Missing or unbounded graph preview");
+			assert(buttons.every(button => neighbours.has(button.dataset.item)), "Preview includes another paper’s citations");
+			assert(body.scrollWidth <= body.clientWidth + 1, "Graph preview overflows the pane");
+			checkPreviewIcons(body);
+			return { body, buttons, neighbours };
+		};
+		await dev.step("follow citation in the current tab", async () => {
+			dev.mouse(local(pdf));
+			await dev.until(() => entry.selected[0] === String(pdf.id), 5000, "paper in existing graph");
+			assert(win.Zotero_Tabs.selectedID === id, "Original tab lost");
+
+			// A neighbour in the collection stays in the same graph. Expanding
+			// includes all local neighbours, even the library-only import above.
+			await previewFor(String(pdf.id));
+			select(source);
+			const first = await previewFor(String(source.id));
+			const target = first.buttons.find(button => entry.itemIDs.has(button.dataset.item));
+			assert(target, "Expected a clickable neighbour from this collection");
+			dev.mouse(target.querySelector(".icon-item-type"));
+			await previewFor(target.dataset.item);
+			assert(win.Zotero_Tabs.selectedID === id, "Preview left the collection tab");
+			select(source);
+			const preview = await previewFor(String(source.id));
+			const expected = new Set([String(source.id), ...preview.neighbours]);
+			assert([...expected].some(itemID => !entry.itemIDs.has(itemID)), "Expected a citation outside the collection");
+			const open = preview.body.querySelector(".cg-mini-open");
+			assert(open?.getBoundingClientRect().width, "Missing full graph button");
+			await dev.shot("citation-preview");
+			dev.mouse(open);
+			const expanded = await dev.until(() => {
+				const frame = dev.tab();
+				if (!frame || frame.id === id || frame.id !== win.Zotero_Tabs.selectedID) return false;
+				const app = frame.page.CitationGraphPage?.app;
+				return app?.state?.view === "graph" && app.selected.has(String(source.id)) &&
+					frame.doc.querySelector("svg.graph .node.selected") && frame;
+			}, 10000, "expanded graph focused on the same paper");
+			const scope = plugin._tabs.get(expanded.id).scope;
+			assert(scope.type === "items" && scope.itemIDs.length === expected.size &&
+				[...expected].every(itemID => scope.itemIDs.includes(Number(itemID))), "Expanded graph lost or duplicated papers");
+			win.Zotero_Tabs.close(expanded.id);
+			win.Zotero_Tabs.select(id);
+		});
+		await dev.step("keep the active collection tab", async () => {
+			const folder = Zotero.Collections.get(source.getCollections()[0]);
+			await dev.selectCollection(folder);
+			await dev.selectItem(source);
+			const libraryID = win.Zotero_Tabs.selectedID;
+			const row = await dev.until(() => {
+				const section = [...plugin._sections.keys()].find(body =>
+					body.isConnected && body.classList.contains("citation-graph-section") && !plugin.tabOf(body) && body._cgItemID === source.id);
+				return section?.querySelector('.row[data-item="' + pdf.id + '"] .box');
+			}, 8000, "Citations in library");
+			await choose(row, ["Open in New Tab"], true);
+			const readerID = await dev.until(() => win.Zotero_Tabs.selectedID !== libraryID && win.Zotero_Tabs.selectedID);
+			await dev.until(() => Zotero.Reader.getByTabID(readerID)?.itemID === pdf.getAttachments()[0]);
+			win.Zotero_Tabs.close(readerID);
+			win.Zotero_Tabs.select(libraryID);
+			assert(win.ZoteroPane.getSelectedItems(true).includes(source.id), "Library selection changed");
+			dev.mouse(row);
+			await dev.until(() => win.ZoteroPane.getSelectedItems(true).includes(pdf.id), 6000, "neighbour in the library");
+			assert(win.Zotero_Tabs.selectedID === libraryID, "Switched library tabs");
+			const pane = win.ZoteroPane;
+			const active = pane.getCollectionTreeRows?.()[0]?.ref || pane.getSelectedCollection();
+			assert(active.id === folder.id, "Changed collection");
+		});
+		await dev.step("collection preview and full graph", async () => {
+			await dev.selectCollection(collection);
+			const view = win.ZoteroPane.libraryView || win.ZoteroPane;
+			view.itemsView.selection.clearSelection();
+			const preview = await dev.until(() => {
+				const section = plugin._collectionPreviews.get(view);
+				return section?.scope?.id === collection.id &&
+					section.root.querySelector(".cg-mini-plot")?.getBoundingClientRect().width && section;
+			}, 6000, "collection graph in library");
+			const message = preview.pane.getCurrentPane("message").querySelector("#zotero-item-pane-message-box");
+			assert(message.getBoundingClientRect().height && message.childElementCount, "Lost the native item count");
+			assert(preview.body.scrollWidth <= preview.body.clientWidth + 1, "Collection graph overflows the pane");
+			checkPreviewIcons(preview.body);
+			const root = preview.root;
+			root.open = false;
+			await dev.until(() => !preview.body.childElementCount, 2000, "collapse collection graph");
+			root.open = true;
+			const expand = await dev.until(() => root.querySelector(".cg-mini-open"), 5000, "reopen collection graph");
+			await dev.shot("collection-preview");
+			dev.mouse(expand);
+			await dev.until(() => win.Zotero_Tabs.selectedID === id &&
+				tab.page.CitationGraphPage.app.state.view === "graph", 6000, "full collection graph");
+		});
+	}
+	finally {
+		resolver.getJSON = original;
+		if (requests) dev.fail("offline", requests + " unexpected requests");
+		else dev.ok("offline");
+	}
+}

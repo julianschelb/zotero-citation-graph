@@ -35,6 +35,24 @@ async function checkNavigation(dev) {
 	const command = (...args) => dev.call(tab, "command", ...args);
 	const select = id => dev.call(tab, "select", [id], { centre: true });
 	const selected = id => app.selected.size === 1 && app.selected.has(id);
+	const checkPaperIcon = (id, label) => {
+		const row = tab.doc.querySelector(`.paper[data-item="${id}"] img.ti`);
+		const icon = label.parentElement.querySelector(".ti");
+		const image = icon?.localName === "use" ? tab.doc.querySelector(icon.getAttribute("href")) : icon;
+		const url = image?.localName === "image" ? image.getAttribute("href") : image?.src;
+		if (!row?.naturalWidth || row.dataset.type !== Zotero.Items.get(Number(id)).itemType || url !== row.src) {
+			throw new Error("Paper icon differs from its Items row");
+		}
+		const rect = icon.getBoundingClientRect();
+		if (!rect.width || !rect.height) throw new Error("Paper icon has no area");
+		// SVG client rectangles include the label's outline and expand on
+		// rotated spokes. Compare the artwork and text in local coordinates.
+		const gap = icon.localName === "use"
+			? label.getBBox().x - icon.x.baseVal.value - image.width.baseVal.value
+			: label.getBoundingClientRect().left - rect.right;
+		if (gap < 1) throw new Error("Paper icon has too little space beside its label (" + gap + ")");
+		return rect;
+	};
 	const inLibrary = id => dev.until(() => {
 		const tabs = win.Zotero_Tabs;
 		const active = tabs.selectedIsLibrary ?? tabs.selectedID === "zotero-pane";
@@ -75,14 +93,18 @@ async function checkNavigation(dev) {
 				await dev.wait(500);
 			}
 			const caption = await dev.until(findCaption, 3000, "visible paper caption");
+			const icon = checkPaperIcon(sourceID, caption);
 			const rect = caption.getBoundingClientRect();
-			const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+			// Exercise the label and the new symbol as separate hit targets.
+			const targetRect = view === "graph" ? icon : rect;
+			const x = targetRect.x + targetRect.width / 2, y = targetRect.y + targetRect.height / 2;
 			const hit = tab.doc.elementFromPoint(x, y);
 			if (hit?.closest("[data-item]")?.dataset.item !== sourceID) throw new Error("Paper label cannot be clicked");
 			sendMouse(tab.win, "mousedown", x, y);
 			sendMouse(tab.win, "mouseup", x, y);
 			await dev.until(() => selected(sourceID), 2000, "selection by paper caption");
 			await dev.wait(500);
+			if (tab.doc.querySelector("#status-msg img.ti")?.dataset.type !== source.itemType) throw new Error("Wrong selected paper icon");
 			if (!tab.doc.getElementById("paper-go")?.getBoundingClientRect().width) throw new Error("Missing navigation button");
 			await dev.shot(`navigation-${view}`);
 			if (view === "graph") await chooseReference(dev, tab);
@@ -102,6 +124,8 @@ async function checkNavigation(dev) {
 		select(referenceID);
 		for (const layout of ["neighborhoods", "wheel", "pathways"]) {
 			await command("layout", layout);
+			await dev.wait(250);
+			checkPaperIcon(referenceID, tab.doc.querySelector(`.node[data-item="${referenceID}"] .lab .main`));
 			await chooseDestination(dev, tab, 'menuitem[label*="GECToR"]', '[data-go="citedBy"]');
 			await dev.until(() => selected(sourceID), 4000, "citing paper");
 			await dev.click(tab, "#paper-back");
@@ -229,10 +253,25 @@ async function chooseReference(dev, tab) {
 }
 
 async function chooseDestination(dev, tab, selector, button = "#paper-go") {
-	await dev.click(tab, button);
-	const item = await dev.until(() => dev.win.document.querySelector(selector), 5000, "destination in the navigation menu");
-	let popup = item.closest("menupopup");
-	while (popup.parentElement.closest("menupopup")) popup = popup.parentElement.closest("menupopup");
-	item.dispatchEvent(new dev.win.Event("command"));
-	popup.hidePopup();
+	const control = await dev.until(() => tab.doc.querySelector(button), 8000, button);
+	// A native popup may close between polling intervals as Zotero moves
+	// focus into the item pane. Choose from the menu as soon as it opens.
+	let chosen;
+	const choose = event => {
+		const popup = event.target;
+		const item = popup.querySelector(selector);
+		if (!item || chosen) return;
+		chosen = popup;
+		item.dispatchEvent(new dev.win.Event("command"));
+		popup.hidePopup();
+	};
+	dev.win.addEventListener("popupshown", choose, true);
+	try {
+		dev.mouse(control);
+		await dev.until(() => chosen, 5000, "navigation menu for " + selector);
+		await dev.until(() => !chosen.isConnected, 4000, "dismissed navigation menu");
+	}
+	finally {
+		dev.win.removeEventListener("popupshown", choose, true);
+	}
 }

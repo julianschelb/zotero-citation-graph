@@ -1,4 +1,4 @@
-/* global CitationGraph, IOUtils, PathUtils */
+/* global CitationGraph, IOUtils, PathUtils, Zotero */
 /* exported scenario */
 // Real key events, native reader and item pane. Clearing data is confined to the test profile.
 async function scenario(dev) {
@@ -18,19 +18,23 @@ async function scenario(dev) {
 
 	// Record short-lived native popups too. A handled key alone doesn't prove
 	// that the user saw the menu.
-	const checkMenu = async open => {
+	const checkMenu = async (open, choice = null) => {
 		let popup;
 		const events = [];
 		const types = ["popupshowing", "popupshown", "popuphidden"];
 		const observe = event => {
-			if (!event.target.querySelector('menuitem[label="Select Connected Items"]')) return;
+			const item = event.target.querySelector(`menuitem[label="${choice || "Select Connected Items"}"]`);
+			if (!item) return;
 			events.push(event.type);
-			if (event.type === "popupshown") popup = event.target;
+			if (event.type === "popupshown") {
+				popup = event.target;
+				if (choice) item.dispatchEvent(new win.Event("command"));
+			}
 		};
 		for (const type of types) win.document.addEventListener(type, observe, true);
 		try {
-			if (open()) throw Error("Paper menu event went unhandled");
-			await dev.until(() => popup, 5000, "native paper menu");
+			if (open()) throw Error("Menu event went unhandled");
+			await dev.until(() => popup, 5000, choice || "native paper menu");
 			if (popup.isConnected) popup.hidePopup();
 			await dev.until(() => !popup.isConnected, 3000, "dismissed paper menu");
 		}
@@ -53,6 +57,22 @@ async function scenario(dev) {
 		if (!first || !app.selected.has(first)) throw Error("Incorrect filter focus");
 		await checkMenu(() => press("m"));
 		await dev.shot("keyboard");
+
+		const paper = app.byID.get(first);
+		const list = () => [...tab.doc.querySelectorAll("#papers .paper")].map(row => row.dataset.item).join(",");
+		const order = list();
+		const selected = () => tab.doc.querySelector('#papers .paper[aria-selected="true"]');
+		const author = selected().querySelector(".sub").textContent;
+		if (selected().querySelector(".primary").textContent !== paper.title ||
+			!author.includes(paper.first_author) || !author.includes(paper.year)) throw Error("Expected title above author and year");
+		const display = tab.doc.getElementById("item-display");
+		if (!display.getBoundingClientRect().width) throw Error("Missing item display menu");
+		await checkMenu(() => display.click(), "Author First");
+		await dev.until(() => selected()?.querySelector(".primary")?.textContent === author, 3000, "author above title");
+		if (selected().querySelector(".sub").textContent !== paper.title || selected().dataset.item !== first ||
+			tab.doc.getElementById("search").value !== "Neubig" || list() !== order) throw Error("Display changed the filtered list");
+		await dev.until(async () => (await IOUtils.readJSON(saved)).sidebar.itemDisplay === "authorFirst", 4000, "saved item display");
+		await command("item-display", "titleFirst");
 		await dev.type(tab, "#search", "");
 		await command("sort", "oldest");
 		await dev.wait(150);
@@ -60,8 +80,129 @@ async function scenario(dev) {
 		if (rows.parentElement.scrollTop || !rows.firstElementChild.textContent.includes("1955")) throw Error("Sort hid the first result");
 		if (!app.selected.has(first)) throw Error("Sort changed selection");
 	});
+	const checkDeskIcon = async (label, paper) => {
+		await dev.until(() => {
+			const icon = label.querySelector("img.ti");
+			return icon?.naturalWidth && icon.dataset.type === paper.type && icon.getBoundingClientRect().width > 0;
+		}, 3000, `Visible ${paper.type} icon on the Desk`);
+	};
+	const checkCardDetails = async () => {
+		const button = tab.doc.getElementById("tb-card-details");
+		if (!button?.getBoundingClientRect().width || button.getAttribute("aria-label") !== "Card Details") {
+			throw Error("Missing Card Details menu");
+		}
+		const paper = app.nodes.find(n => n.pdf && n.venue && n.cited && n.first_author);
+		const card = tab.doc.querySelector(`.card[data-item="${paper.id}"]`);
+		const pos = () => app.state.desk.cards[paper.key];
+		const { x, y } = pos();
+		const sidebar = JSON.stringify(app.state.sidebar);
+		app.view.viewport.centre(x + 80, y + 100, { minZoom: 1 });
+		await dev.until(() => card.querySelector(".sheet img") && pos().n, 15000, "PDF on the Desk");
+		await checkDeskIcon(card.querySelector(".cap .who"), paper);
+		if (tab.doc.querySelector(".card .bar") || !card.querySelector(".lbl").textContent.includes(paper.first_author)) {
+			throw Error("Unexpected preview strip or default caption");
+		}
+		if (pos().n > 1) {
+			card.querySelector(".next").click();
+			await dev.until(() => card.querySelector(".sheet").dataset.page === "2", 15000, "second PDF page");
+		}
+		const page = pos().page;
+		await checkMenu(() => button.click(), "Show Publication");
+		await dev.until(() => card.querySelector(".cap .venue")?.textContent.includes(paper.venue), 3000, "publication below PDF");
+		await command("card-detail", "titleFirst");
+		await command("card-detail", "showCitations");
+		if (card.querySelector(".cap .lbl").textContent !== paper.title ||
+			!card.querySelector(".cap .stats")?.textContent.includes(paper.cited.toLocaleString())) throw Error("Missing title or citations");
+		await command("card-detail", "showReferences");
+		await command("card-detail", "showNotes");
+		const stats = card.querySelector(".cap .stats");
+		if (!stats.textContent.includes(paper.refs.toLocaleString() + " ref") ||
+			!stats.textContent.includes(paper.notes + " note")) throw Error("Missing references or Zotero notes");
+		if (card.offsetHeight > 268 || stats.scrollWidth > stats.clientWidth) throw Error("Caption no longer fits the card");
+		await checkDeskIcon(card.querySelector(".cap .who"), paper);
+		if (pos().page !== page || pos().x !== x || pos().y !== y) throw Error("Card details changed page or position");
+		if (JSON.stringify(app.state.sidebar) !== sidebar) throw Error("Card details changed Items preferences");
+		const stored = await dev.until(async () => {
+			const state = await IOUtils.readJSON(saved);
+			const fields = state.cardDetails;
+			return fields?.order === "titleFirst" && fields.showVenue && fields.showCitations && fields.showNotes && fields.showReferences && state;
+		}, 4000, "saved card details");
+		const restored = app.restoreState(dev.into(tab, stored)).cardDetails;
+		if (restored.order !== "titleFirst" || !restored.showVenue || !restored.showCitations) throw Error("Card details lost on restore");
+		await command("card-detail", "authorFirst");
+		for (const field of ["showVenue", "showCitations", "showReferences", "showNotes"]) {
+			await command("card-detail", field);
+		}
+		app.view.fit(false);
+	};
+	const checkPaperNotes = async () => {
+		const paper = items[0];
+		const addNote = async html => {
+			const note = new Zotero.Item("note");
+			note.libraryID = paper.libraryID;
+			note.parentID = paper.id;
+			note.setNote(html);
+			await note.saveTx();
+			return note;
+		};
+		await addNote("<p>Keep this note in Zotero</p>");
+		const source = await addNote("<p>Compare examples</p><p><strong>A &amp; B</strong><br>Literal &lt;img&gt;</p>");
+		const paperID = String(paper.id);
+		await dev.until(() => app.byID.get(paperID)?.notes === 2, 8000, "new Zotero notes in the graph");
+		const { notes } = await tab.iframe._cgHost.navigation(paperID, "notes");
+		const target = notes.find(n => n.key === source.key);
+		if (!target || target.id !== String(source.id)) throw Error("Missing Zotero note in the picker");
+		const pins = () => app.state.desk.notes.filter(n => n.zoteroKey);
+		const choose = async () => {
+			select(paper);
+			const button = tab.doc.getElementById("tb-choose-note");
+			if (!button?.getBoundingClientRect().width) throw Error("Missing Zotero note picker");
+			await checkMenu(() => button.click(), target.title.replace(/\s+/g, " ").trim());
+		};
+		if (pins().length) throw Error("Paper notes appeared without a selection");
+		await choose();
+		const pin = await dev.until(() => pins().find(n => n.zoteroKey === source.key), 4000, "chosen note on Desk");
+		const card = () => tab.doc.querySelector(`.note[data-id="${pin.id}"]`);
+		const preview = await dev.until(() => {
+			const body = card()?.querySelector(".note-text");
+			return body?.textContent.includes("Literal") && body;
+		}, 4000, "Zotero note preview");
+		if (!/A & B\s*\n\s*Literal <img>/.test(preview.textContent) || preview.querySelector("img, strong") ||
+			preview.isContentEditable || !card().querySelector(".note-open")) throw Error("Expected read-only, multiline plain text");
+		if (pins().length !== 1 || pin.paperKeys?.[0] !== paper.key || app.view.selectedNoteID() !== pin.id) {
+			throw Error("Wrong paper note placed or selected");
+		}
+		await checkDeskIcon(card().querySelector(".note-paper"), app.byID.get(paperID));
+		const stored = await dev.until(async () => (await IOUtils.readJSON(saved)).desk.notes.find(n => n.id === pin.id),
+			4000, "saved Zotero note link");
+		if (stored.zoteroKey !== source.key || JSON.stringify(stored).includes("Literal")) throw Error("Expected only a link to the note");
+		await choose();
+		await dev.until(() => app.view.selectedNoteID() === pin.id, 4000, "existing note revealed");
+		if (pins().length !== 1) throw Error("Duplicate Zotero note on Desk");
+		source.setNote("<p>Updated in Zotero</p><p>" + "Long paragraph. ".repeat(30) + "</p>");
+		await source.saveTx();
+		const original = source.getNote();
+		await dev.until(() => card()?.querySelector(".note-text").textContent.startsWith("Updated in Zotero"),
+			8000, "pinned note follows Zotero edits");
+		const more = card().querySelector(".note-expand");
+		if (!more.getBoundingClientRect().width) throw Error("Long note needs a Show more button");
+		more.click();
+		if (more.getAttribute("aria-expanded") !== "true") throw Error("Cannot expand pinned note");
+		more.click();
+		await command("view", "graph");
+		await command("view", "desk");
+		await dev.until(() => card()?.querySelector(".note-text").textContent.startsWith("Updated in Zotero"),
+			4000, "Zotero note on Desk after returning");
+		app.view.goToNote(pin.id);
+		press("Delete");
+		if (pins().length || card() || source.deleted || !paper.getNotes().includes(source.id) || source.getNote() !== original) {
+			throw Error("Removing a note should only remove its Desk preview");
+		}
+	};
 	await dev.step("resize while editing", async () => {
 		await command("view", "desk");
+		await checkCardDetails();
+		await checkPaperNotes();
 		const row = tab.doc.querySelector("#papers .paper");
 		const rect = row.getBoundingClientRect();
 		await checkMenu(() => row.dispatchEvent(new tab.win.PointerEvent("contextmenu", {
@@ -82,6 +223,41 @@ async function scenario(dev) {
 			if (app.state.desk.notes.at(-1)?.text !== text) throw Error("Note lost on resize");
 		}
 		await dev.until(async () => (await IOUtils.readJSON(saved)).desk.notes.at(-1)?.text === text);
+		const note = app.state.desk.notes.at(-1);
+		const selection = tab.doc.getSelection();
+		selection.setBaseAndExtent(field.firstChild, 0, field.firstChild, 7);
+		const tools = tab.doc.querySelector(".note-tools");
+		if (!tools?.getBoundingClientRect().width) throw Error("No note formatting toolbar");
+		tools.querySelector('[data-format="bold"]').click();
+		tools.querySelector('[data-format="italic"]').click();
+		await dev.until(() => note.marks?.[0]?.style === "bi", 3000, "selected text styles");
+		app.view.finishNote();
+		if (note.text !== text || note.marks[0].end !== 7 || tab.doc.querySelector(".note-tools")) throw Error("Note edit changed text");
+		app.view.renderNotes();
+		const editor = () => tab.doc.querySelector(`.note[data-id="${note.id}"] .note-text`);
+		if (editor().querySelector("b i")?.textContent !== "Private") throw Error("Missing styled text after redraw");
+		await checkMenu(() => editor().parentElement.querySelector(".note-menu").click(), "Green");
+		await dev.until(() => note.colour === "sage", 3000, "new note colour");
+		await dev.until(async () => {
+			const stored = (await IOUtils.readJSON(saved)).desk.notes.at(-1);
+			return stored.marks?.[0]?.style === "bi" && stored.colour === "sage";
+		}, 4000, "saved note formatting");
+		editor().dispatchEvent(new tab.win.MouseEvent("dblclick", { bubbles: true }));
+		const key = (name, options) => editor().dispatchEvent(new tab.win.KeyboardEvent("keydown", {
+			key: name, bubbles: true, cancelable: true, ...options
+		}));
+		const style = () => note.marks?.[0]?.style;
+		key("u", { ctrlKey: true });
+		await dev.until(() => style()?.includes("u"), 2000, "underline shortcut");
+		key("X", { ctrlKey: true, shiftKey: true });
+		await dev.until(() => style()?.includes("s"), 2000, "strikethrough shortcut");
+		tab.doc.querySelector('[data-format="removeFormat"]').click();
+		await dev.until(() => !note.marks, 2000, "clear formatting");
+		key("Escape");
+		if (note.text !== text || style() !== "bi") throw Error("Escape lost the original note or formatting");
+		app.view.undo();
+		const previous = app.state.desk.notes.at(-1);
+		if (previous.colour === "sage" || previous.marks?.[0]?.style !== "bi") throw Error("Undo changed note text styles");
 		return widths;
 	});
 	await dev.step("open PDF and return", async () => {

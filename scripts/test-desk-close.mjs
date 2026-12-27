@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-async function closeDesk(action, delay) {
+async function closeDesk(action, delay, hidden = false) {
 	const files = new Map();
 	const page = Object.assign(new EventTarget(), { Event });
 	const editor = Object.assign(new EventTarget(), { focus() {}, parentElement: { classList: { toggle() {} } } });
@@ -44,7 +44,7 @@ async function closeDesk(action, delay) {
 		if (data.method === "saveState") autosave = data;
 		if (data.cgReply) page.dispatchEvent(new MessageEvent("message", { data }));
 	};
-	for (const file of ["content/navigation.js", "content/deskview.js", "content/app.js"]) load(file);
+	for (const file of ["content/navigation.js", "content/desknotes.js", "content/deskview.js", "content/app.js"]) load(file);
 	await iframe._cgHost.getState();
 	const app = page.CitationGraphPage.app;
 	app.state = app.defaults();
@@ -69,6 +69,14 @@ async function closeDesk(action, delay) {
 	// The last change is still in the focused editor. No input or blur arrives.
 	const text = "Final\n研究 🧪";
 	editor.innerText = text;
+	if (hidden) {
+		editor.dispatchEvent(new Event("input"));
+		// Gecko no longer renders the line break from a <br> after the
+		// iframe has been hidden, even though its DOM has not changed.
+		editor.getClientRects = () => [];
+		editor.querySelector = selector => selector.includes("br");
+		editor.innerText = text.replace("\n", "");
+	}
 	desk.cards.A.x = 45;
 	const expected = structuredClone(desk);
 	expected.notes[0].text = text;
@@ -84,5 +92,6 @@ async function closeDesk(action, delay) {
 
 for (const action of ["tab", "window", "shutdown"]) {
 	for (const delay of [0, 250, 499, 501, 900]) await closeDesk(action, delay);
+	await closeDesk(action, 0, true);
 }
 console.log("ok - focused Desk edits survive closing before, during and after autosave");

@@ -24,7 +24,7 @@ Two sides: privileged code inside Zotero, and an unprivileged page that draws.
 └───────────────────────────────────┬───────────────────────────────────────────┘
                                     │ postMessage (the "host" API)
              ┌──────────────────────▼───────────────────────┐
-             │ content/graph.html  — resource://citationgraph │
+             │ content/graph.html    resource://citationgraph │
              │ app.js       toolbar, sidebar, status, state   │
              │ graphview.js graph and timeline (SVG, d3-force)│
              │ graphlayouts.js structured graph geometry       │
@@ -39,7 +39,9 @@ The page is served from `resource://citationgraph/` (registered in `bootstrap.js
 
 ## The host API
 
-The page posts to its own window; the plugin listens on the page's `<browser>` element in the capture phase — every event for the content window passes through it, and the listener survives reloads. The page posts `{cg:"ready"}` when its script has run; the plugin answers `{cg:"start"}` once a host is attached, answers every `{cg:"call", id, method, args}` with `{cgReply:id, ok, result|error}`, sends `{cg:"refresh"}` when the data behind a page changed (a lookup, a status tag, any change of the library), and `{cg:"select", ids}` when a paper is chosen elsewhere (a row of the *Citations* section inside the tab's item pane). Calls must come from the current plugin document. The host checks its own method list and validates paper IDs against the tab. Graph responses carry a sequence number so late results cannot replace a newer view. Changes received during startup cause a fresh request after the first render.
+The page posts to its own window. The plugin listens on the page's `<browser>` element in the capture phase so it receives events across reloads. When the page sends `{cg:"ready"}`, the plugin waits for a host and replies with `{cg:"start"}`. Each `{cg:"call", id, method, args}` gets a `{cgReply:id, ok, result|error}` reply. The plugin sends `{cg:"refresh"}` after lookups and library changes. Selecting a paper in the tab's *Citations* section sends `{cg:"select", ids}` if the paper is in the view.
+
+Calls must come from the current plugin document. The host checks its own method list and validates paper IDs against the tab. Graph responses carry a sequence number so late results cannot replace a newer view. Changes received during startup cause a fresh request after the first render.
 
 | method | does |
 |---|---|
@@ -50,9 +52,9 @@ The page posts to its own window; the plugin listens on the page's `<browser>` e
 | `fetch(force)` / `fetchItems(ids)` | looks citations up with a progress window; returns the summary and the new graph |
 | `select(ids)` | shows the selection in the tab's item pane |
 | `navigation(id, section)` | lists references, citing papers, child notes and collection paths for a paper in the tab. The notes shortcut skips citation lookup |
+| `deskNote(id, noteKey)` | returns a single attached note as plain text after checking the parent, library and current graph membership |
 | `navigate(sourceID, kind, targetID, preferLocal)` | checks the relationship again before following it in the current graph or library |
 | `showInLibrary(id)`, `openPDF(id, pageIndex)`, `openURL(url)` | leave the tab (only `http(s)` links are opened) |
-| `setStatus(ids, status)` | replaces the status tag; returns the new graph |
 | `menu(items, x, y)` | opens a native menu over the page; resolves with the chosen id |
 | `togglePane(open)` | shows or hides the item pane |
 | `itemIcons(types)` | Zotero's item-type icons as data URLs |
@@ -63,9 +65,17 @@ The page posts to its own window; the plugin listens on the page's `<browser>` e
 
 Menus are built by the plugin as native `<menupopup>`s from a plain description, so the page never draws a menu itself. The item pane is the same `<item-details>` element Zotero uses in the library and next to the reader; the plugin sets its `item` and calls `render()`.
 
+### Sidebar previews
+
+The native **Citation Graph** and **Citations** sections share a pending neighbour lookup for the same item. `src/preview.js` draws a fixed SVG with HTML buttons for up to five references and five citing papers, sampled across publication years. Expanding reads all direct links again and opens the corresponding selection in Graph.
+
+Collections without a selected paper use Zotero’s message pane. Each library view observes its own item count and adds a collapsible preview beside it when that element is available. The preview uses the collection’s citation edges to find the paper with the highest combined incoming and outgoing count. It skips PDF loading, the force simulation and the other relation layers. Oversized collections get a link to the overview. Changes of selection invalidate pending work, and closing the library view disconnects its observer.
+
 ### Navigation
 
 `content/navigation.js` keeps up to 60 previous selections in memory per tab. Each entry captures the active view, search, hidden groups and viewport. Returning to a selection keeps the current graph layout and only reapplies the saved framing when the layout and grouping still match. Desk notes store linked paper keys in the optional `paperKeys` array. The host resolves library destinations on demand using local citation data.
+
+`content/desknotes.js` stores local notes as text with optional formatting ranges in `marks`. Offsets use UTF-16 code units. The renderer accepts only bold, italic, underline and strikethrough. A Zotero preview stores the parent paper key, `zoteroKey` and display settings. The Desk reads its text into memory on demand and refreshes it when Zotero reports changes. Removing the preview changes only the saved layout.
 
 When a destination opens in Zotero's library, `src/plugin.js` associates a return button with that library view and the original graph tab. It drops the association when the user returns or either view closes.
 
@@ -75,13 +85,12 @@ When a destination opens in Zotero's library, `src/plugin.js` associates a retur
 {
   "name": "…", "key": "1-CABCD1234", "scope": { "type": "collection" | "library" | "items", … },
   "groups": ["20 Tagging and Insertion", …],                 // the subcollections, in order
-  "statuses": ["adopted", "tested", "open", "background"], "statusPrefix": "status:",
   "nodes": [{ "id": "1234", "key": "ABCD1234", "type": "conferencePaper", "title": "…", "authors": ["Last, First"],
               "first_author": "Last", "year": 2020, "venue": "…", "doi": "…", "abstract": "…", "group": "…",
-              "status": "adopted", "tags": ["…"], "resolved": true, "incomplete": false,
+              "tags": ["…"], "resolved": true, "incomplete": false,
               "cited": 404, "refs": 28, "pdf": { "id": "1300", "key": "…" } }],
   "relations": {
-    "citation": [{ "s": "1234", "t": "5678", "via": ["openalex", "semanticscholar"] }],   // 5678 builds on 1234
+    "citation": [{ "s": "1234", "t": "5678", "via": ["openalex", "semanticscholar"] }],   // 5678 cites 1234
     "coauthor": [{ "s": "…", "t": "…", "n": 2, "names": ["Malmi", "Severyn"] }],
     "related":  [{ "s": "…", "t": "…" }],
     "coupling": [{ "s": "…", "t": "…", "n": 7, "w": 0.31 }]                              // 7 shared references, cosine 0.31
@@ -90,7 +99,7 @@ When a destination opens in Zotero's library, `src/plugin.js` associates a retur
 }
 ```
 
-The page compares new data with what it shows. A change to a title or a relation can affect the layout or topic names. A status change only affects grouping when *Colour* is set to *Status*.
+The page compares new data with what it shows. A change to a title or a relation can affect the layout or topic names. Ordinary Zotero tag edits refresh search results without changing the layout. Older saved tabs with an unavailable colour mode use collection colours and clear the incompatible group filter.
 
 The Constellation layout reads and writes `graph.positions` by Zotero item key. The other layouts calculate temporary coordinates from visible papers and relations. The graph remembers the active `layout`, an optional `anchor` item key for Pathways, and a separate pan and zoom for each layout. Existing saves without a layout open in Constellation and keep their original `graph.transform`.
 
@@ -106,12 +115,13 @@ The host opens a scope in automatic mode. Above 100 regular papers, the model re
 
 ## What is stored
 
-Everything lives in `<Zotero data directory>/citation-graph/`:
+The plugin stores these files in `<Zotero data directory>/citation-graph/`.
 
-- `cache.json` — per item (`"<libraryID>/<itemKey>"`) the OpenAlex work (ID, alias IDs, DOI, year, citation count, `referenced_works`, abstract, venue, topic) and the Semantic Scholar paper (ID, external IDs, citation count, references). An entry also records which service did not answer the last time (`failed`), so that such items are looked up again and a failed lookup never replaces data an earlier one found. `works` keeps the titles of works looked up for *Often Cited, Not Here*.
-- `desks/<scope key>.json` — the state of a tab: the view, the display options, the graph positions (by item key), and the desk: card positions and pages, notes, groups, column headings, hand-drawn links. Saves normally wait half a second. A synchronous close event hands the host the final snapshot before the browser goes away. Reads and writes share a queue per file. A previous valid revision becomes a backup, while simultaneous edits to different windows create conflict files. A failed close-time save can be recovered from memory in the same session.
-- `thumbnails/` — page images keyed by attachment, page and PDF file version. Old versions can be removed using the thumbnail cache setting.
-- `status.json` — what the last start registered; `dev/` — reports and screenshots of scenario runs.
+- `cache.json` stores each item's OpenAlex work and Semantic Scholar paper under `"<libraryID>/<itemKey>"`. The records include identifiers, citation counts and references. OpenAlex can also supply the year, abstract, venue and topic. The `failed` field identifies services to retry without losing earlier results. The `works` field stores metadata for references outside the library.
+- `desks/<scope key>.json` stores the active view, display options, graph positions by item key and Desk contents. These include card positions, pages, notes, groups, column headings and manual links. Saves normally wait half a second. When a tab closes, it hands the host the final snapshot before the browser goes away. Reads and writes share a queue per file. The previous valid revision becomes a backup. Conflicting edits in separate windows get separate files. If the last save fails, the plugin keeps the draft in memory for the rest of the session.
+- `thumbnails/` holds page images keyed by attachment, page and PDF file version. You can remove old versions in the thumbnail cache settings.
+- `status.json` records what the plugin registered at startup.
+- `dev/` contains reports and screenshots from test scenarios.
 
 ## Session restore
 

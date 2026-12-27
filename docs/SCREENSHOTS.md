@@ -2,7 +2,29 @@
 
 [Back to the README](../README.md) · [Graph layouts](#graph-layouts) · [Timeline and Desk](#timeline-and-desk) · [Large collections](#large-collections) · [Follow a paper](#follow-a-paper)
 
-These screenshots show [Citation Graph 0.5.0](https://github.com/julianschelb/zotero-citation-graph/releases/tag/v0.5.0) running in Zotero 11 on macOS. Click any screenshot to open it at full size.
+These screenshots show [Citation Graph 0.6.0](https://github.com/julianschelb/zotero-citation-graph/releases/tag/v0.6.0) in Zotero 11 on macOS. Click any screenshot to open it at full size.
+
+## Sidebar graphs
+
+The paper preview shows the selected paper with up to five references and five citing papers from your library. Click any neighbour to follow it. **Open full graph** includes the other links.
+
+| Light | Dark |
+| --- | --- |
+| [![Paper citation preview in light mode](screenshot-paper-preview.png)](screenshot-paper-preview.png) | [![Paper citation preview in dark mode](screenshot-paper-preview-dark.png)](screenshot-paper-preview-dark.png) |
+
+With no paper selected, the collection preview shows its most connected paper. You can collapse it below the item count.
+
+| Light | Dark |
+| --- | --- |
+| [![Collection citation preview in light mode](screenshot-collection-preview.png)](screenshot-collection-preview.png) | [![Collection citation preview in dark mode](screenshot-collection-preview-dark.png)](screenshot-collection-preview-dark.png) |
+
+## Items
+
+The list shows each title above the author and year. Click the list icon beside **Most Cited Here** to put authors first or switch to a single line. You can hide years and citation counts independently of the sort order.
+
+| Light | Dark |
+| --- | --- |
+| [![Titles above authors in the Items list in light mode](screenshot-items.png)](screenshot-items.png) | [![Titles above authors in the Items list in dark mode](screenshot-items-dark.png)](screenshot-items-dark.png) |
 
 ## Graph layouts
 
@@ -64,6 +86,22 @@ Select a card to reveal page controls and its links. Here the blue arrow leads f
 | --- | --- |
 | [![Bhagat 2013 selected on the Desk with an arrow to Alvi 2021 in light mode](screenshot-desk-selected.png)](screenshot-desk-selected.png) | [![Bhagat 2013 selected on the Desk with an arrow to Alvi 2021 in dark mode](screenshot-desk-selected-dark.png)](screenshot-desk-selected-dark.png) |
 
+### Card Details
+
+Open **Card Details** beside **Arrange** to choose the lines below each page. These cards show the author and year, title, publication, citations, references and Zotero note count.
+
+| Light | Dark |
+| --- | --- |
+| [![Desk cards with publication and counts in light mode](screenshot-card-details.png)](screenshot-card-details.png) | [![Desk cards with publication and counts in dark mode](screenshot-card-details-dark.png)](screenshot-card-details-dark.png) |
+
+### Notes on the Desk
+
+The yellow note was written on the Desk. Double-click its text to use bold, italic, underline or strikethrough. The blue note is a plain-text preview of a Zotero note chosen from Liang 2006. Both notes link back to the paper.
+
+| Light | Dark |
+| --- | --- |
+| [![Formatting a Desk note beside a paper and its Zotero note in light mode](screenshot-desk-notes.png)](screenshot-desk-notes.png) | [![Formatting a Desk note beside a paper and its Zotero note in dark mode](screenshot-desk-notes-dark.png)](screenshot-desk-notes-dark.png) |
+
 ## Large collections
 
 The overview opens automatically above 100 papers. This example uses a generated library of 625 papers.
@@ -86,8 +124,16 @@ Selecting Omelianchuk 2020 highlights three references in orange and six papers 
 | --- | --- |
 | [![Timeline focused on Omelianchuk 2020 with the Citations pane open in light mode](screenshot-timeline-selected.png)](screenshot-timeline-selected.png) | [![Timeline focused on Omelianchuk 2020 with the Citations pane open in dark mode](screenshot-timeline-selected-dark.png)](screenshot-timeline-selected-dark.png) |
 
-Zotero’s **Citations** pane lists matching papers from the whole library. **Builds on** lists references. **Built on by** lists citing papers.
+Zotero’s **Citations** pane lists matches from the whole library. **References** shows papers Omelianchuk 2020 cites. **Cited by** shows papers that cite Omelianchuk 2020.
+
+Use **Oldest first** to change the sort order. Right-click a paper and choose **Open in New Tab** to keep your place.
 
 | Light | Dark |
 | --- | --- |
 | [![Citations for Omelianchuk 2020 in the Zotero item pane in light mode](screenshot-item-pane.png)](screenshot-item-pane.png) | [![Citations for Omelianchuk 2020 in the Zotero item pane in dark mode](screenshot-item-pane-dark.png)](screenshot-item-pane-dark.png) |
+
+Click **Show all** to see the other 20 references. Use **+** beside a paper to add it to the library or choose a collection.
+
+| Light | Dark |
+| --- | --- |
+| [![References available to add in light mode](screenshot-references.png)](screenshot-references.png) | [![References available to add in dark mode](screenshot-references-dark.png)](screenshot-references-dark.png) |

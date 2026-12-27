@@ -225,29 +225,19 @@ console.log("ok - six dense undated clusters share a single hub without false se
 }
 console.log("ok - Unicode names, DOI/title ambiguity, aliases, metadata conflicts and uncached targets");
 
-// L11. A write failure on the second paper must preserve the first paper's original tags.
+// L11. Older versions treated some tags as reading states. They are ordinary tags now.
 {
-	const { model, zotero, Paper } = fixture();
-	const one = new Paper(1), two = new Paper(2), shared = new Paper(3, [], { libraryID: 2, key: one.key });
-	const original = ["existing", "status:read"];
-	for (const item of [one, two, shared]) {
-		item.tags = original.slice();
-		item.addTag = tag => item.tags.push(tag);
-		item.removeTag = tag => { item.tags = item.tags.filter(t => t !== tag); };
-		item.reload = async () => { item.tags = original.slice(); };
-		item.save = async () => {};
-	}
-	zotero.DB = { executeTransaction: fn => fn() };
-	two.save = async () => { throw new Error("storage unavailable"); };
-	await assert.rejects(model.setStatus([1, 2, 3], "screened"), /storage unavailable/);
-	for (const item of [one, two, shared]) assert.deepEqual(item.tags, original);
-	two.save = async () => {};
-	assert.equal(await model.setStatus([1, 2, 3], "screened"), 2);
-	assert.deepEqual(one.tags, ["existing", "status:screened"]);
-	assert.deepEqual(shared.tags, original);
+	const { model, Paper } = fixture();
+	const tags = ["existing", "status:read", "review:pending"];
+	const one = new Paper(1, [], { tags: Object.freeze(tags) });
+	new Paper(3, [], { libraryID: 2, key: one.key, tags: ["shared"] });
+	const graph = await model.build(selection(1));
+	assert.deepEqual([...graph.nodes[0].tags], tags);
+	assert.equal("status" in graph.nodes[0], false);
+	assert.equal("statuses" in graph || "statusPrefix" in graph, false);
 	assert.ok(!await model.checkIDsInScope(selection(1, 3), [3]));
 }
-console.log("ok - status rollback, read-only tags and library isolation");
+console.log("ok - Zotero tags remain intact and scoped to their library");
 
 // F02. Brute-force small reference sets with the original strongest-first rule.
 function expectedLinks(lists) {
@@ -342,25 +332,3 @@ console.log("ok - half-library hubs and dense scopes are checked before expandin
 	}
 }
 console.log("ok - hidden primary records and ambiguous titles cannot redirect a scoped citation");
-
-// Zotero 8 cannot invalidate stale tag IDs by reloading Tags after a rollback.
-{
-	const { model, zotero, Paper } = fixture();
-	const paper = new Paper(1);
-	const ids = new Map([["keep", 23]]);
-	zotero.version = "8.0";
-	zotero.Tags = {
-		getID: tag => ids.get(tag) || false,
-		create: tag => { ids.set(tag, 24); return 24; },
-		purge: values => {
-			assert.deepEqual([...values], [24]);
-			ids.delete("status:screened");
-		}
-	};
-	zotero.DB = { executeTransaction: fn => fn() };
-	paper.addTag = () => {};
-	paper.save = async () => { throw Error("failed on first tag"); };
-	paper.reload = async () => {};
-	await assert.rejects(model.setStatus([1], "screened"), /failed on first tag/);
-	assert.deepEqual([...ids], [["keep", 23]]);
-}

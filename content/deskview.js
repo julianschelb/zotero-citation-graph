@@ -1,4 +1,4 @@
-/* Citation Graph — the desk: the papers of a collection as sheets on a table.
+/* The Desk displays papers as cards on a table.
  *
  * Every paper is a card showing a page of its PDF (rendered here, without privileges, by the pdf.js
  * that ships with Zotero; cached by the plugin as a JPEG). Cards are moved freely, linked by hand,
@@ -252,6 +252,8 @@
 			this.pages = new Pages(app.host);
 			this.cards = new Map();      // item ID -> element
 			this.noteElements = new Map();
+			this.zoteroNotes = new Map(); // Only links, never these previews, go into the saved layout.
+			this.noteRequests = new WeakMap();
 			this.undoStack = [];
 			this.undoLength = 0;
 			this.picked = null;          // { type: "note" | "frame" | "link", id }
@@ -309,6 +311,9 @@
 			this.gTop?.replaceChildren();
 			this.cards = new Map();
 			this.noteElements.clear();
+			this.zoteroNotes.clear();
+			this.noteRequests = new WeakMap();
+			this.pinRequest = null;
 			this.links = [];
 			this.paths = [];
 			this.nodes = null;
@@ -356,9 +361,9 @@
 				this.place(n);
 			}
 			for (const card of have.values()) card.remove();
-			this.restyle();
+			this.restyle({ refreshNotes: false });
 			this.renderFrames();
-			this.renderNotes();
+			this.renderNotes({ refresh: true });
 			if (app.state.deskAll) this.renderLinks();
 			this.selection();
 			const saved = desk.transform;
@@ -376,10 +381,10 @@
 			const card = document.createElement("div");
 			card.className = "card";
 			card.dataset.item = n.id;
-			card.innerHTML = `<div class="page"><div class="sheet"></div><span class="bar"></span><span class="status" hidden></span>
+			card.innerHTML = `<div class="page"><div class="sheet"></div>
 				<div class="flip"><button class="prev" title="Previous Page (Page Up)" aria-label="Previous Page">${chevron("left")}</button><span class="pn"></span><button class="next" title="Next Page (Page Down)" aria-label="Next Page">${chevron("right")}</button></div></div>
 				<span class="handle" title="Drag to another paper to link the two"></span><span class="new" hidden title="New in this collection"></span>
-				<div class="cap"><div class="who"><span class="dot"></span><span class="lbl"></span></div><div class="ttl"></div></div>`;
+				<div class="cap"></div>`;
 			this.elCards.appendChild(card);
 			card.addEventListener("pointerdown", e => this.cardDown(e, n));
 			card.addEventListener("dblclick", (e) => {
@@ -417,20 +422,55 @@
 			return this.revision;
 		}
 
-		restyle() {
-			const showStatus = this.app.state.rings;
+		cardStats(paper) {
+			const details = this.app.state.cardDetails;
+			const counts = [];
+			const add = (value, singular, plural) => {
+				const count = value == null ? "–" : value.toLocaleString();
+				counts.push(count + " " + (value === 1 ? singular : plural));
+			};
+			if (details.showCitations) {
+				const value = paper.resolved ? paper.cited : null;
+				if (details.showReferences && details.showNotes) add(value, "cit.", "cit.");
+				else add(value, "citation", "citations");
+			}
+			if (details.showReferences) add(paper.resolved ? paper.refs : null, "ref", "refs");
+			if (details.showNotes) add(paper.notes, "note", "notes");
+			return counts.join(" · ");
+		}
+
+		// Captions occupy the space below the page. Changing fields never
+		// reloads a PDF or rearranges cards, notes or frames.
+		refreshCaptions() {
+			const details = this.app.state.cardDetails;
+			for (const paper of this.nodes) {
+				const card = this.cards.get(paper.id);
+				const [primary, secondary] = this.app.itemLines(paper, details);
+				const venue = details.showVenue && paper.venue;
+				const stats = this.cardStats(paper);
+				const title = [paper.title, paper.authors.join("; "), venue, stats].filter(Boolean).join("\n");
+				if (card.title !== title) card.title = title;
+				const caption = card.querySelector(".cap");
+				// A notifier refresh often changes just one paper. Leave the other
+				// captions and their decoded item icons in place.
+				const fields = [paper.type, primary, secondary, venue, stats];
+				if (caption._fields && fields.every((value, i) => value === caption._fields[i])) continue;
+				caption._fields = fields;
+				caption.innerHTML = `<div class="who"><span class="dot"></span>${this.app.typeIcon(paper)}<span class="lbl">${esc(primary)}</span></div>` +
+					(secondary ? `<div class="ttl">${esc(secondary)}</div>` : "") +
+					(venue ? `<div class="venue">${esc(venue)}</div>` : "") +
+					(stats ? `<div class="stats">${esc(stats)}</div>` : "");
+				caption.dataset.lines = caption.childElementCount;
+			}
+		}
+
+		restyle({ refreshNotes = true } = {}) {
 			const revision = this.generation();
+			if (refreshNotes) this.refreshNoteLinks();
+			this.refreshCaptions();
 			for (const n of this.nodes) {
 				const card = this.cards.get(n.id), p = this.pos(n);
 				card.style.setProperty("--c", n.c);
-				card.querySelector(".lbl").textContent = n.label;
-				card.querySelector(".ttl").textContent = n.title;
-				card.title = `${n.title}\n${n.authors.join("; ")}`;
-				const status = card.querySelector(".status");
-				status.hidden = !(showStatus && n.status);
-				status.textContent = n.status || "";
-				status.title = n.status ? `Status: ${n.status}` : "";
-				if (n.s) status.style.setProperty("--s", n.s);
 				card.querySelector(".new").hidden = !p.fresh;
 				card.querySelector(".flip").hidden = !n.pdf;
 				this.paintPageNumber(n);
@@ -996,38 +1036,49 @@
 
 		/** Edit a text in place (the name of a group, a note): Enter or leaving the field keeps it, Escape does not. */
 		editText(el, object, field, { multiline = false } = {}) {
-			if (el.isContentEditable) return;
+			if (el.isContentEditable || object.zoteroKey) return;
 			this.finishNote?.();
 			el.contentEditable = "true";
 			el.focus({ preventScroll: true });
 			document.getSelection().selectAllChildren(el);
-			const before = object[field];
-			// Never silently truncate a note, including text pasted from Zotero.
-			const read = () => multiline ? el.innerText : el.textContent.trim();
+			if (multiline && el.ownerDocument) this.noteTools = window.CGDeskNotes.toolbar(this.root, el);
+			const before = { text: object[field], marks: object.marks };
+			const read = draft => multiline ? window.CGDeskNotes.read(el, draft) : { text: el.textContent.trim() };
+			const apply = draft => {
+				object[field] = draft.text;
+				if (multiline) {
+					if (draft.marks) object.marks = draft.marks;
+					else delete object.marks;
+				}
+			};
 			this.editing = field;
 			// A background Zotero tab can lose focus without ever dispatching blur.
 			// Keep the draft in the saved state but record just one undo step per edit.
 			const onInput = () => {
-				object[field] = read();
+				apply(read());
+				this.noteTools?.place();
 				this.app.save();
 			};
 			let editing = true;
 			const done = (keep) => {
 				if (!editing) return;
 				editing = false;
+				this.noteTools?.close();
+				this.noteTools = null;
 				this.finishNote = null;
 				this.editing = null;
 				el.removeEventListener("blur", onBlur);
 				el.removeEventListener("input", onInput);
 				el.onkeydown = null;
-				const text = keep ? read() : before;
+				const draft = keep ? read(object) : before;
 				el.contentEditable = "false";
-				if (text !== before) {
-					object[field] = before;
+				const changed = draft.text !== before.text || JSON.stringify(draft.marks) !== JSON.stringify(before.marks);
+				if (changed) {
+					apply(before);
 					this.pushUndo({ title: "frames", label: "links", text: "notes" }[field]);
 				}
-				if (text !== object[field]) {
-					object[field] = text;
+				if (changed || object[field] !== draft.text || object.marks !== draft.marks) {
+					apply(draft);
 					this.app.save();
 				}
 				if (field === "title") this.renderFrames();
@@ -1037,8 +1088,7 @@
 				}
 				else {
 					// Keep the paper button under the pointer if clicking it ended the edit.
-					el.textContent = text;
-					el.parentElement.classList.toggle("tall", this.noteHeight(object) > 2 * (object.w || NOTE_WIDTH));
+					window.CGDeskNotes.render(el, object);
 				}
 			};
 			const onBlur = () => done(true);
@@ -1047,6 +1097,7 @@
 			el.addEventListener("input", onInput);
 			el.onkeydown = (e) => {
 				e.stopPropagation();
+				this.noteTools?.key(e);
 				if (e.key === "Escape" || (e.key === "Enter" && (!multiline || e.metaKey || e.ctrlKey))) {
 					e.preventDefault();
 					done(e.key === "Enter");
@@ -1080,17 +1131,17 @@
 		}
 
 		/** A free note starts in the middle. For a linked note prefer space beside the paper. */
-		notePosition(paper, centre) {
-			if (!paper) return { x: Math.round(centre.x - NOTE_WIDTH / 2), y: Math.round(centre.y - NOTE_MIN_HEIGHT / 2) };
+		notePosition(paper, centre, height = NOTE_MIN_HEIGHT) {
+			if (!paper) return { x: Math.round(centre.x - NOTE_WIDTH / 2), y: Math.round(centre.y - height / 2) };
 			const card = this.pos(paper);
 			const x = Math.round(card.x + (CARD_WIDTH - NOTE_WIDTH) / 2);
-			const y = Math.round(card.y + (PAGE_HEIGHT - NOTE_MIN_HEIGHT) / 2);
+			const y = Math.round(card.y + (PAGE_HEIGHT - height) / 2);
 			const gap = 24;
 			const options = [
 				{ x: card.x + CARD_WIDTH + gap, y },
 				{ x: card.x - NOTE_WIDTH - gap, y },
 				{ x, y: card.y + CARD_HEIGHT + gap },
-				{ x, y: card.y - NOTE_MIN_HEIGHT - gap }
+				{ x, y: card.y - height - gap }
 			];
 			const occupied = this.nodes.map(n => {
 				const { x, y } = this.pos(n);
@@ -1100,19 +1151,19 @@
 				occupied.push({ x: note.x, y: note.y, width: note.w || NOTE_WIDTH, height: this.noteHeight(note) });
 			}
 			const free = options.filter(p => !occupied.some(b =>
-				p.x < b.x + b.width && p.x + NOTE_WIDTH > b.x && p.y < b.y + b.height && p.y + NOTE_MIN_HEIGHT > b.y
+				p.x < b.x + b.width && p.x + NOTE_WIDTH > b.x && p.y < b.y + b.height && p.y + height > b.y
 			));
 			if (free.length) {
-				return free.find(p => this.viewport.shows({ x0: p.x, y0: p.y, x1: p.x + NOTE_WIDTH, y1: p.y + NOTE_MIN_HEIGHT })) || free[0];
+				return free.find(p => this.viewport.shows({ x0: p.x, y0: p.y, x1: p.x + NOTE_WIDTH, y1: p.y + height })) || free[0];
 			}
 			// In a packed grid, choose the closest clear edge of this row or column.
 			const [right, left, below, above] = options;
 			for (const b of occupied) {
 				if (x < b.x + b.width && x + NOTE_WIDTH > b.x) {
 					below.y = Math.max(below.y, b.y + b.height + gap);
-					above.y = Math.min(above.y, b.y - NOTE_MIN_HEIGHT - gap);
+					above.y = Math.min(above.y, b.y - height - gap);
 				}
-				if (y < b.y + b.height && y + NOTE_MIN_HEIGHT > b.y) {
+				if (y < b.y + b.height && y + height > b.y) {
 					right.x = Math.max(right.x, b.x + b.width + gap);
 					left.x = Math.min(left.x, b.x - NOTE_WIDTH - gap);
 				}
@@ -1128,7 +1179,7 @@
 			let id = papers[0].id;
 			if (papers.length > 1) {
 				const rect = button.getBoundingClientRect();
-				const items = papers.map(paper => ({ id: paper.id, label: this.notePaperLabel(paper) }));
+				const items = papers.map(paper => this.notePaperItem(paper.id, paper));
 				id = await this.app.host.menu(items, rect.left, rect.bottom);
 			}
 			if (!id || !button.isConnected || !this.app.byID.has(id)) return;
@@ -1136,37 +1187,166 @@
 			this.app.goToPaper(id);
 		}
 
-		notePaperLabel(paper) {
-			if (!paper) return "Paper outside this view";
+		notePaperItem(id, paper) {
+			if (!paper) return { id, label: "Paper outside this view" };
 			const label = `${paper.label} · ${paper.title}`.replace(/\s+/g, " ");
-			return label.length > 86 ? label.slice(0, 85) + "…" : label;
+			return { id, itemType: paper.type, label: label.length > 86 ? label.slice(0, 85) + "…" : label };
+		}
+
+		/** A pin is a stable reference. The note body always belongs to Zotero. */
+		async pinZoteroNote(paper, source, { record = true } = {}) {
+			const request = {};
+			this.pinRequest = request;
+			const data = await this.app.host.deskNote(paper.id, source.key);
+			// A refresh replaces the selection Set, while a modifier-click can
+			// mutate it in place. Check the actual paper before taking focus.
+			const selected = this.app.selected;
+			if (request !== this.pinRequest || this.app.view !== this || selected.size !== 1 || !selected.has(paper.id) ||
+				this.app.byID.get(paper.id)?.key !== paper.key) return;
+			if (!data || data.key !== source.key) throw new Error("This Zotero note is no longer attached to the paper.");
+			let note = this.desk.notes.find(n => n.zoteroKey === source.key && n.paperKeys?.[0] === paper.key);
+			if (!note) {
+				this.pushUndo("notes");
+				note = {
+					id: uid(), zoteroKey: source.key, paperKeys: [paper.key],
+					...this.notePosition(paper, null, PAGE_HEIGHT), w: NOTE_WIDTH, colour: "sky"
+				};
+				this.desk.notes.push(note);
+				this.app.save();
+			}
+			if (record) this.app.navigation.remember({ note: note.id });
+			this.noteRequests.delete(note);
+			this.zoteroNotes.set(note.id, data);
+			this.renderNotes();
+			this.goToNote(note.id);
+			this.app.navigation.update();
+		}
+
+		setNotePaper(button, paper) {
+			button.dataset.paperKey = paper.key;
+			button.textContent = paper.label;
+			button.insertAdjacentHTML("afterbegin", this.app.typeIcon(paper));
+			button.title = `Go to ${paper.title}`;
+		}
+
+		// Metadata can change while a sticky note is being edited. Refresh
+		// its shortcut without replacing the editor or disturbing the caret.
+		refreshNoteLinks() {
+			for (const [note, element] of this.noteElements) {
+				const button = element.querySelector(".note-paper[data-paper-key]");
+				const paper = button && this.app.byKey.get(button.dataset.paperKey);
+				if (paper) this.setNotePaper(button, paper);
+				if (note.zoteroKey) this.refreshZoteroNote(note);
+			}
+		}
+
+		// Track the link, since a colour change or another note being added
+		// can replace its DOM element while Zotero is reading the note.
+		async refreshZoteroNote(note) {
+			const paper = this.app.byKey.get(note.paperKeys?.[0]);
+			const request = {};
+			this.noteRequests.set(note, request);
+			let data;
+			try {
+				if (paper) data = await this.app.host.deskNote(paper.id, note.zoteroKey);
+			}
+			catch {
+				// A tab, paper or note may have been removed during the lookup.
+			}
+			if (this.noteRequests.get(note) !== request) return;
+			this.noteRequests.delete(note);
+			const element = this.noteElements.get(note);
+			if (!element) return;
+			if (data && data.key === note.zoteroKey) this.zoteroNotes.set(note.id, data);
+			else this.zoteroNotes.delete(note.id);
+			this.paintZoteroNote(note, element);
+		}
+
+		paintZoteroNote(note, element) {
+			const data = this.zoteroNotes.get(note.id);
+			const open = element.querySelector(".note-open");
+			open.disabled = !data;
+			open.title = data ? "Open in Zotero" : "This note is no longer available for this paper";
+			const text = element.querySelector(".note-text");
+			text.textContent = data ? data.text || data.title : "Note unavailable";
+			const expand = element.querySelector(".note-expand");
+			expand.hidden = !data || (!note.expanded && text.scrollHeight <= text.clientHeight);
+		}
+
+		async openZoteroNote(note) {
+			const data = this.zoteroNotes.get(note.id);
+			const paper = this.app.byKey.get(note.paperKeys?.[0]);
+			if (!paper || !data) return;
+			try {
+				await this.app.navigatePaper(paper.id, "note", data.id);
+			}
+			catch {
+				if (this.noteElements.has(note)) this.refreshZoteroNote(note);
+			}
+		}
+
+		zoteroNoteControls(note, element) {
+			const open = document.createElement("button");
+			open.className = "note-open";
+			open.textContent = "Zotero note";
+			open.onclick = () => this.openZoteroNote(note);
+			element.appendChild(open);
+			const expand = document.createElement("button");
+			expand.className = "note-expand";
+			const update = () => {
+				element.classList.toggle("expanded", !!note.expanded);
+				expand.setAttribute("aria-expanded", !!note.expanded);
+				expand.textContent = note.expanded ? "Show less" : "Show more";
+			};
+			expand.onclick = () => {
+				note.expanded = !note.expanded;
+				update();
+				this.app.save();
+			};
+			update();
+			element.appendChild(expand);
 		}
 
 		async noteMenu(event, note) {
 			event.preventDefault();
 			if (event.target.isContentEditable) return;
+			this.finishNote?.();
 			const keys = note.paperKeys || [];
 			const attached = new Set(keys);
 			const additions = [...this.app.selected].map(id => this.app.byID.get(id)).filter(n => n && !attached.has(n.key));
 			const items = [
-				{ id: "edit", label: "Edit Note" },
-				{ id: "add", label: additions.length > 1 ? `Link to ${additions.length} Selected Papers` : "Link to Selected Paper", disabled: !additions.length }
+				note.zoteroKey ? { id: "open", label: "Open in Zotero", disabled: !this.zoteroNotes.has(note.id) }
+					: { id: "edit", label: "Edit Note" },
+				...window.CGDeskNotes.appearanceMenu(note)
 			];
-			if (keys.length === 1) items.push({ id: "clear", label: "Unlink Paper" });
-			else if (keys.length) {
-				const remove = keys.map(key => ({ id: key, label: this.notePaperLabel(this.app.byKey.get(key)) }));
-				items.push({ label: "Unlink Paper", items: remove }, { id: "clear", label: "Unlink All Papers" });
+			if (!note.zoteroKey) {
+				items.push({ separator: true },
+					{ id: "add", label: additions.length > 1 ? `Link to ${additions.length} Selected Papers` : "Link to Selected Paper", disabled: !additions.length });
+				if (keys.length === 1) items.push({ id: "clear", label: "Unlink Paper" });
+				else if (keys.length) {
+					const remove = keys.map(key => this.notePaperItem(key, this.app.byKey.get(key)));
+					items.push({ label: "Unlink Paper", items: remove }, { id: "clear", label: "Unlink All Papers" });
+				}
 			}
-			const choice = await this.app.host.menu(items, event.clientX, event.clientY);
+			items.push({ separator: true }, { id: "remove", label: "Remove from Desk" });
+			const anchor = event.type === "click" ? event.currentTarget.getBoundingClientRect() : null;
+			const choice = await this.app.host.menu(items, anchor?.left ?? event.clientX, anchor?.bottom ?? event.clientY);
 			if (!choice || this.app.view !== this || !this.noteElements.has(note)) return;
-			if (choice === "add" && additions.some(n => !this.app.selected.has(n.id) || !this.app.byKey.has(n.key))) return;
+			if (choice === "open") return this.openZoteroNote(note);
+			if (choice === "remove") {
+				this.pick({ type: "note", id: note.id });
+				return this.removePicked();
+			}
 			if (choice === "edit") {
 				this.app.goToNote(note.id);
 				this.editText(this.noteElements.get(note).firstChild, note, "text", { multiline: true });
 				return;
 			}
+			if (choice === "add" && additions.some(n => !this.app.selected.has(n.id) || !this.app.byKey.has(n.key))) return;
 			this.pushUndo("notes");
-			if (choice === "add") note.paperKeys = keys.concat(additions.map(n => n.key));
+			const [field, value] = choice.split(":");
+			if (field === "colour" || field === "size") note[field] = value;
+			else if (choice === "add") note.paperKeys = keys.concat(additions.map(n => n.key));
 			else if (choice === "clear") delete note.paperKeys;
 			else note.paperKeys = keys.filter(key => key !== choice);
 			this.renderNotes();
@@ -1188,42 +1368,64 @@
 			el.style.top = `${note.y}px`;
 		}
 
-		renderNotes() {
+		renderNotes({ refresh = false } = {}) {
 			this.finishNote?.();
 			this.elNotes.replaceChildren();
 			this.noteElements.clear();
+			const pinned = new Set(this.desk.notes.filter(note => note.zoteroKey).map(note => note.id));
+			for (const id of this.zoteroNotes.keys()) if (!pinned.has(id)) this.zoteroNotes.delete(id);
 			for (const note of this.desk.notes) {
 				const el = document.createElement("div");
 				el.className = "note";
 				el.dataset.id = note.id;
+				el.dataset.colour = note.colour || "lemon";
+				el.dataset.size = note.size || "medium";
 				Object.assign(el.style, { left: `${note.x}px`, top: `${note.y}px`, width: `${note.w || NOTE_WIDTH}px` });
 				const text = document.createElement("div");
 				text.className = "note-text";
 				text.dataset.placeholder = "Double-click to write";
-				text.textContent = note.text || "";
 				el.appendChild(text);
+				if (note.zoteroKey) {
+					el.classList.add("zotero-note");
+					this.zoteroNoteControls(note, el);
+				}
+				else window.CGDeskNotes.render(text, note);
 				const linked = (note.paperKeys || []).map(key => this.app.byKey.get(key)).filter(Boolean);
 				if (linked.length) {
 					const button = document.createElement("button");
 					button.className = "note-paper";
-					button.textContent = linked.length === 1 ? linked[0].label : `${linked.length} papers`;
-					button.title = linked.length === 1 ? `Go to ${linked[0].title}` : "Go to a linked paper";
-					if (linked.length > 1) button.setAttribute("aria-haspopup", "menu");
+					if (linked.length === 1) this.setNotePaper(button, linked[0]);
+					else {
+						button.textContent = `${linked.length} papers`;
+						button.title = "Go to a linked paper";
+						button.setAttribute("aria-haspopup", "menu");
+					}
 					button.addEventListener("click", () => this.followNote(note, button));
 					el.appendChild(button);
 				}
-				el.classList.toggle("sel", !!this.picked && this.picked.type === "note" && this.picked.id === note.id);
+				const menu = document.createElement("button");
+				menu.className = "note-menu";
+				menu.title = "Note Options";
+				menu.setAttribute("aria-label", menu.title);
+				menu.setAttribute("aria-haspopup", "menu");
+				menu.textContent = "⋯";
+				menu.onclick = e => this.noteMenu(e, note);
+				el.appendChild(menu);
+				el.classList.toggle("sel", this.selectedNoteID() === note.id);
 				el.addEventListener("pointerdown", e => this.noteDown(e, note));
 				el.addEventListener("contextmenu", e => this.noteMenu(e, note));
 				el.addEventListener("dblclick", e => {
-					if (!e.target.closest("button")) this.editText(text, note, "text", { multiline: true });
+					if (e.target.closest("button")) return;
+					if (note.zoteroKey) this.openZoteroNote(note);
+					else this.editText(text, note, "text", { multiline: true });
 				});
 				this.elNotes.appendChild(el);
 				this.noteElements.set(note, el);
+				if (note.zoteroKey) {
+					this.paintZoteroNote(note, el);
+					if (refresh || (!this.zoteroNotes.has(note.id) && !this.noteRequests.has(note))) this.refreshZoteroNote(note);
+				}
 			}
-			// A tilted, multi-paragraph note would extend far outside its column.
-			const tall = this.desk.notes.filter(n => this.noteHeight(n) > 2 * (n.w || NOTE_WIDTH));
-			for (const note of tall) this.noteElements.get(note).classList.add("tall");
 		}
 
 		noteDown(e, note) {
@@ -1272,6 +1474,7 @@
 			else {
 				this.renderFrames();
 				this.renderNotes();
+				this.app.renderStatus();
 				this.app.save();
 			}
 			return true;
@@ -1355,7 +1558,7 @@
 			linked.sort((a, b) => b.local - a.local);
 			const levels = this.groupIDs(linked, item => depths.get(item.id));
 			const columns = [...levels.keys()].sort((a, b) => a - b).map(depth => ({
-				title: depth === 0 ? "Starting Points" : depth === 1 ? "Build on Them" : `Step ${depth + 1}`,
+				title: depth === 0 ? "Starting Points" : `Step ${depth + 1}`,
 				ids: levels.get(depth)
 			}));
 			if (unlinked.length) columns.push({ title: "No Links Here", ids: unlinked.map(item => item.id) });
@@ -1605,12 +1808,14 @@
 		}
 
 		resized() {
+			this.noteTools?.place();
 			if (!this.viewport.moved) this.fit(false);
 			this.loadVisibleSoon();
 		}
 
 		transformed(t) {
 			this.world.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.k})`;
+			this.noteTools?.place();
 			this.world.style.setProperty("--k", t.k);
 			this.root.classList.toggle("small", t.k < 0.62);
 			this.root.classList.toggle("far", t.k < 0.42);

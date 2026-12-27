@@ -16,7 +16,7 @@ const labels = rows => Object.fromEntries(rows.map(row => [row.value, row.label]
 	zotero.ItemTypes = { getLocalizedString: id => id === 4 ? "Zeitschriftenartikel" : "Buch" };
 	const search = (filters = {}, query = "") => model.searchScope(scope, query, { filters });
 	const paper = (id, owners, date, itemTypeID, fields) => new Paper(id, owners, {
-		date, itemTypeID, title: "Test " + id, ...fields
+		date, itemTypeID, itemType: itemTypeID === 4 ? "journalArticle" : "book", title: "Test " + id, ...fields
 	});
 	paper(1, [second, leaf], "1990", 4);
 	paper(2, [second], "1999", 4, { title: "Unique", extra: "Volume: 5\nDOI: 10.1234/EXTRA" });
@@ -34,6 +34,9 @@ const labels = rows => Object.fromEntries(rows.map(row => [row.value, row.label]
 	assert.deepEqual(counts(all.facets.groups), { [a]: 4, [b]: 1, direct: 1 });
 	assert.deepEqual(labels(all.facets.groups), { [a]: "Letters", [b]: "Letters (2)", direct: "Direct items" });
 	assert.deepEqual(labels(all.facets.types), { 2: "Buch", 4: "Zeitschriftenartikel" });
+	assert.equal(all.facets.types.find(row => row.value === "2").type, "book");
+	assert.equal(all.items.find(item => item.id === "4").type, "book");
+	assert.equal(all.items.find(item => item.id === "1").type, "journalArticle");
 	assert.deepEqual(counts(all.facets.years), { 1990: 1, 1999: 2, 2000: 1, unknown: 2 });
 	assert.deepEqual(Array.from(all.facets.years, row => row.label), ["2000", "1999", "1990", "Undated"]);
 	assert.deepEqual([...(await search({ year: "unknown" })).matchIDs].sort(), ["5", "6"]);

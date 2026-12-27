@@ -1,4 +1,4 @@
-/* Citation Graph — pan and zoom of a canvas, shared by the graph and the desk.
+/* Pan and zoom controls shared by Graph and Desk.
  *
  * Two fingers on a trackpad move the canvas, a pinch (or Ctrl/Cmd + wheel) zooms at the pointer,
  * a mouse wheel zooms, dragging the background moves. The transform is { x, y, k }: a point p of

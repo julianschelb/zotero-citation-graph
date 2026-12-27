@@ -1,4 +1,4 @@
-/* Citation Graph — analysis: what can be computed from the papers and their relations alone.
+/* Analysis of papers and their relationships.
  *
  * Topic clusters (Louvain community detection on the weighted relations), their names (the terms
  * that set a cluster apart from the rest), citation depth, and the arrangements of the desk.
@@ -40,7 +40,7 @@
 	/** Unigrams and bigrams of a text; bigrams only from words that were adjacent in the text. */
 	A.terms = function (text) {
 		const out = new Set();
-		for (const chunk of String(text || "").split(/[.,;:!?()[\]"–—。！？、]+/)) {
+		for (const chunk of String(text || "").split(/[.,;:!?()[\]"–\u2014。！？、]+/)) {
 			const raw = tokenize(chunk);
 			for (let i = 0; i < raw.length; i++) {
 				const a = raw[i];
@@ -227,11 +227,11 @@
 
 	// ------------------------------------------------------------------ citation depth
 	/**
-	 * How far down the line of descent a paper sits: 0 for papers that build on nothing in the set,
-	 * 1 + the deepest paper it builds on otherwise. Citations of a newer paper by an older one
+	 * Papers with no references in the set have depth 0. For other papers, the depth
+	 * is one more than the maximum depth of their references. Citations of a newer paper by an older one
 	 * (data errors, preprints) are ignored, which also keeps the walk free of cycles.
 	 * @param {object[]} nodes - { id, year }
-	 * @param {{s:string,t:string}[]} citations - t builds on s
+	 * @param {{s:string,t:string}[]} citations - t cites s
 	 * @returns {Map<string, number>}
 	 */
 	A.depths = function (nodes, citations) {
@@ -254,10 +254,9 @@
 
 	// ------------------------------------------------------------------ arrangements of the desk
 	/**
-	 * Places groups of cards as titled blocks, the cards of a block in a grid, the blocks in rows —
-	 * in the order given, and so that the whole has roughly the shape of the window (`aspect`,
-	 * width / height): the number of card rows per block and the width at which the rows of blocks
-	 * wrap are chosen for the largest scale at which everything fits.
+	 * Places each group in a titled grid. Grids fill rows in the order given.
+	 * Choose the grid heights and row breaks that fit all groups into the
+	 * window at the largest scale for its aspect ratio (width / height).
 	 * @param {{ title: string, ids: string[] }[]} groups
 	 * @param {object} size - { w, h: card; gap: between cards; pad, head: of a block; between: blocks; aspect }
 	 * @returns {{ positions: Map<string, {x, y}>, frames: { title, x, y, w, h }[] }} frames in the order of the non-empty groups
