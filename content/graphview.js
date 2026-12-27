@@ -195,7 +195,8 @@
 			if (this.hover && !this.nodes.includes(this.hover)) this.setHover(null);
 			this.style();
 			const empty = !this.nodes.length;
-			const noData = !empty && !this.links.length && app.nodes.every(n => !n.resolved && !n.notFound);
+			const noData = !empty && !app.state.lookupDismissed && !this.links.length
+				&& app.nodes.every(n => !n.resolved && !n.notFound);
 			this.showNotice(empty ? "none" : noData ? "nodata" : null);
 			if (keepLayout && !this._layoutJob && this.layoutName !== "pathways" && this.nodes.every(n => coordinate(n.x) && coordinate(n.y))) {
 				this.draw();
@@ -288,13 +289,29 @@
 		showNotice(kind) {
 			const app = this.app;
 			this.notice.hidden = !kind;
+			this.showingLookup = kind === "nodata";
 			if (kind === "none") {
 				this.notice.innerHTML = `<h2>No Items</h2><p>${app.hidden.size ? "Every group is hidden. Click a group in the sidebar to show it again." : "This collection has no items yet."}</p>`;
 			}
 			else if (kind === "nodata") {
-				this.notice.innerHTML = `<h2>Which of These Build on Which?</h2><p>To draw that, the reference lists of these ${app.nodes.length} items have to be looked up once. Their titles are sent to two open catalogues of scholarly works (OpenAlex and Semantic Scholar); nothing in your library is changed.</p><p>Books and older works are often not in these catalogues. They stay in the view, and you can link them by hand.</p><button class="btn primary">Look Up Citations</button>`;
-				this.notice.querySelector("button").onclick = () => app.command("lookup");
+				const count = app.nodes.length === 1 ? "this item" : `all ${app.nodes.length} items`;
+				this.notice.innerHTML = `<h2>Look up citation links?</h2>
+					<p>To find links for ${count}, Citation Graph sends titles and DOIs to OpenAlex and, if enabled, Semantic Scholar.</p>
+					<p>You can browse your papers now and look up citations later from the toolbar.</p>
+					<div class="notice-actions">
+						<button class="btn" id="skip-lookup">Continue Without Lookup</button>
+						<button class="btn primary" id="start-lookup">Look Up Citations</button>
+					</div>`;
+				this.notice.querySelector("#skip-lookup").onclick = () => this.dismissLookup();
+				this.notice.querySelector("#start-lookup").onclick = () => app.command("lookup");
 			}
+		}
+
+		dismissLookup() {
+			this.app.state.lookupDismissed = true;
+			this.showNotice(null);
+			this.svg.focus();
+			this.app.save();
 		}
 
 		// ---------------------------------------------------------------- look
@@ -1025,6 +1042,10 @@
 
 		/** Arrow keys walk from paper to paper: to the nearest one in that direction. */
 		key(e) {
+			if (e.key === "Escape" && this.showingLookup) {
+				this.dismissLookup();
+				return true;
+			}
 			const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
 			if (!dir || e.metaKey || e.ctrlKey || e.altKey || !this.nodes.length) return false;
 			if (document.activeElement !== this.svg && document.activeElement !== document.body) return false;

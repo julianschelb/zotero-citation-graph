@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1 - 2026-12-27
+
+- Dismiss the first citation lookup prompt with **Continue Without Lookup** or Escape. Graph and Timeline remember your choice for that collection, and you can still look up citations later from the toolbar.
+- Keep the prompt and buttons accessible in short or narrow windows.
+
 ## 0.4.0 - 2026-12-27
 
 - Follow references and citing papers from Graph, Timeline and Desk. Use Go To for Zotero notes, linked Desk notes and collection paths. Return with Back or the arrow in the library toolbar.

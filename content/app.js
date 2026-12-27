@@ -137,6 +137,7 @@
 				labels: "author",
 				rings: true,
 				deskAll: false,
+				lookupDismissed: false,
 				layers: { citation: true, coauthor: false, coupling: false, related: true, manual: true },
 				hidden: [],
 				sort: "cited",

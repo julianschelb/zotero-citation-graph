@@ -42,6 +42,7 @@ const expected = {
 		"screen three selected items and preserve other tags",
 		"hidden group and full-scope paper and link CSVs",
 		"cached missing work E, read-only refusal and refresh after import",
+		"dismiss lookup and reopen an uncached collection",
 		"no catalogue requests"
 	],
 	selftest: [

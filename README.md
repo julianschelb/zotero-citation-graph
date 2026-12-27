@@ -94,7 +94,7 @@ With Zotero closed, back up the `citation-graph/desks` folder inside your Zotero
 
 1. Download `citation-graph-<version>.xpi` from the [releases](https://github.com/julianschelb/zotero-citation-graph/releases) page, or build it yourself as described below.
 2. In Zotero, open *Tools → Plugins*, select the gear menu, and choose *Install Plugin From File…*. Select the downloaded `.xpi` file.
-3. Select a collection and click the three-circle toolbar button. The first time you open the view, you can choose to look up its citations.
+3. Select a collection and click the three-circle toolbar button. Choose **Continue Without Lookup** or press Escape to browse locally. Graph and Timeline remember that choice for this collection. **Look Up Citations** stays available in the toolbar.
 
 ## Where the citations come from
 

@@ -216,10 +216,11 @@ svg.i16 { width: 16px; height: 16px; }
 .statusbar .zoom { min-width: 40px; text-align: center; font-size: calc(var(--font-size) - 1.5px); font-variant-numeric: tabular-nums; }
 
 /* ---------- empty states ---------- */
-.notice { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); width: min(440px, calc(100% - 32px)); padding: 18px 22px; text-align: center; color: var(--fill-secondary); z-index: 5;
+.notice { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100% - 32px)); max-height: calc(100% - 24px); overflow: auto; padding: 18px 22px; text-align: center; color: var(--fill-secondary); z-index: 5;
   background: var(--material-background); border: var(--material-border-quarternary); border-radius: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, .12); }
 .notice h2 { margin: 0 0 6px; font-size: 15px; font-weight: 600; color: var(--fill-primary); }
 .notice p { margin: 0 0 12px; line-height: 1.45; }
+.notice-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
 .notice .btn { height: 28px; padding: 0 14px; }
 .notice .btn.primary { background: var(--accent-blue); color: var(--accent-white); box-shadow: none; }
 

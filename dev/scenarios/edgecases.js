@@ -16,6 +16,7 @@ async function scenario(dev) {
 			const fixture = await seedEdgeCases(dev, resolver);
 			await checkSmallScopes(dev, fixture);
 			await checkCollection(dev, fixture);
+			await checkOfflineBrowsing(dev);
 		});
 	}
 	finally {
@@ -179,6 +180,9 @@ async function checkSmallScopes(dev, { empty, books, papers, pdf, note }) {
 		equal([n.key, n.doi, n.year, n.resolved, n.notFound, app.data.unresolved], [papers.F.key, "", null, false, false, 1], "unknown evidence");
 		equal(app.links.citation.length, 0, "no invented edges");
 		equal(app.view.notice.hidden, false, "lookup notice");
+		await dev.click(tab, "#skip-lookup");
+		equal(app.view.notice.hidden, true, "browse without fetching citations");
+		equal(tab.doc.activeElement?.localName, "svg", "keyboard focus returns to graph");
 		for (const term of ["absent", "田中", "雪と氷", "تاريخ"]) {
 			await dev.type(tab, "#search", term);
 			equal(shown(tab, "#papers .paper"), term === "absent" ? [] : [id], term);
@@ -189,6 +193,7 @@ async function checkSmallScopes(dev, { empty, books, papers, pdf, note }) {
 		for (const view of ["graph", "timeline", "desk"]) {
 			await dev.call(tab, "command", "view", view);
 			equal(shown(tab, ".node.selected, .card.selected"), [id], view);
+			if (view !== "desk") equal(app.view.notice.hidden, true, "notice stays dismissed");
 		}
 		dev.win.Zotero_Tabs.close(tab.id);
 	});
@@ -196,6 +201,38 @@ async function checkSmallScopes(dev, { empty, books, papers, pdf, note }) {
 		for (const list of [[note], [pdf], [pdf, papers.B, note], [note, pdf]]) {
 			equal(dev.plugin.scopeForItems(list).itemIDs, [papers.B.id], "parent selection");
 		}
+	});
+}
+
+async function checkOfflineBrowsing(dev) {
+	await dev.step("dismiss lookup and reopen an uncached collection", async () => {
+		const collection = new Zotero.Collection();
+		collection.name = "Browse offline";
+		await collection.saveTx();
+		for (let i = 1; i <= 3; i++) {
+			const item = new Zotero.Item("journalArticle");
+			item.setField("title", "Test article " + i);
+			item.addToCollection(collection.id);
+			await item.saveTx();
+		}
+		const tab = await openCollection(dev, collection);
+		const app = tab.page.CitationGraphPage.app;
+		equal(app.nodes.length, 3, "uncached papers");
+		await dev.call(tab, "command", "view", "timeline");
+		equal(app.view.notice.hidden, false, "independent lookup prompt for another collection");
+		const id = app.nodes[0].id;
+		dev.call(tab, "select", [id]);
+		tab.doc.querySelector("#skip-lookup").dispatchEvent(new tab.win.KeyboardEvent("keydown", {
+			key: "Escape", bubbles: true, cancelable: true
+		}));
+		equal(app.view.notice.hidden, true, "Escape hides the prompt");
+		equal(app.selected.has(id), true, "Escape keeps the selection");
+		dev.win.Zotero_Tabs.close(tab.id);
+		const reopened = await openCollection(dev, collection);
+		await dev.call(reopened, "command", "view", "graph");
+		equal(reopened.page.CitationGraphPage.app.view.notice.hidden, true, "dismissal survives immediate close");
+		equal(reopened.doc.querySelector("#tb-lookup").hidden, false, "toolbar still offers lookup");
+		dev.win.Zotero_Tabs.close(reopened.id);
 	});
 }
 
