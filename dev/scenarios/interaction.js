@@ -25,6 +25,13 @@ async function scenario(dev) {
 		return IOUtils.readJSON(saved);
 	};
 
+	const resizeAndCheckPane = async (width, height) => {
+		await dev.resize(width, height);
+		// Native resize events and splitter layout can follow the width change.
+		await dev.until(() => entry.pane.collapsed === (win.innerWidth < 1100),
+			6000, "sidebar layout at " + win.innerWidth + "px");
+	};
+
 	// Record short-lived native popups too. A handled key alone doesn't prove
 	// that the user saw the menu.
 	const checkMenu = async (open, choice = null) => {
@@ -226,9 +233,8 @@ async function scenario(dev) {
 		field.dispatchEvent(new tab.win.Event("input", { bubbles: true }));
 		const widths = [];
 		for (const width of [690, 900, 1099, 1100, 1101, 1440]) {
-			await dev.resize(width, 850);
+			await resizeAndCheckPane(width, 850);
 			widths.push(win.innerWidth);
-			if (entry.pane.collapsed !== (win.innerWidth < 1100)) throw Error("Pane at " + win.innerWidth);
 			if (app.state.desk.notes.at(-1)?.text !== text) throw Error("Note lost on resize");
 		}
 		const before = await readSaved("note after resize");
@@ -280,14 +286,18 @@ async function scenario(dev) {
 			const current = win.Zotero_Tabs.selectedID;
 			return Zotero.Reader.getByTabID(current)?.itemID === attachmentID && current;
 		}, 10000, "the selected paper's PDF");
-		await dev.resize(900, 800);
+		// The native tab is registered before the PDF has finished loading.
+		const reader = Zotero.Reader.getByTabID(readerID);
+		const view = await dev.until(() => reader._internalReader?._primaryView, 10000, "PDF view");
+		const loaded = await Promise.race([view.initializedPromise.then(() => true), dev.wait(15000)]);
+		if (!loaded) throw Error("PDF initialization timed out");
+		await resizeAndCheckPane(900, 800);
 		win.Zotero_Tabs.select(id);
 		await dev.until(() => win.Zotero_Tabs.selectedID === id && !entry.details.skipRender, 6000, "active graph tab");
 		if (!app.selected.has(String(pdf.id))) throw Error("Paper changed on return");
 		win.Zotero_Tabs.close(readerID);
-		await dev.resize(1440, 900);
 		await dev.until(() => win.Zotero_Tabs.selectedID === id && !Zotero.Reader.getByTabID(readerID), 6000, "closed reader");
-		if (entry.pane.collapsed !== (win.innerWidth < 1100)) throw Error("Pane after reader at " + win.innerWidth);
+		await resizeAndCheckPane(1440, 900);
 	});
 	await dev.step("cache clear synchronizes pane and graph", async () => {
 		await command("view", "graph");
