@@ -58,14 +58,23 @@ async function checkNavigation(dev) {
 			await command("view", view);
 			select(sourceID);
 			await dev.wait(350);
-			// A click on a caption should count just like a click on the dot or sheet.
-			const selector = view === "desk" ? ".card.selected .cap .lbl" : "svg.graph .node.selected .lab .main";
-			const caption = tab.doc.querySelector(selector);
+			// Clear first. The selected title and wrapped status bar can move
+			// a label, so never click coordinates from the previous layout.
+			dev.call(tab, "select", []);
+			await dev.wait(450);
+			const selector = view === "desk" ? ".card .cap .lbl" : "svg.graph .node .lab .main";
+			const findCaption = () => [...tab.doc.querySelectorAll(selector)].find(label =>
+				label.closest("[data-item]")?.dataset.item === sourceID && label.getBoundingClientRect().width);
+			if (view === "graph" && !findCaption()) {
+				const paper = app.view.nodes.find(n => n.id === sourceID);
+				app.view.viewport.centre(paper.x, paper.y, { minZoom: 2 });
+				await dev.wait(500);
+			}
+			const caption = await dev.until(findCaption, 3000, "visible paper caption");
 			const rect = caption.getBoundingClientRect();
 			const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
 			const hit = tab.doc.elementFromPoint(x, y);
 			if (hit?.closest("[data-item]")?.dataset.item !== sourceID) throw new Error("Paper label cannot be clicked");
-			dev.call(tab, "select", []);
 			for (const type of ["mousedown", "mouseup"]) {
 				if (tab.win.synthesizeMouseEvent) {
 					tab.win.synthesizeMouseEvent(type, x, y, { button: 0, clickCount: 1, inputSource: tab.win.MouseEvent.MOZ_SOURCE_MOUSE }, { isDOMEventSynthesized: true });

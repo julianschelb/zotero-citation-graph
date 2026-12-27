@@ -33,6 +33,16 @@ async function scenario(dev) {
 	await dev.wait(600);
 	const app = tab.page.CitationGraphPage.app;
 	const [a, b] = expected.ids.map(String);
+	// The old release saves on a timer that can be delayed in an inactive
+	// window. Verify the fixture on disk before quitting or installing an update.
+	const collection = Zotero.Collections.get(expected.scopes[0].id);
+	const saved = PathUtils.join(plugin.resolver().dir, "desks", collection.libraryID + "-C" + collection.key + ".json");
+	const durable = async () => {
+		const stored = await IOUtils.readJSON(saved);
+		return stored.view === "desk" && stored.desk.notes.at(-1)?.text === expected.text
+			&& stored.desk.links[0]?.label === "Verify statement"
+			&& stored.desk.cards[Zotero.Items.get(Number(a)).key]?.x === expected.x;
+	};
 	if (first) {
 		await dev.call(tab, "command", "view", "desk");
 		dev.call(tab, "select", []);
@@ -46,7 +56,7 @@ async function scenario(dev) {
 		card.x += 101;
 		expected.x = card.x;
 		app.save();
-		await dev.wait(1500);
+		await dev.until(durable, 20000, "saved legacy Desk");
 	}
 	await dev.step("desk, tags and attachments", async () => {
 		const desk = app.state.desk;
@@ -58,12 +68,14 @@ async function scenario(dev) {
 		if (app.nodes.filter(n => n.pdf).length !== expected.pdfs) throw Error("Wrong PDF count");
 		return { items: app.nodes.length, pdfs: expected.pdfs, notes: desk.notes.length };
 	});
+	if (dev.report.steps.some(step => !step.ok)) return;
 	if (!first && plugin.version !== "0.3.0") {
 		expected.text += " ✓";
 		app.state.desk.notes.at(-1).text = expected.text;
 		app.save();
-		await dev.wait(950);
+		await dev.until(durable, 20000, "saved upgrade edit");
 	}
+	if (!await durable()) throw Error("Desk not on disk");
 	await IOUtils.writeJSON(path, expected);
 	await dev.shot("upgrade-" + plugin.version);
 }

@@ -61,6 +61,13 @@ async function measureLibrary(dev) {
 	// The remaining unfiled records have no cached citation data.
 	const core = [];
 	const work = i => "https://openalex.org/W90000" + i;
+	// Random keys collided during a 100,000-paper fixture import. Use stable
+	// keys only on these generated items, leaving Zotero's own generator alone.
+	function fixtureKey(number) {
+		const digits = String(number).padStart(6, "0").replaceAll("0", "A").replaceAll("1", "B");
+		return ["CG", "CX", "CY"].map(prefix => prefix + digits)
+			.find(key => key !== note?.key && key !== pdf?.key);
+	}
 	async function grow(target) {
 		while (n < target) {
 			const end = Math.min(target, n + 500);
@@ -68,10 +75,12 @@ async function measureLibrary(dev) {
 				for (let i = n + 1; i <= end; i++) {
 					const item = new Zotero.Item("journalArticle");
 					item.libraryID = libraryID;
+					item._generateKey = () => fixtureKey(i);
 					const title = "Scale paper " + String(i).padStart(6, "0");
 					item.setField("title", title);
 					if (i <= 20) item.setCollections([root.id]);
 					await item.save({ skipSelect: true });
+					if (item.key !== fixtureKey(i)) throw Error("Unexpected fixture key");
 					if (i <= 21) {
 						core.push(item);
 						const refs = i === 1 ? [] : [work(i === 21 ? 1 : i - 1)];

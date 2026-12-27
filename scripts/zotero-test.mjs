@@ -33,6 +33,12 @@ const prefs = {
 	"extensions.zotero.citationgraph.devQuit": true, "extensions.zotero.citationgraph.devDataDir": data,
 	"extensions.zotero.citationgraph.devPDFs": pdfs
 };
+if (name === "benchmark") {
+	const size = Number(process.env.CG_BENCH_SIZE || 49);
+	if (!Number.isInteger(size) || size < 2 || size > 2500) throw Error("CG_BENCH_SIZE must be 2 to 2500");
+	prefs["extensions.zotero.citationgraph.benchSize"] = size;
+	prefs["extensions.zotero.citationgraph.benchPan"] = 10000;
+}
 if (archive) {
 	copyFileSync(join(root, "build", filename), plugin + ".xpi");
 	const driver = join(run, "driver");

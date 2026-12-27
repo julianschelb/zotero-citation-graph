@@ -12,6 +12,10 @@ const expected = {
 		]), "offline"
 	],
 	lifecycle: ["disable clears live resources", "re-enable restores final edit"],
+	"pdf-edges": [
+		"metadata for missing, damaged and unattached PDFs", "render and turn pages after PDF failures",
+		"replace a linked PDF while panning", "reopen with the replacement thumbnail"
+	],
 	interaction: [
 		"keyboard filter and selection", "resize while editing", "open PDF and return",
 		"cache clear synchronizes pane and graph", "save final wheel camera immediately"
