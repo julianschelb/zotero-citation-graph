@@ -419,15 +419,59 @@ svg.graph:focus-visible, .desk:focus-visible { box-shadow: none; outline: 2px so
 .layout-progress { position: absolute; right: 12px; bottom: 12px; padding: 5px 9px; border-radius: 6px; background: var(--material-background); color: var(--fill-secondary); font-size: 12px; pointer-events: none; }
 .save-alert { position: fixed; z-index: 100; inset: auto 8px 36px; padding: 10px; border: 1px solid var(--accent-orange); background: var(--material-toolbar); border-radius: 8px; overflow-wrap: anywhere; }
 .save-alert button { margin-inline-start: 8px; }
-.scope-picker { height: 100%; max-width: 860px; margin: auto; padding: clamp(12px, 3vw, 30px); display: flex; flex-direction: column; gap: 12px; overflow: auto; }
-.scope-picker h1 { font-size: 1.35em; margin: 0; overflow-wrap: anywhere; }
-.scope-picker p { margin: 0; line-height: 1.5; color: var(--fill-secondary); }
-.scope-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.scope-actions button:last-child { margin-inline-start: auto; }
-.scope-picker input[type="search"] { padding: 8px; color: inherit; background: var(--material-background); border: 1px solid var(--color-border); border-radius: 6px; }
-#scope-results { flex: 1; min-height: 140px; border-block: var(--material-panedivider); overflow-y: auto; }
-#scope-results label { display: flex; gap: 10px; align-items: center; padding: 8px; cursor: pointer; overflow-wrap: anywhere; }
-#scope-results label:is(:hover, :focus-within), #scope-results label:has(:checked) { background: var(--accent-blue10); }
-#scope-results input { flex: none; }
-#scope-open:enabled { color: white; background: var(--accent-blue); }
 .rowlist.windowed .paper { height: calc(var(--row) + 18px); flex: none; }
+
+/* ---------- large collections ---------- */
+.scope-picker { height: 100%; display: flex; flex-direction: column; overflow: auto; }
+.scope-picker :is(h1, h2, h3, p) { margin: 0; overflow-wrap: anywhere; }
+.scope-picker h1 { font-size: 1.28em; }
+.scope-picker h2 { font-size: 1.1em; }
+.scope-picker h3 { font-size: 1em; font-weight: 600; margin-inline-end: auto; }
+.scope-picker p { line-height: 1.5; color: var(--fill-secondary); }
+.scope-picker .btn { flex: none; height: auto; min-height: 26px; padding-block: 4px; }
+.scope-picker .btn:focus-visible { outline: 2px solid var(--color-focus-border); }
+.scope-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 14px 20px; border-bottom: var(--material-panedivider); background: var(--material-toolbar); }
+.scope-heading p { margin-top: 3px; }
+.scope-body { flex: 1; min-height: 0; display: flex; }
+.scope-filters, .scope-papers { display: flex; flex-direction: column; min-width: 0; padding: 16px; gap: 14px; overflow-y: auto; }
+.scope-filters { flex: none; width: clamp(270px, 26%, 370px); background: var(--material-sidepane); border-inline-end: var(--material-panedivider); }
+.scope-filters p { font-size: .92em; }
+.scope-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.scope-actions span { color: var(--fill-secondary); }
+#scope-status { margin-inline-end: auto; }
+#scope-reset { margin-inline-start: auto; color: var(--view-icon); }
+.scope-bars { margin-top: 5px; }
+.scope-bar { display: flex; align-items: center; width: 100%; gap: 8px; padding: 7px; border: 0; border-radius: 5px;
+  background: transparent; text-align: start; cursor: pointer; }
+.scope-bar span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scope-bar i { width: 25%; height: 6px; border-radius: 2px; background: var(--fill-quinary); }
+.scope-bar i::before { content: ""; display: block; width: max(2px, var(--share)); height: 100%; background: var(--tag-blue); border-radius: inherit; }
+.scope-bar b { font-size: .94em; min-width: 3ch; text-align: end; font-weight: 500; font-variant-numeric: tabular-nums; }
+.scope-bar:hover { background: var(--fill-quinary); }
+.scope-bar[aria-pressed="true"], #scope-active button { background: var(--accent-blue10); color: var(--view-icon); }
+#scope-active button { height: auto; min-height: 26px; overflow-wrap: anywhere; }
+#scope-type i::before { background: var(--tag-purple); }
+.scope-papers { flex: 1; padding-inline: clamp(14px, 2vw, 36px); }
+.scope-picker input[type="search"] { padding: 8px 10px; color: inherit; background: var(--material-background); border: 1px solid var(--color-border); border-radius: 7px; }
+#scope-find { width: 100%; margin-bottom: 10px; }
+#scope-year .scope-bars { display: flex; overflow-x: auto; gap: 3px; padding: 3px; scrollbar-width: thin; }
+#scope-year .scope-bar { flex: 1; max-width: 100px; min-width: max-content; flex-direction: column-reverse; gap: 4px; padding: 4px; font-size: .93em; }
+#scope-year i { width: 52%; height: 52px; display: flex; align-items: end; background: transparent; }
+#scope-year i::before { width: 100%; height: max(2px, var(--share)); background: var(--tag-teal); }
+#scope-year [aria-pressed="true"] i::before { background: var(--accent-blue); }
+#scope-year b { min-width: 0; color: var(--fill-secondary); }
+#scope-results { flex: 1; min-height: 140px; border-block: var(--material-panedivider); overflow-y: auto; scrollbar-width: thin; }
+#scope-results label { display: flex; gap: 10px; align-items: center; padding: 8px; cursor: pointer; overflow-wrap: anywhere; }
+#scope-results label + label { border-top: 1px solid var(--fill-quinary); }
+#scope-results label:is(:hover, :focus-within), #scope-results label:has(:checked) { background: var(--accent-blue10); }
+#scope-results strong { display: block; font-weight: 500; }
+#scope-results small { font-size: .92em; color: var(--fill-secondary); }
+#scope-results input { flex: none; accent-color: var(--accent-blue); }
+#scope-clear { margin-inline-end: auto; }
+#scope-open:enabled, #scope-matches:enabled { color: white; background: var(--accent-blue); }
+@media (max-width: 720px) {
+  .scope-body { flex-direction: column; }
+  .scope-filters { width: auto; max-height: 32vh; border: 0; border-bottom: var(--material-panedivider); }
+  .scope-papers { min-height: 390px; }
+}

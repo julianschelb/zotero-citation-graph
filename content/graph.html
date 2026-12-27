@@ -18,19 +18,44 @@
 </div>
 <div id="boot" class="boot">Loading…</div>
 <main id="scope-picker" class="scope-picker" hidden>
-	<h1 id="scope-title"></h1>
-	<p id="scope-summary"></p>
-	<input id="scope-query" type="search" placeholder="Search by title, creator, year, DOI or key" aria-label="Search this collection or library">
-	<div class="scope-actions">
-		<button class="btn" id="scope-prev" disabled>Previous</button>
-		<span role="status" id="scope-status"></span>
-		<button class="btn" id="scope-next" disabled>Next</button>
-	</div>
-	<div id="scope-results"></div>
-	<div class="scope-actions">
-		<button class="btn" id="scope-page" disabled>Select This Page</button>
-		<button class="btn" id="scope-clear">Clear Selection</button>
-		<button class="btn" id="scope-open" disabled>Open Selection</button>
+	<header class="scope-heading">
+		<div>
+			<h1 id="scope-title"></h1>
+			<p id="scope-summary"></p>
+		</div>
+		<button class="btn" id="scope-detail" hidden></button>
+	</header>
+	<div class="scope-body">
+		<aside class="scope-filters" aria-label="Filter papers">
+			<div class="scope-actions">
+				<h2>Filters</h2>
+				<button class="tb text" id="scope-reset">Reset</button>
+			</div>
+			<div>
+				<input id="scope-find" type="search" placeholder="Find a collection" aria-label="Find a collection" hidden>
+				<section aria-label="Collections" id="scope-group"></section>
+				<p id="scope-empty" hidden>No matching collections</p>
+			</div>
+			<section aria-label="Item types" id="scope-type"></section>
+			<p>Each paper counts once, under its first collection alphabetically at this level.</p>
+		</aside>
+		<section class="scope-papers" aria-label="Papers">
+			<input id="scope-query" type="search" placeholder="Search by title, creator, year, DOI or key" aria-label="Search papers" spellcheck="false">
+			<section aria-label="Publication years" id="scope-year"></section>
+			<div id="scope-active" class="scope-actions" hidden></div>
+			<div class="scope-actions">
+				<span role="status" id="scope-status"></span>
+				<button class="btn" id="scope-prev" disabled>Previous</button>
+				<button class="btn" id="scope-next" disabled>Next</button>
+			</div>
+			<div id="scope-results"></div>
+			<div class="scope-actions">
+				<button class="btn" id="scope-page" disabled>Select This Page</button>
+				<button class="btn" id="scope-clear">Clear Selection</button>
+				<button class="btn" id="scope-matches" hidden>Open Matches</button>
+				<button class="btn" id="scope-open" disabled>Open Selection</button>
+			</div>
+		</section>
 	</div>
 </main>
 <div id="save-alert" class="save-alert" role="alert" hidden>

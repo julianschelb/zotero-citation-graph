@@ -162,6 +162,7 @@
 				if (this.settings.fontFamily) document.body.style.fontFamily = this.settings.fontFamily;
 				document.documentElement.dataset.density = this.settings.density || "comfortable";
 				this.build();
+				this.pendingFocus ||= this.settings.focus;
 				this.setData(JSON.parse(graph), { first: true });
 				if (this.refreshPending) {
 					this.refreshPending = false;
@@ -170,9 +171,6 @@
 				const warning = await host.recoveryWarning();
 				if (warning?.retry) this.edit++;
 				if (warning?.message) this.saveAlert(warning.message, warning.retry);
-				const focus = this.pendingFocus || this.settings.focus;
-				if (focus && this.view) this.goToPaper(focus);
-				this.pendingFocus = null;
 			}
 			catch (e) {
 				this.started = false;
@@ -193,7 +191,7 @@
 			return base;
 		},
 
-		async refresh() {
+		async refresh(mode) {
 			if (!this.started) return;
 			if (!this.state || !this.el) {
 				this.refreshPending = true;
@@ -201,12 +199,26 @@
 			}
 			const revision = ++this.revision;
 			try {
-				const data = await host.getGraph();
+				const data = await host.getGraph(mode);
 				if (revision === this.revision) this.setData(JSON.parse(data));
 			}
 			catch (e) {
 				host.log(`refresh failed: ${e}`);
+				if (revision === this.revision) this.pendingFocus = null;
+				if (mode) host.showText("Could not switch views", e.message);
 			}
+		},
+
+		/** A jump from Zotero may land on an existing overview tab. */
+		async revealPaper(id) {
+			if (this.view) return this.goToPaper(id);
+			// A notifier can supersede this request. Let the winning render
+			// consume the destination, even if the original response is stale.
+			this.pendingFocus = id;
+			if (!this.picker || this.picker.root.hidden) return;
+			if (this.picker.canShowAll) return this.refresh("detail");
+			this.pendingFocus = null;
+			return this.picker.openSubset([id], true);
 		},
 
 		/** Fields whose changes require rebuilding links or the view layout. */
@@ -224,8 +236,19 @@
 			if (data.sequence && data.sequence < this.lastSequence) return;
 			if (data.sequence) this.lastSequence = data.sequence;
 			if (data.limited) {
-				if (this.view) this.view.unmount();
+				if (this.view) {
+					this.view.unmount();
+					this.save(); // unmount records the camera and cancels its delayed save
+				}
 				this.view = null;
+				this.navigation.menuRequest = null;
+				this.nodes = [];
+				this.paperList = [];
+				this.links = {};
+				this.byID.clear();
+				this.byKey.clear();
+				this.selected.clear();
+				this.topics = null;
 				this.el.stage.replaceChildren();
 				this.el.sections.replaceChildren();
 				this.el.tip.hidden = true;
@@ -235,6 +258,7 @@
 				$("#boot").hidden = $("#app").hidden = true;
 				this.picker ||= new window.CGScopePicker(this);
 				this.picker.show(data);
+				if (this.pendingFocus) this.revealPaper(this.pendingFocus);
 				return;
 			}
 			if (this.picker && !this.picker.root.hidden) {
@@ -276,6 +300,10 @@
 			else this.view.setData();
 			if (first && this.selected.size) host.select([...this.selected]);
 			if (first) this.loadIcons();
+			if (this.pendingFocus) {
+				this.goToPaper(this.pendingFocus);
+				this.pendingFocus = null;
+			}
 		},
 
 		buildLinks() {
@@ -437,6 +465,7 @@
 			this.el.toolbar.innerHTML = `
 				<button class="tb" id="tb-sidebar" title="${T.sidebar}" aria-label="${T.sidebar}">${icon("sidebar")}</button>
 				<div class="views" role="group" aria-label="View">${Object.entries(T.views).map(([k, v]) => `<button data-view="${k}" aria-pressed="false" aria-label="${v}" title="${v}">${icon(k)}<span>${v}</span></button>`).join("")}</div>
+				<button class="tb text" id="tb-overview" title="Filter by collection, publication year or item type" hidden>Overview</button>
 				<span class="grow"></span>
 				<button class="tb text only-graph" id="tb-layout" aria-haspopup="menu" aria-label="${T.layout}">${icon("arrange")}<span>${T.layout}</span>${icon("caret", "caret")}</button>
 				<button class="tb text only-desk" id="tb-arrange" aria-haspopup="menu" aria-label="${T.arrange}" title="${T.arrange}">${icon("arrange")}<span>${T.arrange}</span>${icon("caret", "caret")}</button>
@@ -468,6 +497,7 @@
 
 			for (const b of this.el.toolbar.querySelectorAll(".views button")) b.onclick = () => this.setView(b.dataset.view);
 			$("#tb-sidebar").onclick = () => this.command("sidebar");
+			$("#tb-overview").onclick = () => this.command("overview");
 			$("#tb-layout").onclick = e => this.menu(e.currentTarget, this.layoutMenu());
 			$("#tb-display").onclick = e => this.menu(e.currentTarget, this.displayMenu());
 			$("#tb-export").onclick = e => this.menu(e.currentTarget, this.exportMenu());
@@ -545,6 +575,7 @@
 		},
 
 		renderToolbarState() {
+			$("#tb-overview").hidden = this.nodes.length <= this.data.overviewThreshold;
 			$("#tb-layout").title = `Graph layout: ${T.layouts[this.state.graph.layout]}`;
 			// Only shown while there is something to look up: items never looked up, or left unanswered
 			const n = this.nodes.filter(x => x.incomplete || (!x.resolved && !x.notFound)).length;
@@ -913,6 +944,8 @@
 		displayMenu() {
 			const s = this.state;
 			return [
+				{ id: "overview", label: "Overview and Filters", disabled: this.nodes.length < 2 },
+				{ separator: true },
 				{ id: "size:local", label: "Size: Cited by Items Here", type: "radio", group: "size", checked: s.sizeBy === "local" },
 				{ id: "size:global", label: "Size: Citations Overall", type: "radio", group: "size", checked: s.sizeBy === "global" },
 				{ separator: true },
@@ -1073,6 +1106,7 @@
 		async command(cmd, arg) {
 			const s = this.state;
 			switch (cmd) {
+				case "overview": await this.refresh("overview"); break;
 				case "view": this.setView(arg); break;
 				case "layout": this.setGraphLayout(arg); break;
 				case "sidebar":
@@ -1166,6 +1200,11 @@
 		},
 
 		key(e) {
+			if (!this.view && this.picker && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+				e.preventDefault();
+				this.picker.input.focus();
+				this.picker.input.select();
+			}
 			if (!this.view || e.defaultPrevented) return;
 			const typing = /^(INPUT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable;
 			if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
@@ -1287,8 +1326,7 @@
 		else if (m.cg === "notice") host.showText("Citation Graph", m.message);
 		else if (m.cg === "select") {
 			if (m.centre && m.ids?.length === 1) {
-				if (App.view) App.goToPaper(m.ids[0]);
-				else App.pendingFocus = m.ids[0];
+				App.revealPaper(m.ids[0]);
 			}
 			else if (App.view) App.select(m.ids || [], { centre: !!m.centre });
 		}

@@ -98,7 +98,7 @@ console.log("ok - a restored cached key invalidates OpenAlex-only lists");
 	const pending = [];
 	const host = { searchScope(query) { return new Promise(resolve => pending.push({ query, resolve })); } };
 	const picker = new context.window.CGScopePicker({ host });
-	const refresh = () => picker.show({ total: 3000, limit: 500, reason: "items" });
+	const refresh = () => picker.show({ total: 3000, limit: 2500, subsetLimit: 500, reason: "items" });
 	const complete = async (request, id) => {
 		request.resolve({ matches: 1, items: [{ id, title: "Paper " + id }] });
 		await new Promise(resolve => setImmediate(resolve));

@@ -15,7 +15,7 @@ async function scenario(dev) {
 		for (let round = 0; round < rounds; round++) {
 			await dev.step("open " + round, async () => {
 				const start = clock();
-				const id = await dev.plugin.openGraph(scope);
+				const id = await dev.plugin.openGraph(scope, { detail: true });
 				const tab = await dev.until(() => {
 					const tab = dev.tab();
 					return tab.id === id && tab.page.CitationGraphPage.app.view && tab;

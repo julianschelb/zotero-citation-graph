@@ -454,6 +454,8 @@ var CitationGraph = {
 		this._notifierID = Zotero.Notifier.registerObserver({
 			notify: (event, type, ids) => {
 				if (this._shuttingDown) return;
+				// Invalidate cached pages immediately, even during a long import.
+				for (const entry of this._tabs.values()) entry.overviewIndex = null;
 				// Tags and collection membership affect views, but never citation identities.
 				if (type === "item" && ids?.length) CitationGraphResolver.itemsChanged(event, ids);
 				else if (!["item-tag", "collection-item", "collection"].includes(type)) CitationGraphResolver._libraryIndex.clear();
@@ -643,8 +645,9 @@ var CitationGraph = {
 	 * @param {Object} [options]
 	 * @param {boolean} [options.select] - bring the tab to the front (default true)
 	 * @param {string} [options.focus] - an item to select and centre in the view
+	 * @param {boolean} [options.detail] - open a deliberate subset directly
 	 */
-	async openGraph(scope, { select = true, focus = null, win = null } = {}) {
+	async openGraph(scope, { select = true, focus = null, win = null, detail = false } = {}) {
 		if (!scope || this._shuttingDown) {
 			return null;
 		}
@@ -652,7 +655,7 @@ var CitationGraph = {
 		// A second request waits for the first tab to finish opening, then reuses it.
 		if (this._opening.has(key)) {
 			await this._opening.get(key);
-			return this.openGraph(scope, { select, focus, win });
+			return this.openGraph(scope, { select, focus, win, detail });
 		}
 		for (const [tabID, open] of this._tabs) {
 			if (open.key !== key || (win && open.win !== win)) {
@@ -665,9 +668,13 @@ var CitationGraph = {
 			if (focus) {
 				this.post(open.iframe, { cg: "select", ids: [focus], centre: true });
 			}
+			else if (detail && !open.detail) {
+				open.detail = true;
+				this.post(open.iframe, { cg: "refresh" });
+			}
 			return tabID;
 		}
-		let opening = this.createGraphTab(scope, key, { select, focus, win });
+		let opening = this.createGraphTab(scope, key, { select, focus, win, detail });
 		this._opening.set(key, opening);
 		try {
 			return await opening;
@@ -677,7 +684,7 @@ var CitationGraph = {
 		}
 	},
 
-	async createGraphTab(scope, key, { select, focus, win = null }) {
+	async createGraphTab(scope, key, { select, focus, win = null, detail }) {
 		win = win || Zotero.getMainWindow();
 		const name = await CitationGraphModel.scopeName(scope);
 		if (this._shuttingDown || win.closed) return null;
@@ -699,6 +706,7 @@ var CitationGraph = {
 		let entry = this.buildTab(win, tab, scope);
 		entry.key = key;
 		entry.focus = focus;
+		if (detail || focus) entry.detail = true;
 		this._tabs.set(tab.id, entry);
 		this.attachHost(entry.iframe, this.makeHost(tab.id, entry));
 		this.rememberTabs();
@@ -1201,17 +1209,27 @@ var CitationGraph = {
 		let searchRequest = 0;
 		let suggested = new Set();
 		let session, lastEdit = 0;
-		const graph = async () => {
+		const graph = async mode => {
 			const request = ++sequence;
 			suggested.clear();
-			const data = await CitationGraphModel.build(scope);
+			// A tab keeps its current mode through notifier refreshes. An import
+			// across the readability threshold must not interrupt a Desk edit.
+			if (mode === "detail" || mode === "overview") entry.detail = mode === "detail";
+			const display = entry.detail === undefined ? "auto" : entry.detail ? "detail" : "overview";
+			const data = await CitationGraphModel.build(scope, { mode: display });
 			data.sequence = request;
 			if (request === sequence && !entry.closed) {
+				entry.overviewIndex = null;
+				if (!data.limited) entry.detail = true;
+				else if (data.reason !== "overview") delete entry.detail;
 				entry.itemIDs = new Set(data.nodes.map(node => node.id));
 				entry.count = data.total ?? data.nodes.length;
 				entry.limited = !!data.limited;
 				entry.libraryID = data.libraryID;
 				if (entry.deck) {
+					// The overview has no selected item. Give it the full width
+					// without changing the saved visibility or width of the pane.
+					for (const element of [entry.pane, entry.splitter, entry.sidenav]) element.hidden = entry.limited;
 					const selected = entry.selected.filter(id => entry.itemIDs.has(id));
 					if (!selected.length || selected.length !== entry.selected.length) await self.showSelection(entry, selected);
 				}
@@ -1238,23 +1256,26 @@ var CitationGraph = {
 		};
 		return {
 			getGraph: graph,
-			searchScope(query, offset, limit) {
+			searchScope(query, offset, limit, filters = {}) {
 				if (!entry.limited) throw new Error("This view no longer needs a smaller selection.");
 				const request = ++searchRequest;
+				entry.overviewIndex ||= {};
 				return CitationGraphModel.searchScope(scope, String(query), {
-					offset, limit, shouldCancel: () => request !== searchRequest || entry.closed || !entry.limited
+					offset, limit, filters, index: entry.overviewIndex,
+					shouldCancel: () => request !== searchRequest || entry.closed || !entry.limited
 				});
 			},
-			async openSubset(ids) {
-				if (!entry.limited || !Array.isArray(ids) || ids.length > 500 ||
+			async openSubset(ids, focus = false) {
+				if (!entry.limited || !Array.isArray(ids) || ids.length > CitationGraphModel.MAX_SUBSET ||
 					!(await CitationGraphModel.checkIDsInScope(scope, ids))) {
 					throw new Error("The selection changed. Clear it and select papers again.");
 				}
 				const subset = self.scopeForItems(Zotero.Items.get(ids.map(Number)));
-				if (entry.closed || !subset || subset.libraryID !== entry.libraryID || subset.itemIDs.length >= entry.count) {
+				if (entry.closed || !entry.limited || !subset || subset.libraryID !== entry.libraryID || subset.itemIDs.length >= entry.count) {
 					throw new Error("Please select fewer papers to draw this graph.");
 				}
-				return self.openGraph(subset, { win: entry.win });
+				return self.openGraph(subset, { win: entry.win, detail: true,
+					focus: focus && ids.length === 1 ? String(subset.itemIDs[0]) : null });
 			},
 			getSettings() {
 				let root = iframe.ownerDocument.documentElement;

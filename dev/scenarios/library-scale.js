@@ -116,7 +116,7 @@ async function measureLibrary(dev) {
 	}
 	async function graph(scope, count, pane = false) {
 		const before = clock();
-		const id = await plugin.openGraph(scope);
+		const id = await plugin.openGraph(scope, { detail: true });
 		const first = core[0], row = `#papers .paper[data-item="${first.id}"]`;
 		const tab = await ready(() => {
 			const t = dev.tab();
@@ -164,6 +164,11 @@ async function measureLibrary(dev) {
 			return t?.id === id && t.doc?.querySelectorAll("#scope-results input").length === 100 && t;
 		}, "first page");
 		const ui = tab.page.CitationGraphPage.app.picker;
+		const count = selector => Number(tab.doc.querySelector(selector + " b").textContent.replace(/\D/g, ""));
+		const unfiled = '#scope-group [data-value="direct"]';
+		if (!ui.detail.hidden || count(unfiled) !== n - 20 || count('#scope-year [data-value="unknown"]') !== n) {
+			throw Error("Wrong overview counts at " + n);
+		}
 		const first = ui.results.querySelector("input");
 		first.click();
 		await paint();
@@ -171,6 +176,15 @@ async function measureLibrary(dev) {
 		if (!first.checked || ui.open.disabled || !ui.summary.textContent.includes(n.toLocaleString()) ||
 			!ui.status.textContent.endsWith(n.toLocaleString())) throw Error("Wrong picker size or selection at " + n);
 		ui.root.querySelector("#scope-clear").click();
+		const filter = clock();
+		tab.doc.querySelector(unfiled).click();
+		await ready(() => !ui.busy && ui.status.textContent.endsWith((n - 20).toLocaleString()), "unfiled filter");
+		const filtered = clock() - filter;
+		const page = clock();
+		ui.next.click();
+		await ready(() => !ui.busy && ui.status.textContent.startsWith("101"), "next page");
+		await paint();
+		const next = clock() - page;
 		const typed = clock();
 		ui.input.value = last.key;
 		ui.input.dispatchEvent(new tab.win.Event("input", { bubbles: true }));
@@ -194,7 +208,7 @@ async function measureLibrary(dev) {
 			!one.doc.querySelector(`svg.graph .selected[data-item="${last.id}"]`)) throw Error("Subset lost identity at " + n);
 		await close(one.id);
 		await close(id);
-		return { open, search, subset, key: last.key };
+		return { open, filtered, next, search, subset, key: last.key };
 	}
 
 	let note, pdf;

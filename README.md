@@ -12,7 +12,7 @@ Select a paper to see and edit it in Zotero's item pane, including a *Citations*
 
 ![A desk with reading notes and groups of papers](docs/screenshot-desk.png)
 
-Citation Graph 0.4.0 supports Zotero 8 through 11.
+Citation Graph 0.5.0 supports Zotero 8 through 11.
 
 ## What you can do
 
@@ -29,9 +29,15 @@ The sidebar contains:
 
 ### Work with a large library
 
-A large graph starts with a provisional layout. You can select a paper and search while the layout settles. In a dense graph, selecting or filtering papers hides unrelated lines until you clear the selection or filter.
+When you open [more than 100 papers](docs/LARGE-COLLECTIONS.md), the tab starts with an overview. Click a collection, a publication year or an item type to narrow the list. If the chart shows decades, click one to see the individual years. You can also search by title, creator, year, DOI or Zotero item key.
 
-When you open more than 2,500 papers, or the connections are too dense to draw safely, a search screen opens. Search by title, author, year, DOI or item key. Choose up to 500 papers across pages and click **Open Selection**. The smaller graph opens in its own tab and your original Desk stays in place. If the selection is still too dense, choose fewer papers.
+![Filtering 625 papers down to 29 by collection and decade in Zotero](docs/screenshot-overview.png)
+
+- **Open Matches** opens the whole filtered set, including matches on other pages. **Open Selection** opens the papers you checked, even if you changed filters along the way. Both open up to 500 papers in a separate tab with its own Graph, Timeline and Desk.
+- **Show All** returns to the full set and its saved Desk. Use **Overview** in the toolbar to narrow it again. In smaller collections, choose **Display → Overview and Filters**.
+- If the set exceeds 2,500 papers or has too many connections to draw safely, use the filters to open a smaller set. No papers are sampled or deleted.
+
+Counts use local Zotero metadata. Each paper counts once, under its first matching branch alphabetically. Items without a date appear under **Undated**. To compare alternatives, each chart shows the counts that would result from choosing another bar with the other filters still applied.
 
 ### Follow a paper
 
@@ -134,6 +140,8 @@ The test command creates a new profile and an empty data directory with sync dis
 ```sh
 ZOTERO=/Applications/Zotero.app/Contents/MacOS/zotero
 node scripts/zotero-test.mjs "$ZOTERO" selftest
+node scripts/zotero-test.mjs "$ZOTERO" overview --xpi
+node scripts/zotero-test.mjs "$ZOTERO" library-scale --xpi
 node scripts/zotero-test.mjs "$ZOTERO" edgecases --xpi
 node scripts/zotero-test.mjs "$ZOTERO" navigation --xpi
 node scripts/zotero-test.mjs "$ZOTERO" readiness --xpi
@@ -155,7 +163,7 @@ src/resolver.js             OpenAlex + Semantic Scholar lookups, the cache, matc
 src/desk.js                 what a view keeps between sessions; PDF bytes and page thumbnails
 content/graph.html          the page of a tab
 content/app.js|css          toolbar, sidebar, status bar, commands, state
-content/scopepicker.js      search and selection for large scopes
+content/scopepicker.js      overview charts, filters and paper selection
 content/graphview.js        graph and timeline
 content/graphlayouts.js     neighborhoods, bundled wheel and citation pathways
 content/deskview.js         the desk

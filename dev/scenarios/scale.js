@@ -6,7 +6,7 @@ async function scenario(dev) {
 	const { items, collection } = await dev.seedSynthetic({ n, seed });
 	const { plugin, win } = dev;
 	const open = async (scope, limited = false) => {
-		const id = await plugin.openGraph(scope);
+		const id = await plugin.openGraph(scope, { detail: !limited });
 		return dev.until(() => {
 			const tab = dev.tab();
 			const app = tab.page.CitationGraphPage.app;

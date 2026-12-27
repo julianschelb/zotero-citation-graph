@@ -45,8 +45,17 @@ async function scenario(dev) {
 	});
 	const count = items.length + 504;
 	const id = await plugin.openGraph({ type: "collection", id: root.id });
-	const tab = await dev.until(() => dev.tab()?.page.CitationGraphPage.app.nodes?.length && dev.tab(), 30000, "nested graph");
+	const tab = await dev.until(() => dev.tab()?.doc.querySelector("#scope-group .scope-bar") && dev.tab(), 30000, "nested overview");
 	const app = tab.page.CitationGraphPage.app;
+	const picker = app.picker;
+	if (picker.find.hidden || picker.groups.length !== 501) throw Error("Missing branches");
+	await dev.type(tab, "#scope-find", "Shelf 999");
+	const visible = tab.doc.querySelectorAll("#scope-group .scope-bar");
+	if (visible.length !== 1 || visible[0].dataset.value !== String(branches[998].id)) throw Error("Collection filter");
+	visible[0].click();
+	await dev.until(() => !picker.busy && picker.matchIDs.length === 1);
+	picker.detail.click();
+	await dev.until(() => app.nodes.length === count, 30000, "nested graph");
 	const node = item => app.byID.get(String(item.id));
 	const exact = () => {
 		if (app.nodes.length !== count || new Set(app.nodes.map(n => n.id)).size !== count) throw Error("Duplicate or missing book");

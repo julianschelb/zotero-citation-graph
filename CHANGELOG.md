@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 - 2026-12-27
+
+- Start with an overview when opening more than 100 papers. Filter by collection, decade, year and item type, or search for individual papers.
+- Open up to 500 matches or checked papers across pages in a separate tab. Use Show All to return to the original Graph, Timeline or Desk when the full set fits the rendering limits.
+- Reuse the current results when paging. Refresh the counts when the library changes and preserve the last camera position when leaving a view.
+
 ## 0.4.1 - 2026-12-27
 
 - Dismiss the first citation lookup prompt with **Continue Without Lookup** or Escape. Graph and Timeline remember your choice for that collection, and you can still look up citations later from the toolbar.

@@ -5,6 +5,11 @@ import { fileURLToPath } from "node:url";
 import { manifest } from "./package-files.mjs";
 
 const expected = {
+	overview: [
+		"overview totals without a graph", "decade, year, collection and type",
+		"open matches across pages in all views", "show all and retain Desk edits",
+		"jump from Zotero into existing overview", "close immediately after switching to overview", "offline"
+	],
 	structure: ["deep and broad tree", "rename and move a branch while selected", "follow citations during imports"],
 	"library-scale": [
 		...[20, 1500, 5000, 10000, 25000, 50000, 100000].flatMap(n => [

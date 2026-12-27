@@ -68,7 +68,7 @@ jobs:
           curl -fsSL --retry 2 "https://download.zotero.org/client/release/$VERSION/Zotero-${VERSION}_linux-x86_64.tar.xz" -o "$RUNNER_TEMP/zotero.tar.xz"
           mkdir "$RUNNER_TEMP/app"
           tar -xJf "$RUNNER_TEMP/zotero.tar.xz" -C "$RUNNER_TEMP/app" --strip-components=1
-          for scenario in edgecases interaction readiness retention; do
+          for scenario in overview edgecases interaction readiness retention; do
             xvfb-run -a -s '-screen 0 1600x1000x24' sh -c 'openbox --sm-disable & exec "$@"' sh \
               node scripts/zotero-test.mjs "$RUNNER_TEMP/app/zotero" "$scenario" --xpi
           done
@@ -81,7 +81,7 @@ jobs:
           Expand-Archive -LiteralPath "$env:RUNNER_TEMP/Zotero.zip" -DestinationPath "$env:RUNNER_TEMP/app"
           $binary = Get-ChildItem "$env:RUNNER_TEMP/app" -Recurse -Filter zotero.exe | Select-Object -First 1
           if (!$binary) { throw "No Zotero executable found" }
-          foreach ($scenario in @('edgecases', 'interaction', 'readiness', 'retention')) {
+          foreach ($scenario in @('overview', 'edgecases', 'interaction', 'readiness', 'retention')) {
             node scripts/zotero-test.mjs $binary.FullName $scenario --xpi
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }

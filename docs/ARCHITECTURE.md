@@ -43,8 +43,8 @@ The page posts to its own window; the plugin listens on the page's `<browser>` e
 
 | method | does |
 |---|---|
-| `getGraph()` | the papers and relations of the tab's scope, as a JSON string |
-| `searchScope(query, offset, limit)` and `openSubset(ids)` | page through large scopes and validate a selection before opening its own tab |
+| `getGraph(mode)` | the papers and relations, or the reason to show an overview, as a JSON string |
+| `searchScope(query, offset, limit, filters)` and `openSubset(ids)` | count collections, years and item types, page through matches and validate a selection before opening its own tab |
 | `getSettings()` | font, density, platform of the main window; an item to focus |
 | `getState()`, `recoveryWarning()`, `saveState(json, edit)` | the view state of the scope (see below) |
 | `fetch(force)` / `fetchItems(ids)` | looks citations up with a progress window; returns the summary and the new graph |
@@ -100,7 +100,9 @@ A *scope* names the items of a view: a collection (all descendants), a library (
 
 The model visits the collection tree iteratively, resolves overlapping memberships once and distinguishes repeated names. Lookups prefer unique provider identities and check weaker matches against the rest of the library. Changed identifiers invalidate stale evidence. The library index is built in batches, invalidated on item and cache changes, and switches to a single-paper calculation when retaining every relation would cost too much memory.
 
-A full view is limited to 2,500 papers, 30,000 computed relations and five million shared-reference pair visits. Exceeding any budget returns a `limited` response without a partial graph. `scopepicker.js` requests 100 results per page. Opening a subset always uses a different scope. The original Desk is retained. The item list in a normal graph mounts a moving window of rows above 250 papers. Force layouts at 300 or more papers become interactive before the simulation settles.
+The host opens a scope in automatic mode. Above 100 regular papers, the model returns an overview before computing relations or loading attachments. A paper jump, an explicitly opened subset or **Show All** requests detail. A tab that already shows detail keeps it if an import crosses the threshold. A full view is limited to 2,500 papers, 30,000 computed relations and five million shared-reference pair visits. Exceeding any budget returns a `limited` response without a partial graph.
+
+`scopepicker.js` requests 100 results per page. Each chart counts the text matches that pass the other two filters. Collection membership follows the same primary branch as Graph. The host keeps numeric IDs and counts for the last search in each tab, invalidated on a library notification or graph refresh. Only the visible rows and at most 500 matching IDs cross into the page. Opening a subset validates the IDs against the current scope and uses a separate Desk. The item list in a detailed graph mounts a moving window of rows above 250 papers.
 
 ## What is stored
 

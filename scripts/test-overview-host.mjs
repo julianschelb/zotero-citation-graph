@@ -1,0 +1,195 @@
+#!/usr/bin/env node
+// Exercise the real tab host and model. Only Zotero's window and item store are simulated.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import { fixture, library } from "./model-fixture.mjs";
+
+function workspace() {
+	const data = fixture();
+	const { zotero, model, resolver } = data;
+	const context = vm.createContext({ setTimeout, clearTimeout, Zotero: zotero, CitationGraphModel: model, CitationGraphResolver: resolver });
+	vm.runInContext(readFileSync(new URL("../src/plugin.js", import.meta.url), "utf8"), context);
+	const plugin = context.CitationGraph;
+	let serial = 0;
+	const win = {
+		focus() {},
+		getComputedStyle: () => ({}),
+		Zotero_Tabs: { add: () => ({ id: ++serial }), select() {} }
+	};
+	zotero.Prefs.set = () => {};
+	plugin.buildTab = (win, tab, scope) => ({
+		win, scope, pane: {}, iframe: {
+			ownerDocument: { defaultView: win, documentElement: { getAttribute() {} } },
+			contentWindow: { postMessage() {} }
+		}
+	});
+	const hostFor = id => plugin._tabs.get(id).iframe._cgHost;
+	return { ...data, plugin, win, hostFor };
+}
+
+const graph = async (host, mode) => JSON.parse(await host.getGraph(mode));
+const ids = count => Array.from({ length: count }, (_, i) => String(i + 1));
+
+{
+	const { model, Paper, collection } = fixture();
+	const threshold = model.OVERVIEW_THRESHOLD;
+	assert.ok(Number.isInteger(threshold) && threshold > 0 && threshold < model.MAX_ITEMS);
+	const root = collection("Methods");
+	const child = collection("Meta-analysis", root);
+	const scope = { type: "collection", id: root.id };
+	for (let i = 1; i <= threshold; i++) new Paper(i, [root, child]);
+	new Paper(threshold + 1, [root], { deleted: true });
+	assert.equal((await model.build(scope, { mode: "auto" })).nodes.length, threshold);
+	new Paper(threshold + 2, [child]);
+	assert.equal((await model.build(scope)).nodes.length, threshold + 1, "raw builds retain detail");
+	model.collect = () => assert.fail("overview must skip full metadata, relations and attachments");
+	for (const mode of ["auto", "overview"]) {
+		const summary = await model.build(scope, { mode });
+		assert.ok(summary.limited);
+		assert.equal(summary.reason, "overview");
+		assert.equal(summary.total, threshold + 1, "count regular papers once across descendants");
+		assert.equal(summary.nodes.length, 0);
+	}
+}
+console.log("ok - exact overview threshold, duplicate memberships and early exit");
+
+{
+	const { model, Paper, plugin, win, hostFor } = workspace();
+	const total = model.OVERVIEW_THRESHOLD + 1;
+	for (let i = 1; i <= total; i++) new Paper(i, [], { date: i === 1 ? "1984" : "2010" });
+	const id = await plugin.openGraph(library, { win });
+	const host = hostFor(id);
+	const entry = plugin._tabs.get(id);
+	assert.equal((await graph(host)).reason, "overview");
+	const superseded = host.searchScope("article", 0, 100);
+	const filtered = await host.searchScope("article", 0, 100, { year: "1984" });
+	assert.equal(await superseded, null, "cancel the previous search when filters change");
+	assert.deepEqual(Array.from(filtered.items, row => row.id), ["1"]);
+	assert.equal((await graph(host, "detail")).nodes.length, total);
+	assert.equal((await graph(host)).nodes.length, total, "a refresh keeps the user's decision");
+	await assert.rejects(async () => host.searchScope("", 0, 100));
+	await assert.rejects(host.openSubset(["1"]));
+	assert.equal((await graph(host, "overview")).reason, "overview");
+	assert.equal((await graph(host)).reason, "overview");
+	assert.equal(entry.itemIDs.size, 0, "no stale item permissions");
+	await assert.rejects(host.setStatus(["1"], "reading"), /no longer in this view/);
+	await assert.rejects(host.openSubset(ids(total)), /fewer|selection/i);
+	assert.equal(plugin._tabs.size, 1);
+}
+console.log("ok - filters, mode changes, refresh and host permissions");
+
+{
+	const { plugin, win, zotero, Paper, hostFor } = workspace();
+	let notify, scans = 0;
+	zotero.Notifier = { registerObserver(observer) { notify = observer.notify; } };
+	plugin.registerNotifier();
+	for (let i = 1; i <= 350; i++) new Paper(i, [], { date: "2019" });
+	const host = hostFor(await plugin.openGraph(library, { win }));
+	await graph(host);
+	const getAll = zotero.Items.getAll;
+	zotero.Items.getAll = lib => { scans++; return getAll(lib); };
+	const page = offset => host.searchScope("article", offset, 100, { year: "2019" });
+	assert.equal((await page(0)).matchIDs.length, 350);
+	assert.equal((await page(100)).items[0].id, "101");
+	assert.equal((await page(300)).items.length, 50);
+	assert.equal((await page(0)).facets.years[0].count, 350);
+	assert.equal(scans, 1, "moving between pages should not rescan the library");
+	assert.equal((await host.searchScope("article", 0, 100, { year: "2020" })).matches, 0);
+	assert.equal((await page(0)).matches, 350);
+	zotero.Items.get(101).date = "2021";
+	notify("modify", "item", [101]);
+	clearTimeout(plugin._refreshTimer);
+	assert.equal((await page(100)).items[0].id, "102", "a notifier invalidates cached matches immediately");
+	assert.equal(scans, 4);
+}
+console.log("ok - reuse page index until the filters or the library change");
+
+{
+	const { model, Paper, plugin, win, hostFor } = workspace();
+	for (let i = 1; i <= model.OVERVIEW_THRESHOLD; i++) new Paper(i);
+	const id = await plugin.openGraph(library, { win });
+	const host = hostFor(id);
+	assert.equal((await graph(host)).nodes.length, model.OVERVIEW_THRESHOLD);
+	new Paper(model.OVERVIEW_THRESHOLD + 1);
+	assert.equal((await graph(host)).nodes.length, model.OVERVIEW_THRESHOLD + 1, "an import must not interrupt a Desk edit");
+
+	// Complete an older detail read after the user has returned to the overview.
+	const collect = model.collect.bind(model);
+	let resume;
+	const gate = new Promise(resolve => { resume = resolve; });
+	model.collect = async (...args) => {
+		await gate;
+		return collect(...args);
+	};
+	const pending = graph(host, "detail");
+	const overview = await graph(host, "overview");
+	resume();
+	assert.ok((await pending).sequence < overview.sequence);
+	assert.equal(plugin._tabs.get(id).itemIDs.size, 0);
+	assert.equal((await graph(host)).reason, "overview");
+
+	// A tab can switch modes while Zotero is still reading the chosen papers.
+	let verify;
+	model.checkIDsInScope = () => new Promise(resolve => { verify = resolve; });
+	const opening = host.openSubset(["1"]);
+	await graph(host, "detail");
+	verify(true);
+	await assert.rejects(opening);
+	assert.equal(plugin._tabs.size, 1);
+}
+console.log("ok - active view survives imports and stale detail responses cannot restore permissions");
+
+{
+	const { model, Paper, plugin, win, hostFor, items } = workspace();
+	for (let i = 1; i <= model.MAX_ITEMS + 1; i++) new Paper(i);
+	const parentID = await plugin.openGraph(library, { win });
+	const parent = hostFor(parentID);
+	for (const mode of [undefined, "detail"]) {
+		assert.equal((await graph(parent, mode)).reason, "items", "Show All respects the item budget");
+	}
+	const foreign = new Paper(model.MAX_ITEMS + 2, [], { libraryID: 2 });
+	for (const invalid of [[], ["1", "1"], [String(foreign.id)], ids(501)]) {
+		await assert.rejects(parent.openSubset(invalid));
+	}
+	items.get(501).deleted = true;
+	await assert.rejects(parent.openSubset(["501"]), "verify current membership before opening");
+	assert.equal(plugin._tabs.size, 1);
+
+	const [first, second] = await Promise.all([parent.openSubset(ids(500)), parent.openSubset(ids(500).reverse())]);
+	assert.equal(first, second, "same selection in reverse order reuses the new tab");
+	assert.notEqual(first, parentID);
+	assert.equal(plugin._tabs.size, 2);
+	const entry = plugin._tabs.get(first);
+	assert.equal(entry.win, win);
+	assert.equal(entry.detail, true);
+	assert.notEqual(model.scopeKey(entry.scope), model.scopeKey(library));
+	assert.deepEqual((await graph(hostFor(first))).nodes.map(node => node.id), ids(500));
+	assert.equal(plugin._tabs.get(parentID).itemIDs.size, 0);
+	await graph(hostFor(first), "overview");
+	assert.equal(await parent.openSubset(ids(500)), first);
+	assert.equal((await graph(hostFor(first))).nodes.length, 500, "reopen an existing selection directly");
+	const single = await parent.openSubset(["1"], true);
+	assert.equal(hostFor(single).getSettings().focus, "1");
+}
+console.log("ok - hard item limit, revalidation and independent, deduplicated subset tabs");
+
+{
+	const { model, Paper, cache, plugin, win, hostFor } = workspace();
+	const papers = Array.from({ length: model.OVERVIEW_THRESHOLD + 1 }, (_, i) => new Paper(i + 1, [], { firstCreator: "" }));
+	const id = await plugin.openGraphForItem(papers[0], win);
+	const host = hostFor(id);
+	assert.equal(host.getSettings().focus, "1");
+	assert.equal((await graph(host)).nodes.length, papers.length, "focus survives settings being consumed first");
+	assert.equal(await plugin.openGraphForItem(papers[1], win), id);
+	assert.equal(plugin._tabs.size, 1);
+	await graph(host, "overview");
+	model.MAX_EDGES = 1;
+	cache(papers[0], ["W2", "W3"]);
+	cache(papers[1], []);
+	cache(papers[2], []);
+	assert.equal((await graph(host, "detail")).reason, "edges", "Show All respects the edge budget");
+	const subset = await host.openSubset(["1", "2"]);
+	assert.equal((await graph(hostFor(subset))).relations.citation.length, 1);
+}
+console.log("ok - item focus, hard edge limit and recovery with a smaller graph");

@@ -17,6 +17,9 @@ var CitationGraphModel = {
 	},
 
 	// ------------------------------------------------------------------ scopes
+	// A readability default, independent of the hard rendering budgets below.
+	OVERVIEW_THRESHOLD: 100,
+	MAX_SUBSET: 500,
 	MAX_ITEMS: 2500,
 	MAX_EDGES: 30000,
 	MAX_PAIR_VISITS: 5000000,
@@ -67,9 +70,9 @@ var CitationGraphModel = {
 		return items.filter(it => it && it.isRegularItem() && !it.deleted);
 	},
 
-	/** Trace only the memberships of the requested items. A selection of one
-	 * paper should not enumerate every item in every collection. */
-	groupItems(items, libraryID, collectionID, fallback) {
+	/** Trace only the requested papers' memberships. The graph and overview
+	 * must choose the same owner even when a paper belongs to several branches. */
+	collectionGroups(libraryID, collectionID) {
 		const ancestors = new Map();
 		const groupFor = id => {
 			const path = [];
@@ -98,33 +101,48 @@ var CitationGraphModel = {
 			collator ||= new Intl.Collator(undefined, { numeric: true });
 			return collator.compare(a.name, b.name) || a.id - b.id;
 		};
-		const owners = new Map(), used = new Map();
-		for (const item of items) {
+		const used = new Map();
+		let direct = false;
+		const ownerOf = item => {
 			let owner = null;
 			for (const id of item.getCollections()) {
 				const candidate = groupFor(id);
 				if (candidate && (!owner || compare(candidate, owner) < 0)) owner = candidate;
 			}
-			owners.set(item.id, owner?.id);
 			if (owner) used.set(owner.id, owner);
-		}
+			else direct = true;
+			return owner?.id;
+		};
 
 		// Old desks store group names. Preserve them unless two owners share one.
-		const groups = [], labels = new Map(), assigned = new Set();
-		const addGroup = (id, name) => {
-			let label = name;
-			for (let n = 2; assigned.has(label); n++) label = `${name} (${n})`;
-			labels.set(id, label);
-			assigned.add(label);
-			groups.push(label);
+		const labels = fallback => {
+			const names = new Map(), assigned = new Set(), nextSuffix = new Map();
+			const addGroup = (id, name) => {
+				let label = name;
+				if (assigned.has(label)) {
+					let n = nextSuffix.get(name) || 2;
+					while (assigned.has(label)) label = `${name} (${n++})`;
+					nextSuffix.set(name, n);
+				}
+				names.set(id, label);
+				assigned.add(label);
+			};
+			for (const group of [...used.values()].sort(compare)) addGroup(group.id, group.name);
+			if (direct) {
+				const suffix = collectionID ? "direct items" : "no collection";
+				addGroup(undefined, assigned.has(fallback) ? `${fallback} (${suffix})` : fallback);
+			}
+			return names;
 		};
-		for (const group of [...used.values()].sort(compare)) addGroup(group.id, group.name);
-		if (items.some(item => !owners.get(item.id))) {
-			const suffix = collectionID ? "direct items" : "no collection";
-			addGroup(undefined, assigned.has(fallback) ? `${fallback} (${suffix})` : fallback);
-		}
-		const groupOf = new Map(items.map(item => [item.id, labels.get(owners.get(item.id))]));
-		return { groupOf, groups };
+		return { ownerOf, labels };
+	},
+
+	groupItems(items, libraryID, collectionID, fallback) {
+		const groups = this.collectionGroups(libraryID, collectionID);
+		const owners = items.map(groups.ownerOf);
+		const names = groups.labels(fallback);
+		const groupOf = new Map(items.map((item, index) => [item.id, names.get(owners[index])]));
+		return { groupOf, groups: [...names.values()] };
 	},
 
 	/** The regular items a selection stands for: an attachment, note or annotation counts as its
@@ -187,16 +205,97 @@ var CitationGraphModel = {
 		return false;
 	},
 
-	/** Page through a large scope without constructing its graph. Load metadata
-	 * only for the current page or for a search, yielding between batches. */
-	async searchScope(scope, query, { offset = 0, limit = 100, shouldCancel = null } = {}) {
-		const all = await this.scopeItems(scope);
+	/** Count the alternatives in each filter under the other two filters. A user
+	 * can switch from 2022 to 2023 without first having to clear the year. */
+	scopeFacets(scope, filters) {
+		const collectionID = scope.type === "collection" ? scope.id : null;
+		const libraryID = collectionID ? Zotero.Collections.get(collectionID).libraryID : scope.libraryID;
+		const collections = this.collectionGroups(libraryID, collectionID);
+		const groups = new Map(), years = new Map(), types = new Map();
+		const increment = (map, key) => map.set(key, (map.get(key) || 0) + 1);
+		const range = /^(\d{1,4})\.\.(\d{1,4})$/.exec(filters.year);
+		const firstYear = range && Number(range[1]), lastYear = range && Number(range[2]);
+		const groupValue = id => String(id ?? "direct");
+		const yearValue = year => String(year ?? "unknown");
+		const byCount = (a, b) => b.count - a.count;
+		const typeLabel = id => {
+			if (!id) return "Unknown type";
+			// Zotero throws when a custom item type has no label.
+			try {
+				return Zotero.ItemTypes.getLocalizedString(id) || `Item type ${id}`;
+			}
+			catch (error) {
+				return `Item type ${id}`;
+			}
+		};
+		return {
+			ownerOf: collections.ownerOf,
+			count(owner, year, type) {
+				const inGroup = !filters.group || filters.group === groupValue(owner);
+				const inYear = range ? year !== null && year >= firstYear && year <= lastYear
+					: !filters.year || filters.year === yearValue(year);
+				const inType = !filters.type || filters.type === String(type);
+				if (inYear && inType) increment(groups, owner);
+				if (inGroup && inType) increment(years, year);
+				if (inGroup && inYear) increment(types, type);
+				return inGroup && inYear && inType;
+			},
+			summary() {
+				const branches = [];
+				if (groups.size) {
+					const names = collections.labels(collectionID ? "Direct items" : "Unfiled");
+					for (const [id, label] of names) {
+						if (groups.has(id)) branches.push({ value: groupValue(id), label, count: groups.get(id) });
+					}
+				}
+				return {
+					groups: branches.sort(byCount),
+					years: Array.from(years, ([year, count]) => ({
+						value: yearValue(year), label: String(year ?? "Undated"), count
+					})).sort((a, b) => (Number(b.value) || 0) - (Number(a.value) || 0)),
+					types: Array.from(types, ([id, count]) => ({ value: String(id), label: typeLabel(id), count })).sort(byCount)
+				};
+			}
+		};
+	},
+
+	overviewYear(item) {
+		// Prefer the normalized year that Zotero stores with each date.
+		return Number(item.getField("year")) ||
+			(item.getField("date") && CitationGraphResolver.meta(item).year) || null;
+	},
+
+	overviewRow(item, year) {
+		const title = item.getField("title") || "";
+		const label = [item.getField("firstCreator"), year].filter(Boolean).join(" ");
+		return { id: String(item.id), key: item.key, title, year, label };
+	},
+
+	/** Cache just the last query's matching numeric IDs and counts per tab.
+	 * Only visible rows and a bounded selection cross the page boundary. */
+	async searchScope(scope, query, { offset = 0, limit = 100, shouldCancel = null, filters = null, index = null } = {}) {
 		const start = Math.max(0, Math.trunc(offset) || 0);
 		const size = Math.min(250, Math.max(1, Math.trunc(limit) || 100));
+		const key = index && JSON.stringify([query, filters]);
+		if (index && index.key === key) {
+			const ids = index.ids.slice(start, start + size);
+			const page = this.regular(await this.itemsByIDs(ids));
+			if (shouldCancel?.()) return null;
+			if (page.length === ids.length && key === index.key) {
+				const items = page.map(item => this.overviewRow(item, this.overviewYear(item)));
+				return { ...index.summary, items };
+			}
+		}
+		const all = await this.scopeItems(scope);
 		const normalize = value => String(value || "").normalize("NFKC").toLowerCase();
 		const words = normalize(query).split(/\s+/).filter(Boolean);
-		const pool = words.length ? all : all.slice(start, start + size);
-		const items = [];
+		const facets = filters && this.scopeFacets(scope, filters);
+		const dataTypes = ["itemData"];
+		if (words.length) dataTypes.push("creators");
+		if (facets) dataTypes.push("collections");
+		const scan = words.length > 0 || !!facets;
+		const pool = scan ? all : all.slice(start, start + size);
+		const items = [], matchIDs = [], ids = [];
 		let matches = 0;
 		let lastYield = Date.now();
 		for (let i = 0; i < pool.length; i += 512) {
@@ -206,24 +305,37 @@ var CitationGraphModel = {
 			}
 			if (shouldCancel?.()) return null;
 			const chunk = pool.slice(i, i + 512);
-			await Zotero.Items.loadDataTypes(chunk, words.length ? ["itemData", "creators"] : ["itemData"]);
+			await Zotero.Items.loadDataTypes(chunk, dataTypes);
+			if (shouldCancel?.()) return null;
 			for (const item of chunk) {
-				const title = item.getField("title") || "";
-				const author = item.getField("firstCreator") || "";
-				const date = item.getField("date") || "";
+				// Assign owners before matching text so duplicate names keep their suffixes.
+				const owner = facets?.ownerOf(item);
 				if (words.length) {
 					const names = item.getCreators().map(creator => [creator.firstName, creator.lastName].join(" "));
-					const haystack = normalize([title, author, date, item.getField("DOI"), item.key, ...names].join(" "));
+					const doi = item.getField("DOI") || (item.getField("extra") || "").match(/^[ \t]*DOI:[ \t]*(\S+)/im)?.[1];
+					const haystack = normalize([item.getField("title"), item.getField("firstCreator"),
+						item.getField("date"), doi, item.key, ...names].join(" "));
 					if (!words.every(word => haystack.includes(word))) continue;
-					if (matches++ < start || items.length >= size) continue;
 				}
-				const year = CitationGraphResolver.meta(item).year;
-				const label = [author, year].filter(Boolean).join(" ");
-				items.push({ id: String(item.id), key: item.key, title, year, label });
+				const year = this.overviewYear(item);
+				if (facets && !facets.count(owner, year, item.itemTypeID)) continue;
+				if (scan) {
+					matches++;
+					if (index) ids.push(item.id);
+					if (facets && matches <= this.MAX_SUBSET) matchIDs.push(String(item.id));
+					if (matches <= start || items.length >= size) continue;
+				}
+				items.push(this.overviewRow(item, year));
 			}
 		}
 		if (shouldCancel?.()) return null;
-		return { total: all.length, matches: words.length ? matches : all.length, items };
+		const summary = { total: all.length, matches: scan ? matches : all.length };
+		if (facets) {
+			summary.facets = facets.summary();
+			summary.matchIDs = matches === matchIDs.length ? matchIDs : [];
+			if (index) Object.assign(index, { key, ids, summary });
+		}
+		return { ...summary, items };
 	},
 
 	async collect(scope, items = null) {
@@ -565,17 +677,20 @@ var CitationGraphModel = {
 	},
 
 	// ------------------------------------------------------------------ the whole view
-	async build(scope) {
+	async build(scope, { mode = "detail" } = {}) {
 		const items = await this.scopeItems(scope);
 		const limited = async reason => {
 			const collectionID = scope.type === "collection" ? scope.id : null;
 			const libraryID = collectionID ? Zotero.Collections.get(collectionID).libraryID : scope.libraryID;
 			return {
-				limited: true, reason, total: items.length, limit: this.MAX_ITEMS,
+				limited: true, reason, total: items.length, limit: this.MAX_ITEMS, subsetLimit: this.MAX_SUBSET,
 				name: await this.scopeName(scope), libraryID, collectionID, scope, nodes: []
 			};
 		};
 		if (items.length > this.MAX_ITEMS) return limited("items");
+		if ((mode === "overview" && items.length > 1) || (mode === "auto" && items.length > this.OVERVIEW_THRESHOLD)) {
+			return limited("overview");
+		}
 		const { groupOf, groups, name, libraryID, collectionID } = await this.collect(scope, items);
 		const edges = await CitationGraphResolver.scopeEdges(items, scope, this.MAX_EDGES);
 		if (!edges) return limited("edges");
@@ -600,6 +715,7 @@ var CitationGraphModel = {
 			generated: new Date().toISOString(),
 			name,
 			scope,
+			overviewThreshold: this.OVERVIEW_THRESHOLD,
 			key: this.scopeKey(scope),
 			libraryID,
 			collectionID,
