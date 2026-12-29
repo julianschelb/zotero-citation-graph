@@ -49,24 +49,37 @@ let finishCollect;
 context.CitationGraphModel.collect = () => new Promise(resolve => { finishCollect = resolve; });
 const item = { isEditable: () => true, deleted: false };
 context.Zotero.Items = { get: ids => ids.map(() => item) };
-const entry = { scope, text: {}, deck: {}, details: { render: async () => {} }, message: {} };
+const sidenav = { toggleDefaultStatus(disabled) { this.disabled = disabled; } };
+const entry = { scope, text: {}, deck: {}, details: { render: async () => {} }, message: {}, sidenav };
 const emptySelection = plugin.showSelection(entry, []);
 await plugin.showSelection(entry, [1]);
 finishCollect({ items: [item] });
 await emptySelection;
 assert.equal(entry.deck.selectedPanel, entry.details, "an older empty selection must not hide a newer selected item");
+assert.equal(sidenav.disabled, false, "an older empty selection must not disable the item buttons");
+entry.count = 2;
+for (const ids of [[], [1, 2]]) {
+	await plugin.showSelection(entry, ids);
+	assert.equal(entry.deck.selectedPanel, entry.message);
+	assert.equal(sidenav.disabled, true, "section buttons need one paper");
+	await plugin.showSelection(entry, [1]);
+	assert.equal(sidenav.disabled, false, "selecting one paper restores the section buttons");
+}
 
 // A narrow window hides the pane when the first paper is selected. Zotero
 // may defer a request to pin a custom section until a later render.
 {
-	let ready = false, pin = "", scrolls = 0;
+	let ready = false, pin = "", scrolls = 0, finishScroll;
 	const tab = {
-		pane: { collapsed: true }, win: { innerWidth: 900 }, splitter: { setAttribute() {} }, deck: {},
+		pane: { collapsed: true }, win: { innerWidth: 900 }, splitter: { setAttribute() {} }, deck: {}, sidenav,
 		details: {
 			async render() {},
 			get pinnedPane() { return pin; },
 			set pinnedPane(value) { if (ready) pin = value; },
-			async scrollToPane() { scrolls++; }
+			async scrollToPane() {
+				scrolls++;
+				if (scrolls === 1) await new Promise(resolve => { finishScroll = resolve; });
+			}
 		}
 	};
 	plugin._paneID = "citations";
@@ -74,20 +87,23 @@ assert.equal(entry.deck.selectedPanel, entry.details, "an older empty selection 
 	assert.equal(scrolls, 0);
 	plugin.togglePane(tab, true);
 	await new Promise(resolve => setImmediate(resolve));
-	assert.ok(!tab.pinned, "a deferred pin must not be recorded as successful");
+	assert.ok(!tab.initialPinHandled, "a deferred pin must not be recorded as successful");
 	ready = true;
-	await plugin.showSelection(tab, [2]);
+	const initialScroll = plugin.showSelection(tab, [2]);
+	await new Promise(resolve => setImmediate(resolve));
 	assert.equal(pin, "citations");
 	assert.equal(scrolls, 1);
 	tab.details.pinnedPane = "info";
 	await plugin.showSelection(tab, [3]);
-	assert.equal(pin, "info", "respect the user's subsequent selection");
-	tab.pinned = false;
+	assert.equal(pin, "info", "respect a new pin while the first scroll is pending");
+	finishScroll();
+	await initialScroll;
+	tab.initialPinHandled = false;
 	plugin.togglePane(tab, false);
 	plugin.togglePane(tab, true);
 	await new Promise(resolve => setImmediate(resolve));
 	assert.equal(scrolls, 2, "opening a hidden pane retries a pending pin");
-	tab.pinned = false;
+	tab.initialPinHandled = false;
 	tab.details.pinnedPane = "";
 	tab.details.skipRender = true;
 	await plugin.showSelection(tab, [1]);

@@ -61,6 +61,10 @@ const expected = {
 		"desk: link, note, group, arrange, undo", "kept between sessions", "section in the library",
 		"a Zotero tag becomes searchable without moving papers"
 	],
+	sidenav: [
+		"open a collapsed sidebar from Attachments", "graph section icons", "timeline section icons",
+		"desk section icons", "clear, select several and reselect"
+	],
 	navigation: [
 		"paper destinations", "graph navigation and history", "timeline navigation and history",
 		"desk navigation and history", "follow citing papers in all alternative graph layouts",

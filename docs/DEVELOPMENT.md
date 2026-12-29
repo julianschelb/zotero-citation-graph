@@ -29,6 +29,7 @@ Each command creates a new profile and an empty data directory with sync disable
 ZOTERO=/Applications/Zotero.app/Contents/MacOS/zotero
 node scripts/zotero-test.mjs "$ZOTERO" selftest
 node scripts/zotero-test.mjs "$ZOTERO" interaction --xpi
+node scripts/zotero-test.mjs "$ZOTERO" sidenav --xpi
 node scripts/zotero-test.mjs "$ZOTERO" overview --xpi
 node scripts/zotero-test.mjs "$ZOTERO" scale --xpi
 node scripts/zotero-test.mjs "$ZOTERO" library-scale --xpi
