@@ -739,7 +739,8 @@
 					(pending ? ` · ${pending} need a lookup or retry <button class="link" id="status-lookup">Look Up</button>` : "") +
 					(unknown ? ` · <span title="Books, older works and works without a DOI are often not in the catalogues. They stay in the view; link them by hand.">${unknown} not found in the catalogues</span>` : "");
 			}
-			msg.innerHTML = html;
+			// In a narrow window, a wrapped line ends with the separator instead of starting with it.
+			msg.innerHTML = html.replaceAll(" · ", "\u00a0· ");
 			for (const button of msg.querySelectorAll("[data-go]")) {
 				button.onclick = () => this.navigation.menu(button, button.dataset.go);
 			}
