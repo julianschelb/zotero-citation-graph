@@ -2,7 +2,7 @@
 (function () {
 	"use strict";
 
-	const { $, T, SHORTCUTS } = window.CGPageTools;
+	const { findElement, strings, SHORTCUTS } = window.CGPageTools;
 	// Quotes protect delimiters. A leading apostrophe also keeps imported
 	// titles and notes that start like formulas as literal spreadsheet text.
 	function csvCell(value) {
@@ -96,7 +96,7 @@
 		},
 
 		changeColourMode(mode) {
-			if (!Object.hasOwn(T.colourBy, mode)) return;
+			if (!Object.hasOwn(strings.colourBy, mode)) return;
 			// Group keys belong to a particular colour mode.
 			this.state.colorBy = mode;
 			this.state.hidden = [];
@@ -127,7 +127,7 @@
 
 
 		async lookup(ids, again = false) {
-			const button = $("#tb-lookup");
+			const button = findElement("#tb-lookup");
 			button.disabled = true;
 			try {
 				const answer = JSON.parse(ids ? await this.host.fetchItems(ids) : await this.host.fetch(again));
@@ -155,7 +155,7 @@
 				for (const [layer, list] of Object.entries(this.links)) {
 					for (const link of list) {
 						const { source, target } = link;
-						rows.push([T.layers[layer], source.key, source.label, target.key, target.label, linkDetail(layer, link)]);
+						rows.push([strings.layers[layer], source.key, source.label, target.key, target.label, linkDetail(layer, link)]);
 					}
 				}
 				await this.host.exportText(`${base}-links.csv`, csv(rows));

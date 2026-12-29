@@ -34,7 +34,11 @@ var CitationGraphIndex = {
 		}
 
 		// Skip DOI and title indexes entirely for OpenAlex-only lists.
-		if (!semantic) return;
+		if (semantic) this.indexSemanticIdentity(index, item, metadata, entry);
+	},
+
+	indexSemanticIdentity(index, item, metadata, entry) {
+		const openAlex = entry?.openalex;
 		index.metadata.set(item.id, metadata);
 		this.addIdentity(index.dois, metadata.doi, item.id);
 		if (openAlex) this.addIdentity(index.dois, this.normDOI(openAlex.doi), item.id);
@@ -242,11 +246,17 @@ var CitationGraphIndex = {
 			this.lastYield = Date.now();
 		}
 
+		countReferences(entry) {
+			const semanticCount = entry?.s2?.references?.length || 0;
+			if (semanticCount) this.semantic = true;
+			return semanticCount + (entry?.openalex?.referenced_works?.length || 0);
+		}
+
 		async collectSources() {
 			const prefix = this.libraryID + "/";
 			const cache = this.resolver._cache?.items || {};
 			let count = 0;
-			let semantic = false;
+			this.semantic = false;
 			for (const id of Object.keys(cache)) {
 				if (!id.startsWith(prefix)) continue;
 				const key = id.slice(prefix.length);
@@ -260,15 +270,12 @@ var CitationGraphIndex = {
 				}
 				if (!item || item.deleted || !item.isRegularItem()) continue;
 				this.sources.push(item);
-				const semanticCount = cache[id]?.s2?.references?.length || 0;
-				if (semanticCount) semantic = true;
-				count += semanticCount + (cache[id]?.openalex?.referenced_works?.length || 0);
+				count += this.countReferences(cache[id]);
 				if (this.sources.length % 1024 === 0) {
 					await this.yieldIfBusy();
 					if (!this.isCurrent()) return;
 				}
 			}
-			this.semantic = semantic;
 			this.dense = count > this.resolver.MAX_INDEX_REFERENCES;
 		}
 

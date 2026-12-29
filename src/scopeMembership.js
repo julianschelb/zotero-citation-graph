@@ -95,27 +95,31 @@ var CitationGraphScopes = {
 			return owner?.id;
 		};
 
-		// Old desks store group names. Preserve them unless two owners share one.
 		const labels = fallback => {
-			const names = new Map(), assigned = new Set(), nextSuffix = new Map();
-			const addGroup = (id, name) => {
-				let label = name;
-				if (assigned.has(label)) {
-					let n = nextSuffix.get(name) || 2;
-					while (assigned.has(label)) label = `${name} (${n++})`;
-					nextSuffix.set(name, n);
-				}
-				names.set(id, label);
-				assigned.add(label);
-			};
-			for (const group of [...used.values()].sort(compare)) addGroup(group.id, group.name);
-			if (direct) {
-				const suffix = collectionID ? "direct items" : "no collection";
-				addGroup(undefined, assigned.has(fallback) ? `${fallback} (${suffix})` : fallback);
-			}
-			return names;
+			const ordered = [...used.values()].sort(compare);
+			const suffix = collectionID ? "direct items" : "no collection";
+			return this.groupLabels(ordered, direct, fallback, suffix);
 		};
 		return { ownerOf, labels };
+	},
+
+	/** Old desks store group names. Preserve them unless two owners share one. */
+	groupLabels(groups, direct, fallback, suffix) {
+		const names = new Map(), assigned = new Set(), nextSuffix = new Map();
+		const addGroup = (id, name) => {
+			let label = name;
+			if (assigned.has(label)) {
+				let number = nextSuffix.get(name) || 2;
+				while (assigned.has(label)) label = `${name} (${number++})`;
+				nextSuffix.set(name, number);
+			}
+			names.set(id, label);
+			assigned.add(label);
+		};
+
+		for (const group of groups) addGroup(group.id, group.name);
+		if (direct) addGroup(undefined, assigned.has(fallback) ? `${fallback} (${suffix})` : fallback);
+		return names;
 	},
 
 	groupItems(items, libraryID, collectionID, fallback) {

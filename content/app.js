@@ -11,7 +11,7 @@
 (function () {
 	"use strict";
 
-	const { $, esc, PALETTE, icon, T } = window.CGPageTools;
+	const { findElement, escapeHTML, PALETTE, icon, strings } = window.CGPageTools;
 	const bridge = new window.CGPageBridge();
 	const host = bridge.host;
 	const App = {
@@ -66,7 +66,7 @@
 			catch (e) {
 				this.started = false;
 				host.log(`start failed: ${e} ${e && e.stack}`);
-				$("#boot").textContent = `The view could not be built: ${e}`;
+				findElement("#boot").textContent = `The view could not be built: ${e}`;
 			}
 		},
 
@@ -145,7 +145,7 @@
 			this.data = null;
 			this.suggestions = null;
 			this.signature = null;
-			$("#boot").hidden = $("#app").hidden = true;
+			findElement("#boot").hidden = findElement("#app").hidden = true;
 			this.picker ||= new window.CGScopePicker(this);
 			this.picker.show(data);
 			if (this.pendingFocus) this.revealPaper(this.pendingFocus);
@@ -179,8 +179,8 @@
 			if (first) this.selected = new Set(this.state.selected.map(k => this.byKey.get(k)).filter(Boolean).map(n => n.id));
 			else this.selected = new Set([...this.selected].filter(id => this.byID.has(id)));
 			this.derive();
-			$("#app").hidden = false;
-			$("#boot").hidden = true;
+			findElement("#app").hidden = false;
+			findElement("#boot").hidden = true;
 			this.renderToolbarState();
 			// Mounting a view already builds the list and the selection controls.
 			if (first || !this.view) this.setView(this.state.view, { first: true });
@@ -278,7 +278,7 @@
 			};
 			if (this.state.colorBy === "topic") {
 				this.topics.clusters.forEach((cluster, index) => {
-					const colour = cluster.label === T.unconnected ? "--tag-gray" : PALETTE[index % PALETTE.length];
+					const colour = cluster.label === strings.unconnected ? "--tag-gray" : PALETTE[index % PALETTE.length];
 					addGroup(`t${cluster.index}`, cluster.label, colour);
 				});
 				for (const node of this.nodes) node.g = `t${this.topics.of.get(node.id)}`;
@@ -375,28 +375,44 @@
 		build() {
 			this.iconTheme = matchMedia("(prefers-color-scheme: dark)");
 			this.iconTheme.addEventListener("change", () => this.refreshIcons());
-			this.el = { toolbar: $("#toolbar"), sidebar: $("#sidebar"), stage: $("#stage"), status: $("#statusbar") };
+			this.el = { toolbar: findElement("#toolbar"), sidebar: findElement("#sidebar"), stage: findElement("#stage"), status: findElement("#statusbar") };
+			this.buildToolbar();
+			this.buildSidebar();
+			this.buildStatusBar();
+			this.bindToolbar();
+			this.bindSearch();
+			this.bindWindow();
+			this.fitSidebar();
+		},
+
+		buildToolbar() {
 			this.el.toolbar.innerHTML = `
-				<button class="tb" id="tb-sidebar" title="${T.sidebar}" aria-label="${T.sidebar}">${icon("sidebar")}</button>
-				<div class="views" role="group" aria-label="View">${Object.entries(T.views).map(([k, v]) => `<button data-view="${k}" aria-pressed="false" aria-label="${v}" title="${v}">${icon(k)}<span>${v}</span></button>`).join("")}</div>
+				<button class="tb" id="tb-sidebar" title="${strings.sidebar}" aria-label="${strings.sidebar}">${icon("sidebar")}</button>
+				<div class="views" role="group" aria-label="View">${Object.entries(strings.views).map(([k, v]) => `<button data-view="${k}" aria-pressed="false" aria-label="${v}" title="${v}">${icon(k)}<span>${v}</span></button>`).join("")}</div>
 				<button class="tb text" id="tb-overview" title="Filter by collection, publication year or item type" hidden>Overview</button>
 				<span class="grow"></span>
 				<button class="tb text" id="tb-reader" title="Show or hide the selected paper’s PDF" aria-label="PDF reader" aria-pressed="${!!this.settings.readerOpen}" ${this.settings.readerAvailable ? "" : "hidden"}>${icon("pane")}<span>PDF</span></button>
-				<button class="tb text only-graph" id="tb-layout" aria-haspopup="menu" aria-label="${T.layout}">${icon("arrange")}<span>${T.layout}</span>${icon("caret", "caret")}</button>
-				<button class="tb text only-desk" id="tb-arrange" aria-haspopup="menu" aria-label="${T.arrange}" title="${T.arrange}">${icon("arrange")}<span>${T.arrange}</span>${icon("caret", "caret")}</button>
-				<button class="tb text only-desk" id="tb-card-details" aria-haspopup="menu" aria-label="${T.cardDetails}" title="${T.cardDetails}">${icon("list")}<span>${T.cardDetails}</span>${icon("caret", "caret")}</button>
-				<button class="tb only-desk" id="tb-note" title="${T.addNote}" aria-label="${T.addNote}">${icon("note")}</button>
+				<button class="tb text only-graph" id="tb-layout" aria-haspopup="menu" aria-label="${strings.layout}">${icon("arrange")}<span>${strings.layout}</span>${icon("caret", "caret")}</button>
+				<button class="tb text only-desk" id="tb-arrange" aria-haspopup="menu" aria-label="${strings.arrange}" title="${strings.arrange}">${icon("arrange")}<span>${strings.arrange}</span>${icon("caret", "caret")}</button>
+				<button class="tb text only-desk" id="tb-card-details" aria-haspopup="menu" aria-label="${strings.cardDetails}" title="${strings.cardDetails}">${icon("list")}<span>${strings.cardDetails}</span>${icon("caret", "caret")}</button>
+				<button class="tb only-desk" id="tb-note" title="${strings.addNote}" aria-label="${strings.addNote}">${icon("note")}</button>
 				<button class="tb only-desk" id="tb-choose-note" title="${this.navigation.noteAction.label}" aria-label="${this.navigation.noteAction.label}" aria-haspopup="menu" hidden>${icon("caret", "caret")}</button>
-				<button class="tb only-desk" id="tb-frame" title="${T.addGroup}" aria-label="${T.addGroup}">${icon("frame")}</button>
+				<button class="tb only-desk" id="tb-frame" title="${strings.addGroup}" aria-label="${strings.addGroup}">${icon("frame")}</button>
 				<span class="sep only-desk"></span>
-				<button class="tb" id="tb-display" title="${T.display}" aria-label="${T.display}" aria-haspopup="menu">${icon("sliders")}${icon("caret", "caret")}</button>
-				<button class="tb text" id="tb-lookup" hidden>${T.lookup}<span class="badge"></span></button>
-				<button class="tb" id="tb-export" title="Save the visible view or export all items and links, including hidden groups" aria-label="${T.export}" aria-haspopup="menu">${icon("share")}${icon("caret", "caret")}</button>`;
+				<button class="tb" id="tb-display" title="${strings.display}" aria-label="${strings.display}" aria-haspopup="menu">${icon("sliders")}${icon("caret", "caret")}</button>
+				<button class="tb text" id="tb-lookup" hidden>${strings.lookup}<span class="badge"></span></button>
+				<button class="tb" id="tb-export" title="Save the visible view or export all items and links, including hidden groups" aria-label="${strings.export}" aria-haspopup="menu">${icon("share")}${icon("caret", "caret")}</button>`;
+		},
+
+		buildSidebar() {
 			this.el.sidebar.innerHTML = `
-				<div class="search">${icon("search")}<input id="search" type="text" placeholder="${T.filter}" aria-label="${T.filter}" spellcheck="false"><button class="tb clear" id="search-clear" hidden aria-label="Clear">${icon("close", "i16")}</button></div>
+				<div class="search">${icon("search")}<input id="search" type="text" placeholder="${strings.filter}" aria-label="${strings.filter}" spellcheck="false"><button class="tb clear" id="search-clear" hidden aria-label="Clear">${icon("close", "i16")}</button></div>
 				<div class="sections" id="sections"></div>`;
-			this.el.search = $("#search");
-			this.el.sections = $("#sections");
+			this.el.search = findElement("#search");
+			this.el.sections = findElement("#sections");
+		},
+
+		buildStatusBar() {
 			this.el.status.innerHTML = `<nav class="paper-navigation" aria-label="Paper navigation">
 				<button class="tb" id="paper-back" title="Back" aria-label="Back" hidden>${icon("left")}</button>
 				<button class="tb" id="paper-forward" title="Forward" aria-label="Forward" hidden>${icon("right")}</button>
@@ -412,23 +428,29 @@
 			this.el.stage.after(this.el.tip);
 			this.el.stage.parentNode.style.position = "relative";
 
+		},
+
+		bindToolbar() {
 			for (const b of this.el.toolbar.querySelectorAll(".views button")) b.onclick = () => this.setView(b.dataset.view);
-			$("#tb-sidebar").onclick = () => this.command("sidebar");
-			$("#tb-reader").onclick = () => host.setReader(!this.settings.readerOpen);
-			$("#tb-overview").onclick = () => this.command("overview");
-			$("#tb-layout").onclick = e => this.menu(e.currentTarget, this.layoutMenu());
-			$("#tb-display").onclick = e => this.menu(e.currentTarget, this.displayMenu());
-			$("#tb-export").onclick = e => this.menu(e.currentTarget, this.exportMenu());
-			$("#tb-arrange").onclick = e => this.menu(e.currentTarget, this.arrangeMenu());
-			$("#tb-card-details").onclick = e => this.menu(e.currentTarget, this.cardDetailsMenu());
-			$("#tb-lookup").onclick = () => this.command("lookup");
-			$("#tb-note").onclick = () => this.command("desk", "note");
-			$("#tb-frame").onclick = () => this.command("desk", "frame");
-			$("#zoom-in").onclick = () => this.view && this.view.zoom(1.25);
-			$("#zoom-out").onclick = () => this.view && this.view.zoom(0.8);
-			$("#zoom-fit").onclick = () => this.view && this.view.fit(true);
+			findElement("#tb-sidebar").onclick = () => this.command("sidebar");
+			findElement("#tb-reader").onclick = () => host.setReader(!this.settings.readerOpen);
+			findElement("#tb-overview").onclick = () => this.command("overview");
+			findElement("#tb-layout").onclick = e => this.menu(e.currentTarget, this.layoutMenu());
+			findElement("#tb-display").onclick = e => this.menu(e.currentTarget, this.displayMenu());
+			findElement("#tb-export").onclick = e => this.menu(e.currentTarget, this.exportMenu());
+			findElement("#tb-arrange").onclick = e => this.menu(e.currentTarget, this.arrangeMenu());
+			findElement("#tb-card-details").onclick = e => this.menu(e.currentTarget, this.cardDetailsMenu());
+			findElement("#tb-lookup").onclick = () => this.command("lookup");
+			findElement("#tb-note").onclick = () => this.command("desk", "note");
+			findElement("#tb-frame").onclick = () => this.command("desk", "frame");
+			findElement("#zoom-in").onclick = () => this.view && this.view.zoom(1.25);
+			findElement("#zoom-out").onclick = () => this.view && this.view.zoom(0.8);
+			findElement("#zoom-fit").onclick = () => this.view && this.view.fit(true);
+		},
+
+		bindSearch() {
 			this.el.search.addEventListener("input", () => this.filterChanged());
-			$("#search-clear").onclick = () => {
+			findElement("#search-clear").onclick = () => {
 				this.el.search.value = "";
 				this.filterChanged();
 				this.el.search.focus();
@@ -448,6 +470,9 @@
 					}
 				}
 			});
+		},
+
+		bindWindow() {
 			document.addEventListener("keydown", e => this.key(e));
 			document.addEventListener("contextmenu", e => e.preventDefault());
 			window.addEventListener("resize", () => {
@@ -461,7 +486,6 @@
 					}
 				}, 120);
 			});
-			this.fitSidebar();
 		},
 
 		/** The sidebar needs room: on a narrow page it steps aside by itself and comes back when there is space. */
@@ -481,7 +505,7 @@
 		},
 
 		setView(name, { first = false } = {}) {
-			if (!T.views[name]) name = "graph";
+			if (!strings.views[name]) name = "graph";
 			if (!first && name === this.state.view && this.view) return;
 			if (this.view) this.view.unmount();
 			this.state.view = name;
@@ -500,50 +524,51 @@
 		},
 
 		renderToolbarState() {
-			$("#tb-overview").hidden = this.nodes.length <= this.data.overviewThreshold;
-			$("#tb-layout").title = `Graph layout: ${T.layouts[this.state.graph.layout]}`;
+			findElement("#tb-overview").hidden = this.nodes.length <= this.data.overviewThreshold;
+			findElement("#tb-layout").title = `Graph layout: ${strings.layouts[this.state.graph.layout]}`;
 			// Only shown while there is something to look up: items never looked up, or left unanswered
 			const n = this.nodes.filter(x => x.incomplete || (!x.resolved && !x.notFound)).length;
-			$("#tb-lookup").hidden = !n;
-			$("#tb-lookup .badge").textContent = n;
-			$("#tb-lookup").title = `${n} of the ${this.nodes.length} items need a lookup or retry`;
-			$("#tb-sidebar").setAttribute("aria-pressed", this.el.sidebar.hidden ? "false" : "true");
+			findElement("#tb-lookup").hidden = !n;
+			findElement("#tb-lookup .badge").textContent = n;
+			findElement("#tb-lookup").title = `${n} of the ${this.nodes.length} items need a lookup or retry`;
+			findElement("#tb-sidebar").setAttribute("aria-pressed", this.el.sidebar.hidden ? "false" : "true");
 		},
 
 		// ---------------------------------------------------------------- sidebar
 		renderSidebar() {
 			if (!this.data) return;
 			const open = this.state.sidebar.sections;
-			const sec = (id, title, count, extra, body, hint = "") => `
+			const sectionHTML = (id, title, body, { count = "", extra = "", hint = "" } = {}) => `
 				<section class="sec ${id}" data-sec="${id}" data-open="${open[id] !== false}">
-					<div class="head" title="${esc(hint)}"><span class="title">${esc(title)}</span><span class="count">${count}</span><span class="grow"></span>${extra || ""}
-						<button class="tb" data-toggle="${id}" aria-label="Expand or Collapse ${esc(title)}" aria-expanded="${open[id] !== false}">${icon("twisty", "i16 twisty")}</button></div>
+					<div class="head" title="${escapeHTML(hint)}"><span class="title">${escapeHTML(title)}</span><span class="count">${count}</span><span class="grow"></span>${extra || ""}
+						<button class="tb" data-toggle="${id}" aria-label="Expand or Collapse ${escapeHTML(title)}" aria-expanded="${open[id] !== false}">${icon("twisty", "i16 twisty")}</button></div>
 					<div class="body">${body}</div>
 				</section>`;
 			const total = this.nodes.length;
-			const sortLabel = T.sorts[this.state.sort] || "Sort";
-			const sortHint = [sortLabel, T.sortHints[this.state.sort]].filter(Boolean).join("\n");
+			const sortLabel = strings.sorts[this.state.sort] || "Sort";
+			const sortHint = [sortLabel, strings.sortHints[this.state.sort]].filter(Boolean).join("\n");
 			const desk = this.state.view === "desk";
 			const sizeHint = this.state.sizeBy === "local" ? "Larger dots have more citations here." : "Larger dots have more citations overall.";
 			const colourHint = desk ? "The dot beside a paper’s name shows its group."
 				: sizeHint + (this.nodes.some(n => !n.resolved) ? " Hollow dots have no citation data." : "");
-			const relationsHint = T.layerHints.citation + (desk && !this.state.deskAll ? " The desk shows links for selected papers." : "");
-			const layers = Object.keys(T.layers).filter(k => (this.links[k] || []).length || k === "citation" || (k === "manual" && this.state.view === "desk"));
+			const relationsHint = strings.layerHints.citation + (desk && !this.state.deskAll ? " The desk shows links for selected papers." : "");
+			const layers = Object.keys(strings.layers).filter(k => (this.links[k] || []).length || k === "citation" || (k === "manual" && this.state.view === "desk"));
 			const lineSample = k => `<svg class="line" viewBox="0 0 22 10"><path class="link ${k}" d="M1 5h20"/></svg>`;
 			this.el.sections.innerHTML =
-				sec("papers", T.papers, `<span id="paper-count">${total}</span>`,
-					`<button class="tb text" id="sort" title="${esc(sortHint)}" aria-haspopup="menu"><span>${esc(sortLabel)}</span>${icon("caret", "caret")}</button>
-					<button class="tb" id="item-display" title="Item List Display" aria-label="Item List Display" aria-haspopup="menu">${icon("list", "i16")}</button>`,
-					`<div class="rowlist" id="papers" role="listbox" aria-label="${T.papers}"></div>`) + `<div class="lower">` +
-				sec("colour", "Colour", "",
-					`<button class="tb text" id="colour-by" aria-haspopup="menu" title="What the colours stand for">${T.colourBy[this.state.colorBy]}${icon("caret", "caret")}</button>`,
-					`<div class="rowlist">${this.groups.map(g => `<button class="r group${this.hidden.has(g.key) ? " off" : ""}" data-group="${esc(g.key)}" title="${this.hidden.has(g.key) ? "Show" : "Hide"} ${esc(g.name)}" aria-pressed="${!this.hidden.has(g.key)}">
-						<span class="dot" style="--c:var(${g.colour})"></span><span class="main-text">${esc(g.name)}</span><span class="n">${g.count}</span></button>`).join("")}</div>`, colourHint) +
-				sec("relations", T.relations, "", "",
-					`<div class="rowlist">${layers.map(k => `<label class="r layer" title="${esc(T.layerHints[k])}"><input type="checkbox" data-layer="${k}" ${this.state.layers[k] ? "checked" : ""}>${lineSample(k)}
-						<span class="main-text">${T.layers[k]}</span><span class="n">${(this.links[k] || []).length}</span></label>`).join("")}</div>
-					${desk ? `<label class="r layer" title="Otherwise the lines of the selected items only, so that the pages stay readable"><input type="checkbox" id="desk-all" ${this.state.deskAll ? "checked" : ""}><span class="main-text">Draw them for all items</span></label>` : ""}`, relationsHint) +
-				sec("missing", T.missing, this.data.missing || "", "", `<div id="missing"></div>`) + `</div>`;
+				sectionHTML("papers", strings.papers,
+					`<div class="rowlist" id="papers" role="listbox" aria-label="${strings.papers}"></div>`, {
+						count: `<span id="paper-count">${total}</span>`,
+						extra: `<button class="tb text" id="sort" title="${escapeHTML(sortHint)}" aria-haspopup="menu"><span>${escapeHTML(sortLabel)}</span>${icon("caret", "caret")}</button>
+					<button class="tb" id="item-display" title="Item List Display" aria-label="Item List Display" aria-haspopup="menu">${icon("list", "i16")}</button>`
+					}) + `<div class="lower">` +
+				sectionHTML("colour", "Colour",
+					`<div class="rowlist">${this.groups.map(g => `<button class="r group${this.hidden.has(g.key) ? " off" : ""}" data-group="${escapeHTML(g.key)}" title="${this.hidden.has(g.key) ? "Show" : "Hide"} ${escapeHTML(g.name)}" aria-pressed="${!this.hidden.has(g.key)}">
+						<span class="dot" style="--c:var(${g.colour})"></span><span class="main-text">${escapeHTML(g.name)}</span><span class="n">${g.count}</span></button>`).join("")}</div>`, { hint: colourHint, extra: `<button class="tb text" id="colour-by" aria-haspopup="menu" title="What the colours stand for">${strings.colourBy[this.state.colorBy]}${icon("caret", "caret")}</button>` }) +
+				sectionHTML("relations", strings.relations,
+					`<div class="rowlist">${layers.map(k => `<label class="r layer" title="${escapeHTML(strings.layerHints[k])}"><input type="checkbox" data-layer="${k}" ${this.state.layers[k] ? "checked" : ""}>${lineSample(k)}
+						<span class="main-text">${strings.layers[k]}</span><span class="n">${(this.links[k] || []).length}</span></label>`).join("")}</div>
+					${desk ? `<label class="r layer" title="Otherwise the lines of the selected items only, so that the pages stay readable"><input type="checkbox" id="desk-all" ${this.state.deskAll ? "checked" : ""}><span class="main-text">Draw them for all items</span></label>` : ""}`, { hint: relationsHint }) +
+				sectionHTML("missing", strings.missing, `<div id="missing"></div>`, { count: this.data.missing || "" }) + `</div>`;
 			this.renderPapers();
 			this.renderMissing();
 			for (const b of this.el.sections.querySelectorAll("[data-toggle]")) {
@@ -556,9 +581,9 @@
 					this.save();
 				};
 			}
-			$("#sort").onclick = e => this.menu(e.currentTarget, Object.entries(T.sorts).map(([k, v]) => ({ id: `sort:${k}`, label: v, type: "radio", checked: this.state.sort === k })));
-			$("#item-display").onclick = e => this.menu(e.currentTarget, this.itemDisplayMenu());
-			$("#colour-by").onclick = e => this.menu(e.currentTarget, Object.entries(T.colourBy).map(([k, v]) => ({ id: `colour:${k}`, label: v, type: "radio", checked: this.state.colorBy === k })));
+			findElement("#sort").onclick = e => this.menu(e.currentTarget, Object.entries(strings.sorts).map(([k, v]) => ({ id: `sort:${k}`, label: v, type: "radio", checked: this.state.sort === k })));
+			findElement("#item-display").onclick = e => this.menu(e.currentTarget, this.itemDisplayMenu());
+			findElement("#colour-by").onclick = e => this.menu(e.currentTarget, Object.entries(strings.colourBy).map(([k, v]) => ({ id: `colour:${k}`, label: v, type: "radio", checked: this.state.colorBy === k })));
 			for (const b of this.el.sections.querySelectorAll(".group")) {
 				b.onclick = () => this.command("group", b.dataset.group);
 				b.oncontextmenu = e => this.groupMenu(e, b.dataset.group);
@@ -568,11 +593,11 @@
 				b.onmouseleave = () => this.view && this.view.highlightGroup(null);
 			}
 			for (const c of this.el.sections.querySelectorAll("[data-layer]")) c.onchange = () => this.command("layer", c.dataset.layer);
-			if ($("#desk-all")) $("#desk-all").onchange = () => this.command("deskall");
+			if (findElement("#desk-all")) findElement("#desk-all").onchange = () => this.command("deskall");
 		},
 
 		renderMissing() {
-			const box = $("#missing");
+			const box = findElement("#missing");
 			if (!box) return;
 			if (!this.data.missing) {
 				box.innerHTML = `<div class="hint">${!this.nodes.length ? "There are no papers here yet." : this.data.unresolved === this.nodes.length ? "Look up the citations first." : "Nothing that several papers here cite is missing from this collection."}</div>`;
@@ -580,71 +605,73 @@
 			}
 			if (!this.suggestions) {
 				box.innerHTML = `<div class="hint">${this.data.missing} works are cited by several items here, but are not in this collection. Showing them looks their titles up in OpenAlex.</div><button class="btn small" id="missing-load">Show Them</button>`;
-				$("#missing-load").onclick = async (e) => {
-					e.target.disabled = true;
-					e.target.textContent = "Looking up…";
-					try {
-						const data = this.data;
-						const suggestions = await host.suggestions();
-						if (data !== this.data) return;
-						this.suggestions = JSON.parse(suggestions);
-						this.loadIcons(this.suggestions.map(work => work.itemType));
-					}
-					catch (err) {
-						if (!box.isConnected) return;
-						this.suggestions = null;
-						e.target.disabled = false;
-						e.target.textContent = "Retry";
-						host.log(`suggestions failed: ${err}`);
-						box.querySelector(".hint").textContent = "The titles could not be looked up right now. Try again later.";
-						return;
-					}
-					this.renderMissing();
-				};
+				findElement("#missing-load").onclick = event => this.loadSuggestions(box, event.currentTarget);
 				return;
 			}
-			box.innerHTML = `<div class="rowlist">${this.suggestions.map((w, i) => `<div class="r two missing" data-i="${i}" title="Show the ${w.count} papers in this view that cite this work">
-				${this.typeIcon({ type: w.itemType })}
-				<span class="main-text"><span class="ttl">${esc(w.title)}</span><span class="sub">${esc([(w.authors || []).map(a => a.split(" ").pop()).join(", ") + (w.more ? " et al." : ""), w.year].filter(Boolean).join(" · "))}</span></span>
-				<span class="n">${w.count}</span></div>`).join("")}</div><div class="hint">The number says how many items here cite the work. Right-click a work to add it.</div>`;
+			box.innerHTML = `<div class="rowlist">${this.suggestions.map((work, i) => `<div class="r two missing" data-i="${i}" title="Show the ${work.count} papers in this view that cite this work">
+				${this.typeIcon({ type: work.itemType })}
+				<span class="main-text"><span class="ttl">${escapeHTML(work.title)}</span><span class="sub">${escapeHTML([(work.authors || []).map(a => a.split(" ").pop()).join(", ") + (work.more ? " et al." : ""), work.year].filter(Boolean).join(" · "))}</span></span>
+				<span class="n">${work.count}</span></div>`).join("")}</div><div class="hint">The number says how many items here cite the work. Right-click a work to add it.</div>`;
 			for (const row of box.querySelectorAll(".missing")) {
-				const w = this.suggestions[+row.dataset.i];
-				row.onclick = () => this.select(w.citedBy);
-				row.oncontextmenu = async (e) => {
-					e.preventDefault();
+				const work = this.suggestions[+row.dataset.i];
+				row.onclick = () => this.select(work.citedBy);
+				row.oncontextmenu = async (event) => {
+					event.preventDefault();
 					const id = await host.menu([
-						{ id: "add", label: "Add to This Collection", disabled: !w.doi },
-						{ id: "open", label: w.doi ? "Open in Browser" : "Open in OpenAlex" },
-						{ id: "citing", label: `Select the ${w.count} Items That Cite It` }
-					], e.clientX, e.clientY);
+						{ id: "add", label: "Add to This Collection", disabled: !work.doi },
+						{ id: "open", label: work.doi ? "Open in Browser" : "Open in OpenAlex" },
+						{ id: "citing", label: `Select the ${work.count} Items That Cite It` }
+					], event.clientX, event.clientY);
 					if (id === "add") {
 						try {
-							await host.addWork(w.doi);
+							await host.addWork(work.doi);
 							if (!this.suggestions) return;
-							this.suggestions = this.suggestions.filter(x => x !== w);
+							this.suggestions = this.suggestions.filter(x => x !== work);
 							this.renderMissing();
 						}
 						catch (err) {
 							host.showText("Could not add this work", err.message);
 						}
 					}
-					else if (id === "open") host.openURL(w.doi ? `https://doi.org/${w.doi}` : w.id);
-					else if (id === "citing") this.select(w.citedBy);
+					else if (id === "open") host.openURL(work.doi ? `https://doi.org/${work.doi}` : work.id);
+					else if (id === "citing") this.select(work.citedBy);
 				};
 			}
+		},
+
+		async loadSuggestions(box, button) {
+			button.disabled = true;
+			button.textContent = "Looking up…";
+			try {
+				const data = this.data;
+				const suggestions = await host.suggestions();
+				if (data !== this.data) return;
+				this.suggestions = JSON.parse(suggestions);
+				this.loadIcons(this.suggestions.map(work => work.itemType));
+			}
+			catch (err) {
+				if (!box.isConnected) return;
+				this.suggestions = null;
+				button.disabled = false;
+				button.textContent = "Retry";
+				host.log(`suggestions failed: ${err}`);
+				box.querySelector(".hint").textContent = "The titles could not be looked up right now. Try again later.";
+				return;
+			}
+			this.renderMissing();
 		},
 
 		// ---------------------------------------------------------------- status bar
 		paperStatus(paper) {
 			const link = (group, title, label) =>
 				`<button class="link" data-go="${group}" title="${title}" aria-haspopup="menu">${label}</button>`;
-			let html = `<b>${this.typeIcon(paper)}${esc(paper.label)}</b>`;
+			let html = `<b>${this.typeIcon(paper)}${escapeHTML(paper.label)}</b>`;
 			if (paper.resolved) {
 				const marker = colour => `<span class="key" style="--k:var(--accent-${colour})"></span>`;
 				html += link("cites", "Show all references in your library, including papers outside this view",
-					marker("orange") + T.referencesHere(paper.builds));
+					marker("orange") + strings.referencesHere(paper.builds));
 				html += link("citedBy", "Show all citing papers in your library, including papers outside this view",
-					marker("blue") + T.citedByHere(paper.local));
+					marker("blue") + strings.citedByHere(paper.local));
 				if (paper.cited) html += ` · ${paper.cited.toLocaleString()} citations overall`;
 			}
 			else html += paper.notFound ? " · not found in the catalogues. Citations may be missing." : " · not looked up yet";
@@ -657,10 +684,10 @@
 
 		renderStatus() {
 			this.navigation.update();
-			const msg = $("#status-msg");
+			const msg = findElement("#status-msg");
 			if (!msg || !this.data) return;
 			const cites = (this.links.citation || []).length;
-			const q = this.query;
+			const query = this.query;
 			let html;
 			if (this.selected.size === 1) {
 				const n = this.byID.get([...this.selected][0]);
@@ -671,8 +698,8 @@
 				if ([...this.selected].every(id => this.byID.get(id)?.editable === false)) html += " · Read-only";
 				if (this.selected.size === 2) html += ' · <button class="link" id="link-pair">Link Papers</button>';
 			}
-			else if (q) {
-				html = `<b>${this.matchCount}</b> of ${this.nodes.length} items match “${esc(q)}”`;
+			else if (query) {
+				html = `<b>${this.matchCount}</b> of ${this.nodes.length} items match “${escapeHTML(query)}”`;
 			}
 			else {
 				const pending = this.nodes.filter(x => x.incomplete || (!x.resolved && !x.notFound)).length, unknown = this.nodes.filter(x => x.notFound).length;
@@ -686,22 +713,22 @@
 			for (const button of msg.querySelectorAll("[data-go]")) {
 				button.onclick = () => this.navigation.menu(button, button.dataset.go);
 			}
-			const b = $("#status-lookup");
+			const b = findElement("#status-lookup");
 			if (b) b.onclick = () => this.command("lookup");
-			const pair = $("#link-pair");
+			const pair = findElement("#link-pair");
 			if (pair) pair.onclick = () => this.addLink(...this.selected);
 		},
 
 		setZoom(k) {
-			const el = $("#zoom-level");
+			const el = findElement("#zoom-level");
 			if (el) el.textContent = k < 0.01 ? "<1%" : `${Math.round(k * 100)}%`;
 		},
 
 		// ---------------------------------------------------------------- tooltip of a paper
 		showTip(n, x, y) {
 			const tip = this.el.tip;
-			tip.innerHTML = `<div class="t">${this.typeIcon(n)}${esc(n.title)}</div><div class="a">${esc(n.authors.slice(0, 4).join("; "))}${n.authors.length > 4 ? " et al." : ""}</div>
-				<div class="m">${esc([n.venue, n.year].filter(Boolean).join(" · "))}</div><div class="m">${n.resolved ? `${T.referencesHere(n.builds)} · ${T.citedByHere(n.local)}${n.cited ? ` · ${n.cited.toLocaleString()} citations overall` : ""}` : n.notFound ? "Not found in the catalogues" : "Not looked up yet"}</div>${n.abstract ? `<div class="ab">${esc(n.abstract.slice(0, 260))}${n.abstract.length > 260 ? "…" : ""}</div>` : ""}`;
+			tip.innerHTML = `<div class="t">${this.typeIcon(n)}${escapeHTML(n.title)}</div><div class="a">${escapeHTML(n.authors.slice(0, 4).join("; "))}${n.authors.length > 4 ? " et al." : ""}</div>
+				<div class="m">${escapeHTML([n.venue, n.year].filter(Boolean).join(" · "))}</div><div class="m">${n.resolved ? `${strings.referencesHere(n.builds)} · ${strings.citedByHere(n.local)}${n.cited ? ` · ${n.cited.toLocaleString()} citations overall` : ""}` : n.notFound ? "Not found in the catalogues" : "Not looked up yet"}</div>${n.abstract ? `<div class="ab">${escapeHTML(n.abstract.slice(0, 260))}${n.abstract.length > 260 ? "…" : ""}</div>` : ""}`;
 			tip.hidden = false;
 			const stage = this.el.stage.getBoundingClientRect(), main = this.el.stage.parentNode.getBoundingClientRect();
 			const w = tip.offsetWidth, h = tip.offsetHeight;
@@ -732,13 +759,13 @@
 		},
 
 		layoutMenu() {
-			return Object.entries(T.layouts).map(([key, label]) => ({
+			return Object.entries(strings.layouts).map(([key, label]) => ({
 				id: `layout:${key}`, label, type: "radio", checked: this.state.graph.layout === key
 			}));
 		},
 
 		setGraphLayout(layout) {
-			if (this.state.view !== "graph" || !Object.hasOwn(T.layouts, layout)) return;
+			if (this.state.view !== "graph" || !Object.hasOwn(strings.layouts, layout)) return;
 			// A selection becomes the focal paper only when the user asks for Pathways.
 			// Selecting a neighbour afterwards should leave the diagram in place.
 			const selected = this.selected.size === 1 ? this.byID.get([...this.selected][0]) : null;
@@ -749,19 +776,19 @@
 		},
 
 		displayMenu() {
-			const s = this.state;
+			const state = this.state;
 			return [
 				{ id: "overview", label: "Overview and Filters", disabled: this.nodes.length < 2 },
 				{ separator: true },
-				{ id: "size:local", label: "Size: Cited by Items Here", type: "radio", group: "size", checked: s.sizeBy === "local" },
-				{ id: "size:global", label: "Size: Citations Overall", type: "radio", group: "size", checked: s.sizeBy === "global" },
+				{ id: "size:local", label: "Size: Cited by Items Here", type: "radio", group: "size", checked: state.sizeBy === "local" },
+				{ id: "size:global", label: "Size: Citations Overall", type: "radio", group: "size", checked: state.sizeBy === "global" },
 				{ separator: true },
-				{ id: "labels:author", label: "Label: Author and Year", type: "radio", group: "labels", checked: s.labels === "author" },
-				{ id: "labels:title", label: "Label: Title", type: "radio", group: "labels", checked: s.labels === "title" },
+				{ id: "labels:author", label: "Label: Author and Year", type: "radio", group: "labels", checked: state.labels === "author" },
+				{ id: "labels:title", label: "Label: Title", type: "radio", group: "labels", checked: state.labels === "title" },
 				{ separator: true },
-				{ id: "deskall", label: "On the Desk, Draw the Lines of All Items", type: "checkbox", checked: s.deskAll },
+				{ id: "deskall", label: "On the Desk, Draw the Lines of All Items", type: "checkbox", checked: state.deskAll },
 				{ separator: true },
-				{ id: "relayout", label: "Tidy Up the Graph Layout", disabled: s.view !== "graph" || s.graph.layout !== "force" },
+				{ id: "relayout", label: "Tidy Up the Graph Layout", disabled: state.view !== "graph" || state.graph.layout !== "force" },
 				{ id: "lookup-all", label: "Look Up All Citations Again" },
 				{ id: "keys", label: "Keyboard Shortcuts" },
 				{ id: "settings", label: "Citation Graph Settings…" }
@@ -788,18 +815,14 @@
 			];
 		},
 
-		async paperMenu(event, id) {
-			event.preventDefault();
-			if (!this.selected.has(id)) this.select([id]);
-			const ids = [...this.selected];
-			const n = this.byID.get(id);
+		paperActions(paper, ids) {
 			const one = ids.length === 1;
 			const items = [
 				{ id: "library", label: "Show in Library", disabled: !one },
 				{ id: "go", label: "Go to References, Notes or Collections…", disabled: !one },
-				...(one && n.notes ? [this.navigation.noteAction] : []),
-				{ id: "open", label: "Open PDF", disabled: !one || !n.pdf },
-				{ id: "doi", label: "Open DOI in Browser", disabled: !one || !n.doi },
+				...(one && paper.notes ? [this.navigation.noteAction] : []),
+				{ id: "open", label: "Open PDF", disabled: !one || !paper.pdf },
+				{ id: "doi", label: "Open DOI in Browser", disabled: !one || !paper.doi },
 				{ separator: true },
 				{ id: "neighbours", label: "Select Connected Items", disabled: !one },
 				...(this.state.view === "graph" && this.state.graph.layout === "pathways" && one
@@ -808,6 +831,15 @@
 				{ id: "lookup-these", label: one ? "Look Up Its Citations" : `Look Up the Citations of ${ids.length} Items` }
 			];
 			if (this.state.view === "desk" && this.view.paperMenu) items.push(...this.view.paperMenu(ids));
+			return items;
+		},
+
+		async paperMenu(event, id) {
+			event.preventDefault();
+			if (!this.selected.has(id)) this.select([id]);
+			const ids = [...this.selected];
+			const paper = this.byID.get(id);
+			const items = this.paperActions(paper, ids);
 			const choice = await host.menu(items, event.clientX, event.clientY);
 			if (!choice || !this.data || ids.length !== this.selected.size ||
 				ids.some(id => !this.selected.has(id) || !this.byID.has(id))) return;
@@ -816,7 +848,7 @@
 			else if (cmd === "go") await this.navigation.menu();
 			else if (cmd === "choose-note") await this.navigation.menu(null, cmd, { left: event.clientX, top: event.clientY });
 			else if (cmd === "open") this.command("open", id);
-			else if (cmd === "doi") host.openURL(`https://doi.org/${n.doi}`);
+			else if (cmd === "doi") host.openURL(`https://doi.org/${paper.doi}`);
 			else if (cmd === "neighbours") this.select([id, ...this.neighbours(id)]);
 			else if (cmd === "link") this.addLink(ids[0], ids[1]);
 			else if (cmd === "lookup-these") this.lookup(ids);
@@ -825,7 +857,7 @@
 
 		async groupMenu(event, key) {
 			event.preventDefault();
-			const g = this.groups.find(x => x.key === key);
+			const group = this.groups.find(x => x.key === key);
 			const ids = this.nodes.filter(n => n.g === key).map(n => n.id);
 			const choice = await host.menu([
 				{ id: "select", label: `Select These ${ids.length} Items` },
@@ -839,7 +871,7 @@
 			else if (choice === "all") this.setHidden([]);
 			else if (choice === "collection") {
 				try {
-					await host.makeCollection(g.name, ids);
+					await host.makeCollection(group.name, ids);
 				}
 				catch (e) {
 					host.showText("Could not create the collection", e.message);

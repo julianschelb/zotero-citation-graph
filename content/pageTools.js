@@ -2,8 +2,8 @@
 (function () {
 	"use strict";
 
-	const $ = (sel, root = document) => root.querySelector(sel);
-	const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+	const findElement = (sel, root = document) => root.querySelector(sel);
+	const escapeHTML = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
 	const PALETTE = ["--tag-blue", "--tag-orange", "--tag-green", "--tag-red", "--tag-purple", "--tag-yellow", "--tag-teal", "--tag-magenta", "--tag-gray", "--tag-plum", "--tag-indigo"];
 
 	// Icons: 20 × 20, drawn with the line weight of Zotero's toolbar icons
@@ -54,7 +54,7 @@
 		"Cmd/Ctrl+Z    Undo"
 	].join("\n");
 
-	const T = {            // every string of the page in one place
+	const strings = {            // every string of the page in one place
 		views: { graph: "Graph", timeline: "Timeline", desk: "Desk" },
 		layout: "Layout",
 		layouts: {
@@ -89,5 +89,5 @@
 		unconnected: "Unconnected"
 	};
 
-	window.CGPageTools = { $, esc, PALETTE, icon, SHORTCUTS, T };
+	window.CGPageTools = { findElement, escapeHTML, PALETTE, icon, SHORTCUTS, strings };
 })();

@@ -64,6 +64,11 @@
 			this.matches = el("matches");
 			this.active = el("active");
 			this.sections = { group: el("group"), type: el("type"), year: el("year") };
+			this.bindSearch();
+			this.bindSelection();
+		}
+
+		bindSearch() {
 			this.input.oninput = () => {
 				this.serial++;
 				clearTimeout(this.timer);
@@ -80,6 +85,9 @@
 			};
 			this.prev.onclick = () => this.search(this.offset - PAGE_SIZE);
 			this.next.onclick = () => this.search(this.offset + PAGE_SIZE);
+		}
+
+		bindSelection() {
 			this.page.onclick = () => {
 				for (const box of this.results.querySelectorAll("input")) {
 					if (this.chosen.size >= this.limit) break;
@@ -96,7 +104,7 @@
 			this.detail.onclick = async () => {
 				this.detail.disabled = true;
 				try {
-					await app.refresh("detail");
+					await this.app.refresh("detail");
 				}
 				finally {
 					this.detail.disabled = false;

@@ -117,14 +117,23 @@ var CitationGraphModel = {
 		};
 	},
 
+	/** Fall back to catalogue fields only when the user's copy has no value. */
+	bibliography(item, { metadata, entry }) {
+		const openAlex = entry?.openalex || {};
+		return {
+			year: metadata.year || openAlex.year || entry?.s2?.year || null,
+			venue: this.venueOf(item) || openAlex.venue || "",
+			doi: metadata.doi || openAlex.doi || "",
+			abstract: (item.getField("abstractNote") || openAlex.abstract || "").slice(0, 900)
+		};
+	},
+
 	async nodeOf(item, group, paper = this.readPaper(item)) {
 		const { metadata, entry, authors } = paper;
-		const openAlex = entry?.openalex || {};
 		const summary = this.citationSummary(entry);
 		const names = authors.map(creator => creator.fieldMode === 1
 			? creator.lastName : [creator.lastName, creator.firstName].filter(Boolean).join(", "));
 
-		// Prefer the user's corrections over catalogue fields.
 		return {
 			id: String(item.id),
 			key: item.key,
@@ -133,10 +142,7 @@ var CitationGraphModel = {
 			authors: names,
 			creator: item.getField("firstCreator") || "",
 			first_author: authors[0]?.lastName?.trim() || "",
-			year: metadata.year || openAlex.year || entry?.s2?.year || null,
-			venue: this.venueOf(item) || openAlex.venue || "",
-			doi: metadata.doi || openAlex.doi || "",
-			abstract: (item.getField("abstractNote") || openAlex.abstract || "").slice(0, 900),
+			...this.bibliography(item, paper),
 			group,
 			tags: item.getTags().map(tag => tag.tag),
 			editable: item.isEditable(),
@@ -146,7 +152,7 @@ var CitationGraphModel = {
 			lookedUp: summary.lookedUp,
 			cited: summary.citations,
 			refs: summary.references,
-			topic: openAlex.topic?.name || null,
+			topic: entry?.openalex?.topic?.name || null,
 			pdf: await this.findPDF(item),
 			notes: item.getNotes().length
 		};
@@ -174,6 +180,13 @@ var CitationGraphModel = {
 		};
 	},
 
+	overviewReason(mode, count) {
+		if (count > this.MAX_ITEMS) return "items";
+		if (mode === "overview" && count > 1) return "overview";
+		if (mode === "auto" && count > this.OVERVIEW_THRESHOLD) return "overview";
+		return null;
+	},
+
 	/** Build the complete graph, an explicit limited response, or null on cancellation. */
 	async build(scope, { mode = "detail", shouldCancel = null } = {}) {
 		if (shouldCancel?.()) return null;
@@ -181,10 +194,8 @@ var CitationGraphModel = {
 		if (shouldCancel?.()) return null;
 
 		// Overview and oversized scopes never load full bibliographies or attachments.
-		if (items.length > this.MAX_ITEMS) return this.limitedScope(scope, items.length, "items");
-		if ((mode === "overview" && items.length > 1) || (mode === "auto" && items.length > this.OVERVIEW_THRESHOLD)) {
-			return this.limitedScope(scope, items.length, "overview");
-		}
+		const reason = this.overviewReason(mode, items.length);
+		if (reason) return this.limitedScope(scope, items.length, reason);
 
 		const { groupOf, groups, name, libraryID, collectionID } = await this.collect(scope, items);
 		if (shouldCancel?.()) return null;

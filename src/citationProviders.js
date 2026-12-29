@@ -281,141 +281,161 @@ var CitationGraphProviders = {
 	},
 
 	// ------------------------------------------------------------------ Semantic Scholar
-	_s2Paper(p) {
-		if (!p?.paperId || typeof p.paperId !== "string" || (p.references && !Array.isArray(p.references))) {
+	_s2Paper(paper) {
+		if (!paper?.paperId || typeof paper.paperId !== "string" || (paper.references && !Array.isArray(paper.references))) {
 			throw new Error("Invalid Semantic Scholar paper.");
 		}
 		return {
-			id: p.paperId,
-			title: p.title || "",
-			year: p.year || null,
-			citationCount: p.citationCount || 0,
-			externalIds: p.externalIds || {},
-			references: (p.references || []).filter(r => r && r.paperId).map(r => ({
-				paperId: r.paperId,
-				title: r.title || "",
-				year: r.year || null,
-				doi: this.normDOI(((r.externalIds || {}).DOI) || ""),
-				arxiv: ((r.externalIds || {}).ArXiv) || null
+			id: paper.paperId,
+			title: paper.title || "",
+			year: paper.year || null,
+			citationCount: paper.citationCount || 0,
+			externalIds: paper.externalIds || {},
+			references: (paper.references || []).filter(reference => reference?.paperId).map(reference => ({
+				paperId: reference.paperId,
+				title: reference.title || "",
+				year: reference.year || null,
+				doi: this.normDOI(reference.externalIds?.DOI),
+				arxiv: reference.externalIds?.ArXiv || null
 			}))
 		};
 	},
 
-	/** Papers for a list of Semantic Scholar IDs ("DOI:…", paper IDs): what was found, and the IDs
-	 *  whose request failed. */
-	async s2Batch(ids, state) {
+	matchSemanticBatch(response, ids, found, failed) {
+		if (!Array.isArray(response)) throw new Error("Semantic Scholar did not return a list of papers.");
+		const byDOI = ids[0].startsWith("DOI:");
+		const hasIdentity = paper => paper && (!byDOI || paper.externalIds?.DOI);
+		const keyFor = paper => byDOI ? "DOI:" + this.normDOI(paper.externalIds.DOI) : paper.paperId;
+
+		// Trust list positions for papers lacking an external ID only when
+		// the identifiable answers are all in the requested order.
+		const aligned = response.length === ids.length &&
+			response.every((paper, index) => !hasIdentity(paper) || keyFor(paper) === ids[index]);
+		const answers = new Map();
+		for (const [index, paper] of response.entries()) {
+			if (paper === null) continue;
+			const key = aligned ? ids[index] : hasIdentity(paper) ? keyFor(paper) : null;
+			if (!key || !ids.includes(key)) continue;
+			const ambiguous = answers.has(key) && answers.get(key)?.id !== paper.paperId;
+			answers.set(key, ambiguous ? null : this._s2Paper(paper));
+		}
+		for (const id of ids) {
+			if (answers.get(id)) found.set(id, answers.get(id));
+			else if (!aligned || answers.has(id)) failed.add(id);
+		}
+	},
+
+	/** Batch keys are either DOI strings prefixed with "DOI:" or paper IDs. */
+	async s2Batch(ids, service) {
 		const epoch = this._lookupEpoch;
-		let found = new Map();
-		let failed = new Set();
-		for (let i = 0; i < ids.length; i += this.S2_BATCH) {
+		const found = new Map();
+		const failed = new Set();
+		for (let offset = 0; offset < ids.length; offset += this.S2_BATCH) {
 			this.checkLookup(epoch);
-			let chunk = ids.slice(i, i + this.S2_BATCH);
-			if (state.open) {
-				for (let id of chunk) failed.add(id);
+			const chunk = ids.slice(offset, offset + this.S2_BATCH);
+			if (service.open) {
+				for (const id of chunk) failed.add(id);
 				continue;
 			}
 			try {
-				let res = await this.getJSON(`${this.S2}/paper/batch?fields=${encodeURIComponent(this.S2_FIELDS)}`, {
+				const response = await this.getJSON(`${this.S2}/paper/batch?fields=${encodeURIComponent(this.S2_FIELDS)}`, {
 					method: "POST",
-					headers: Object.assign({ "Content-Type": "application/json" }, this.s2Headers()),
+					headers: { "Content-Type": "application/json", ...this.s2Headers() },
 					body: JSON.stringify({ ids: chunk })
 				});
-				if (!Array.isArray(res)) throw new Error("Semantic Scholar did not return a list of papers.");
-				const direct = chunk[0].startsWith("DOI:");
-				const hasIdentity = p => p && (!direct || p.externalIds?.DOI);
-				const keyFor = p => direct ? "DOI:" + this.normDOI(p.externalIds.DOI) : p.paperId;
-				// Honor the documented positions for papers lacking an external ID
-				// only if the identifiable results are all in the expected order.
-				const aligned = res.length === chunk.length && res.every((p, j) => !hasIdentity(p) || keyFor(p) === chunk[j]);
-				const answers = new Map();
-				for (const [j, paper] of res.entries()) {
-					if (paper === null) continue;
-					const key = aligned ? chunk[j] : hasIdentity(paper) ? keyFor(paper) : null;
-					if (!key || !chunk.includes(key)) continue;
-					if (answers.has(key) && answers.get(key)?.id !== paper.paperId) answers.set(key, null);
-					else answers.set(key, this._s2Paper(paper));
-				}
-				for (const id of chunk) {
-					if (answers.get(id)) found.set(id, answers.get(id));
-					else if (!aligned || answers.has(id)) failed.add(id);
-				}
-				state.ok();
+				this.matchSemanticBatch(response, chunk, found, failed);
+				service.ok();
 			}
-			catch (e) {
+			catch (error) {
 				this.checkLookup(epoch);
-				Zotero.logError(e);
-				state.fail(e);
-				for (let id of chunk) failed.add(id);
+				Zotero.logError(error);
+				service.fail(error);
+				for (const id of chunk) failed.add(id);
 			}
 			await this.sleep(this.s2Pause);
 		}
 		return { found, failed };
 	},
 
-	/** @returns {{ papers: Map, failed: Set, throttled: boolean }} as resolveOpenAlex() */
-	async resolveSemanticScholar(items, metas, report) {
-		const epoch = this._lookupEpoch;
-		let papers = new Map();
-		let failed = new Set();
-		let state = this.breaker();
-		let withDOI = items.filter(it => metas.get(it.id).doi);
-		if (withDOI.length) {
-			report(`Semantic Scholar: looking up ${withDOI.length} DOIs`);
-			let s2ID = it => "DOI:" + metas.get(it.id).doi;
-			let batch = await this.s2Batch(withDOI.map(s2ID), state);
-			for (let it of withDOI) {
-				let p = batch.found.get(s2ID(it));
-				if (p) papers.set(it.id, p);
-				else if (batch.failed.has(s2ID(it))) failed.add(it.id);
-			}
+	async searchSemanticTitle(identity, query) {
+		const url = `${this.S2}/paper/search?query=${encodeURIComponent(query)}&fields=paperId,title,year&limit=5`;
+		const response = await this.getJSON(url, { headers: this.s2Headers() });
+		if (response && !Array.isArray(response.data) && response.total !== 0) {
+			throw new Error("Invalid Semantic Scholar search results.");
 		}
-		let missing = items.filter(it => !papers.has(it.id) && metas.get(it.id).title);
-		let foundByTitle = [];
-		let n = 0;
-		for (let it of missing) {
+		const matches = (response?.data || []).filter(paper =>
+			paper?.paperId && this.matchesTitleAndYear(identity, paper.title, paper.year));
+		const exact = matches.filter(paper => paper.year && paper.year === identity.year);
+		const candidates = exact.length ? exact : matches;
+		return candidates.length === 1 ? candidates[0].paperId : null;
+	},
+
+	async searchSemanticTitles(items, { epoch, identities, report, failed, service }) {
+		const matches = [];
+		for (const [index, item] of items.entries()) {
 			this.checkLookup(epoch);
-			n++;
-			if (state.open) {
-				failed.add(it.id);
+			if (service.open) {
+				failed.add(item.id);
 				continue;
 			}
-			let meta = metas.get(it.id);
-			let query = this.searchTitle(meta.title, 150);
+			const identity = identities.get(item.id);
+			const query = this.searchTitle(identity.title, 150);
 			if (!query) continue;
 			try {
-				let res = await this.getJSON(`${this.S2}/paper/search?query=${encodeURIComponent(query)}&fields=paperId,title,year&limit=5`, { headers: this.s2Headers() });
-				if (res && !Array.isArray(res.data) && res.total !== 0) throw new Error("Invalid Semantic Scholar search results.");
-				const matches = (res?.data || []).filter(p => p?.paperId && this.matchesTitleAndYear(meta, p.title, p.year));
-				const exact = matches.filter(p => p.year && p.year === meta.year);
-				const candidates = exact.length ? exact : matches;
-				if (candidates.length === 1) foundByTitle.push([it, candidates[0].paperId]);
-				state.ok();
+				const paperID = await this.searchSemanticTitle(identity, query);
+				if (paperID) matches.push([item, paperID]);
+				service.ok();
 			}
-			catch (e) {
+			catch (error) {
 				this.checkLookup(epoch);
-				Zotero.logError(e);
-				state.fail(e);
-				failed.add(it.id);
+				Zotero.logError(error);
+				service.fail(error);
+				failed.add(item.id);
 			}
-			report(`Semantic Scholar: ${n} of ${missing.length} titles searched`);
+			report(`Semantic Scholar: ${index + 1} of ${items.length} titles searched`);
 			await this.sleep(this.s2Pause);
 		}
-		if (foundByTitle.length) {
-			this.checkLookup(epoch);
-			let batch = await this.s2Batch(foundByTitle.map(([, id]) => id), state);
-			for (let [it, id] of foundByTitle) {
-				let p = batch.found.get(id);
-				const doi = metas.get(it.id).doi;
-				if (p?.externalIds?.DOI && doi && this.normDOI(p.externalIds.DOI) !== doi) continue;
-				if (p) {
-					papers.set(it.id, p);
-					failed.delete(it.id);
-				}
-				else if (batch.failed.has(id)) {
-					failed.add(it.id);
-				}
+		return matches;
+	},
+
+	/** @returns {{ papers: Map, failed: Set, throttled: boolean }} as resolveOpenAlex() */
+	async resolveSemanticScholar(items, identities, report) {
+		const epoch = this._lookupEpoch;
+		const papers = new Map();
+		const failed = new Set();
+		const service = this.breaker();
+
+		// Exact DOI results do not need an additional title query.
+		const withDOI = items.filter(item => identities.get(item.id).doi);
+		if (withDOI.length) {
+			report(`Semantic Scholar: looking up ${withDOI.length} DOIs`);
+			const keyFor = item => "DOI:" + identities.get(item.id).doi;
+			const batch = await this.s2Batch(withDOI.map(keyFor), service);
+			for (const item of withDOI) {
+				const key = keyFor(item);
+				const paper = batch.found.get(key);
+				if (paper) papers.set(item.id, paper);
+				else if (batch.failed.has(key)) failed.add(item.id);
 			}
 		}
-		return { papers, failed, throttled: state.throttled };
+
+		// Validate title matches against the DOI in the full record.
+		const missing = items.filter(item => !papers.has(item.id) && identities.get(item.id).title);
+		const matches = await this.searchSemanticTitles(missing, { epoch, identities, report, failed, service });
+		if (matches.length) {
+			this.checkLookup(epoch);
+			const batch = await this.s2Batch(matches.map(([, id]) => id), service);
+			for (const [item, id] of matches) {
+				const paper = batch.found.get(id);
+				const doi = identities.get(item.id).doi;
+				if (paper?.externalIds?.DOI && doi && this.normDOI(paper.externalIds.DOI) !== doi) continue;
+				if (paper) {
+					papers.set(item.id, paper);
+					failed.delete(item.id);
+				}
+				else if (batch.failed.has(id)) failed.add(item.id);
+			}
+		}
+		return { papers, failed, throttled: service.throttled };
 	}
 };

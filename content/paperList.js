@@ -2,7 +2,7 @@
 (function () {
 	"use strict";
 
-	const { $, T, esc } = window.CGPageTools;
+	const { findElement, strings, escapeHTML } = window.CGPageTools;
 	window.CGPaperList = {
 		sorted(list) {
 			const by = {
@@ -17,7 +17,7 @@
 		},
 
 		detailMenu(command, order, settings, fields) {
-			const modes = Object.entries(T.itemDisplays).map(([key, label]) => ({
+			const modes = Object.entries(strings.itemDisplays).map(([key, label]) => ({
 				id: command + ":" + key, label, type: "radio", checked: key === order
 			}));
 			const toggles = Object.entries(fields).map(([key, label]) => {
@@ -36,7 +36,7 @@
 
 		cardDetailsMenu() {
 			const details = this.state.cardDetails;
-			const menu = this.detailMenu("card-detail", details.order, details, T.cardFields);
+			const menu = this.detailMenu("card-detail", details.order, details, strings.cardFields);
 			if (this.view?.root?.classList.contains("small")) {
 				menu.push({ separator: true }, { label: "Zoom in to see all fields", disabled: true });
 			}
@@ -46,8 +46,8 @@
 		setCardDetail(choice) {
 			if (this.state.view !== "desk" || !this.view) return;
 			const details = this.state.cardDetails;
-			if (Object.hasOwn(T.itemDisplays, choice)) details.order = choice;
-			else if (Object.hasOwn(T.cardFields, choice)) details[choice] = !details[choice];
+			if (Object.hasOwn(strings.itemDisplays, choice)) details.order = choice;
+			else if (Object.hasOwn(strings.cardFields, choice)) details[choice] = !details[choice];
 			else return;
 			this.view.refreshCaptions();
 			this.save();
@@ -55,7 +55,7 @@
 
 		setItemDisplay(choice) {
 			const sidebar = this.state.sidebar;
-			if (Object.hasOwn(T.itemDisplays, choice)) sidebar.itemDisplay = choice;
+			if (Object.hasOwn(strings.itemDisplays, choice)) sidebar.itemDisplay = choice;
 			else if (choice === "showYear" || choice === "showCounts") sidebar[choice] = !sidebar[choice];
 			else return;
 			if (this.data) this.drawPaperList();
@@ -78,7 +78,7 @@
 		renderPapers() {
 			const query = this.query;
 			const list = this.sorted(this.visibleNodes().filter(paper => this.matches(paper, query)));
-			$("#paper-count").textContent = query || this.hidden.size ? `${list.length} of ${this.nodes.length}` : this.nodes.length;
+			findElement("#paper-count").textContent = query || this.hidden.size ? `${list.length} of ${this.nodes.length}` : this.nodes.length;
 			this.matchCount = list.length;
 			this.paperList = list;
 			this.drawPaperList();
@@ -87,7 +87,7 @@
 		// Share the exact row height with the virtual scroller. Changing the
 		// number of lines should keep the same paper at the top of the list.
 		drawPaperList() {
-			const rows = $("#papers");
+			const rows = findElement("#papers");
 			const scroller = rows.parentElement;
 			const style = getComputedStyle(rows);
 			const single = ["titleOnly", "authorOnly"].includes(this.state.sidebar.itemDisplay);
@@ -106,13 +106,13 @@
 
 		paperRow(paper, position, total) {
 			const [primary, secondary] = this.itemLines(paper);
-			const subtitle = secondary ? `<span class="sub">${esc(secondary)}</span>` : "";
+			const subtitle = secondary ? `<span class="sub">${escapeHTML(secondary)}</span>` : "";
 			const authors = paper.authors.join("; ");
 			const tooltip = [paper.title, [authors, paper.year].filter(Boolean).join(" ")].filter(Boolean).join("\n");
 			return `<button class="r paper" role="option" aria-setsize="${total}" aria-posinset="${position}"
-				data-item="${paper.id}" aria-selected="${this.selected.has(paper.id)}" title="${esc(tooltip)}">
+				data-item="${paper.id}" aria-selected="${this.selected.has(paper.id)}" title="${escapeHTML(tooltip)}">
 				<span class="dot${paper.resolved ? "" : " hollow"}" style="--c:${paper.c}"></span>${this.typeIcon(paper)}
-				<span class="main-text"><span class="primary">${esc(primary)}</span>${subtitle}</span>
+				<span class="main-text"><span class="primary">${escapeHTML(primary)}</span>${subtitle}</span>
 				${this.paperCount(paper)}
 			</button>`;
 		},
@@ -133,7 +133,7 @@
 		// Only materialize the visible rows and a margin on each side. Keep the
 		// native scrollbar and expose the position in the full list to readers.
 		renderRows(index = null) {
-			const rows = $("#papers");
+			const rows = findElement("#papers");
 			const scroller = rows.parentElement;
 			const height = this.rowHeight;
 			const total = this.paperList.length;
@@ -148,7 +148,7 @@
 			rows.style.paddingBottom = (total - start - list.length) * height + "px";
 			rows.innerHTML = list.length
 				? list.map((paper, i) => this.paperRow(paper, start + i + 1, total)).join("")
-				: `<div class="hint">${this.query ? "No item matches “" + esc(this.query) + "”." : "No visible items."}</div>`;
+				: `<div class="hint">${this.query ? "No item matches “" + escapeHTML(this.query) + "”." : "No visible items."}</div>`;
 			for (const button of rows.querySelectorAll(".paper")) {
 				if (button.dataset.item === focused) button.focus({ preventScroll: true });
 				button.onclick = event => this.select([button.dataset.item], { centre: true, add: event.metaKey || event.ctrlKey || event.shiftKey });
@@ -182,7 +182,7 @@
 		typeIcon(paper) {
 			if (!paper.type) return "";
 			const url = this.iconURL(paper);
-			return `<img class="ti" data-type="${esc(paper.type)}" alt="" draggable="false" ${url ? `src="${esc(url)}"` : "hidden"}>`;
+			return `<img class="ti" data-type="${escapeHTML(paper.type)}" alt="" draggable="false" ${url ? `src="${escapeHTML(url)}"` : "hidden"}>`;
 		},
 
 		// A tab can pick up new item types after an edit or a change of scope.
@@ -215,7 +215,7 @@
 		paintList() {
 			if (this.rowHeight && this.selected.size) {
 				const index = this.paperList.findIndex(n => this.selected.has(n.id));
-				if (index >= 0 && (index < this.rowStart || index >= this.rowStart + $("#papers").childElementCount)) this.renderRows(index);
+				if (index >= 0 && (index < this.rowStart || index >= this.rowStart + findElement("#papers").childElementCount)) this.renderRows(index);
 			}
 			for (const b of this.el.sections.querySelectorAll(".paper")) {
 				const selected = String(this.selected.has(b.dataset.item));
@@ -226,8 +226,8 @@
 		},
 
 		filterChanged() {
-			$("#search-clear").hidden = !this.el.search.value;
-			$("#papers").parentElement.scrollTop = 0;
+			findElement("#search-clear").hidden = !this.el.search.value;
+			findElement("#papers").parentElement.scrollTop = 0;
 			this.renderPapers();
 			this.renderStatus();
 			if (this.view) this.view.selection();

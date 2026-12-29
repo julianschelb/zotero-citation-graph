@@ -9,7 +9,7 @@
 (function (root) {
 	"use strict";
 
-	const A = {};
+	const analysis = {};
 
 	// ------------------------------------------------------------------ text
 	const STOP = new Set(("a about above after again against all also am an and any are as at be because been before being below between both but by can could " +
@@ -33,12 +33,12 @@
 		return (word.length > 2 || /\p{Script=Han}/u.test(word)) && !STOP.has(word) && /\p{L}/u.test(word);
 	}
 
-	A.words = function (text) {
+	analysis.words = function (text) {
 		return tokenize(String(text || "")).filter(informative);
 	};
 
 	/** Unigrams and bigrams of a text; bigrams only from words that were adjacent in the text. */
-	A.terms = function (text) {
+	analysis.terms = function (text) {
 		const out = new Set();
 		for (const chunk of String(text || "").split(/[.,;:!?()[\]"–\u2014。！？、]+/)) {
 			const raw = tokenize(chunk);
@@ -60,7 +60,7 @@
 	 * @param {{s:number,t:number,w:number}[]} edges - undirected, weighted
 	 * @returns {number[]} community of each node, numbered from 0 by size (largest first)
 	 */
-	A.louvain = function (n, edges) {
+	analysis.louvain = function (n, edges) {
 		let adj = Array.from({ length: n }, () => new Map());
 		for (const e of edges) {
 			if (e.s === e.t || !(e.w > 0)) continue;
@@ -97,35 +97,35 @@
 		const community = Array.from({ length: nodeCount }, (_, i) => i);
 		const communityDegree = degree.slice();
 		let moved = false;
-		if (totalWeight > 0) {
-			for (let pass = 0; pass < 50; pass++) {
-				let changed = false;
-				for (let index = 0; index < nodeCount; index++) {
-					const own = community[index];
-					const weightTo = new Map();
-					for (const [neighbor, w] of adjacency[index]) {
-						if (neighbor === index) continue;
-						weightTo.set(community[neighbor], (weightTo.get(community[neighbor]) || 0) + w);
-					}
-					communityDegree[own] -= degree[index];
-					let best = own;
-					let bestGain = (weightTo.get(own) || 0) - communityDegree[own] * degree[index] / totalWeight;
-					for (const [c, w] of weightTo) {
-						const gain = w - communityDegree[c] * degree[index] / totalWeight;
-						if (gain > bestGain + 1e-12 || (Math.abs(gain - bestGain) <= 1e-12 && c < best)) {
-							best = c;
-							bestGain = gain;
-						}
-					}
-					communityDegree[best] += degree[index];
-					if (best !== own) {
-						community[index] = best;
-						changed = true;
-						moved = true;
+		// Without links every node stays in its own community.
+		if (!totalWeight) return { part: community, moved, count: nodeCount };
+		for (let pass = 0; pass < 50; pass++) {
+			let changed = false;
+			for (let index = 0; index < nodeCount; index++) {
+				const own = community[index];
+				const weightTo = new Map();
+				for (const [neighbor, w] of adjacency[index]) {
+					if (neighbor === index) continue;
+					weightTo.set(community[neighbor], (weightTo.get(community[neighbor]) || 0) + w);
+				}
+				communityDegree[own] -= degree[index];
+				let best = own;
+				let bestGain = (weightTo.get(own) || 0) - communityDegree[own] * degree[index] / totalWeight;
+				for (const [c, w] of weightTo) {
+					const gain = w - communityDegree[c] * degree[index] / totalWeight;
+					if (gain > bestGain + 1e-12 || (Math.abs(gain - bestGain) <= 1e-12 && c < best)) {
+						best = c;
+						bestGain = gain;
 					}
 				}
-				if (!changed) break;
+				communityDegree[best] += degree[index];
+				if (best !== own) {
+					community[index] = best;
+					changed = true;
+					moved = true;
+				}
 			}
+			if (!changed) break;
 		}
 		const ids = new Map();
 		const part = community.map((c) => {
@@ -150,7 +150,7 @@
 	 * @returns {{ of: Map<string, number>, clusters: { index, ids, label }[] }}
 	 *     papers without any relation form no cluster of their own: they share the last one ("Unconnected")
 	 */
-	A.clusters = function (nodes, relations, { minSize = 2, maxClusters = 10 } = {}) {
+	analysis.clusters = function (nodes, relations, { minSize = 2, maxClusters = 10 } = {}) {
 		const index = new Map(nodes.map((n, i) => [n.id, i]));
 		const edges = [];
 		const add = (list, weight) => {
@@ -162,7 +162,7 @@
 		add(relations.coupling, e => 0.5 + 4 * (e.w || 0));       // shared references say "same topic" at least as loudly as a citation
 		add(relations.coauthor, () => 0.25);
 		add(relations.manual, () => 1.5);
-		let comm = A.louvain(nodes.length, edges);
+		let comm = analysis.louvain(nodes.length, edges);
 		// Small communities and papers without relations are gathered in one "unconnected" cluster
 		const size = new Map();
 		comm.forEach(c => size.set(c, (size.get(c) || 0) + 1));
@@ -175,7 +175,7 @@
 			const ids = nodes.filter((n, i) => comm[i] === c).map(n => n.id);
 			if (ids.length) clusters.push({ index: c, ids, label: "" });
 		}
-		const labels = A.labels(nodes, comm, clusters.length);
+		const labels = analysis.labels(nodes, comm, clusters.length);
 		clusters.forEach((cl) => {
 			cl.label = cl.index === rest && keep.length ? "Unconnected" : labels[cl.index] || `Topic ${cl.index + 1}`;
 		});
@@ -184,7 +184,7 @@
 
 	/** Count each term once per paper, giving title words triple weight.
 	 * Keeping coverage with the score avoids rescanning every abstract for every term. */
-	A.labels = function (papers, clusterByPaperIndex, count) {
+	analysis.labels = function (papers, clusterByPaperIndex, count) {
 		const clusters = new Map();
 		const documentFrequency = new Map();
 		for (const [index, paper] of papers.entries()) {
@@ -193,8 +193,8 @@
 			const group = clusters.get(cluster);
 			group.size++;
 
-			const title = A.terms(paper.title);
-			const body = A.terms(paper.abstract);
+			const title = analysis.terms(paper.title);
+			const body = analysis.terms(paper.abstract);
 			for (const term of title) countTerm(term, 3, group.terms, documentFrequency);
 			for (const term of body) {
 				if (!title.has(term)) countTerm(term, 1, group.terms, documentFrequency);
@@ -255,7 +255,7 @@
 	 * @param {{s:string,t:string}[]} citations - t cites s
 	 * @returns {Map<string, number>}
 	 */
-	A.depths = function (nodes, citations) {
+	analysis.depths = function (nodes, citations) {
 		const year = new Map(nodes.map(n => [n.id, n.year || 0]));
 		const order = nodes.slice().sort((a, b) => (a.year || 0) - (b.year || 0) || String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
 		const pos = new Map(order.map((n, i) => [n.id, i]));
@@ -282,7 +282,7 @@
 	 * @param {object} size - { w, h: card; gap: between cards; pad, head: of a block; between: blocks; aspect }
 	 * @returns {{ positions: Map<string, {x, y}>, frames: { title, x, y, w, h }[] }} frames in the order of the non-empty groups
 	 */
-	A.blocks = function (groups, { w = 160, h = 268, gap = 18, pad = 20, head = 46, between = 44, aspect = 1.4 } = {}) {
+	analysis.blocks = function (groups, { w = 160, h = 268, gap = 18, pad = 20, head = 46, between = 44, aspect = 1.4 } = {}) {
 		const filled = groups.filter(g => g.ids.length);
 		// Keep the familiar small grids. For a large group also try row counts
 		// around the aspect-matched rectangle instead of making a long strip.
@@ -336,7 +336,7 @@
 	}
 
 	/** One column per key (a year, a depth), the cards of a column stacked; columns left to right. */
-	A.columns = function (columns, { w = 160, h = 268, gap = 18, head = 52, wrap = 6 } = {}) {
+	analysis.columns = function (columns, { w = 160, h = 268, gap = 18, head = 52, wrap = 6 } = {}) {
 		const positions = new Map(), labels = [];
 		let x = 0;
 		for (const col of columns) {
@@ -351,6 +351,6 @@
 		return { positions, labels };
 	};
 
-	if (typeof module !== "undefined" && module.exports) module.exports = A;
-	else root.CGAnalysis = A;
+	if (typeof module !== "undefined" && module.exports) module.exports = analysis;
+	else root.CGAnalysis = analysis;
 })(typeof window !== "undefined" ? window : this);

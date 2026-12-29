@@ -2,7 +2,7 @@
 (function () {
 	"use strict";
 
-	const { $, T } = window.CGPageTools;
+	const { findElement, strings } = window.CGPageTools;
 	window.CGViewState = {
 		defaults() {
 			return {
@@ -36,21 +36,21 @@
 		restoreState(saved) {
 			const state = this.merge(this.defaults(), saved);
 			delete state.rings;
-			if (!Object.hasOwn(T.views, state.view)) state.view = "graph";
+			if (!Object.hasOwn(strings.views, state.view)) state.view = "graph";
 
 			// A tab restored directly from an older session may bypass the file reader.
 			const cameras = state.graph.transforms;
 			if (cameras != null && (typeof cameras !== "object" || Array.isArray(cameras))) delete state.graph.transforms;
-			if (!Object.hasOwn(T.itemDisplays, state.sidebar.itemDisplay)) state.sidebar.itemDisplay = "titleFirst";
+			if (!Object.hasOwn(strings.itemDisplays, state.sidebar.itemDisplay)) state.sidebar.itemDisplay = "titleFirst";
 			if (!state.cardDetails || typeof state.cardDetails !== "object" || Array.isArray(state.cardDetails)) {
 				state.cardDetails = this.defaults().cardDetails;
 			}
-			if (!Object.hasOwn(T.itemDisplays, state.cardDetails.order)) state.cardDetails.order = "authorFirst";
-			if (!Object.hasOwn(T.colourBy, state.colorBy)) {
+			if (!Object.hasOwn(strings.itemDisplays, state.cardDetails.order)) state.cardDetails.order = "authorFirst";
+			if (!Object.hasOwn(strings.colourBy, state.colorBy)) {
 				state.colorBy = "group";
 				state.hidden = [];
 			}
-			if (!Object.hasOwn(T.layouts, state.graph.layout)) state.graph.layout = "force";
+			if (!Object.hasOwn(strings.layouts, state.graph.layout)) state.graph.layout = "force";
 			return state;
 		},
 
@@ -80,7 +80,7 @@
 				await this.host.saveState(JSON.stringify(this.state), edit);
 				this.saved = Math.max(this.saved, edit);
 				if (this.saved === this.edit && this.failedSave) {
-					$("#save-alert").hidden = true;
+					findElement("#save-alert").hidden = true;
 					this.failedSave = false;
 				}
 			}
@@ -91,12 +91,12 @@
 
 		saveAlert(message, retry) {
 			this.failedSave = retry;
-			$("#save-alert span").textContent = message;
-			$("#save-alert").hidden = false;
-			$("#save-retry").hidden = !retry;
-			$("#save-retry").onclick = () => this.saveNow();
-			$("#save-dismiss").onclick = () => { $("#save-alert").hidden = true; };
-			$("#save-copy").onclick = () => this.host.exportText("citation-graph-recovery.json", JSON.stringify(this.state));
+			findElement("#save-alert span").textContent = message;
+			findElement("#save-alert").hidden = false;
+			findElement("#save-retry").hidden = !retry;
+			findElement("#save-retry").onclick = () => this.saveNow();
+			findElement("#save-dismiss").onclick = () => { findElement("#save-alert").hidden = true; };
+			findElement("#save-copy").onclick = () => this.host.exportText("citation-graph-recovery.json", JSON.stringify(this.state));
 		},
 
 		// A posted message may never run once the browser is detached. Hand the

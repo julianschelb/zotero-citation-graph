@@ -47,11 +47,10 @@ var CitationGraphRelations = {
 			for (let i = 0; i < list.length; i++) {
 				for (let j = i + 1; j < list.length; j++) {
 					const key = `${list[i]}|${list[j]}`;
-					if (!pairs.has(key)) {
-						if (pairs.size >= maxEdges) return null;
-						pairs.set(key, { s: String(list[i]), t: String(list[j]), n: 0, names: [] });
-					}
-					const pair = pairs.get(key);
+					const existing = pairs.get(key);
+					if (!existing && pairs.size >= maxEdges) return null;
+					const pair = existing || { s: String(list[i]), t: String(list[j]), n: 0, names: [] };
+					if (!existing) pairs.set(key, pair);
 					pair.n++;
 					if (pair.names.length < 4) pair.names.push(name);
 				}

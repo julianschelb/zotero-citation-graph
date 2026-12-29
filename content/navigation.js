@@ -212,6 +212,50 @@
 			await app.view.pinZoteroNote(paper, note, { record: false });
 		}
 
+		async followChoice(choice, paper, rect, active) {
+			const { app } = this;
+			const { id } = paper;
+			if (choice === "library") await app.host.showInLibrary(id);
+			else if (choice === "open") await app.command("open", id);
+			else if (choice === this.noteAction.id) await this.chooseZoteroNote(paper, rect, active);
+			else if (choice === "new-note") {
+				this.remember({ paper: null });
+				app.setView("desk");
+				app.view.command("note", { record: false });
+			}
+			else {
+				const [kind, target] = choice.split(":");
+				await app.navigatePaper(id, kind, target);
+			}
+		}
+
+		// Native menus can stay open while a tab or its active selection changes.
+		isCurrentMenu(request, paper) {
+			const { app } = this;
+			if (request !== this.menuRequest || request.view !== app.state.view) return false;
+			return app.selected.size === 1 && app.selected.has(paper.id) && app.byID.get(paper.id) === paper;
+		}
+
+		async chooseDestination(paper, section, rect, active) {
+			if (section === this.noteAction.id) return section;
+			const items = await this.itemsFor(paper, section);
+			if (!active()) return null;
+			if (!items.length) {
+				this.app.host.showText("Go To", "There are no matching items in your library.");
+				return null;
+			}
+			if (items.length === 1) return items[0].id;
+			return this.app.host.menu(items, rect.left, rect.top);
+		}
+
+		closeMenu(request) {
+			if (this.menuRequest === request) this.menuRequest = null;
+			const { button } = request;
+			if (!button || this.menuRequest?.button === button) return;
+			button.classList.remove("open");
+			button.setAttribute("aria-expanded", "false");
+		}
+
 		async menu(button = this.controls.go, section = null, point = null) {
 			const app = this.app;
 			if (app.selected.size !== 1) return;
@@ -220,32 +264,15 @@
 			if (!paper) return;
 			const request = { button, view: app.state.view };
 			this.menuRequest = request;
-			const active = () => request === this.menuRequest && request.view === app.state.view &&
-				app.selected.size === 1 && app.selected.has(id) && app.byID.get(id) === paper;
+			const active = () => this.isCurrentMenu(request, paper);
 			button?.classList.add("open");
 			button?.setAttribute("aria-expanded", "true");
 			let choice = section;
 			try {
 				const rect = point || button.getBoundingClientRect();
-				if (choice !== this.noteAction.id) {
-					const items = await this.itemsFor(paper, section);
-					if (!active()) return;
-					if (!items.length) return app.host.showText("Go To", "There are no matching items in your library.");
-					choice = items.length === 1 ? items[0].id : await app.host.menu(items, rect.left, rect.top);
-				}
+				choice = await this.chooseDestination(paper, section, rect, active);
 				if (!active() || !choice) return;
-				if (choice === "library") await app.host.showInLibrary(id);
-				else if (choice === "open") await app.command("open", id);
-				else if (choice === this.noteAction.id) await this.chooseZoteroNote(paper, rect, active);
-				else if (choice === "new-note") {
-					this.remember({ paper: null });
-					app.setView("desk");
-					app.view.command("note", { record: false });
-				}
-				else {
-					const [kind, target] = choice.split(":");
-					await app.navigatePaper(id, kind, target);
-				}
+				await this.followChoice(choice, paper, rect, active);
 			}
 			catch (error) {
 				if (choice === this.noteAction.id && this.menuRequest === request && app.selected.has(id)) {
@@ -254,11 +281,7 @@
 				else if (active()) app.host.showText("Go To", String(error.message || error));
 			}
 			finally {
-				if (this.menuRequest === request) this.menuRequest = null;
-				if (button && this.menuRequest?.button !== button) {
-					button.classList.remove("open");
-					button.setAttribute("aria-expanded", "false");
-				}
+				this.closeMenu(request);
 			}
 		}
 	}
