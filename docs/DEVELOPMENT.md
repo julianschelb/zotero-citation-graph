@@ -61,6 +61,8 @@ The first launch opens a collection and a selection with the older plugin. It ch
 
 Use the `soak` scenario with `--xpi` for the two-hour endurance test. On Zotero 11, `zotero11-tabs` exercises multiple library tabs and windows.
 
+The [0.8.0 review](REVIEW-0.8.0.md) covers the refactor, the second code review and the comparisons with 0.7.0.
+
 The [0.6.0 review](REVIEW-0.6.0.md) covers the upgrade, simulated user tasks and performance checks. See also the [large library tests](LARGE-COLLECTIONS.md#how-to-check-it), [0.4.0 review](PRODUCTION-REVIEW.md), [production readiness plan](PRODUCTION-READINESS.md) and [test matrix](READINESS-TEST-MATRIX.md).
 
 ## Where to start a change
