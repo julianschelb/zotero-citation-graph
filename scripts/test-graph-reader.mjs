@@ -1,9 +1,8 @@
+import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const desk = {};
-const library = { needsDownload: () => false };
+const desk = { pdfInfo: async () => ({ version: "original" }) };
 const errors = [];
 const openTabs = [];
 const Zotero = {
@@ -15,8 +14,10 @@ const Zotero = {
 	},
 	Promise: { delay: () => new Promise(setImmediate) }
 };
-const scope = vm.createContext({ CitationGraphDesk: desk, CitationGraphLibraryReader: library, Zotero });
-vm.runInContext(readFileSync(new URL("../src/graphReader.js", import.meta.url), "utf8"), scope);
+const scope = vm.createContext({ CitationGraphDesk: desk, Zotero });
+loadScript(scope, "src/graphReader.js");
+const policy = scope.CitationGraphPDFPolicy;
+policy.needsDownload = () => false;
 const a = { id: 1, getField: () => "Paper A" };
 const b = { id: 2, getField: () => "Paper B" };
 const attachment = id => ({ id: id + 10, fileExists: async () => true });
@@ -242,13 +243,35 @@ assert.deepEqual(errors, []);
 // A graph preview should never allow edits to an obsolete copy of a PDF.
 {
 	const { reader, tick } = pane();
-	library.needsDownload = () => true;
+	policy.needsDownload = () => true;
 	reader.select([a]);
 	await tick();
 	assert.match(reader.message.textContent, /download/);
 	assert.equal(reader.open.disabled, true);
 	assert.equal(reader.native, undefined);
-	library.needsDownload = () => false;
+	policy.needsDownload = () => false;
+}
+
+// A replacement can keep the Zotero attachment ID. Reuse an unchanged
+// native reader, but retire the old document and its observer on replacement.
+{
+	const { reader, frames, tick } = pane();
+	const originalInfo = desk.pdfInfo;
+	let version = "first";
+	desk.pdfInfo = async () => ({ version });
+	reader.select([a]);
+	await tick();
+	const original = reader.native;
+	reader.select([a]);
+	await tick();
+	assert.equal(reader.native, original);
+	version = "replacement";
+	reader.select([a]);
+	await tick();
+	assert.notEqual(reader.native, original);
+	assert.equal(original.closed, 1);
+	assert.equal(frames[0].removed, true);
+	desk.pdfInfo = originalInfo;
 }
 
 // A late modification cannot resurrect a deletion, and a pending local

@@ -1,0 +1,197 @@
+// Exercise host failures without starting a Zotero window or writing real files.
+import { loadScript } from "./load-app-script.mjs";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import { fixture, library } from "./model-fixture.mjs";
+
+function createHost() {
+	const data = fixture();
+	const errors = [];
+	const { zotero, resolver, model } = data;
+	zotero.logError = error => errors.push(error);
+	const context = vm.createContext({
+		Zotero: zotero, CitationGraphResolver: resolver, CitationGraphModel: model,
+		CitationGraphReader: { async flush() {} }, CitationGraphDesk: { async flush() {} },
+		setTimeout, clearTimeout
+	});
+	loadScript(context, "src/plugin.js");
+	return { ...data, plugin: context.CitationGraph, context, errors };
+}
+
+function deferred() {
+	let resolve;
+	const promise = new Promise(finish => { resolve = finish; });
+	return { promise, resolve };
+}
+
+const scenarios = {
+	async "shutdown drains admitted cache writes"() {
+		const { resolver, plugin } = createHost();
+		const write = deferred();
+		resolver.flush = () => write.promise;
+		let finished = false;
+		const pending = plugin.shutdown().then(() => { finished = true; });
+		await new Promise(setImmediate);
+		assert.equal(finished, false);
+		write.resolve();
+		await pending;
+		assert.equal(finished, true);
+	},
+
+	async "cleanup failures leave other subscriptions and writes independent"() {
+		const { plugin, context, zotero, errors } = createHost();
+		const closed = [];
+		plugin._notifierID = "observer";
+		plugin._menuIDs.push("one", "two");
+		plugin._paneID = "section";
+		plugin._previewPaneID = "preview";
+		plugin._prefPaneID = "settings";
+		zotero.Notifier = { unregisterObserver() { throw Error("observer failed"); } };
+		zotero.MenuManager = { unregisterMenu(id) {
+			if (id === "one") throw Error("menu failed");
+			closed.push(id);
+		} };
+		zotero.ItemPaneManager = { unregisterSection(id) { closed.push(id); } };
+		zotero.PreferencePanes = { unregister(id) { closed.push(id); } };
+		context.CitationGraphReader.flush = async () => { throw Error("reader failed"); };
+		context.CitationGraphDesk.flush = async () => { closed.push("desk"); };
+		await plugin.shutdown();
+		assert.deepEqual(closed.sort(), ["desk", "preview", "section", "settings", "two"]);
+		assert.deepEqual(errors.map(error => error.message).sort(), ["menu failed", "observer failed", "reader failed"]);
+		assert.equal(plugin._notifierID, null);
+		assert.equal(plugin._menuIDs.length, 0);
+	},
+
+	async "a malformed camera cannot displace saved edits"() {
+		const { context } = createHost();
+		const files = new Map();
+		context.PathUtils = { join: (...parts) => parts.join("/") };
+		context.Zotero.DataDirectory = { dir: "/virtual" };
+		context.IOUtils = {
+			exists: async path => files.has(path),
+			readUTF8: async path => files.get(path),
+			async makeDirectory() {},
+			writeUTF8: async (path, text) => files.set(path, text)
+		};
+		loadScript(context, "src/desk.js");
+		const desk = context.CitationGraphDesk;
+		const original = {
+			graph: { layout: "wheel", transforms: "invalid" },
+			timeline: { transform: [1, 1, 0] },
+			desk: { notes: [{ text: "keep me" }] }
+		};
+		const file = desk.file("camera");
+		files.set(file, JSON.stringify(original));
+		const session = desk.session("camera");
+		const state = JSON.parse(await session.load());
+		assert.ok(!state.graph.transforms || typeof state.graph.transforms === "object");
+		assert.ok(!state.timeline.transform);
+		assert.equal(state.desk.notes[0].text, "keep me");
+		assert.equal(files.get(file), JSON.stringify(original), "repair only in memory");
+		state.desk.notes[0].text = "final edit";
+		await session.save(JSON.stringify(state), true);
+		assert.equal(JSON.parse(await desk.load("camera")).desk.notes[0].text, "final edit");
+		assert.equal(files.get(file + ".bak"), JSON.stringify(original), "keep the untouched original");
+
+		// Isolate a bad camera without discarding other layout settings.
+		const camera = [10, 15, 0.5];
+		const transforms = { wheel: camera, pathways: ["invalid", 15, 0.5] };
+		files.set(file, JSON.stringify({ graph: { transforms } }));
+		assert.deepEqual(JSON.parse(await desk.load("camera")).graph.transforms, { wheel: camera });
+	},
+
+	async "a later selection cancels navigation before switching libraries"() {
+		const { plugin, model, Paper } = createHost();
+		new Paper(1);
+		const destination = new Paper(2);
+		const entry = { itemIDs: new Set(["1"]), selected: ["1"], selectionToken: 1 };
+		const host = plugin.makeHost("first", entry);
+		const request = deferred();
+		model.neighbours = () => request.promise;
+		let opened = 0;
+		plugin.showFromGraph = () => { opened++; return true; };
+		const pending = host.navigate("1", "paper", "2", true);
+		entry.selected = ["3"];
+		entry.selectionToken++;
+		request.resolve({ cites: [destination], citedBy: [] });
+		assert.equal(await pending, false);
+		assert.equal(opened, 0);
+		entry.selected = ["1"];
+		assert.equal(await host.navigate("1", "paper", "2", true), true);
+		assert.equal(opened, 1);
+	},
+
+	async "a second request from the same paper supersedes the first"() {
+		const { plugin, model, Paper } = createHost();
+		new Paper(1);
+		const destinations = [new Paper(2), new Paper(3)];
+		const entry = { itemIDs: new Set(["1"]), selected: ["1"], selectionToken: 1 };
+		const host = plugin.makeHost("first", entry);
+		const slow = deferred();
+		const links = { cites: destinations, citedBy: [] };
+		model.neighbours = () => slow.promise;
+		const opened = [];
+		plugin.showFromGraph = (tab, sourceID, itemID) => { opened.push(itemID); return true; };
+		const older = host.navigate("1", "paper", "2", true);
+		model.neighbours = async () => links;
+		assert.equal(await host.navigate("1", "paper", "3", true), true);
+		slow.resolve(links);
+		assert.equal(await older, false);
+		assert.deepEqual(opened, [3]);
+	},
+
+	async "notifications are coalesced within their originating libraries"() {
+		const { context, plugin, zotero, Paper } = createHost();
+		new Paper(1);
+		new Paper(2, [], { libraryID: 2 });
+		const refreshed = [];
+		const addTab = libraryID => {
+			const iframe = { contentWindow: { postMessage() { refreshed.push(libraryID); } }, _cgHost: {} };
+			const entry = { libraryID, iframe, overviewIndex: {} };
+			plugin._tabs.set(libraryID, entry);
+			return entry;
+		};
+		const first = addTab(1), other = addTab(2);
+		let notify, runTimer;
+		zotero.Notifier = { registerObserver(observer) { notify = observer.notify; } };
+		context.setTimeout = fn => { runTimer = fn; };
+		plugin.registerNotifier();
+		notify("modify", "item", [1]);
+		assert.equal(first.overviewIndex, null);
+		assert.ok(other.overviewIndex);
+		notify("add", "item-tag", ["1-9"]);
+		runTimer();
+		assert.deepEqual(refreshed, [1]);
+		refreshed.length = 0;
+		notify("modify", "item", [1]);
+		notify("modify", "item", [2]);
+		runTimer();
+		assert.deepEqual(refreshed, [1, 2]);
+		refreshed.length = 0;
+		notify("delete", "item", [99]);
+		runTimer();
+		assert.deepEqual(refreshed, [1, 2], "unknown sources need a full refresh");
+	},
+
+	async "closing a tab stops outstanding attachment requests"() {
+		const { plugin, Paper, counters } = createHost();
+		for (let id = 1; id <= 100; id++) new Paper(id);
+		const entry = { scope: library };
+		const host = plugin.makeHost("first", entry);
+		const pending = host.getGraph("detail");
+		entry.closed = true;
+		assert.equal(JSON.parse(await pending), null);
+		assert.equal(counters.attachments, 0);
+	}
+};
+
+for (const [description, test] of Object.entries(scenarios)) {
+	try {
+		await test();
+		console.log("ok - " + description);
+	}
+	catch (error) {
+		console.error("failed - " + description, String(error).slice(0, 130));
+		process.exitCode = 1;
+	}
+}

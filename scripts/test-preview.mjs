@@ -1,5 +1,5 @@
+import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const papers = Array.from({ length: 10 }, (_, index) => ({ id: index + 1, year: 2000 + index }));
@@ -25,7 +25,7 @@ const context = vm.createContext({
 	Zotero: { Items: { async loadDataTypes() { reads++; } } }
 });
 for (const name of ["citations", "preview"]) {
-	vm.runInContext(readFileSync(new URL("../src/" + name + ".js", import.meta.url), "utf8"), context);
+	loadScript(context, "src/" + name + ".js");
 }
 const Preview = context.CitationGraphPreview;
 const scope = { type: "collection", id: 1 };

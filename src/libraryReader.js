@@ -1,6 +1,6 @@
 /* Double-click handling belongs to one library tree. It never replaces a
  * Zotero method or changes how other windows and attachment links work. */
-/* global CitationGraphReader, Zotero */
+/* global CitationGraphReader, CitationGraphPDFPolicy, Zotero */
 "use strict";
 
 var CitationGraphLibraryReader = class {
@@ -22,49 +22,50 @@ var CitationGraphLibraryReader = class {
 			&& !Zotero.Prefs.get("openReaderInNewWindow");
 	}
 
-	activate(event) {
-		if (event.defaultPrevented || event.button !== 0) return;
-		if (event.target.closest("button, a, input, textarea, [role=button], [role=checkbox], .cell.clickable, .twisty, [contenteditable=true]")) return;
-
-		// Zotero's virtualized table assigns the current row index to the DOM
-		// id. Resolve it before awaiting anything, since rows can be recycled.
+	// Resolve the row before yielding. Zotero can reuse its DOM element for a
+	// different paper as soon as the user scrolls.
+	activatedRow(event) {
+		const interactive = "button, a, input, textarea, [role=button], [role=checkbox], .cell.clickable, .twisty, [contenteditable=true]";
+		if (event.target.closest(interactive)) return null;
 		const row = event.target.closest('[id*="-row-"]');
 		const match = row?.id.match(/-row-(\d+)$/);
 		const table = this.view.itemsView;
-		if (!match || !table || !this.tree.contains(row)) return;
+		if (!match || !table || !this.tree.contains(row)) return null;
 		const index = Number(match[1]);
-		if (table.isSelectable?.(index) === false) return;
+		return table.isSelectable?.(index) === false ? null : { table, index };
+	}
+
+	acceptsItem(item, table) {
+		if (!item || item.deleted || item.parentItem?.deleted) return false;
+		if (item.isPDFAttachment?.()) return true;
+
+		// In Duplicate Items the parent row selects a group for merging.
+		if (table.viewMode === "duplicates" || table.collectionTreeRow?.isDuplicates?.()) return false;
+		return item.isRegularItem?.() && item.getAttachments().length > 0;
+	}
+
+	activate(event) {
+		if (event.defaultPrevented || event.button !== 0) return;
+		const row = this.activatedRow(event);
+		if (!row) return;
+
 		// A later activation takes precedence even when Zotero handles it.
 		const version = ++this.version;
 		if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || !this.enabled()) return;
-		const item = table.getRow(index)?.ref;
-		if (!item || item.deleted || item.parentItem?.deleted) return;
-		if (!item.isPDFAttachment?.()) {
-			// Duplicate Items selects a set for merging. Zotero only opens
-			// individual attachments there, never the parent paper.
-			if (table.viewMode === "duplicates" || table.collectionTreeRow?.isDuplicates?.()) return;
-			if (!item.isRegularItem?.() || !item.getAttachments().length) return;
-		}
+		const item = row.table.getRow(row.index)?.ref;
+		if (!this.acceptsItem(item, row.table)) return;
 
-		// The row's double-click handler runs before we can resolve the best
-		// attachment. Delegate back to Zotero for non-PDFs and missing files.
+		// Stop the normal handler now. If the attachment is unavailable,
+		// open() delegates the activation to Zotero's own handler.
 		event.preventDefault();
 		event.stopPropagation();
 		this.open(item, event, version).catch(error => Zotero.logError(error));
 	}
 
-	static needsDownload(attachment) {
-		// A stored file can still be on disk while Zotero has a replacement
-		// queued. Let Zotero download it before opening the document.
-		const storage = Zotero.Sync.Storage.Local;
-		return attachment.isStoredFileAttachment() && storage.getEnabledForLibrary(attachment.libraryID)
-			&& [storage.SYNC_STATE_TO_DOWNLOAD, storage.SYNC_STATE_FORCE_DOWNLOAD].includes(attachment.attachmentSyncState);
-	}
-
 	async localPDF(item) {
 		const attachment = item.isRegularItem() ? await item.getBestAttachment() : item;
 		if (!attachment || attachment.deleted || !attachment.isPDFAttachment()) return null;
-		if (!await attachment.fileExists() || CitationGraphLibraryReader.needsDownload(attachment)) return null;
+		if (await CitationGraphPDFPolicy.availability(attachment) !== "local") return null;
 		return attachment;
 	}
 

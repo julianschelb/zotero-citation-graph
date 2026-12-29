@@ -199,6 +199,7 @@ var CitationGraphCollectionPreview = class {
 		clearTimeout(this.timer);
 		const version = ++this.version;
 		const collection = this.current();
+		this.libraryID = collection?.libraryID;
 		if (this.scope?.id !== collection?.id || !this.root.open) {
 			this.body._cgSection = null;
 			this.body.replaceChildren();

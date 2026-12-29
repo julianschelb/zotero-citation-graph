@@ -8,6 +8,10 @@ export const filename = `citation-graph-${manifest.version}.xpi`;
 export const prerequisites = {
 	"src/resolver.js": ["citationCache", "citationProviders", "citationIndex"],
 	"src/model.js": ["scopeMembership", "scopeSearch", "graphRelations"],
+	"src/desk.js": ["deskState", "deskFiles"],
+	"src/graphReader.js": ["nativeReader"],
+	"src/libraryReader.js": ["nativeReader"],
+	"src/plugin.js": ["graphPane", "graphBridge", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "libraryChanges"],
 	"content/app.js": ["pageTools", "pageBridge", "viewState", "paperList", "pageCommands", "shortcuts"]
 };
 

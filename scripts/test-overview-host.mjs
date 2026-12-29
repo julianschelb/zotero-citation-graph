@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Exercise the real tab host and model. Only Zotero's window and item store are simulated.
+import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { fixture, library } from "./model-fixture.mjs";
 
@@ -9,7 +9,7 @@ function workspace() {
 	const data = fixture();
 	const { zotero, model, resolver } = data;
 	const context = vm.createContext({ setTimeout, clearTimeout, Zotero: zotero, CitationGraphModel: model, CitationGraphResolver: resolver });
-	vm.runInContext(readFileSync(new URL("../src/plugin.js", import.meta.url), "utf8"), context);
+	loadScript(context, "src/plugin.js");
 	const plugin = context.CitationGraph;
 	let serial = 0;
 	const win = {
@@ -125,7 +125,8 @@ console.log("ok - reuse page index until the filters or the library change");
 	const pending = graph(host, "detail");
 	const overview = await graph(host, "overview");
 	resume();
-	assert.ok((await pending).sequence < overview.sequence);
+	assert.ok(overview.sequence > 0);
+	assert.equal(await pending, null, "the newer mode cancels an older detail request");
 	assert.equal(plugin._tabs.get(id).itemIDs.size, 0);
 	assert.equal((await graph(host)).reason, "overview");
 

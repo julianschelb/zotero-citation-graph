@@ -1,5 +1,5 @@
+import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const errors = [], delegated = [], opened = [];
@@ -15,7 +15,7 @@ const context = vm.createContext({
 		logError(error) { errors.push(error); }
 	}
 });
-vm.runInContext(readFileSync(new URL("../src/libraryReader.js", import.meta.url), "utf8"), context);
+loadScript(context, "src/libraryReader.js");
 
 let handler;
 const tree = {
@@ -112,7 +112,7 @@ assert.deepEqual(imports, [2]);
 assert.deepEqual(notifications, []);
 
 const queued = { ...pdf, attachmentSyncState: storage.SYNC_STATE_FORCE_DOWNLOAD };
-const { needsDownload } = context.CitationGraphLibraryReader;
+const { needsDownload } = context.CitationGraphPDFPolicy;
 assert.equal(needsDownload(queued), true);
 assert.equal(needsDownload({ ...queued, isStoredFileAttachment: () => false }), false);
 storage.getEnabledForLibrary = () => false;

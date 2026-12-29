@@ -17,6 +17,15 @@ var CitationGraphPreview;
 var CitationGraphCollectionPreview;
 var pendingShutdown;
 
+// Zotero executes these scripts in this sandbox. Load each service before its consumers.
+var hostScripts = [
+	"citationCache", "citationProviders", "citationIndex", "resolver",
+	"scopeMembership", "scopeSearch", "graphRelations", "model",
+	"deskState", "deskFiles", "desk", "citations", "preview",
+	"nativeReader", "graphReader", "libraryReader",
+	"graphPane", "graphBridge", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "libraryChanges", "plugin"
+];
+
 function log(msg) {
 	Zotero.debug("Citation Graph: " + msg);
 }
@@ -41,7 +50,7 @@ async function startup({ id, version, rootURI }) {
 	else {
 		resProto.setSubstitution("citationgraph", contentURI);
 	}
-	for (let file of ["citationCache", "citationProviders", "citationIndex", "resolver", "scopeMembership", "scopeSearch", "graphRelations", "model", "desk", "citations", "preview", "graphReader", "libraryReader", "plugin"]) {
+	for (const file of hostScripts) {
 		Services.scriptloader.loadSubScriptWithOptions(`${rootURI}src/${file}.js`, {
 			target: globalThis,
 			allowUnsafeURL: true
@@ -67,25 +76,35 @@ function onLibraryViewUnload({ window, libraryView }) {
 }
 
 function shutdown() {
-	pendingShutdown = stopPlugin();
+	if (pendingShutdown) return pendingShutdown;
+	pendingShutdown = stopPlugin().finally(() => { pendingShutdown = null; });
 	return pendingShutdown;
 }
 
 async function stopPlugin() {
 	log("shutting down");
-	await CitationGraph?.shutdown();
-	CitationGraph = undefined;
-	CitationGraphResolver = undefined;
-	CitationGraphModel = undefined;
-	CitationGraphDesk = undefined;
-	CitationGraphSection = undefined;
-	CitationGraphPreview = undefined;
-	CitationGraphCollectionPreview = undefined;
 	try {
-		Services.io.getProtocolHandler("resource").QueryInterface(Components.interfaces.nsISubstitutingProtocolHandler).setSubstitution("citationgraph", null);
+		await CitationGraph?.shutdown();
 	}
-	catch (e) {
-		log("could not remove the resource substitution: " + e);
+	catch (error) {
+		// A rejected shutdown promise must never poison the next startup.
+		Zotero.logError(error);
+	}
+	finally {
+		// Shared scripts expose only CitationGraph-prefixed bindings. Release
+		// their reference chains before the next instance loads into this scope.
+		for (const name of Object.keys(globalThis)) {
+			if (/^CitationGraph\w*$/.test(name)) globalThis[name] = undefined;
+		}
+	}
+
+	try {
+		const protocol = Services.io.getProtocolHandler("resource");
+		protocol.QueryInterface(Components.interfaces.nsISubstitutingProtocolHandler)
+			.setSubstitution("citationgraph", null);
+	}
+	catch (error) {
+		log("could not remove the resource substitution: " + error);
 	}
 }
 

@@ -1,11 +1,8 @@
 #!/usr/bin/env node
+import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 let info = { lastModified: 100, size: 4 };
 const files = new Map();
 const attachment = { libraryID: 1, key: "AAAA0001", isRegularItem: () => false, isPDFAttachment: () => true, getFilePathAsync: async () => "/paper.pdf" };
@@ -17,7 +14,7 @@ const IOUtils = {
 	write: async (path, data) => files.set(path, data)
 };
 const context = vm.createContext({ IOUtils, PathUtils: { join: (...parts) => parts.join("/") }, Zotero: { Items: { get: () => attachment }, logError(e) { throw e; } }, CitationGraphResolver: { dir: "/cache" } });
-vm.runInContext(readFileSync(join(root, "src/desk.js"), "utf8"), context);
+loadScript(context, "src/desk.js");
 const desk = context.CitationGraphDesk;
 const image = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
 const pdf = await desk.pdf(1);
@@ -178,7 +175,7 @@ const preview = vm.createContext({
 		revokeObjectURL: url => revoked.add(url)
 	}
 });
-vm.runInContext(readFileSync(join(root, "content/deskview.js"), "utf8"), preview);
+loadScript(preview, "content/deskview.js");
 const card = { x: 0, y: 0 };
 const paper = { id: "1", pdf: true, key: "P", title: "<Example>", authors: [] };
 const sheet = { dataset: {}, innerHTML: "", firstElementChild: {} };

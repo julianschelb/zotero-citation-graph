@@ -6,11 +6,19 @@
  * the plugin through a small "host" API (see makeHost).
  */
 
-/* global Zotero, Services, Components, IOUtils, PathUtils, ChromeUtils, Localization, CitationGraphResolver, CitationGraphModel, CitationGraphDesk, CitationGraphSection, CitationGraphPreview, CitationGraphCollectionPreview, CitationGraphReader, CitationGraphLibraryReader */
+/* global Zotero, Services, IOUtils, PathUtils, Localization, CitationGraphResolver, CitationGraphModel, CitationGraphDesk */
+/* global CitationGraphSection, CitationGraphPreview, CitationGraphCollectionPreview, CitationGraphReader, CitationGraphLibraryReader */
+/* global CitationGraphBridge, CitationGraphPane, CitationGraphNavigation, CitationGraphReferenceImport, CitationGraphLibraryChanges */
 
 "use strict";
 
 var CitationGraph = {
+	// Preserve the entry points used by Zotero and other plugin components.
+	...CitationGraphBridge,
+	...CitationGraphPane,
+	...CitationGraphNavigation,
+	...CitationGraphReferenceImport,
+
 	pluginID: "citation-graph@julianschelb.github.io",
 	TAB_TYPE: "citationgraph",          // no "-" allowed: Zotero splits tab types on it
 	PAGE: "resource://citationgraph/graph.html",
@@ -21,6 +29,7 @@ var CitationGraph = {
 	version: null,
 	rootURI: null,
 	_menuIDs: [],
+	_menuKeys: [],
 	_sections: new Map(),                 // live item-pane bodies and their native refresh callbacks
 	_paneID: null,
 	_previewPaneID: null,
@@ -74,7 +83,7 @@ var CitationGraph = {
 		// Zotero has no restore hook for a plugin's tab type and would stop restoring the remaining
 		// tabs when it meets one, so our tabs are taken out of the saved session; restoreTabs() below
 		// brings them back from our own list.
-		Zotero.initializationPromise.then(() => this.scrubSessionState()).catch(e => Zotero.logError(e));
+		Zotero.initializationPromise.then(() => !this._shuttingDown && this.scrubSessionState()).catch(e => Zotero.logError(e));
 		let errors = [];
 		let step = async (name, fn) => {
 			try {
@@ -98,10 +107,10 @@ var CitationGraph = {
 		await this.writeStatus(errors);
 		let scenario = String(this.pref("devScenario", ""));
 		if (scenario || this.pref("selfTest", false)) {
-			Zotero.uiReadyPromise.then(() => this.runDev(scenario)).catch(e => Zotero.logError(e));
+			Zotero.uiReadyPromise.then(() => !this._shuttingDown && this.runDev(scenario)).catch(e => Zotero.logError(e));
 		}
 		else {
-			Zotero.uiReadyPromise.then(() => this.restoreTabs()).catch(e => Zotero.logError(e));
+			Zotero.uiReadyPromise.then(() => !this._shuttingDown && this.restoreTabs()).catch(e => Zotero.logError(e));
 		}
 	},
 
@@ -132,6 +141,8 @@ var CitationGraph = {
 				zotero: Zotero.version,
 				started: new Date().toISOString(),
 				menus: this._menuIDs.length,
+				menuIDs: [...this._menuIDs],
+				menuKeys: [...this._menuKeys],
 				section: this._paneID || null,
 				preview: this._previewPaneID || null,
 				preferencePane: this._prefPaneID || null,
@@ -145,38 +156,60 @@ var CitationGraph = {
 	},
 
 	async shutdown() {
-		CitationGraphResolver.cancelLookups?.();
-		this._shuttingDown = true;                         // closing the tabs below must not forget them
-		for (let [tabID, tab] of this._tabs) {
+		this._shuttingDown = true;
+		// Release each registration independently. Calls start synchronously
+		// so final tab snapshots are captured before their browsers disappear.
+		const pending = [];
+		const release = operation => {
 			try {
-				tab.win.Zotero_Tabs.close(tabID);
+				pending.push(operation());
 			}
-			catch (e) {
-				// window already gone
+			catch (error) {
+				Zotero.logError(error);
 			}
-			if (!tab.closed) this.finishTab(tab);
+		};
+
+		// Prevent new lookups and refreshes before closing any tabs.
+		release(() => CitationGraphResolver.cancelLookups?.());
+		clearTimeout(this._refreshTimer);
+		if (this._notifierID) release(() => Zotero.Notifier.unregisterObserver(this._notifierID));
+		this._notifierID = null;
+		for (const [tabID, tab] of this._tabs) {
+			release(() => tab.win.Zotero_Tabs.close(tabID));
+			if (!tab.closed) release(() => this.finishTab(tab));
 		}
 		this._tabs.clear();
-		clearTimeout(this._refreshTimer);
-		if (this._notifierID) Zotero.Notifier.unregisterObserver(this._notifierID);
-		this._notifierID = null;
-		for (let menuID of this._menuIDs) Zotero.MenuManager.unregisterMenu(menuID);
+
+		this.unregisterControls(release);
+		for (const win of this._windows) release(() => this.onMainWindowUnload(win));
+		delete Zotero.CitationGraph;
+
+		// A disabled plugin can immediately start again in the same scope.
+		// Drain all accepted writes, including cache updates still being prepared.
+		release(() => CitationGraphReader.flush());
+		release(() => CitationGraphDesk.flush());
+		release(() => CitationGraphResolver.flush?.());
+		for (const result of await Promise.allSettled(pending)) {
+			if (result.status === "rejected") Zotero.logError(result.reason);
+		}
+	},
+
+	unregisterControls(release) {
+		for (const menuID of this._menuIDs) release(() => Zotero.MenuManager.unregisterMenu(menuID));
 		this._menuIDs = [];
-		if (this._paneID) Zotero.ItemPaneManager.unregisterSection(this._paneID);
-		if (this._previewPaneID) Zotero.ItemPaneManager.unregisterSection(this._previewPaneID);
+		this._menuKeys = [];
+		for (const id of [this._paneID, this._previewPaneID]) {
+			if (id) release(() => Zotero.ItemPaneManager.unregisterSection(id));
+		}
 		this._previewPaneID = null;
 		this._paneID = null;
 		this._sections.clear();
-		if (this._prefPaneID) Zotero.PreferencePanes.unregister(this._prefPaneID);
+		if (this._prefPaneID) release(() => Zotero.PreferencePanes.unregister(this._prefPaneID));
 		this._prefPaneID = null;
-		for (let win of this._windows) this.onMainWindowUnload(win);
-		delete Zotero.CitationGraph;
-		await CitationGraphReader.flush();
-		await CitationGraphDesk.flush();
 	},
 
 	onMainWindowLoad(win) {
-		if (this._windows.has(win)) return;
+		if (this._shuttingDown || this._windows.has(win)) return;
 		this._windows.add(win);
 		let doc = win.document;
 		try {
@@ -246,7 +279,7 @@ var CitationGraph = {
 
 	/** A button in the toolbar above the item list: the view of the collection that is selected. */
 	onLibraryViewLoad(win, libraryView) {
-		if (!libraryView || libraryView.loaded === false) return;
+		if (this._shuttingDown || !libraryView || libraryView.loaded === false) return;
 		this.addToolbarButton(win, libraryView);
 		this.watchCollection(win, libraryView);
 		this.watchLibrary(win, libraryView);
@@ -278,35 +311,6 @@ var CitationGraph = {
 		if (after && after.parentNode === toolbar) after.after(button);
 		else toolbar.appendChild(button);
 		this._toolbarButtons.add(button);
-	},
-
-	clearGraphReturn(view) {
-		this._graphReturns.get(view)?.button.remove();
-		this._graphReturns.delete(view);
-	},
-
-	/** The collection button keeps its usual meaning. An adjacent arrow takes
-	 * the user back to the exact tab they left, even across collection boundaries. */
-	offerGraphReturn(entry, sourceID) {
-		if (this._tabs.get(entry.tabID) !== entry) return;
-		const { win } = entry;
-		const view = win.ZoteroPane.libraryView;
-		const toolbar = view ? view.getElement("zotero-items-toolbar") : win.document.getElementById("zotero-items-toolbar");
-		const graphButton = toolbar?.querySelector(`.${this.BUTTON_ID}`);
-		if (!graphButton) return;
-		const destination = view || win;
-		this.clearGraphReturn(destination);
-		const button = win.document.createXULElement("toolbarbutton");
-		button.className = "zotero-tb-button citation-graph-back";
-		button.setAttribute("tabindex", "0");
-		button.setAttribute("data-l10n-id", "citation-graph-toolbar-back");
-		button.addEventListener("command", () => {
-			this.clearGraphReturn(destination);
-			const focus = entry.itemIDs.has(sourceID) ? sourceID : null;
-			this.openGraph(entry.scope, { win, focus });
-		});
-		graphButton.before(button);
-		this._graphReturns.set(destination, { button, entry });
 	},
 
 	scrubSessionState() {
@@ -361,7 +365,10 @@ var CitationGraph = {
 		let icon = this.rootURI + "content/icons/glyph16.svg";
 		let add = (options) => {
 			let id = Zotero.MenuManager.registerMenu(options);
-			if (id) this._menuIDs.push(id);
+			if (id) {
+				this._menuIDs.push(id);
+				this._menuKeys.push(options.menuID);
+			}
 			else this.log(`menu ${options.menuID} was rejected`);
 		};
 		// "… Selected Items" needs a selection that leads to a regular item. Outside the library tab
@@ -501,27 +508,10 @@ var CitationGraph = {
 		}
 	},
 
-	/** The library changed: tell the open views, once things have settled. */
 	registerNotifier() {
-		this._notifierID = Zotero.Notifier.registerObserver({
-			notify: (event, type, ids, extraData) => {
-				if (this._shuttingDown) return;
-				// Invalidate cached pages immediately, even during a long import.
-				for (const entry of this._tabs.values()) {
-					entry.overviewIndex = null;
-				}
-				if (type === "item") {
-					for (const entry of [...this._tabs.values(), ...this._libraryReaders.values()]) {
-						entry.reader?.notify(event, ids, extraData).catch(error => Zotero.logError(error));
-					}
-				}
-				// Tags and collection membership affect views, but never citation identities.
-				if (type === "item" && ids?.length) CitationGraphResolver.itemsChanged(event, ids);
-				else if (!["item-tag", "collection-item", "collection"].includes(type)) CitationGraphResolver._libraryIndex.clear();
-				clearTimeout(this._refreshTimer);
-				this._refreshTimer = setTimeout(() => this.refreshViews(), 700);
-			}
-		}, ["item", "collection-item", "item-tag", "collection"], "citationgraph");
+		const observer = new CitationGraphLibraryChanges(this);
+		const changes = ["item", "collection-item", "item-tag", "collection"];
+		this._notifierID = Zotero.Notifier.registerObserver(observer, changes, "citationgraph");
 	},
 
 	openPreferences() {
@@ -828,11 +818,13 @@ var CitationGraph = {
 	},
 
 	finishTab(entry) {
+		if (entry.closed) return;
 		entry.closed = true;
-		entry.reader?.destroy();
-		entry.reader = null;
 		entry.selectionToken++;
-		entry.win.removeEventListener("resize", entry.onResize);
+		entry.overviewIndex = null;
+
+		// A reader or window may already be detached. Capture edits before
+		// touching any host resource whose cleanup could throw.
 		try {
 			const page = entry.iframe.contentWindow;
 			if (page) page.dispatchEvent(new page.Event("citation-graph-flush"));
@@ -840,249 +832,37 @@ var CitationGraph = {
 		catch (error) {
 			Zotero.logError(error);
 		}
-		this.releaseItemPane(entry.details);
-	},
-
-	/** A detached native section can keep its siblings alive. First let
-	 * Zotero disconnect the whole pane, then separate its discarded sections. */
-	releaseItemPane(details) {
-		if (!details?.isConnected || !details.getPanes) return;
 		try {
-			const sections = Array.from(details.getPanes());
-			details.parentNode?.removeChild(details);
-			for (const section of sections) {
-				// Some Zotero elements override remove() to edit the item.
-				if (!section.isConnected) section.parentNode?.removeChild(section);
-			}
+			entry.reader?.destroy();
 		}
 		catch (error) {
 			Zotero.logError(error);
 		}
+		entry.reader = null;
+		entry.win.removeEventListener("resize", entry.onResize);
+		this.releaseItemPane(entry.details);
 	},
 
-	/** Keep the graph and optional PDF inside one resizable area. Zotero's
-	 * item pane and section buttons stay at the far end of the tab. */
-	buildTab(win, tab, scope) {
-		let doc = win.document;
-		let box = doc.createXULElement("hbox");
-		box.className = "citation-graph-tab";
-		box.setAttribute("flex", "1");
-
-		const workspace = doc.createXULElement("hbox");
-		workspace.className = "citation-graph-workspace";
-		workspace.setAttribute("flex", "1");
-		let iframe = this.createFrame(doc);
-		iframe.setAttribute("flex", "1");
-		workspace.append(iframe);
-
-		let splitter = doc.createXULElement("splitter");
-		splitter.className = "citation-graph-splitter";
-		splitter.setAttribute("resizebefore", "closest");
-		splitter.setAttribute("resizeafter", "closest");
-		splitter.setAttribute("collapse", "after");
-		splitter.setAttribute("orient", "horizontal");
-
-		let pane = doc.createXULElement("hbox");
-		pane.className = "citation-graph-pane";
-		pane.style.width = `${Math.max(320, Math.min(900, parseInt(this.pref("paneWidth", 360)) || 360))}px`;
-
-		let deck = doc.createXULElement("deck");
-		deck.className = "zotero-item-pane-content citation-graph-pane-deck";
-		deck.setAttribute("flex", "1");
-		let message = doc.createXULElement("vbox");
-		message.className = "citation-graph-pane-message";
-		message.setAttribute("pack", "center");
-		message.setAttribute("align", "center");
-		let text = doc.createXULElement("description");
-		message.appendChild(text);
-		let details = doc.createXULElement("item-details");
-		deck.append(message, details);
-
-		let sidenav = doc.createXULElement("item-pane-sidenav");
-		sidenav.className = "zotero-view-item-sidenav";
-		sidenav.setAttribute("no-context-notes", "true");
-		pane.append(deck);
-		box.append(workspace, splitter, pane, sidenav);
-		tab.container.appendChild(box);
-
-		details.tabID = tab.id;
-		// Not "library": the pane of a tab keeps its own pinned section instead of sharing the library's
-		details.tabType = this.TAB_TYPE;
-		details.sidenav = sidenav;
-		// In a narrow window the canvas needs the room: the pane starts closed there
-		const narrow = win.innerWidth < 1100;
-		const open = this.pref("paneOpen", true) !== false && !narrow;
-		pane.collapsed = !open;
-		splitter.setAttribute("state", open ? "" : "collapsed");
-		// Remember the width the user dragged the pane to
-		splitter.addEventListener("command", () => {
-			let width = Math.round(pane.getBoundingClientRect().width);
-			if (width > 0) this.setPref("paneWidth", width);
-		});
-		let entry = { tabID: tab.id, win, iframe, scope, pane, splitter, deck, details, message, text, sidenav, narrow, selected: [] };
-		entry.autoClosed = !open && this.pref("paneOpen", true) !== false;
-		entry.onResize = () => this.resizeTabPane(entry);
-		win.addEventListener("resize", entry.onResize);
-		// The rail's own first button shows and hides the pane (in the library Zotero's <item-pane> does that)
-		sidenav.addEventListener("command", (event) => {
-			if (event.target && event.target.dataset && event.target.dataset.action === "toggle-pane") this.togglePane(entry);
-		});
-		// Zotero only expands <item-pane> and <context-pane> itself. Open our
-		// wrapper before its click handler measures and scrolls to the section.
-		sidenav.addEventListener("click", event => {
-			if (event.button !== 0 || event.detail !== 1 || deck.selectedPanel !== details) return;
-			if (!event.target.matches(".btn[data-pane]:not([disabled])")) return;
-			// A section chosen by the user takes precedence over the initial Citations pin.
-			entry.initialPinHandled = true;
-			if (!pane.collapsed) return;
-			this.togglePane(entry);
-			// Reflowing both documents can interrupt Zotero's scroll to the
-			// clicked section. Align it once the expanded pane has a size.
-			if (entry.reader) {
-				const section = event.target.dataset.pane;
-				const selection = entry.selectionToken;
-				win.requestAnimationFrame(() => {
-					if (entry.closed || pane.collapsed || selection !== entry.selectionToken) return;
-					details.scrollToPane(section, "instant").catch(error => Zotero.logError(error));
-				});
-			}
-		}, true);
-		return entry;
-	},
-
-	/** Give the canvas more space in a narrow window; restore the pane when it widens. */
-	resizeTabPane(entry) {
-		if (entry.reader && entry.win.innerWidth < 700) this.setReader(entry, false);
-		const narrow = entry.win.innerWidth < 1100;
-		// Expanding a section also resizes the graph and PDF. Only collapse
-		// automatically when the window crosses into the narrow layout.
-		if (narrow === entry.narrow) return;
-		entry.narrow = narrow;
-		if (narrow && !entry.pane.collapsed) {
-			entry.autoClosed = true;
-			this.togglePane(entry, false);
+	frames(libraries = null) {
+		const frames = [];
+		for (const entry of this._tabs.values()) {
+			if (libraries && entry.libraryID && !libraries.has(entry.libraryID)) continue;
+			if (!entry.closed && entry.iframe?.contentWindow) frames.push(entry.iframe);
 		}
-		else if (!narrow && entry.autoClosed) {
-			entry.autoClosed = false;
-			this.togglePane(entry, true);
-		}
+		return frames;
 	},
 
-	/** Toggling the PDF leaves the current item, pinned section and pane width alone. */
-	async setReader(entry, open) {
-		if (entry.closed || open === !!entry.reader || (open && entry.limited)) return;
-		if (open && entry.win.innerWidth < 700) {
-			this.post(entry.iframe, { cg: "notice", message: "Widen the Zotero window to read a PDF." });
-			return;
-		}
-		if (open) {
-			entry.reader = new CitationGraphReader(entry.win, entry.iframe, () => this.setReader(entry, false));
-			this.refreshReader(entry);
-		}
-		else {
-			const reader = entry.reader;
-			if (!await reader.canClose() || entry.reader !== reader) return;
-			reader.destroy();
-			entry.reader = null;
-		}
-		this.post(entry.iframe, { cg: "reader", open });
-	},
-
-	/** Recheck the PDF after an attachment change without scrolling Zotero's
-	 * item pane back to the pinned section on every saved annotation. */
-	refreshReader(entry) {
-		entry.reader?.select(Zotero.Items.get(entry.selected.map(Number)).filter(Boolean));
-	},
-
-	/** Zotero's item pane shows the paper selected on the canvas; a line of text when it is none or several. */
-	async showSelection(entry, ids) {
-		let token = entry.selectionToken = (entry.selectionToken || 0) + 1;
-		entry.selected = ids.map(String);
-		let items = Zotero.Items.get(ids.map(id => parseInt(id))).filter(Boolean);
-		try {
-			entry.reader?.select(items);
-			if (items.length === 1) {
-				let item = items[0];
-				entry.details.editable = item.isEditable() && !item.deleted;
-				entry.details.item = item;
-				if (entry.deck.selectedPanel !== entry.details) {
-					entry.deck.selectedPanel = entry.details;
-					// Zotero starts the section buttons in its no-selection state.
-					entry.sidenav.toggleDefaultStatus(false);
-				}
-				await entry.details.render();
-				if (token !== entry.selectionToken) return;
-				// Zotero can defer the pin until the custom section is ready.
-				// Once accepted, leave any subsequent pin changes to the user.
-				if (!entry.initialPinHandled && this._paneID && !entry.pane?.collapsed) {
-					entry.details.pinnedPane = this._paneID;
-					if (entry.details.pinnedPane !== this._paneID) return;
-					entry.initialPinHandled = true;
-					// Background tabs scroll to the pin when Zotero activates them.
-					if (!entry.details.skipRender) await entry.details.scrollToPane(this._paneID, "instant");
-				}
-				return;
-			}
-			let count = items.length;
-			if (!count) {
-				const total = entry.count ?? (await CitationGraphModel.collect(entry.scope)).items.length;
-				if (token !== entry.selectionToken) return;
-				entry.text.textContent = this.string("citation-graph-pane-none", { count: total });
-			}
-			else {
-				entry.text.textContent = this.string("citation-graph-pane-several", { count });
-			}
-			entry.deck.selectedPanel = entry.message;
-			entry.sidenav.toggleDefaultStatus(true);
-		}
-		catch (e) {
-			Zotero.logError(e);
-		}
-	},
-
-	togglePane(entry, open = null) {
-		let show = open === null ? entry.pane.collapsed : !!open;
-		if (open === null) entry.autoClosed = false;         // the user decided
-		entry.pane.collapsed = !show;
-		entry.splitter.setAttribute("state", show ? "" : "collapsed");
-		if (entry.win.innerWidth >= 1100) this.setPref("paneOpen", show);   // what a narrow window forces is not a preference
-		// The first paper may have been selected while the window was narrow.
-		if (show && !entry.initialPinHandled && entry.selected.length === 1) {
-			this.showSelection(entry, entry.selected);
-		}
-		return show;
-	},
-
-	/** A content <browser> showing our page, like Zotero's reader: in-process content without privileges. */
-	createFrame(doc) {
-		let browser = doc.createXULElement("browser");
-		browser.setAttribute("type", "content");
-		browser.setAttribute("transparent", "true");
-		browser.setAttribute("tooltip", "html-tooltip");     // native tooltips for title attributes of the page
-		browser.setAttribute("src", this.PAGE);
-		// What the page posts to its own window passes through its <browser> on the way down (capture
-		// phase). Listening here instead of on the content window survives every reload of the page.
-		browser.addEventListener("message", event => this.handleMessage(event, browser), true);
-		return browser;
-	},
-
-	/** Gives a page the API it talks to and (re)starts it when it is ready. */
-	attachHost(frame, host) {
-		frame._cgHost = host;
-		if (frame._cgReady) this.post(frame, { cg: "start" });
-	},
-
-	frames() {
-		return [...this._tabs.values()].map(t => t.iframe).filter(f => f && f.contentWindow);
-	},
-
-	/** Tell the open pages that the data behind them changed. */
-	refreshViews(except = null) {
+	/** User actions refresh all views. Library notifications can narrow the work. */
+	refreshViews(except = null, libraries = null) {
 		if (this._shuttingDown) return;
 		this._neighbourRequests = new WeakMap();
-		for (const preview of this._collectionPreviews.values()) preview.schedule();
+		for (const preview of this._collectionPreviews.values()) {
+			if (!libraries || !preview.libraryID || libraries.has(preview.libraryID)) preview.schedule();
+		}
 		for (const [body, refresh] of this._sections) {
 			if (!body.isConnected) continue;
+			const libraryID = body._cgSection?.item?.libraryID;
+			if (libraries && libraryID && !libraries.has(libraryID)) continue;
 			body._cgToken = (body._cgToken || 0) + 1;
 			try {
 				refresh();
@@ -1091,259 +871,9 @@ var CitationGraph = {
 				Zotero.logError(error);
 			}
 		}
-		for (let frame of this.frames()) {
+		for (const frame of this.frames(libraries)) {
 			if (frame !== except && frame._cgHost) this.post(frame, { cg: "refresh" });
 		}
-	},
-
-	/**
-	 * RPC endpoint for the pages. A page posts {cg:"ready"} once its script has run and
-	 * {cg:"call", id, method, args} for every host call; the answer is {cgReply:id, ok, result|error}.
-	 */
-	async handleMessage(event, frame) {
-		const message = event.data;
-		if (!message || typeof message !== "object" || (message.cg !== "call" && message.cg !== "ready")) {
-			return;
-		}
-		const document = frame.contentDocument;
-		if (!document || document.documentURI !== this.PAGE || event.source !== frame.contentWindow) {
-			return;
-		}
-		if (message.cg === "ready") {
-			const page = frame.contentWindow;
-			page.addEventListener("citation-graph-snapshot", event => {
-				if (event.target !== page || typeof event.detail !== "string") return;
-				try {
-					const { state, edit } = JSON.parse(event.detail);
-					const json = JSON.stringify(state);
-					frame._cgHost.saveState(json, edit, true).catch(error => {
-						this.offerRecovery(json, error).catch(e => Zotero.logError(e));
-					});
-				}
-				catch (error) {
-					Zotero.logError(error);
-				}
-			}, true, true);
-			frame._cgReady = true;
-			if (frame._cgHost) {
-				this.post(frame, { cg: "start" });
-			}
-			return;
-		}
-		const host = frame._cgHost;
-		let reply = { cgReply: message.id, ok: false };
-		try {
-			const method = String(message.method);
-			if (!host || !Object.hasOwn(host, method) || typeof host[method] !== "function") {
-				throw new Error(`unknown host method ${method}`);
-			}
-			if (!Array.isArray(message.args)) throw new Error("Invalid host call");
-			const result = await host[method](...message.args);
-			reply = { cgReply: message.id, ok: true, result: result === undefined ? null : result };
-		}
-		catch (e) {
-			reply.error = String((e && e.message) || e);
-			Zotero.logError(e);
-		}
-		if (frame.contentDocument === document) this.post(frame, reply);
-	},
-
-	post(iframe, message) {
-		try {
-			iframe.contentWindow.postMessage(message, "*");
-		}
-		catch (e) {
-			Zotero.logError(e);
-		}
-	},
-
-	/** Add menu entries and their nested submenus to a native popup. */
-	buildMenuItems(doc, parent, items, group, onChoose) {
-		let theme;
-		for (let item of items || []) {
-			if (item.separator) {
-				parent.appendChild(doc.createXULElement("menuseparator"));
-				continue;
-			}
-			if (item.items) {
-				let menu = doc.createXULElement("menu");
-				menu.setAttribute("label", String(item.label));
-				let submenu = doc.createXULElement("menupopup");
-				if (typeof item.items === "function") {
-					// Build only the branches the user opens, even in a deeply nested library.
-					// An empty native submenu may be disabled before popupshowing fires.
-					const placeholder = doc.createXULElement("menuitem");
-					placeholder.setAttribute("disabled", "true");
-					submenu.appendChild(placeholder);
-					submenu.addEventListener("popupshowing", () => {
-						placeholder.remove();
-						this.buildMenuItems(doc, submenu, item.items(), String(item.label), onChoose);
-					}, { once: true });
-				}
-				else this.buildMenuItems(doc, submenu, item.items, String(item.label), onChoose);
-				menu.appendChild(submenu);
-				parent.appendChild(menu);
-				continue;
-			}
-			let entry = doc.createXULElement("menuitem");
-			entry.setAttribute("label", String(item.label));
-			if (item.itemType) {
-				theme ??= doc.defaultView.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-				const icon = this.itemIconURI(item.itemType, theme);
-				if (icon) {
-					entry.setAttribute("class", "menuitem-iconic");
-					entry.setAttribute("image", icon);
-				}
-			}
-			if (item.type === "checkbox" || item.type === "radio") {
-				entry.setAttribute("type", item.type);
-				if (item.type === "radio") entry.setAttribute("name", String(item.group || group || "g"));
-				if (item.checked) entry.setAttribute("checked", "true");
-			}
-			if (item.disabled) entry.setAttribute("disabled", "true");
-			entry.addEventListener("command", () => onChoose(String(item.id)));
-			parent.appendChild(entry);
-		}
-	},
-
-	/**
-	 * Opens a native menu over a page and resolves with the id of the chosen entry, or null.
-	 * items: [{ id, label, type: "checkbox"|"radio", checked, disabled } | { separator: true } | { label, items: […] }]
-	 */
-	showMenu(frame, items, x, y) {
-		let win = frame.ownerDocument.defaultView;
-		let doc = win.document;
-		return new Promise((resolve) => {
-			let popup = doc.createXULElement("menupopup");
-			let chosen = null;
-			this.buildMenuItems(doc, popup, items, "top", id => { chosen = id; });
-			popup.addEventListener("popuphidden", (event) => {
-				if (event.target !== popup) return;
-				// On some platforms the command arrives after the popup has gone
-				win.setTimeout(() => {
-					popup.remove();
-					resolve(chosen);
-				}, 60);
-			});
-			(doc.getElementById("mainPopupSet") || doc.documentElement).appendChild(popup);
-			popup.openPopup(frame, "overlap", Math.round(Number(x) || 0), Math.round(Number(y) || 0), false, false);
-		});
-	},
-
-	async selectItem(itemID, win = null, collection = null) {
-		win = win || Zotero.getMainWindow();
-		const pane = win.ZoteroPane;
-		let libraryView;
-		// Zotero 11 selects or creates an appropriate library view in selectItem().
-		if (typeof pane.openLibraryViewForLibrary !== "function") {
-			win.Zotero_Tabs.select("zotero-pane");
-		}
-		else if (collection) {
-			libraryView = await pane.openLibraryViewForLibrary(collection.libraryID);
-			if (!libraryView) throw new Error("The library tab could not be opened.");
-		}
-		if (collection) {
-			await (libraryView || pane).collectionsView.selectCollection(collection.id);
-		}
-		else if (win.Zotero_Tabs.selectedIsLibrary) {
-			libraryView = pane.libraryView;
-		}
-		const selected = await pane.selectItem(Number(itemID), { libraryView });
-		if (selected === false) throw new Error("The item is no longer available.");
-	},
-
-	async showFromGraph(entry, sourceID, itemID, collection = null) {
-		await this.selectItem(itemID, entry.win, collection);
-		this.offerGraphReturn(entry, String(sourceID));
-		return true;
-	},
-
-	/** Only expose destinations for a paper in the current graph. */
-	sourcePaper(entry, itemID) {
-		const paper = entry.itemIDs?.has(String(itemID)) && Zotero.Items.get(Number(itemID));
-		if (!paper || paper.deleted || !paper.isRegularItem()) throw new Error("This paper is no longer in the graph.");
-		return paper;
-	},
-
-	collectionPath(collection) {
-		const names = [];
-		const seen = new Set();
-		while (collection && !seen.has(collection.id)) {
-			seen.add(collection.id);
-			names.unshift(collection.name);
-			collection = collection.parentID && Zotero.Collections.get(collection.parentID);
-		}
-		return names.join(" › ");
-	},
-
-	/** Resolve the library-wide links only when the user asks for them. */
-	async navigation(entry, itemID, section = null) {
-		const paper = this.sourcePaper(entry, itemID);
-		const { cites, citedBy } = section === "notes" ? { cites: [], citedBy: [] }
-			: await CitationGraphModel.neighbours(paper);
-		const describe = item => {
-			const { title, year } = CitationGraphResolver.meta(item);
-			const label = [item.getField("firstCreator"), year].filter(Boolean).join(" ");
-			return { id: String(item.id), title, label, itemType: item.itemType };
-		};
-		const notes = Zotero.Items.get(paper.getNotes());
-		await Zotero.Items.loadDataTypes(notes, ["itemData"]);
-		const collections = paper.getCollections().map(id => ({
-			id: String(id), title: this.collectionPath(Zotero.Collections.get(id))
-		}));
-		return {
-			cites: cites.map(describe),
-			citedBy: citedBy.map(describe),
-			notes: notes.map(note => ({ id: String(note.id), key: note.key, title: note.getNoteTitle() || "Untitled Note" })),
-			collections: collections.sort((a, b) => a.title.localeCompare(b.title))
-		};
-	},
-
-	/** Read just the pinned child. A saved Desk may outlive the note or its link to the paper. */
-	async deskNote(entry, itemID, noteKey) {
-		if (typeof noteKey !== "string" || !/^[A-Z0-9]{8}$/.test(noteKey)) return null;
-		const attachedNote = () => {
-			if (entry.closed) return null;
-			const paper = this.sourcePaper(entry, itemID);
-			const note = Zotero.Items.getByLibraryAndKey(paper.libraryID, noteKey);
-			if (!note || note.deleted || !note.isNote() || note.libraryID !== paper.libraryID ||
-				note.parentID !== paper.id || !paper.getNotes().includes(note.id)) return null;
-			return note;
-		};
-		const note = attachedNote();
-		if (!note) return null;
-		await Zotero.Items.loadDataTypes([note], ["itemData", "note"]);
-		if (attachedNote() !== note) return null;
-
-		// Gecko's text encoder handles entities and paragraphs without inserting
-		// Zotero's HTML or loading its embedded images into the Desk.
-		const { classes, interfaces } = Components;
-		const parser = classes["@mozilla.org/parserutils;1"].getService(interfaces.nsIParserUtils);
-		const text = parser.convertToPlainText(note.getNote(), 0, 0).trim();
-		return { id: String(note.id), key: note.key, title: note.getNoteTitle() || "Untitled Note", text };
-	},
-
-	/** Recheck the relationship at click time. A note or a collection can
-	 * move or disappear while the menu is open. */
-	async navigate(entry, sourceID, kind, targetID, preferLocal = false) {
-		const paper = this.sourcePaper(entry, sourceID);
-		const id = Number(targetID);
-		if (kind === "note" && paper.getNotes().includes(id)) {
-			return this.showFromGraph(entry, paper.id, id);
-		}
-		if (kind === "collection" && paper.getCollections().includes(id)) {
-			return this.showFromGraph(entry, paper.id, paper.id, Zotero.Collections.get(id));
-		}
-		if (kind === "paper") {
-			const { cites, citedBy } = await CitationGraphModel.neighbours(paper);
-			const matches = item => item.id === id && !item.deleted && item.libraryID === paper.libraryID;
-			if (cites.some(matches) || citedBy.some(matches)) {
-				if (entry.closed || paper.deleted) return false;
-				if (preferLocal && entry.itemIDs.has(String(id))) return "local";
-				return this.showFromGraph(entry, paper.id, id);
-			}
-		}
-		throw new Error("This destination is no longer linked to the paper.");
 	},
 
 	/** Opens a link of an item in the system browser. The URL is library data, so only web links are let through. */
@@ -1358,432 +888,6 @@ var CitationGraph = {
 		let location = Number.isInteger(pageIndex) && pageIndex >= 0 ? { pageIndex } : null;
 		await Zotero.Reader.open(attachment.id, location, { window: win });
 		return true;
-	},
-
-	/** Menus and the tab both use local artwork. Only accept Zotero type names from the page. */
-	itemIconURI(type, theme) {
-		if (typeof type !== "string" || !/^[a-zA-Z]+$/.test(type)) return "";
-		const name = type.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
-		return `chrome://zotero/skin/item-type/16/${theme}/${name}.svg`;
-	},
-
-	/** The tab can't access chrome resources directly. Send both themes in one request. */
-	async itemIcons(types) {
-		const out = {};
-		for (const type of [...new Set(types)].slice(0, 60)) {
-			const light = this.itemIconURI(type, "light");
-			if (!light) continue;
-			try {
-				const load = async uri => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(await Zotero.File.getContentsFromURLAsync(uri))}`;
-				const [day, night] = await Promise.all([load(light), load(this.itemIconURI(type, "dark"))]);
-				out[type] = { light: day, dark: night };
-			}
-			catch {
-				// Older releases may lack an icon. Keep the text label usable.
-			}
-		}
-		return out;
-	},
-
-	/** A close-time write can fail after the page with the retry button is gone. */
-	async offerRecovery(json, error) {
-		Zotero.logError(error);
-		const win = Zotero.getMainWindow();
-		if (!win || win.closed) return;
-		const message = error.message + "\n\nSave a separate copy of the changes now?";
-		if (Services.prompt.confirm(win, "Citation Graph", message)) {
-			await this.saveFile(win, "citation-graph-recovery.json", json);
-		}
-	},
-
-	/** Saves bytes or text to a file the user picks; resolves with its path, or null if cancelled. */
-	async saveFile(win, name, bytesOrText) {
-		let { FilePicker } = ChromeUtils.importESModule("chrome://zotero/content/modules/filePicker.mjs");
-		let fp = new FilePicker();
-		fp.init(win, this.string("citation-graph-export-title"), fp.modeSave);
-		fp.defaultString = name;
-		let ext = name.split(".").pop();
-		fp.appendFilter(ext.toUpperCase(), `*.${ext}`);
-		fp.defaultExtension = ext;
-		if ((await fp.show()) === fp.returnCancel) return null;
-		let path = fp.file;
-		if (typeof bytesOrText === "string") await IOUtils.writeUTF8(path, bytesOrText);
-		else await IOUtils.write(path, bytesOrText);
-		return path;
-	},
-
-	/** A PNG of what a page shows right now. */
-	snapshot(frame, scale = 2) {
-		let win = frame.contentWindow;
-		let canvas = frame.ownerDocument.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
-		let w = win.innerWidth, h = win.innerHeight;
-		canvas.width = Math.round(w * scale);
-		canvas.height = Math.round(h * scale);
-		let ctx = canvas.getContext("2d");
-		ctx.scale(scale, scale);
-		ctx.drawWindow(win, 0, 0, w, h, "rgb(255,255,255)");
-		let bytes = atob(canvas.toDataURL("image/png").split(",")[1]);
-		let arr = new Uint8Array(bytes.length);
-		for (let i = 0; i < bytes.length; i++) arr[i] = bytes.charCodeAt(i);
-		return arr;
-	},
-
-	/** Adds a work by DOI to the library (and the collection of the view), with Zotero's own lookup. */
-	async addByDOI(doi, libraryID, collectionID) {
-		let translate = new Zotero.Translate.Search();
-		translate.setIdentifier({ DOI: String(doi) });
-		let translators = await translate.getTranslators();
-		if (!translators.length) throw new Error("no metadata found for this DOI");
-		translate.setTranslator(translators);
-		let items = await translate.translate({ libraryID, collections: collectionID ? [collectionID] : false });
-		return items.length;
-	},
-
-	referenceDestination(libraryID, collectionID) {
-		if (!Zotero.Libraries.get(libraryID)?.editable) throw new Error("This library is read-only.");
-		if (collectionID == null) return null;
-		const collection = Zotero.Collections.get(collectionID);
-		if (!collection || collection.deleted || collection.libraryID !== libraryID || !collection.isEditable()) {
-			throw new Error("The selected collection is no longer available.");
-		}
-		return collection;
-	},
-
-	/** Include papers whose citations have never been looked up. A DOI
-	 * takes precedence over a title match. Never choose between duplicates. */
-	async matchingReference(work, libraryID) {
-		const resolver = CitationGraphResolver;
-		const doi = resolver.normDOI(work.doi);
-		const title = resolver.normTitle(work.title);
-		const search = new Zotero.Search();
-		search.libraryID = libraryID;
-		search.addCondition("joinMode", "any");
-		search.addCondition("url", "is", work.id);
-		search.addCondition("title", "is", work.title);
-		if (doi) {
-			search.addCondition("DOI", "contains", doi);
-			search.addCondition("extra", "contains", doi);
-		}
-		const ids = await search.search();
-		const candidates = (await Zotero.Items.getAsync(ids)).filter(item =>
-			item.libraryID === libraryID && !item.deleted && item.isRegularItem());
-		await Zotero.Items.loadDataTypes(candidates, ["itemData", "creators", "collections"]);
-		const exact = [], similar = [];
-		for (const item of candidates) {
-			const meta = resolver.meta(item);
-			if (doi && meta.doi && doi !== meta.doi) continue;
-			if ((doi && doi === meta.doi) || item.getField("url") === work.id) exact.push(item);
-			else if (title && meta.year && meta.year === work.year && resolver.normTitle(meta.title) === title) {
-				// Never attach a citation to another year's "Editorial" or a
-				// different author's paper on the strength of the title alone.
-				const author = CitationGraphModel.authorsOf(item)[0], name = work.authors?.[0];
-				if (!author || !name) continue;
-				const imported = Zotero.Utilities.cleanAuthor(name, "author", name.includes(","));
-				const [family, initial] = CitationGraphModel.authorKey(author).split("|");
-				const [otherFamily, otherInitial] = CitationGraphModel.authorKey(imported).split("|");
-				if (!family || family !== otherFamily || (initial && otherInitial && initial !== otherInitial)) continue;
-				similar.push(item);
-			}
-		}
-		const matches = exact.length ? exact : similar;
-		if (matches.length > 1) throw new Error("Several items match this reference. Check for duplicates in Zotero.");
-		return matches[0];
-	},
-
-	/** A reference without a DOI can still become a regular Zotero item. */
-	referenceItem(work, libraryID) {
-		const item = new Zotero.Item(work.itemType || "journalArticle");
-		item.libraryID = libraryID;
-		const set = (field, value) => {
-			if (!value || !Zotero.ItemFields.isValidForType(Zotero.ItemFields.getID(field), item.itemTypeID)) return false;
-			item.setField(field, String(value));
-			return true;
-		};
-		item.setField("title", work.title);
-		set("date", work.date || work.year);
-		set("url", work.id);
-		set("libraryCatalog", "OpenAlex");
-		if (work.doi && !set("DOI", work.doi)) set("extra", "DOI: " + work.doi);
-		const venues = { conferencePaper: "proceedingsTitle", bookSection: "bookTitle", preprint: "repository" };
-		set(venues[work.itemType] || "publicationTitle", work.venue);
-		for (const field of ["volume", "issue", "pages"]) set(field, work[field]);
-		const names = [...(work.authors || []), ...(work.otherAuthors || [])];
-		item.setCreators(names.map(name => Zotero.Utilities.cleanAuthor(name, "author", name.includes(","))));
-		return item;
-	},
-
-	async addReference(work, libraryID, collectionID = null) {
-		this.referenceDestination(libraryID, collectionID);
-		if (!work.title || !/^https:\/\/openalex\.org\/W\d+$/i.test(work.id)) throw new Error("Missing OpenAlex reference details.");
-		const resolver = CitationGraphResolver;
-		const epoch = resolver._lookupEpoch;
-		await resolver.load();
-		if (resolver.cacheReadError) throw new Error(resolver.cacheReadError);
-		// Older previews omitted the item type and all but the first three authors.
-		if (!work.itemType || (work.more && !work.otherAuthors)) {
-			[work] = await resolver.lookupWorks([work.id], { refresh: true });
-			if (!work.title || !work.itemType || (work.more && !work.otherAuthors)) {
-				throw new Error("Could not retrieve the item type and authors. Please try again.");
-			}
-		}
-		let item;
-		// Serialize the duplicate check and write across windows. No network
-		// requests should be made while holding Zotero's database transaction.
-		await Zotero.DB.executeTransaction(async () => {
-			item = await this.matchingReference(work, libraryID);
-			resolver.checkLookup(epoch);
-			const collection = this.referenceDestination(libraryID, collectionID);
-			if (item) {
-				if (collection && !item.inCollection(collection.id)) await collection.addItem(item.id, { skipSelect: true });
-			}
-			else {
-				item = this.referenceItem(work, libraryID);
-				if (collection) item.setCollections([collection.id]);
-				await item.save({ skipSelect: true });
-			}
-		});
-		if (resolver._lookupEpoch === epoch && !item.deleted) {
-			try {
-				await resolver.rememberReference(item, work.id);
-			}
-			catch (error) {
-				Zotero.logError(error);
-				throw new Error("The item is in Zotero, but its citation link could not be saved. Try adding it again.");
-			}
-		}
-		return item;
-	},
-
-	/** The API the page of a tab talks to. Graph data crosses as a JSON string, files as bytes. */
-	makeHost(tabID, entry) {
-		let self = this;
-		let { scope, iframe } = entry;
-		let sequence = 0;
-		let searchRequest = 0;
-		let suggested = new Set();
-		let session, lastEdit = 0;
-		const graph = async mode => {
-			const request = ++sequence;
-			suggested.clear();
-			// A tab keeps its current mode through notifier refreshes. An import
-			// across the readability threshold must not interrupt a Desk edit.
-			if (mode === "detail" || mode === "overview") entry.detail = mode === "detail";
-			const display = entry.detail === undefined ? "auto" : entry.detail ? "detail" : "overview";
-			const data = await CitationGraphModel.build(scope, { mode: display });
-			data.sequence = request;
-			if (request === sequence && !entry.closed) {
-				entry.overviewIndex = null;
-				if (!data.limited) entry.detail = true;
-				else if (data.reason !== "overview") delete entry.detail;
-				entry.itemIDs = new Set(data.nodes.map(node => node.id));
-				entry.count = data.total ?? data.nodes.length;
-				entry.limited = !!data.limited;
-				entry.libraryID = data.libraryID;
-				if (entry.deck) {
-					// The overview has no selected item. Give it the full width
-					// without changing the saved visibility or width of the pane.
-					if (entry.limited && entry.reader) self.setReader(entry, false);
-					for (const element of [entry.pane, entry.splitter, entry.sidenav]) element.hidden = entry.limited;
-					const selected = entry.selected.filter(id => entry.itemIDs.has(id));
-					if (!selected.length || selected.length !== entry.selected.length) await self.showSelection(entry, selected);
-					else self.refreshReader(entry);
-				}
-			}
-			return JSON.stringify(data);
-		};
-		const ints = ids => {
-			const list = [...new Set([].concat(ids || []).map(Number))];
-			if (list.some(id => !Number.isSafeInteger(id) || !entry.itemIDs?.has(String(id)))) {
-				throw new Error("A selected paper is no longer in this view.");
-			}
-			return list;
-		};
-		const paperID = value => {
-			if (!["string", "number"].includes(typeof value) || !/^[1-9]\d*$/.test(String(value))) {
-				throw new Error("Invalid paper ID.");
-			}
-			return ints(value)[0];
-		};
-		const checkWrite = async ids => {
-			const list = ints(ids);
-			if (!(await CitationGraphModel.checkIDsInScope(scope, list))) throw new Error("The collection changed. Select the papers again.");
-			return list;
-		};
-		return {
-			getGraph: graph,
-			searchScope(query, offset, limit, filters = {}) {
-				if (!entry.limited) throw new Error("This view no longer needs a smaller selection.");
-				const request = ++searchRequest;
-				entry.overviewIndex ||= {};
-				return CitationGraphModel.searchScope(scope, String(query), {
-					offset, limit, filters, index: entry.overviewIndex,
-					shouldCancel: () => request !== searchRequest || entry.closed || !entry.limited
-				});
-			},
-			async openSubset(ids, focus = false) {
-				if (!entry.limited || !Array.isArray(ids) || ids.length > CitationGraphModel.MAX_SUBSET ||
-					!(await CitationGraphModel.checkIDsInScope(scope, ids))) {
-					throw new Error("The selection changed. Clear it and select papers again.");
-				}
-				const subset = self.scopeForItems(Zotero.Items.get(ids.map(Number)));
-				if (entry.closed || !entry.limited || !subset || subset.libraryID !== entry.libraryID || subset.itemIDs.length >= entry.count) {
-					throw new Error("Please select fewer papers to draw this graph.");
-				}
-				return self.openGraph(subset, { win: entry.win, detail: true,
-					focus: focus && ids.length === 1 ? String(subset.itemIDs[0]) : null });
-			},
-			getSettings() {
-				let root = iframe.ownerDocument.documentElement;
-				let style = iframe.ownerDocument.defaultView.getComputedStyle(root);
-				const { focus, graphOnly } = entry;
-				entry.focus = null;
-				entry.graphOnly = false;
-				return {
-					version: self.version,
-					fontSize: style.fontSize,
-					fontFamily: style.fontFamily,
-					density: root.getAttribute("zoteroUIDensity") || "comfortable",
-					platform: Zotero.isMac ? "mac" : Zotero.isWin ? "win" : "linux",
-					paneOpen: !entry.pane.collapsed,
-					readerAvailable: typeof Zotero.Reader?.openPreview === "function",
-					readerOpen: !!entry.reader,
-					focus, graphOnly
-				};
-			},
-			getState() {
-				session ||= CitationGraphDesk.session(CitationGraphModel.scopeKey(scope));
-				lastEdit = 0;
-				return session.load();
-			},
-			recoveryWarning() {
-				const retry = !!session?.recovery;
-				const recovery = retry && (session.otherDrafts
-					? "Several windows could not save. Retry before quitting Zotero to save this draft and keep the others as conflict copies in citation-graph/desks."
-					: "The last save failed. Your edits are in memory. Retry or save a copy before quitting Zotero.");
-				return { retry, message: [recovery, session?.warning, CitationGraphResolver.cacheReadError].filter(Boolean).join(" ") };
-			},
-			async saveState(json, edit, closing = false) {
-				if (edit < lastEdit) return;
-				if (Number.isSafeInteger(edit)) lastEdit = edit;
-				await session.save(json, closing);
-			},
-			async fetch(force) {
-				let { items, name } = await self.collectForLookup(scope, entry);
-				let summary = await self.fetchItems(items, { force: !!force, name, except: iframe });
-				return JSON.stringify({ summary, graph: JSON.parse(await graph()) });
-			},
-			async fetchItems(ids) {
-				let summary = await self.fetchItems(Zotero.Items.get(ints(ids)), { force: true, except: iframe });
-				return JSON.stringify({ summary, graph: JSON.parse(await graph()) });
-			},
-			select(ids) {
-				return self.showSelection(entry, ints(ids));
-			},
-			navigation(itemID, section) {
-				return self.navigation(entry, itemID, section);
-			},
-			deskNote(itemID, noteKey) {
-				return self.deskNote(entry, itemID, noteKey);
-			},
-			navigate(sourceID, kind, targetID, preferLocal) {
-				return self.navigate(entry, sourceID, kind, targetID, preferLocal);
-			},
-			showInLibrary(itemID) {
-				const paper = self.sourcePaper(entry, itemID);
-				return self.showFromGraph(entry, paper.id, paper.id);
-			},
-			menu(items, x, y) {
-				return self.showMenu(iframe, items, x, y);
-			},
-			setReader(open) {
-				if (typeof Zotero.Reader?.openPreview === "function") self.setReader(entry, !!open);
-			},
-			togglePane(open) {
-				return self.togglePane(entry, open === undefined ? null : open);
-			},
-			openURL(url) {
-				self.openURL(url);
-			},
-			openPDF(itemID, pageIndex) {
-				return self.openPDF(paperID(itemID), pageIndex, iframe.ownerDocument.defaultView);
-			},
-			itemIcons(types) {
-				return self.itemIcons([].concat(types || []));
-			},
-			// ---- the desk: page thumbnails and the PDFs behind them
-			thumb(itemID, page, version) {
-				return CitationGraphDesk.thumb(paperID(itemID), page, version);
-			},
-			saveThumb(itemID, page, bytes, version) {
-				return CitationGraphDesk.saveThumb(paperID(itemID), page, bytes, version);
-			},
-			pdfVersion(itemID) {
-				return CitationGraphDesk.pdfVersion(paperID(itemID));
-			},
-			pdf(itemID) {
-				return CitationGraphDesk.pdf(paperID(itemID));
-			},
-			pdfLib() {
-				return CitationGraphDesk.pdfLib();
-			},
-			// ---- works the collection cites often and the library does not have
-			async suggestions() {
-				const request = sequence;
-				let { items } = await self.collectForLookup(scope, entry);
-				let missing = CitationGraphModel.missingWorks(items);
-				let works = await CitationGraphResolver.lookupWorks(missing.map(m => m.id));
-				// An item the catalogue knows under another record (or not at all) is not missing:
-				// compare titles and DOIs with what is in the view
-				let R = CitationGraphResolver;
-				let titles = new Set(), dois = new Set();
-				for (let it of items) {
-					let meta = R.meta(it);
-					titles.add(R.normTitle(meta.title));
-					if (meta.doi) dois.add(meta.doi);
-				}
-				const results = missing.map((m, i) => Object.assign({}, works[i], m))
-					.filter(w => w.title && !titles.has(R.normTitle(w.title)) && !(w.doi && dois.has(w.doi)));
-				if (request !== sequence || entry.closed) return "[]";
-				suggested = new Set(results.map(w => w.doi).filter(Boolean));
-				return JSON.stringify(results);
-			},
-			async addWork(doi) {
-				if (entry.closed || !suggested.has(doi)) throw new Error("Choose a paper from the current suggestions.");
-				let { libraryID, collectionID } = await CitationGraphModel.collect(scope);
-				if (!Zotero.Libraries.get(libraryID).editable) throw new Error("This library is read-only.");
-				return self.addByDOI(doi, libraryID, collectionID);
-			},
-			async makeCollection(name, ids) {
-				const selected = await checkWrite(ids);
-				let { libraryID, collectionID } = await CitationGraphModel.collect(scope);
-				if (!Zotero.Libraries.get(libraryID).editable) throw new Error("This library is read-only.");
-				let collection = new Zotero.Collection();
-				collection.libraryID = libraryID;
-				collection.name = String(name).slice(0, 200);
-				if (collectionID) collection.parentID = collectionID;
-				await Zotero.DB.executeTransaction(async () => {
-					await collection.save();
-					await collection.addItems(selected);
-				});
-				return collection.id;
-			},
-			// ---- export
-			async exportImage(name) {
-				return !!(await self.saveFile(iframe.ownerDocument.defaultView, String(name || "citation-graph.png"), self.snapshot(iframe)));
-			},
-			async exportText(name, text) {
-				return !!(await self.saveFile(iframe.ownerDocument.defaultView, String(name || "citation-graph.csv"), String(text)));
-			},
-			openSettings() {
-				self.openPreferences();
-			},
-			showText(title, text) {
-				Services.prompt.alert(iframe.ownerDocument.defaultView, String(title), String(text));
-			},
-			log(msg) {
-				self.log(`page: ${msg}`);
-			}
-		};
 	},
 
 	// ------------------------------------------------------------------ the item-pane section

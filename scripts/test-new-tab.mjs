@@ -1,11 +1,11 @@
+import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { fixture } from "./model-fixture.mjs";
 
 const { model, Paper, zotero } = fixture();
 const context = vm.createContext({ Zotero: zotero, CitationGraphModel: model });
-vm.runInContext(readFileSync(new URL("../src/plugin.js", import.meta.url), "utf8"), context);
+loadScript(context, "src/plugin.js");
 const plugin = context.CitationGraph;
 const paper = new Paper(7, [], { libraryID: 3, title: "Text reuse" });
 const win = {

@@ -1,0 +1,232 @@
+/* Native UI for a graph tab. The browser, optional PDF and details pane
+ * follow one selection while preserving their own visibility and dimensions.
+ */
+/* global CitationGraphReader, CitationGraphModel, Zotero */
+"use strict";
+
+var CitationGraphPane = {
+	/** A detached native section can keep its siblings alive. First let
+	 * Zotero disconnect the whole pane, then separate its discarded sections. */
+	releaseItemPane(details) {
+		if (!details?.isConnected || !details.getPanes) return;
+		try {
+			const sections = Array.from(details.getPanes());
+			details.parentNode?.removeChild(details);
+			for (const section of sections) {
+				// Some Zotero elements override remove() to edit the item.
+				if (!section.isConnected) section.parentNode?.removeChild(section);
+			}
+		}
+		catch (error) {
+			Zotero.logError(error);
+		}
+	},
+
+	/** Keep the graph and optional PDF inside one resizable area. Zotero's
+	 * item pane and section buttons stay at the far end of the tab. */
+	buildTab(win, tab, scope) {
+		const doc = win.document;
+		const box = doc.createXULElement("hbox");
+		box.className = "citation-graph-tab";
+		box.setAttribute("flex", "1");
+
+		const workspace = doc.createXULElement("hbox");
+		workspace.className = "citation-graph-workspace";
+		workspace.setAttribute("flex", "1");
+		const iframe = this.createFrame(doc);
+		iframe.setAttribute("flex", "1");
+		workspace.append(iframe);
+
+		const splitter = doc.createXULElement("splitter");
+		splitter.className = "citation-graph-splitter";
+		splitter.setAttribute("resizebefore", "closest");
+		splitter.setAttribute("resizeafter", "closest");
+		splitter.setAttribute("collapse", "after");
+		splitter.setAttribute("orient", "horizontal");
+
+		// Native section buttons stay attached to the item pane to the right of the PDF.
+		const sidebar = this.createItemPane(doc);
+		box.append(workspace, splitter, sidebar.pane, sidebar.sidenav);
+		tab.container.appendChild(box);
+		sidebar.details.tabID = tab.id;
+		sidebar.details.tabType = this.TAB_TYPE;
+		sidebar.details.sidenav = sidebar.sidenav;
+
+		const entry = { tabID: tab.id, win, iframe, scope, splitter, ...sidebar, selected: [], selectionToken: 0 };
+		this.connectItemPane(entry);
+		return entry;
+	},
+
+	createItemPane(doc) {
+		const pane = doc.createXULElement("hbox");
+		pane.className = "citation-graph-pane";
+		pane.style.width = `${Math.max(320, Math.min(900, parseInt(this.pref("paneWidth", 360)) || 360))}px`;
+
+		const deck = doc.createXULElement("deck");
+		deck.className = "zotero-item-pane-content citation-graph-pane-deck";
+		deck.setAttribute("flex", "1");
+		const message = doc.createXULElement("vbox");
+		message.className = "citation-graph-pane-message";
+		message.setAttribute("pack", "center");
+		message.setAttribute("align", "center");
+		const text = doc.createXULElement("description");
+		message.appendChild(text);
+		const details = doc.createXULElement("item-details");
+		deck.append(message, details);
+
+		const sidenav = doc.createXULElement("item-pane-sidenav");
+		sidenav.className = "zotero-view-item-sidenav";
+		sidenav.setAttribute("no-context-notes", "true");
+		pane.append(deck);
+		return { pane, deck, details, message, text, sidenav };
+	},
+
+	connectItemPane(entry) {
+		const { win, pane, splitter, deck, details, sidenav } = entry;
+
+		// A narrow window temporarily overrides the user's saved preference.
+		entry.narrow = win.innerWidth < 1100;
+		const preferredOpen = this.pref("paneOpen", true) !== false;
+		entry.autoClosed = preferredOpen && entry.narrow;
+		pane.collapsed = !preferredOpen || entry.narrow;
+		splitter.setAttribute("state", pane.collapsed ? "collapsed" : "");
+
+		// Remember the width the user dragged the pane to
+		splitter.addEventListener("command", () => {
+			const width = Math.round(pane.getBoundingClientRect().width);
+			if (width > 0) this.setPref("paneWidth", width);
+		});
+		entry.onResize = () => this.resizeTabPane(entry);
+		win.addEventListener("resize", entry.onResize);
+
+		// The first button on the rail toggles the graph's pane.
+		sidenav.addEventListener("command", (event) => {
+			if (event.target?.dataset?.action === "toggle-pane") this.togglePane(entry);
+		});
+		// Zotero only expands <item-pane> and <context-pane> itself. Open our
+		// wrapper before its click handler measures and scrolls to the section.
+		sidenav.addEventListener("click", event => {
+			if (event.button !== 0 || event.detail !== 1 || deck.selectedPanel !== details) return;
+			if (!event.target.matches(".btn[data-pane]:not([disabled])")) return;
+			// A section chosen by the user takes precedence over the initial Citations pin.
+			entry.initialPinHandled = true;
+			if (!pane.collapsed) return;
+			this.togglePane(entry);
+			// Reflowing both documents can interrupt Zotero's scroll to the
+			// clicked section. Align it once the expanded pane has a size.
+			if (entry.reader) {
+				const section = event.target.dataset.pane;
+				const selection = entry.selectionToken;
+				win.requestAnimationFrame(() => {
+					if (entry.closed || pane.collapsed || selection !== entry.selectionToken) return;
+					details.scrollToPane(section, "instant").catch(error => Zotero.logError(error));
+				});
+			}
+		}, true);
+	},
+
+	/** Restore the item pane when a narrow window widens. */
+	resizeTabPane(entry) {
+		if (entry.reader && entry.win.innerWidth < 700) this.setReader(entry, false);
+		const narrow = entry.win.innerWidth < 1100;
+		// Expanding a section also resizes the graph and PDF. Only collapse
+		// automatically when the window crosses into the narrow layout.
+		if (narrow === entry.narrow) return;
+		entry.narrow = narrow;
+		if (narrow && !entry.pane.collapsed) {
+			entry.autoClosed = true;
+			this.togglePane(entry, false);
+		}
+		else if (!narrow && entry.autoClosed) {
+			entry.autoClosed = false;
+			this.togglePane(entry, true);
+		}
+	},
+
+	/** Toggling the PDF leaves the current item, pinned section and pane width alone. */
+	async setReader(entry, open) {
+		if (entry.closed || open === !!entry.reader || (open && entry.limited)) return;
+		if (open && entry.win.innerWidth < 700) {
+			this.post(entry.iframe, { cg: "notice", message: "Widen the Zotero window to read a PDF." });
+			return;
+		}
+		if (open) {
+			entry.reader = new CitationGraphReader(entry.win, entry.iframe, () => this.setReader(entry, false));
+			this.refreshReader(entry);
+		}
+		else {
+			const reader = entry.reader;
+			if (!await reader.canClose() || entry.reader !== reader) return;
+			reader.destroy();
+			entry.reader = null;
+		}
+		this.post(entry.iframe, { cg: "reader", open });
+	},
+
+	/** Recheck the PDF after an attachment change without scrolling Zotero's
+	 * item pane back to the pinned section on every saved annotation. */
+	refreshReader(entry) {
+		entry.reader?.select(Zotero.Items.get(entry.selected.map(Number)).filter(Boolean));
+	},
+
+	/** Keep the PDF and the details pane in sync with one selection. */
+	async showSelection(entry, ids) {
+		const token = entry.selectionToken = (entry.selectionToken || 0) + 1;
+		entry.selected = ids.map(String);
+		const items = Zotero.Items.get(ids.map(Number)).filter(Boolean);
+		try {
+			entry.reader?.select(items);
+			if (items.length === 1) {
+				await this.showPaperDetails(entry, items[0], token);
+				return;
+			}
+
+			// A delayed count must never hide a paper chosen in the meantime.
+			if (!items.length) {
+				const total = entry.count ?? (await CitationGraphModel.collect(entry.scope)).items.length;
+				if (token !== entry.selectionToken) return;
+				entry.text.textContent = this.string("citation-graph-pane-none", { count: total });
+			}
+			else {
+				entry.text.textContent = this.string("citation-graph-pane-several", { count: items.length });
+			}
+			entry.deck.selectedPanel = entry.message;
+			entry.sidenav.toggleDefaultStatus(true);
+		}
+		catch (error) {
+			Zotero.logError(error);
+		}
+	},
+
+	async showPaperDetails(entry, item, token) {
+		const { details, deck, sidenav } = entry;
+		details.editable = item.isEditable() && !item.deleted;
+		details.item = item;
+		if (deck.selectedPanel !== details) {
+			deck.selectedPanel = details;
+			sidenav.toggleDefaultStatus(false);
+		}
+		await details.render();
+
+		// Zotero can defer the initial pin. Once it accepts the request,
+		// leave later pin changes to the user, including in background tabs.
+		if (token !== entry.selectionToken || entry.initialPinHandled || !this._paneID || entry.pane?.collapsed) return;
+		details.pinnedPane = this._paneID;
+		if (details.pinnedPane !== this._paneID) return;
+		entry.initialPinHandled = true;
+		if (!details.skipRender) await details.scrollToPane(this._paneID, "instant");
+	},
+
+	togglePane(entry, open = null) {
+		const show = open === null ? entry.pane.collapsed : !!open;
+		if (open === null) entry.autoClosed = false;         // the user decided
+		entry.pane.collapsed = !show;
+		entry.splitter.setAttribute("state", show ? "" : "collapsed");
+		if (entry.win.innerWidth >= 1100) this.setPref("paneOpen", show);   // what a narrow window forces is not a preference
+		// The first paper may have been selected while the window was narrow.
+		if (show && !entry.initialPinHandled && entry.selected.length === 1) {
+			this.showSelection(entry, entry.selected);
+		}
+		return show;
+	}
+};

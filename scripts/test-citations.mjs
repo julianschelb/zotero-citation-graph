@@ -1,11 +1,11 @@
+import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const resolver = { _lookupEpoch: 0 };
 const model = {};
 const context = vm.createContext({ CitationGraphResolver: resolver, CitationGraphModel: model, Zotero: { logError() {} } });
-vm.runInContext(readFileSync(new URL("../src/citations.js", import.meta.url), "utf8"), context);
+loadScript(context, "src/citations.js");
 const plugin = { string: key => key, _tabs: new Map(), tabOf: () => null };
 const body = { isConnected: true };
 const pane = new context.CitationGraphSection(plugin, body, { id: 1, libraryID: 1 });

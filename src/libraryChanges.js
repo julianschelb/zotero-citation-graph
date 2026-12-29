@@ -1,0 +1,71 @@
+/* One observer per plugin instance. Invalidate affected search pages at
+ * notification time, then rebuild the visible graphs once the burst settles.
+ */
+/* global CitationGraphResolver, Zotero */
+"use strict";
+
+var CitationGraphLibraryChanges = class {
+	constructor(plugin) {
+		this.plugin = plugin;
+		this.affected = new Set();
+		// Zotero and tests may invoke the callback without a receiver.
+		this.notify = this.notify.bind(this);
+	}
+
+	// Collection membership and tag IDs are pairs. Their first component
+	// identifies the collection or item that owns the changed relationship.
+	affectedLibraries(event, type, ids) {
+		if (!["add", "modify", "remove"].includes(event) || !ids?.length) return null;
+		const byCollection = type === "collection" || type === "collection-item";
+		const store = byCollection ? Zotero.Collections : Zotero.Items;
+		const libraries = new Set();
+		try {
+			for (const value of ids) {
+				const id = Number(String(value).split("-", 1)[0]);
+				if (!Number.isSafeInteger(id) || id < 1) return null;
+				const record = store.get(id);
+				if (!record?.libraryID || record.deleted) return null;
+				libraries.add(record.libraryID);
+			}
+		}
+		catch {
+			// A group library can still be loading. Refresh all views on uncertainty.
+			return null;
+		}
+		return libraries;
+	}
+
+	notify(event, type, ids, extraData) {
+		const plugin = this.plugin;
+		if (plugin._shuttingDown) return;
+		const libraries = this.affectedLibraries(event, type, ids);
+		for (const entry of plugin._tabs.values()) {
+			if (this.includes(libraries, entry.libraryID)) entry.overviewIndex = null;
+		}
+
+		// Reader edits must arrive in order, even while the graph waits for the
+		// next refresh. Some readers are still opening and have no library ID.
+		if (type === "item") {
+			for (const entry of [...plugin._tabs.values(), ...plugin._libraryReaders.values()]) {
+				if (!this.includes(libraries, entry.libraryID)) continue;
+				entry.reader?.notify(event, ids, extraData).catch(error => Zotero.logError(error));
+			}
+		}
+		if (type === "item" && ids?.length) CitationGraphResolver.itemsChanged(event, ids);
+		else if (!["item-tag", "collection-item", "collection"].includes(type)) CitationGraphResolver._libraryIndex.clear();
+
+		// A single ambiguous notification in a burst requires a full refresh.
+		if (!libraries) this.affected = null;
+		else if (this.affected) for (const id of libraries) this.affected.add(id);
+		clearTimeout(plugin._refreshTimer);
+		plugin._refreshTimer = setTimeout(() => {
+			const affected = this.affected;
+			this.affected = new Set();
+			plugin.refreshViews(null, affected);
+		}, 700);
+	}
+
+	includes(libraries, libraryID) {
+		return !libraries || !libraryID || libraries.has(libraryID);
+	}
+};
