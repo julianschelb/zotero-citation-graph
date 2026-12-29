@@ -1,6 +1,6 @@
 {
   "name": "zotero-citation-graph",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "A citation graph, timeline and reading desk inside Zotero.",
   "private": true,
   "type": "module",

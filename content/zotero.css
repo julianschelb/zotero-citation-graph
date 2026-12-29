@@ -276,6 +276,15 @@
 .cg-reader button:hover { background: var(--fill-quinary); }
 .cg-reader button:focus-visible { outline: 2px solid var(--color-focus-border); }
 
+@media (prefers-color-scheme: dark) {
+	/* Zotero fades the whole search toolbar in inactive windows. Give it
+	   a matching backing so only the controls dim, even over a light window. */
+	:is(#zotero-items-pane-container, .zotero-items-pane-container):has(> .cg-library-reader) {
+		background-color: var(--material-toolbar);
+	}
+	.cg-reader .cg-reader-open { color: var(--accent-azure); }
+}
+
 /* Only the normal library list shares its space with this reader. The
    surrounding collections, toolbar and item pane keep Zotero's layout. */
 .virtualized-table-container.cg-library-reader {

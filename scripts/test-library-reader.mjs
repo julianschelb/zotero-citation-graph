@@ -4,10 +4,11 @@ import vm from "node:vm";
 
 const errors = [], delegated = [], opened = [];
 const imports = [], notifications = [];
+const prefs = {};
 const storage = { getEnabledForLibrary: () => true, SYNC_STATE_TO_DOWNLOAD: 1, SYNC_STATE_FORCE_DOWNLOAD: 3 };
 const context = vm.createContext({
 	Zotero: {
-		Prefs: { get: () => true },
+		Prefs: { get: key => prefs[key] },
 		Sync: { Storage: { Local: storage } },
 		Reader: { triggerAnnotationsImportCheck(id) { imports.push(id); } },
 		Notifier: { trigger(...args) { notifications.push(args); } },
@@ -69,6 +70,26 @@ for (const ref of [null, { isRegularItem: () => false }, { ...paper, getAttachme
 plugin.pref = () => false;
 assert.equal(click(paper), false);
 plugin.pref = () => true;
+for (const [key, value] of [
+	["viewOnDoubleClick", false],
+	["fileHandler.pdf", "system"],
+	["fileHandler.pdf", "/custom/pdf/viewer"],
+	["openReaderInNewWindow", true]
+]) {
+	prefs[key] = value;
+	assert.equal(click(paper), false);
+	assert.equal(click(pdf), false);
+	delete prefs[key];
+}
+prefs["fileHandler.pdf"] = "";
+prefs.viewOnDoubleClick = true;
+prefs.openReaderInNewWindow = false;
+view.itemsView.collectionTreeRow = { isDuplicates: () => true };
+assert.equal(click(paper), false);
+delete view.itemsView.collectionTreeRow;
+view.itemsView.isSelectable = () => false;
+assert.equal(click(paper), false);
+delete view.itemsView.isSelectable;
 assert.equal(click(paper), true);
 await new Promise(setImmediate);
 assert.deepEqual(opened, [[1, 2]]);
@@ -87,16 +108,58 @@ for (const ref of fallback) {
 }
 assert.deepEqual(delegated, fallback);
 assert.deepEqual(imports, [2]);
-assert.deepEqual(notifications, [["open", "file", 2]]);
+// The reader emits the open notification only after it has loaded.
+assert.deepEqual(notifications, []);
+
+const queued = { ...pdf, attachmentSyncState: storage.SYNC_STATE_FORCE_DOWNLOAD };
+const { needsDownload } = context.CitationGraphLibraryReader;
+assert.equal(needsDownload(queued), true);
+assert.equal(needsDownload({ ...queued, isStoredFileAttachment: () => false }), false);
+storage.getEnabledForLibrary = () => false;
+assert.equal(needsDownload(queued), false);
+storage.getEnabledForLibrary = () => true;
 
 // A slow best-attachment lookup must never displace a later double-click.
 let finish;
 const slow = { ...paper, getBestAttachment: () => new Promise(resolve => { finish = resolve; }) };
 click(slow);
-click(pdf);
+view.itemsView.viewMode = "duplicates";
+assert.equal(click(paper), false);
+assert.equal(click(pdf), true);
+delete view.itemsView.viewMode;
 finish(pdf);
 await new Promise(setImmediate);
 assert.deepEqual(opened, [[1, 2], [2, 2]]);
+
+// A newer native activation, a detached tree or a change of handler
+// while the lookup is pending must also leave the side reader alone.
+click(slow);
+assert.equal(click(paper, { shiftKey: true }), false);
+finish(pdf);
+await new Promise(setImmediate);
+click(slow);
+tree.isConnected = false;
+finish(pdf);
+await new Promise(setImmediate);
+tree.isConnected = true;
+click(slow);
+prefs["fileHandler.pdf"] = "system";
+finish(pdf);
+await new Promise(setImmediate);
+assert.deepEqual(delegated, [...fallback, slow]);
+assert.deepEqual(imports, [2, 2]);
+delete prefs["fileHandler.pdf"];
+
+// Changing the current request while Zotero imports PDF annotations must
+// not mount the original reader when the import eventually completes.
+let finishImport;
+context.Zotero.Reader.triggerAnnotationsImportCheck = () => new Promise(resolve => { finishImport = resolve; });
+click(paper);
+await new Promise(setImmediate);
+assert.equal(click({ isRegularItem: () => false }), false);
+finishImport();
+await new Promise(setImmediate);
+assert.equal(opened.length, 2);
 library.reader = null;
 click(slow);
 library.destroy();

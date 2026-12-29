@@ -7,9 +7,9 @@ import { manifest } from "./package-files.mjs";
 const expected = {
 	demo: ["sample library", "open collection"],
 	"library-reader": [
-		"double-click a paper in the library", "open page two in a tab and return",
-		"resize the library without replacing the PDF",
-		"switch papers and close the library reader", "double-click a specific PDF attachment",
+		"double-click a paper in the library", "open page two in a tab and sync comments both ways",
+		"share annotations with an independent graph reader", "resize the library without replacing the PDF",
+		"switch papers and close with a pending comment", "double-click a specific PDF attachment",
 		"keep Zotero's Enter shortcut", "respect the library reader preference"
 	],
 	"graph-reader": [

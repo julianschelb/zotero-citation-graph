@@ -54,7 +54,7 @@ jobs:
     env:
       CG_ZOTERO_MAJOR: ${{ matrix.version }}
       VERSION: ${{ matrix.version }}.0
-      SCENARIOS: overview edgecases citations interaction readiness retention
+      SCENARIOS: library-reader graph-reader overview edgecases citations interaction readiness retention
       # Scenarios share a disposable installation. Keep its version fixed
       # across restarts even if Zotero offers an automatic upgrade.
       TEST_POLICIES: '{"policies":{"DisableAppUpdate":true}}'

@@ -154,6 +154,7 @@ var CitationGraph = {
 			catch (e) {
 				// window already gone
 			}
+			if (!tab.closed) this.finishTab(tab);
 		}
 		this._tabs.clear();
 		clearTimeout(this._refreshTimer);
@@ -968,7 +969,7 @@ var CitationGraph = {
 	},
 
 	/** Toggling the PDF leaves the current item, pinned section and pane width alone. */
-	setReader(entry, open) {
+	async setReader(entry, open) {
 		if (entry.closed || open === !!entry.reader || (open && entry.limited)) return;
 		if (open && entry.win.innerWidth < 700) {
 			this.post(entry.iframe, { cg: "notice", message: "Widen the Zotero window to read a PDF." });
@@ -979,7 +980,9 @@ var CitationGraph = {
 			this.refreshReader(entry);
 		}
 		else {
-			entry.reader.destroy();
+			const reader = entry.reader;
+			if (!await reader.canClose() || entry.reader !== reader) return;
+			reader.destroy();
 			entry.reader = null;
 		}
 		this.post(entry.iframe, { cg: "reader", open });

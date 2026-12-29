@@ -1,9 +1,9 @@
 /* Keep Zotero's reader and privileged attachment access outside the graph page. */
-/* global CitationGraphDesk, Zotero */
+/* global CitationGraphDesk, CitationGraphLibraryReader, Components, Zotero */
 "use strict";
 
 var CitationGraphReader = class {
-	constructor(win, anchor, close) {
+	constructor(win, anchor, close, library = false) {
 		const doc = win.document;
 		const html = (tag, className, text = "") => {
 			const element = doc.createElementNS("http://www.w3.org/1999/xhtml", tag);
@@ -12,6 +12,9 @@ var CitationGraphReader = class {
 			return element;
 		};
 		this.win = win;
+		this.library = library;
+		this.onUnload = () => this.destroy();
+		win.addEventListener("unload", this.onUnload, { once: true });
 		this.splitter = doc.createXULElement("splitter");
 		this.splitter.setAttribute("orient", "horizontal");
 		this.splitter.setAttribute("resizebefore", "closest");
@@ -22,7 +25,7 @@ var CitationGraphReader = class {
 		this.root.setAttribute("aria-label", "PDF reader");
 
 		const bar = html("div", "cg-reader-bar");
-		const closeButton = html("button", "cg-reader-close", "×");
+		const closeButton = this.closeButton = html("button", "cg-reader-close", "×");
 		closeButton.title = "Close PDF reader";
 		closeButton.setAttribute("aria-label", closeButton.title);
 		closeButton.addEventListener("click", close);
@@ -49,6 +52,7 @@ var CitationGraphReader = class {
 		this.attachment = attachment;
 		this.open.disabled = !attachment;
 		this.displayed = text ? null : this.request.item.id;
+		if (!text) this.currentTitle = this.title.textContent;
 	}
 
 	reportError(error) {
@@ -70,15 +74,24 @@ var CitationGraphReader = class {
 		this.timer = this.win.setTimeout(() => this.load(), 90);
 	}
 
-	async load() {
-		if (this.busy || !this.request) return;
-		this.busy = true;
+	load() {
+		if (this.loading || !this.request) return;
 		const request = this.request;
+		this.loading = this.loadSelection(request).finally(() => {
+			this.loading = null;
+			if (request === this.request) this.request = null;
+			else if (this.request) this.load();
+		});
+		return this.loading;
+	}
+
+	async loadSelection(request) {
 		const { item } = request;
 		let local = null;
 		try {
 			const attachment = item && !item.deleted && (request.attachment || await CitationGraphDesk.attachment(item.id));
-			if (attachment && !attachment.deleted && await attachment.fileExists()) local = attachment;
+			const queued = attachment && !attachment.deleted && CitationGraphLibraryReader.needsDownload(attachment);
+			if (attachment && !attachment.deleted && !queued && await attachment.fileExists()) local = attachment;
 			if (request !== this.request) return;
 			if (local && this.native?.itemID === local.id) {
 				this.status("", local);
@@ -87,31 +100,43 @@ var CitationGraphReader = class {
 			if (this.browser) {
 				if (item) this.status("Loading PDF…");
 				await this.save();
+				if (request !== this.request) return;
+				await this.updates;
 				this.dispose();
 			}
 			if (request !== this.request || !item) return;
 			if (!local) {
+				if (queued) {
+					this.status("Open this PDF in Zotero to download the latest copy.");
+					return;
+				}
 				this.status(attachment ? "The PDF is missing on this computer." : "This paper has no PDF attachment.");
 				return;
 			}
 			await this.mount(local);
-			if (request === this.request) this.status("", local);
+			if (request === this.request) {
+				this.status("", local);
+				if (this.library) {
+					this.openedFile = local.id;
+					Zotero.Notifier.trigger("open", "file", local.id);
+				}
+			}
 		}
 		catch (error) {
-			Zotero.logError(error);
 			if (this.ready) {
-				if (request === this.request) this.status("Could not switch PDFs. Return to the previous paper and try again.");
+				// Keep the previous editor available to recover an unsaved comment.
+				if (request === this.request) {
+					this.title.title = this.title.textContent = this.currentTitle;
+					this.message.hidden = true;
+					this.browser.style.visibility = "visible";
+					this.reportError(error);
+				}
 			}
 			else {
+				Zotero.logError(error);
 				this.dispose();
 				if (request === this.request) this.status("Could not load the PDF here. Try opening it in a tab.", local);
 			}
-		}
-		finally {
-			this.busy = false;
-			if (this.closed && !this.saving) this.dispose();
-			else if (request === this.request) this.request = null;
-			else if (this.request) this.load();
 		}
 	}
 
@@ -172,7 +197,31 @@ var CitationGraphReader = class {
 		}
 		if (this.closed) return;
 		this.fitToolbar(browser.contentDocument);
+		this.connectControls(reader);
 		this.ready = true;
+		for (const change of this.duringOpen || []) {
+			await this.notify(...change);
+		}
+		this.duringOpen = null;
+	}
+
+	connectControls(reader) {
+		const internal = reader._internalReader;
+		// Native tab navigation assumes a full reader tab. Return keyboard
+		// users to the two buttons immediately outside this embedded document.
+		const expose = callback => Components.utils.exportFunction(callback, reader._iframeWindow);
+		internal._onToolbarShiftTab = expose(() => this.closeButton.focus());
+		internal._onIframeTab = expose(() => this.open.focus());
+
+		// Zotero's editor sends removals separately from its save callback.
+		// Remember their keys until Zotero has really removed the records.
+		const remove = internal._onDeleteAnnotations;
+		if (typeof remove !== "function") return;
+		const deleting = this.deleting = new Set();
+		internal._onDeleteAnnotations = expose(ids => {
+			for (const key of ids) deleting.add(key);
+			remove(ids);
+		});
 	}
 
 	// Scope this to the embedded document. Normal Zotero tabs retain their
@@ -218,24 +267,52 @@ var CitationGraphReader = class {
 	// from other readers without feeding our own notifications back to them.
 	async notify(event, ids, extraData) {
 		const reader = this.native;
-		if (!this.ready || this.closed) return;
+		if (!reader || this.closed) return;
+		if (!this.ready) {
+			(this.duringOpen ||= []).push([event, ids, extraData]);
+			return;
+		}
+		// Native setAnnotations converts records asynchronously. Keep a later
+		// delete behind an earlier update, and never apply either to a new PDF.
+		const previous = this.updates;
+		const apply = () => {
+			if (this.native === reader && !this.closed) return this.updateAnnotations(reader, event, ids, extraData);
+		};
+		const pending = previous ? previous.then(apply, apply) : apply();
+		this.updates = pending;
+		try {
+			await pending;
+		}
+		finally {
+			if (pending === this.updates) this.updates = null;
+		}
+	}
+
+	async updateAnnotations(reader, event, ids, extraData) {
 		const item = Zotero.Items.get(reader.itemID);
 		if (!item || item.deleted || item.parentItem?.deleted) {
 			this.select([]);
 			return;
 		}
 		const changed = new Set(ids);
+		const pending = reader._internalReader._annotationManager._unsavedAnnotations;
 		if (event === "delete") {
+			// Zotero removes locally deleted IDs from annotationItemIDs before
+			// it notifies us. Clear the guard so Undo can restore the same key.
+			for (const id of ids) this.deleting?.delete(extraData?.[id]?.key);
 			const keys = reader.annotationItemIDs
 				.filter(id => changed.has(id))
 				.map(id => extraData?.[id]?.key)
 				.filter(Boolean);
+			// A buffered local edit must not recreate a deleted annotation.
+			for (const key of keys) pending.delete(key);
 			if (keys.length) await reader.unsetAnnotations(keys);
 		}
 		else if (event === "add" || event === "modify") {
 			const annotations = item.getAnnotations();
 			reader.annotationItemIDs = annotations.map(annotation => annotation.id);
-			const updates = annotations.filter(({ id }) => changed.has(id) && extraData?.[id]?.instanceID !== reader._instanceID);
+			const updates = annotations.filter(({ id, key }) => changed.has(id)
+				&& !pending.has(key) && !this.deleting?.has(key) && extraData?.[id]?.instanceID !== reader._instanceID);
 			if (updates.length) await reader.setAnnotations(updates);
 		}
 	}
@@ -246,7 +323,6 @@ var CitationGraphReader = class {
 		if (this.saving) return this.saving;
 		if (!this.ready) return Promise.resolve();
 		const manager = this.native._internalReader._annotationManager;
-		if (!manager._unsavedAnnotations.size && !manager._savingInProgress) return Promise.resolve();
 		this.saving = this.flushEdits(manager).finally(() => { this.saving = null; });
 		return this.saving;
 	}
@@ -257,9 +333,11 @@ var CitationGraphReader = class {
 		try {
 			const deadline = Date.now() + 15000;
 			let failure;
-			while (manager._unsavedAnnotations.size || manager._savingInProgress) {
+			while (manager._unsavedAnnotations.size || manager._savingInProgress || this.deletionsPending()) {
 				if (Date.now() > deadline) throw Error("Timed out saving PDF annotations");
-				if (!manager._savingInProgress) manager._triggerSaving().catch(error => { failure = error; });
+				if (manager._unsavedAnnotations.size && !manager._savingInProgress) {
+					manager._triggerSaving().catch(error => { failure = error; });
+				}
 				await Zotero.Promise.delay(20);
 				if (failure) throw failure;
 			}
@@ -273,7 +351,35 @@ var CitationGraphReader = class {
 		}
 	}
 
+	deletionsPending() {
+		if (!this.deleting?.size) return false;
+		const pdf = Zotero.Items.get(this.native.itemID);
+		for (const key of this.deleting) {
+			if (pdf && Zotero.Items.getByLibraryAndKey(pdf.libraryID, key)?.parentID === pdf.id) return true;
+			this.deleting.delete(key);
+		}
+		return false;
+	}
+
+	// A voluntary close can be stopped on a storage error. Window teardown
+	// must still release its observers and report any failure to Zotero.
+	async canClose() {
+		try {
+			await this.save();
+			return !this.closed;
+		}
+		catch (error) {
+			this.reportError(error);
+			return false;
+		}
+	}
+
 	dispose() {
+		if (this.openedFile) {
+			Zotero.Notifier.trigger("close", "file", this.openedFile);
+			this.openedFile = null;
+		}
+		this.duringOpen = this.deleting = null;
 		try {
 			// A tab can already have been removed while the last edit saved.
 			// Newer Zotero versions can release the observer without its browser.
@@ -302,15 +408,20 @@ var CitationGraphReader = class {
 	destroy() {
 		if (this.closed) return;
 		this.closed = true;
+		this.win.removeEventListener("unload", this.onUnload);
 		this.win.clearTimeout(this.timer);
 		this.request = null;
 		this.status("Closing PDF…");
 		this.splitter.remove();
 		this.root.hidden = true;
-		const pending = this.save().catch(error => this.reportError(error)).finally(() => {
-			// An in-progress open can install observers until it finishes. Its
-			// finally block owns teardown in that case.
-			if (!this.busy) this.dispose();
+		// Wait for late native observers and in-flight writes before removing
+		// the document, even if the host tab has already closed.
+		const pending = Promise.allSettled([this.save(), this.loading, this.updates]).then(results => {
+			for (const result of results) {
+				if (result.status === "rejected") this.reportError(result.reason);
+			}
+		}).finally(() => {
+			this.dispose();
 			this.root.remove();
 			CitationGraphReader.closing.delete(pending);
 		});

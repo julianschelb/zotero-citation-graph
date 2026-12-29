@@ -3,9 +3,11 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const desk = {};
+const library = { needsDownload: () => false };
 const errors = [];
 const openTabs = [];
 const Zotero = {
+	alert() {},
 	logError(error) { errors.push(error); },
 	Reader: {
 		open(itemID, location) { openTabs.push([itemID, location?.pageIndex]); },
@@ -13,7 +15,7 @@ const Zotero = {
 	},
 	Promise: { delay: () => new Promise(setImmediate) }
 };
-const scope = vm.createContext({ CitationGraphDesk: desk, Zotero });
+const scope = vm.createContext({ CitationGraphDesk: desk, CitationGraphLibraryReader: library, Zotero });
 vm.runInContext(readFileSync(new URL("../src/graphReader.js", import.meta.url), "utf8"), scope);
 const a = { id: 1, getField: () => "Paper A" };
 const b = { id: 2, getField: () => "Paper B" };
@@ -61,11 +63,12 @@ function pane() {
 			}
 		},
 		setTimeout(fn) { task = fn; },
+		removeEventListener() {},
 		clearTimeout() { task = null; }
 	};
 	Object.assign(reader, {
 		win, title: {}, message: {}, open: {}, root: { append() {}, remove() {} },
-		splitter: { remove() {} }, popupset: { replaceChildren() {} }, fitToolbar() {}
+		splitter: { remove() {} }, popupset: { replaceChildren() {} }, fitToolbar() {}, connectControls() {}
 	});
 	desk.attachment = attachment;
 	return { reader, frames, tick: () => task() };
@@ -163,9 +166,13 @@ function pane() {
 	await new Promise(setImmediate);
 	const native = reader.native;
 	reader.destroy();
+	let flushed = false;
+	const flush = scope.CitationGraphReader.flush().then(() => { flushed = true; });
+	await new Promise(setImmediate);
+	assert.equal(flushed, false);
 	finish();
 	await pending;
-	await scope.CitationGraphReader.flush();
+	await flush;
 	assert.equal(native.closed, 1);
 	assert.equal(frames[0].removed, true);
 	assert.equal(reader.request, null);
@@ -206,12 +213,83 @@ assert.deepEqual(errors, []);
 	await tick();
 	assert.equal(errors.pop().message, "Storage unavailable");
 	assert.equal(native.closed, undefined);
+	assert.equal(reader.title.textContent, "Paper A");
+	assert.equal(reader.browser.style.visibility, "visible");
 	assert.equal(reader.open.disabled, true);
 	reader.select([a]);
 	await tick();
 	assert.equal(reader.native, native);
 	assert.equal(reader.browser.style.visibility, "visible");
 	assert.equal(manager._skipAnnotationSavingDebounce, undefined);
+}
+
+// A completed native save can leave an empty queue and an error. Both
+// closing the panel and handing off to another tab must still see it.
+{
+	const { reader, tick } = pane();
+	reader.select([a]);
+	await tick();
+	const state = reader.native._internalReader._state;
+	Object.assign(state, { readOnly: true, errorMessage: "Write failed" });
+	assert.equal(await reader.canClose(), false);
+	assert.equal(errors.pop().message, "Write failed");
+	await assert.rejects(reader.openTab(), /Write failed/);
+	assert.equal(reader.browser.style.visibility, "visible");
+	state.errorMessage = null;
+	assert.equal(await reader.canClose(), true);
+}
+
+// A graph preview should never allow edits to an obsolete copy of a PDF.
+{
+	const { reader, tick } = pane();
+	library.needsDownload = () => true;
+	reader.select([a]);
+	await tick();
+	assert.match(reader.message.textContent, /download/);
+	assert.equal(reader.open.disabled, true);
+	assert.equal(reader.native, undefined);
+	library.needsDownload = () => false;
+}
+
+// A late modification cannot resurrect a deletion, and a pending local
+// comment cannot write the removed annotation back on the next save.
+{
+	const { reader, tick } = pane();
+	reader.select([a]);
+	await tick();
+	const native = reader.native;
+	const order = [];
+	let finish;
+	Zotero.Items = { get: () => ({ getAnnotations: () => [{ id: 21, key: "external" }] }) };
+	native.setAnnotations = () => new Promise(resolve => {
+		finish = () => { order.push("modify"); resolve(); };
+	});
+	native.unsetAnnotations = () => order.push("delete");
+	const modify = reader.notify("modify", [21]);
+	const pending = native._internalReader._annotationManager._unsavedAnnotations;
+	pending.set("external", "unsaved");
+	const removal = reader.notify("delete", [21], { 21: { key: "external" } });
+	finish();
+	await Promise.all([modify, removal]);
+	assert.deepEqual(order, ["modify", "delete"]);
+	assert.equal(pending.size, 0);
+}
+
+// Deletions are asynchronous and finish outside Zotero's save callback.
+{
+	const { reader, tick } = pane();
+	reader.select([a]);
+	await tick();
+	let stored = { parentID: 11 };
+	Zotero.Items = { get: () => ({ id: 11, libraryID: 1 }), getByLibraryAndKey: () => stored };
+	reader.deleting = new Set(["annotation"]);
+	const count = openTabs.length;
+	const handoff = reader.openTab();
+	await new Promise(setImmediate);
+	assert.equal(openTabs.length, count);
+	stored = null;
+	await handoff;
+	assert.equal(openTabs.length, count + 1);
 }
 
 // A changed private API must leave a usable Open in Tab action.

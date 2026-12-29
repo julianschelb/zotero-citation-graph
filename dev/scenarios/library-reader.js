@@ -16,6 +16,10 @@ async function scenario(dev) {
 	const element = id => win.ZoteroPane.libraryView ? view.getElement(id) : win.document.getElementById(id);
 	const tree = element("zotero-items-tree");
 	const pane = element("zotero-item-pane");
+	const toolbar = element("zotero-toolbar-item-tree");
+	const dark = win.matchMedia("(prefers-color-scheme: dark)").matches;
+	const background = node => win.getComputedStyle(node).backgroundColor;
+	const originalBackground = background(toolbar.parentElement);
 	const details = pane.querySelector("item-details");
 	const panel = () => plugin._libraryReaders.get(view)?.reader;
 	const page = reader => reader?._internalReader?._state.primaryViewStats?.pageIndex;
@@ -74,6 +78,10 @@ async function scenario(dev) {
 			throw Error("Expected item list, PDF and the selected item's details in that order");
 		}
 		const doc = panel().browser.contentDocument;
+		if (dark && (background(toolbar.parentElement) !== background(toolbar)
+			|| background(toolbar) !== background(panel().root.querySelector(".cg-reader-bar")))) {
+			throw Error("The inactive search toolbar needs the same dark backing as the reader");
+		}
 		for (const type of ["highlight", "note", "ink"]) {
 			const button = doc.querySelector(".toolbar-button." + type);
 			if (!button?.getBoundingClientRect().width || button.disabled) throw Error("Unavailable tool: " + type);
@@ -85,8 +93,9 @@ async function scenario(dev) {
 		await waitFor("library restored", () => !root.isConnected && !browser.isConnected
 			&& !win.document.querySelector(".cg-reader") && pane.getBoundingClientRect().width
 			&& details.item?.id === item.id && tabs.selectedID === libraryID);
+		if (background(toolbar.parentElement) !== originalBackground) throw Error("Library toolbar style leaked");
 	};
-	const returnFromTab = async (fileID, expectedPage) => {
+	const returnFromTab = async (fileID, expectedPage, visit) => {
 		await waitFor("separate reader for " + fileID, () => {
 			const reader = Zotero.Reader.getByTabID(tabs.selectedID);
 			return reader?.itemID === fileID && Number.isInteger(page(reader))
@@ -94,9 +103,33 @@ async function scenario(dev) {
 		});
 		const tabID = tabs.selectedID;
 		if (tabID === libraryID || tabs.numTabs !== tabCount + 1) throw Error("Expected one new reader tab");
-		tabs.select(libraryID);
-		tabs.close(tabID);
+		try {
+			if (visit) await visit(Zotero.Reader.getByTabID(tabID));
+		}
+		finally {
+			tabs.select(libraryID);
+			tabs.close(tabID);
+		}
 		await waitFor("original library tab", () => tabs.selectedID === libraryID && tabs.numTabs === tabCount);
+	};
+	// Use the reader's editor, then inspect Zotero's stored copy independently.
+	// Both fixture PDFs have the same heading on their second page.
+	const highlight = (reader, comment) => {
+		const manager = target => target._internalReader._annotationManager;
+		const into = (target, value) => dev.into({ win: target._iframeWindow }, value);
+		const { id } = manager(reader).addAnnotation(into(reader, {
+			type: "highlight", text: "Reading notes", color: "#ffd400",
+			pageLabel: "2", sortIndex: "00001|000168|00280",
+			position: { pageIndex: 1, rects: [[48, 495, 145, 510]] }
+		}));
+		const edit = (target, text) => manager(target).updateAnnotations(into(target, [{ id, comment: text }]));
+		edit(reader, comment);
+		return {
+			edit,
+			remove: target => manager(target).deleteAnnotations(into(target, [id])),
+			stored: () => Zotero.Items.getByLibraryAndKey(paper.libraryID, id),
+			inReader: target => target._internalReader._state.annotations.find(item => item.id === id)
+		};
 	};
 
 	const firstPDF = paper.getAttachments()[0];
@@ -106,12 +139,52 @@ async function scenario(dev) {
 	dev.ok("double-click a paper in the library");
 
 	const reader = panel().native;
+	// Native focus callbacks normally refer to a standalone reader tab.
+	// Both must lead out of the PDF document in the library.
+	reader._internalReader._onToolbarShiftTab();
+	if (win.document.activeElement !== panel().closeButton) throw Error("Shift+Tab did not exit the PDF toolbar");
+	reader._internalReader._onIframeTab();
+	if (win.document.activeElement !== panel().open) throw Error("Tab did not exit the PDF document");
 	await reader.navigate({ pageIndex: 1 });
 	await waitFor("second page inline", () => page(reader) === 1);
+	const firstComment = "Compare these edits with Malmi et al.";
+	const mark = highlight(reader, firstComment);
 	panel().root.querySelector(".cg-reader-open").click();
-	await returnFromTab(firstPDF, 1);
+	await returnFromTab(firstPDF, 1, async separate => {
+		await waitFor("highlight handed to the reader tab", () => mark.inReader(separate)?.comment === firstComment
+			&& mark.stored()?.parentID === firstPDF && mark.stored().annotationText === "Reading notes");
+		mark.edit(separate, "Does the tagger allow insertions?");
+		await waitFor("tab comment in library", () => mark.inReader(reader)?.comment === "Does the tagger allow insertions?");
+		tabs.select(libraryID);
+		mark.edit(reader, "Look at the insertion tags.");
+		await waitFor("library comment in tab", () => mark.inReader(separate)?.comment === "Look at the insertion tags.");
+	});
 	await waitFor("same library PDF and page", () => panel()?.native === reader && page(reader) === 1);
-	dev.ok("open page two in a tab and return");
+	dev.ok("open page two in a tab and sync comments both ways");
+
+	const graphID = await plugin.openGraph({ type: "collection", id: paper.getCollections()[0] });
+	try {
+		const graph = await waitFor("graph tab", () => dev.tab()?.page.CitationGraphPage?.app.view && dev.tab());
+		graph.doc.getElementById("tb-reader").click();
+		dev.call(graph, "select", [String(paper.id)]);
+		const graphReader = await waitFor("library comment in graph", () => {
+			const target = plugin._tabs.get(graphID)?.reader?.native;
+			return target?.itemID === firstPDF && Number.isInteger(page(target))
+				&& mark.inReader(target)?.comment === "Look at the insertion tags." && target;
+		});
+		if (graphReader === reader) throw Error("The graph took over the library reader");
+		mark.edit(graphReader, "Check the deletion tags too.");
+		await waitFor("graph comment in library", () => mark.inReader(reader)?.comment === "Check the deletion tags too.");
+		tabs.select(libraryID);
+		mark.remove(reader);
+		await waitFor("removed in both panels", () => !mark.stored() && !mark.inReader(graphReader) && !mark.inReader(reader));
+	}
+	finally {
+		tabs.select(libraryID);
+		tabs.close(graphID);
+	}
+	await waitFor("independent library panel", () => !plugin._tabs.has(graphID) && panel()?.native === reader && page(reader) === 1);
+	dev.ok("share annotations with an independent graph reader");
 
 	await dev.resize(1100, 900);
 	await waitFor("reader below a narrow list", () => {
@@ -134,8 +207,14 @@ async function scenario(dev) {
 	await doubleClick(other);
 	await checkPanel(other, other.getAttachments()[0]);
 	if (firstBrowser.isConnected) throw Error("The previous PDF is still attached");
+	await panel().native.navigate({ pageIndex: 1 });
+	await waitFor("second paper page two", () => page(panel().native) === 1);
+	const finalComment = "Compare the two editing systems.";
+	const pending = highlight(panel().native, finalComment);
 	await closePanel(other);
-	dev.ok("switch papers and close the library reader");
+	await waitFor("last library comment saved", () => pending.stored()?.parentID === other.getAttachments()[0]
+		&& pending.stored().annotationComment === finalComment);
+	dev.ok("switch papers and close with a pending comment");
 
 	// Choose the non-default child. A parent-only lookup would show the wrong PDF.
 	await Zotero.Attachments.importFromFile({ file: PathUtils.join(pdfDir, "8.pdf"), parentItemID: paper.id });
@@ -143,6 +222,7 @@ async function scenario(dev) {
 	const child = Zotero.Items.get(paper.getAttachments().find(id => id !== best.id));
 	await doubleClick(child);
 	await checkPanel(child, child.id);
+	if (pending.inReader(panel().native)) throw Error("Previous paper's highlight leaked into the selected attachment");
 	await closePanel(child);
 	dev.ok("double-click a specific PDF attachment");
 
@@ -150,7 +230,11 @@ async function scenario(dev) {
 	row.dispatchEvent(new win.KeyboardEvent("keydown", {
 		key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true
 	}));
-	await returnFromTab(other.getAttachments()[0]);
+	await returnFromTab(other.getAttachments()[0], undefined, async separate => {
+		await waitFor("saved comment after Enter", () => pending.inReader(separate)?.comment === finalComment);
+		pending.remove(separate);
+		await waitFor("annotation cleanup", () => !pending.stored() && !pending.inReader(separate));
+	});
 	if (win.document.querySelector(".cg-reader")) throw Error("Enter also opened a side reader");
 	dev.ok("keep Zotero's Enter shortcut");
 
