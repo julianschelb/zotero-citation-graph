@@ -39,12 +39,17 @@ async function scenario(dev) {
 				return libraryView?.loaded && buttonFor(libraryView) ? libraryView : null;
 			}, 20000, "second window library view and toolbar");
 			await secondWindow.ZoteroPane.waitForLibraryView(view.tabID);
+			await view.collectionsView.selectCollection(collection.id);
 			const scope = dev.plugin.scopeForSelection(secondWindow, view);
 			if (!scope) throw new Error("second window has no selected scope");
 			buttonFor(view).dispatchEvent(new secondWindow.Event("command"));
 			const graph = await dev.until(() => [...dev.plugin._tabs.values()].find(tab =>
-				tab.win === secondWindow && JSON.stringify(tab.scope) === JSON.stringify(scope)),
-			10000, "graph in second window");
+				tab.win === secondWindow && JSON.stringify(tab.scope) === JSON.stringify(scope)
+				&& tab.itemIDs?.has(String(items[0].id))),
+			15000, "loaded graph in second window");
+			// Returning from the graph must also work without a remaining library tab.
+			secondWindow.Zotero_Tabs.close(view.tabID);
+			await dev.until(() => !secondWindow.ZoteroPane.getLibraryView(view.tabID), 10000, "last library tab closed");
 			try {
 				await graph.iframe._cgHost.showInLibrary(items[0].id);
 			}

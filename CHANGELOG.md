@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 - 2026-12-29
+
+- Zoom to Fit includes every card on a large Desk. Dragging a card updates the lines attached to it.
+- Graph and Desk share topic names. Opening a paper in a large library reuses recent citation results, and paging through a filtered list carries less data.
+- Changing tabs or selecting a different paper cancels an unfinished citation jump. Closing a tab stops unnecessary work on its attachments.
+- Protect unsaved Desk edits when a saved zoom setting is damaged. Keep the last saved citations if a lookup cannot write to disk.
+- Split the code for citation lookups, saved views, the PDF reader and page controls into smaller modules. Added upgrade and failure tests.
+
 ## 0.7.0 - 2026-12-29
 
 - Double-click a paper or a PDF attachment to read and annotate it beside the library list. Turn this off in Settings → Citation Graph. Zotero keeps your choice of an external PDF app or a separate reader window.

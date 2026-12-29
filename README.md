@@ -2,7 +2,7 @@
 
 Citation Graph shows which papers in your Zotero library cite each other. In the same tab, you can trace citations over time or read PDFs side by side with your notes.
 
-[Download 0.7.0 for Zotero 8–11](https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.7.0/citation-graph-0.7.0.xpi) · [Screenshots](docs/SCREENSHOTS.md) · [Changelog](CHANGELOG.md)
+[Download 0.8.0 for Zotero 8–11](https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.8.0/citation-graph-0.8.0.xpi) · [Screenshots](docs/SCREENSHOTS.md) · [Changelog](CHANGELOG.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-wheel-dark.png">

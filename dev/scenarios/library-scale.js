@@ -241,4 +241,44 @@ async function measureLibrary(dev) {
 		dev.ok("child and mixed selection " + n, { note: true, pdf: !!pdf, mixed: true });
 		await checkpoint("complete");
 	}
+
+	// Measure feedback separately so a cancelled search does not warm a timed round.
+	const started = clock();
+	const id = await plugin.openGraph(library);
+	const tab = await ready(() => {
+		const active = dev.tab();
+		const status = active?.doc?.querySelector("#scope-status");
+		return active?.id === id && status?.textContent && status.getBoundingClientRect().width && active;
+	}, "visible overview status");
+	await paint();
+	const progress = clock() - started;
+	const pickerView = tab.page.CitationGraphPage.app.picker;
+	await ready(() => !pickerView.busy && pickerView.results.childElementCount === 100, "first hundred papers");
+
+	// Observe the actual host response. Closing the tab must stop work, even
+	// when there is no page left to notice a late result.
+	const host = plugin._tabs.get(id).iframe._cgHost;
+	const search = host.searchScope;
+	let pending;
+	host.searchScope = (...args) => {
+		pending = search(...args);
+		return pending;
+	};
+	const typed = clock();
+	pickerView.input.value = last.key;
+	pickerView.input.dispatchEvent(new tab.win.Event("input", { bubbles: true }));
+	await paint();
+	const feedback = clock() - typed;
+	if (!pickerView.busy || !pickerView.status.textContent || pickerView.results.childElementCount) {
+		throw Error("Search must replace stale rows with progress");
+	}
+	await ready(() => !!pending, "search started");
+	const closing = clock();
+	await close(id);
+	if (await pending !== null) throw Error("Closed tab completed a full search");
+	const cancelled = clock() - closing;
+	if (Math.max(progress, feedback, cancelled) > 1000) {
+		throw Error(`Slow feedback in ms: overview ${progress}, typing ${feedback}, cancellation ${cancelled}`);
+	}
+	dev.ok("progress and cancellation", { progress, feedback, cancelled });
 }

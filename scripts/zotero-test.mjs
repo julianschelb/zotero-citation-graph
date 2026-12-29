@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Run one offline scenario. Always allocate new sibling profile/data directories.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, copyFileSync, existsSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, renameSync, copyFileSync, existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -19,6 +19,10 @@ if (!binary || !/^[a-z0-9-]+$/.test(name) || !existsSync(scenario) || name === "
 if (process.argv.length > 5 || (mode && !archive && !interactive)) throw Error("Expected --xpi or --interactive");
 if (interactive && name !== "demo") throw Error("Only the demo scenario supports --interactive");
 if (archive && ["selftest", "demo"].includes(name)) throw Error("Use navigation or edgecases for an XPI smoke test");
+const previous = process.env.CG_UPGRADE_FROM;
+if (name === "upgrade" && (!archive || !/^\d+\.\d+\.\d+$/.test(previous) || previous === manifest.version)) {
+	throw Error("Use upgrade --xpi with CG_UPGRADE_FROM set to a different release version in build/");
+}
 if (!archive && name === "lifecycle") throw Error("The lifecycle scenario requires --xpi");
 const run = mkdtempSync(join(realpathSync.native(tmpdir()), "citation-graph-"));
 const profile = join(run, "profile");
@@ -70,7 +74,6 @@ if (name === "benchmark") {
 	prefs["extensions.zotero.citationgraph.benchPan"] = 10000;
 }
 if (archive) {
-	copyFileSync(join(root, "build", filename), plugin + ".xpi");
 	const driver = join(run, "driver");
 	mkdirSync(driver);
 	const id = "citation-graph-tests@local.invalid";
@@ -87,9 +90,7 @@ if (archive) {
 		copyFileSync(join(driver, "driver.zip"), driverXPI);
 	}
 	else execFileSync("zip", ["-q", driverXPI, "bootstrap.js", "manifest.json", "runner.js"], { cwd: driver });
-	writeFileSync(join(profile, "citation-graph-test.json"), JSON.stringify({
-		scenario, fixture: join(root, "dev/sample-library.json"), version: manifest.version
-	}));
+
 }
 else {
 	writeFileSync(plugin, root + (root.endsWith(sep) ? "" : sep) + "\n");
@@ -106,22 +107,43 @@ const timeout = interactive ? 0 : name === "soak" ? 7500000 : 1800000;
 // keeps the window alive after the script verifies the initial screen.
 const executable = resolve(binary);
 const launchApp = interactive && process.platform === "darwin" && executable.endsWith(".app/Contents/MacOS/zotero");
-const result = launchApp
-	? spawnSync("/usr/bin/open", ["-n", "-a", resolve(executable, "../../.."), "--args", ...args], { stdio: "inherit" })
-	: spawnSync(executable, args, { stdio: "inherit", timeout });
-if (result.error) throw result.error;
-if (result.status !== 0) throw Error("Zotero exited with " + (result.signal || result.status));
-const error = join(profile, "driver-error.txt");
-// The launcher can return before Zotero has initialized the sample library.
-const report = join(data, "citation-graph/dev/report.json");
-if (launchApp || process.platform === "win32") {
-	const deadline = Date.now() + (name === "soak" ? 7500000 : 150000);
-	while (!existsSync(report) && !existsSync(error) && Date.now() < deadline) await wait(500);
+// An upgrade is two genuine launches. Both use the same test data, preferences
+// and driver. No part of the second launch may seed a missing first-run state.
+async function launch(version, phase, installer) {
+	if (archive) {
+		copyFileSync(join(root, "build", installer), plugin + ".xpi");
+		writeFileSync(join(profile, "citation-graph-test.json"), JSON.stringify({
+			scenario, fixture: join(root, "dev/sample-library.json"), version
+		}));
+	}
+	const result = launchApp
+		? spawnSync("/usr/bin/open", ["-n", "-a", resolve(executable, "../../.."), "--args", ...args], { stdio: "inherit" })
+		: spawnSync(executable, args, { stdio: "inherit", timeout });
+	if (result.error) throw result.error;
+	if (result.status !== 0) throw Error("Zotero exited with " + (result.signal || result.status));
+	const error = join(profile, "driver-error.txt");
+	// The launcher can return before Zotero has initialized the sample library.
+	const report = join(data, "citation-graph/dev/report.json");
+	if (launchApp || process.platform === "win32") {
+		const deadline = Date.now() + (name === "soak" ? 7500000 : 150000);
+		while (!existsSync(report) && !existsSync(error) && Date.now() < deadline) await wait(500);
+	}
+	if (existsSync(error)) throw Error(readFileSync(error, "utf8"));
+	if (!existsSync(report)) {
+		const status = join(data, "citation-graph/status.json");
+		throw Error(existsSync(status) ? "Zotero started but no test report was written" : "The plugin did not start");
+	}
+	const read = file => JSON.parse(readFileSync(join(data, "citation-graph", file), "utf8"));
+	console.log(verify(read("status.json"), read("dev/report.json"), phase, version, process.env.CG_ZOTERO_MAJOR));
+	return read("dev/report.json");
 }
-if (existsSync(error)) throw Error(readFileSync(error, "utf8"));
-if (!existsSync(report)) {
-	const status = join(data, "citation-graph/status.json");
-	throw Error(existsSync(status) ? "Zotero started but no test report was written" : "The plugin did not start");
+
+if (name === "upgrade") {
+	await launch(previous, "upgrade-seed", "citation-graph-" + previous + ".xpi");
+	const folder = join(data, "citation-graph");
+	renameSync(join(folder, "dev/report.json"), join(folder, "dev/baseline.json"));
+	renameSync(join(folder, "status.json"), join(folder, "baseline-status.json"));
+	const upgraded = await launch(manifest.version, name, filename);
+	if (upgraded.upgrade.from !== previous) throw Error("Restored the wrong baseline");
 }
-const read = file => JSON.parse(readFileSync(join(data, "citation-graph", file), "utf8"));
-console.log(verify(read("status.json"), read("dev/report.json"), name, manifest.version, process.env.CG_ZOTERO_MAJOR));
+else await launch(manifest.version, name, filename);

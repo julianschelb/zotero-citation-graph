@@ -12,12 +12,16 @@ async function scenario(dev) {
 		items[0].addTag("project:translation");
 		await items[0].saveTx();
 		const scopes = [{ type: "collection", id: collection.id }, plugin.scopeForItems(items.slice(0, 2))];
-		expected = { scopes, ids: items.slice(0, 2).map(item => item.id), text: "Before upgrade 研究", pdfs };
+		expected = { version: plugin.version, scopes, ids: items.slice(0, 2).map(item => item.id), text: "Before upgrade 研究", pdfs };
 		for (const scope of scopes) await plugin.openGraph(scope);
 	}
-	else expected = await IOUtils.readJSON(path);
+	else {
+		expected = await IOUtils.readJSON(path);
+		if (!expected.version || expected.version === plugin.version) throw Error("A different release must create the Desk");
+		dev.report.upgrade = { from: expected.version, to: plugin.version };
+	}
 
-	await dev.step("restore both scopes", async () => {
+	await dev.step(first ? "seed both scopes" : "restore both scopes", async () => {
 		await dev.until(() => plugin._tabs.size === 2, 12000, "two open tabs");
 		for (const scope of expected.scopes) {
 			if (![...plugin._tabs.values()].some(entry => JSON.stringify(entry.scope) === JSON.stringify(scope))) throw Error("Missing scope");
@@ -73,7 +77,7 @@ async function scenario(dev) {
 		return { items: app.nodes.length, pdfs: expected.pdfs, notes: desk.notes.length };
 	});
 	if (dev.report.steps.some(step => !step.ok)) return;
-	if (!first && plugin.version !== "0.3.0") {
+	if (!first) {
 		expected.text += " ✓";
 		app.state.desk.notes.at(-1).text = expected.text;
 		app.save();

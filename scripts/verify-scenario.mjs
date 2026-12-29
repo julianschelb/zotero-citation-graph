@@ -32,7 +32,7 @@ const expected = {
 	"library-scale": [
 		...[20, 1500, 5000, 10000, 25000, 50000, 100000].flatMap(n => [
 			"fixture " + n, ...[1, 2, 3, 4, 5].map(round => `library ${n} round ${round}`), "child and mixed selection " + n
-		]), "offline"
+		]), "progress and cancellation", "offline"
 	],
 	lifecycle: ["disable clears live resources", "re-enable restores final edit"],
 	"pdf-edges": [
@@ -89,6 +89,7 @@ const expected = {
 	soak: Array.from({ length: 30 }, (_, i) => "cycle " + (i + 1)),
 	retention: ["close five populated tabs", "release closed graph objects"],
 	scale: ["narrow a large scope", "limited scope reopens safely", "navigate a windowed list"],
+	"upgrade-seed": ["seed both scopes", "desk, tags and attachments"],
 	upgrade: ["restore both scopes", "desk, tags and attachments"],
 	"zotero10-toolbar": ["library toolbar opens the selected collection"],
 	"zotero11-tabs": ["toolbar in each library tab", "graph and item selection in another window"],
@@ -98,12 +99,23 @@ const expected = {
 export function verify(status, report, scenario, version = manifest.version, major) {
 	assert.equal(status.version, version, "unexpected plugin version");
 	assert.deepEqual(status.errors, [], "startup errors");
-	assert.ok(status.section && status.menus && status.preferencePane, "missing startup registrations");
+	assert.ok(status.section && status.preview && status.preferencePane, "missing startup registrations");
+	assert.equal(status.menus, 3, "missing native menu");
+	if (scenario !== "upgrade-seed") {
+		assert.deepEqual([...status.menuKeys].sort(), ["citation-graph-collection", "citation-graph-item", "citation-graph-tools"]);
+		assert.equal(status.menuIDs.length, 3);
+		assert.equal(new Set(status.menuIDs.filter(Boolean)).size, 3, "duplicate native menu");
+	}
+	if (scenario === "upgrade") {
+		assert.ok(report.upgrade?.from && report.upgrade.from !== version, "no previous release restored");
+		assert.equal(report.upgrade.to, version);
+	}
 	if (major) assert.equal(status.zotero.split(".")[0], String(major), "unexpected Zotero version");
 	const deadline = scenario === "lifecycle" ? report.finished : report.started;
 	assert.ok(Date.parse(status.started) <= Date.parse(deadline), "stale report");
 	assert.ok(Date.parse(report.finished) >= Date.parse(report.started), "incomplete report");
-	assert.equal(report.scenario.split(/[\\/]/).at(-1).replace(/\.js$/, ""), scenario);
+	const script = report.scenario.split(/[\\/]/).at(-1).replace(/\.js$/, "");
+	assert.equal(script, scenario === "upgrade-seed" ? "upgrade" : scenario);
 	assert.ok(Object.hasOwn(expected, scenario), "unknown scenario");
 	for (const step of report.steps) assert.equal(step.ok, true, step.name + " failed: " + step.error);
 	const names = expected[scenario].filter(name => name !== "turning pages" || report.steps[0].detail.pdfs);

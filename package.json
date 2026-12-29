@@ -1,12 +1,13 @@
 {
   "name": "zotero-citation-graph",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "A citation graph, timeline and reading desk inside Zotero.",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "node scripts/suite.mjs check",
+    "review": "node scripts/review-structure.mjs",
     "lint": "eslint .",
     "test": "node scripts/suite.mjs test",
     "verify": "node scripts/verify-package.mjs"
