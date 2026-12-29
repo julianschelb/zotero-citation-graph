@@ -133,6 +133,10 @@ async function scenario(dev) {
 		if (previous.isConnected || originalWidth !== entry.pane.style.width || originalOpen === entry.pane.collapsed) {
 			throw Error("Item pane changed");
 		}
+		const info = entry.sidenav.querySelector('.btn[data-pane="info"]');
+		if (!info?.getBoundingClientRect().width || info.hasAttribute("disabled")) {
+			throw Error("The Info button did not return after closing the PDF");
+		}
 		toggle.click();
 		await waitFor("reopened preview", () => ready(a));
 		const last = current();

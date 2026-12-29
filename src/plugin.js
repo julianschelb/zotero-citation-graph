@@ -892,6 +892,15 @@ var CitationGraph = {
 		sidenav.addEventListener("command", (event) => {
 			if (event.target && event.target.dataset && event.target.dataset.action === "toggle-pane") this.togglePane(entry);
 		});
+		// Zotero only expands <item-pane> and <context-pane> itself. Open our
+		// wrapper before its click handler measures and scrolls to the section.
+		sidenav.addEventListener("click", event => {
+			if (event.button !== 0 || event.detail !== 1 || deck.selectedPanel !== details) return;
+			if (!event.target.matches(".btn[data-pane]:not([disabled])")) return;
+			// A section chosen by the user takes precedence over the initial Citations pin.
+			entry.initialPinHandled = true;
+			if (pane.collapsed) this.togglePane(entry);
+		}, true);
 		return entry;
 	},
 
@@ -940,17 +949,21 @@ var CitationGraph = {
 				let item = items[0];
 				entry.details.editable = item.isEditable() && !item.deleted;
 				entry.details.item = item;
-				entry.deck.selectedPanel = entry.details;
+				if (entry.deck.selectedPanel !== entry.details) {
+					entry.deck.selectedPanel = entry.details;
+					// Zotero starts the section buttons in its no-selection state.
+					entry.sidenav.toggleDefaultStatus(false);
+				}
 				await entry.details.render();
 				if (token !== entry.selectionToken) return;
 				// Zotero can defer the pin until the custom section is ready.
 				// Once accepted, leave any subsequent pin changes to the user.
-				if (!entry.pinned && this._paneID && !entry.pane?.collapsed) {
+				if (!entry.initialPinHandled && this._paneID && !entry.pane?.collapsed) {
 					entry.details.pinnedPane = this._paneID;
 					if (entry.details.pinnedPane !== this._paneID) return;
+					entry.initialPinHandled = true;
 					// Background tabs scroll to the pin when Zotero activates them.
 					if (!entry.details.skipRender) await entry.details.scrollToPane(this._paneID, "instant");
-					entry.pinned = true;
 				}
 				return;
 			}
@@ -964,6 +977,7 @@ var CitationGraph = {
 				entry.text.textContent = this.string("citation-graph-pane-several", { count });
 			}
 			entry.deck.selectedPanel = entry.message;
+			entry.sidenav.toggleDefaultStatus(true);
 		}
 		catch (e) {
 			Zotero.logError(e);
@@ -977,7 +991,7 @@ var CitationGraph = {
 		entry.splitter.setAttribute("state", show ? "" : "collapsed");
 		if (entry.win.innerWidth >= 1100) this.setPref("paneOpen", show);   // what a narrow window forces is not a preference
 		// The first paper may have been selected while the window was narrow.
-		if (show && !entry.pinned && entry.selected.length === 1) {
+		if (show && !entry.initialPinHandled && entry.selected.length === 1) {
 			this.showSelection(entry, entry.selected);
 		}
 		return show;
