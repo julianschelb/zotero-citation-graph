@@ -291,6 +291,55 @@ pending.resolve();
 await Promise.all(inFlight);
 console.log("ok - Desk PDF refresh, race, fallback, scan size, queue, LRU and teardown");
 
+// Turn the page while its high-resolution render still holds a PDF and a queue slot.
+{
+	const placement = { page: 1 };
+	const zoomed = new preview.window.CGDeskView({
+		host: { pdfVersion: async () => version, thumb: async () => image },
+		state: { desk: { cards: { P: placement } } }, selected: new Set([paper.id]), data: {}
+	});
+	const target = { dataset: {}, firstElementChild: {} };
+	zoomed.cards.set(paper.id, { querySelector: () => target });
+	zoomed.paintPageNumber = () => {};
+	zoomed.viewport = { t: { k: 1 } };
+	const queue = zoomed.pages;
+	let destroyed = false;
+	queue.docs.set(version, { destroy() { destroyed = true; } });
+
+	// Hold page one until the second slot has displayed a sharper page two.
+	const firstStarted = deferred(), releaseFirst = deferred();
+	const encoded = [];
+	queue.render = async (document, page) => {
+		if (page === 1) {
+			firstStarted.resolve();
+			await releaseFirst.promise;
+		}
+		return { toDataURL() { encoded.push(page); return "page-" + page; } };
+	};
+	await zoomed.showPage(paper);
+	zoomed.viewport.t.k = 4;
+	const previous = zoomed.sharpen(paper);
+	await firstStarted.promise;
+	placement.page = 2;
+	await zoomed.showPage(paper);
+	await new Promise(resolve => setImmediate(resolve));
+	assert.match(target.innerHTML, /page-2/);
+	const currentKey = target.dataset.sharp;
+	assert.ok(currentKey);
+
+	releaseFirst.resolve();
+	await previous;
+	assert.deepEqual(encoded, [2], "skip encoding the superseded canvas");
+	assert.match(target.innerHTML, /page-2/);
+	assert.equal(target.dataset.sharp, currentKey, "keep the new render marked as sharp");
+	assert.equal(queue.running, 0);
+	assert.equal(queue.inUse.size, 0);
+	queue.destroy();
+	assert.equal(destroyed, true);
+	assert.equal(revoked.size, urls);
+}
+console.log("ok - a late high-resolution page cannot replace a newer render");
+
 {
 	const tab = desk.session("failed-close");
 	await tab.load();

@@ -106,6 +106,52 @@ console.log("ok - filters, mode changes, refresh and host permissions");
 console.log("ok - reuse page index until the filters or the library change");
 
 {
+	const { plugin, win, zotero, model, Paper, collection, hostFor } = workspace();
+	let notify;
+	zotero.Notifier = { registerObserver(observer) { notify = observer.notify; } };
+	plugin.registerNotifier();
+	const inbox = collection("Inbox");
+	const archive = collection("Archive");
+	new Paper(1, [inbox]);
+	const moved = new Paper(2, [inbox]);
+	new Paper(3, [inbox]);
+	const host = hostFor(await plugin.openGraph(library, { win }));
+	await graph(host, "overview");
+	const page = (offset, revision) => host.searchScope("", offset, 1, { group: String(inbox.id) }, revision);
+	const first = await page(0);
+	assert.deepEqual(Array.from(first.matchIDs), ["1", "2", "3"]);
+
+	// Hold the second row while Zotero reports that it left the filtered collection.
+	const read = Promise.withResolvers();
+	const itemsByIDs = model.itemsByIDs;
+	let requested;
+	model.itemsByIDs = paperIDs => {
+		requested = Array.from(paperIDs);
+		return read.promise;
+	};
+	const pending = page(1, first.summaryRevision);
+	assert.deepEqual(requested, [moved.id]);
+	model.itemsByIDs = itemsByIDs;
+
+	inbox.items.splice(inbox.items.indexOf(moved.id), 1);
+	archive.items.push(moved.id);
+	moved.owners = [archive];
+	notify("remove", "collection-item", [`${inbox.id}-${moved.id}`]);
+	notify("add", "collection-item", [`${archive.id}-${moved.id}`]);
+	clearTimeout(plugin._refreshTimer);
+	read.resolve([moved]);
+	assert.equal(await pending, null, "discard the stale page before another query starts");
+
+	// Acknowledging the old summary must still return fresh counts and selection IDs.
+	const refreshed = await page(1, first.summaryRevision);
+	assert.notEqual(refreshed.summaryRevision, first.summaryRevision);
+	assert.deepEqual(Array.from(refreshed.matchIDs), ["1", "3"]);
+	assert.equal(refreshed.items[0].id, "3");
+	assert.deepEqual(Array.from(refreshed.facets.groups, group => [group.label, group.count]), [["Inbox", 2], ["Archive", 1]]);
+}
+console.log("ok - moving a paper cancels a cached page read and refreshes the filtered results");
+
+{
 	const { model, Paper, plugin, win, hostFor } = workspace();
 	for (let i = 1; i <= model.OVERVIEW_THRESHOLD; i++) new Paper(i);
 	const id = await plugin.openGraph(library, { win });
