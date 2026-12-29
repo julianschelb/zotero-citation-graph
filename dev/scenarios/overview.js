@@ -143,7 +143,7 @@ async function exerciseOverview(dev) {
 		if (app.view || app.nodes.length || app.byKey.size || app.selected.size) throw Error("Stale detail state");
 		await click(ui.detail);
 		await dev.until(() => app.view && app.state.view === "desk");
-		if (app.state.desk.notes.at(-1)?.text !== editor.textContent || app.nodes.length !== 625) throw Error("Lost note");
+		if (app.view.canvas.cards.at(-1)?.text !== "Preserve the complete Desk" || app.nodes.length !== 625) throw Error("Lost note");
 	});
 	await dev.step("jump from Zotero into existing overview", async () => {
 		await dev.call(tab, "command", "view", "graph");
@@ -169,6 +169,6 @@ async function exerciseOverview(dev) {
 		}, 15000, "reopened Desk");
 		if (page.state.view !== "desk" || page.nodes.length !== 625) throw Error("Expected Desk with the full collection");
 		if (page.state.desk.transform?.join() !== "123,231,0.8") throw Error("Lost Desk camera " + page.state.desk.transform);
-		if (page.state.desk.notes.at(-1)?.text !== "Preserve the complete Desk") throw Error("Lost saved note");
+		if (page.state.desk.canvas.cards.at(-1)?.text !== "Preserve the complete Desk") throw Error("Lost saved note");
 	});
 }

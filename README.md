@@ -34,8 +34,8 @@ To try the view above, choose Layout → Bundled Citation Wheel, click PDF and s
 <td><a href="docs/screenshot-wheel-dark.png"><img src="docs/screenshot-wheel-dark.png" width="320" alt="Papers grouped by collection in the citation wheel"></a></td>
 </tr>
 <tr>
-<td width="56%"><a href="docs/SCREENSHOTS.md#desk">Desk</a><br>Arrange papers side by side, turn PDF pages and add notes. Pin pages side by side on a temporary <a href="docs/CANVAS.md">Canvas</a>.</td>
-<td><a href="docs/screenshot-desk-notes-dark.png"><img src="docs/screenshot-desk-notes-dark.png" width="320" alt="PDF cards and notes arranged on the Desk"></a></td>
+<td width="56%"><a href="docs/SCREENSHOTS.md#desk">Desk</a><br>Resize papers, pin PDF pages and connect notes and images on a <a href="docs/CANVAS.md">canvas</a> that saves automatically for each collection.</td>
+<td><a href="docs/screenshot-desk-dark.png"><img src="docs/screenshot-desk-dark.png" width="320" alt="PDF cards and notes arranged on the Desk"></a></td>
 </tr>
 <tr>
 <td width="56%"><a href="docs/SCREENSHOTS.md#timeline">Timeline</a><br>Trace an idea by year. Select a paper to highlight its references and the later papers that cite it.</td>

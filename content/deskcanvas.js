@@ -1,11 +1,12 @@
-/* A temporary, blank board. Only keys, page numbers and user-created material
- * live here. Nothing in this object is part of the Desk's persisted state. */
+/* One saved board per Desk. The view owns gestures and undo history.
+ * CGCanvasState translates the durable cards and links for Zotero. */
 (function () {
 	"use strict";
 
 	const paperType = "application/x-citation-graph-paper";
 	const svg = "http://www.w3.org/2000/svg";
 	const cardWidth = 212;
+	const previewLimit = 64;
 	const sizes = { note: 148, paper: 146, page: 304, image: 204 };
 
 	// Join the facing sides of two rectangles. Short vertical links should
@@ -27,6 +28,7 @@
 		constructor(desk) {
 			this.desk = desk;
 			this.app = desk.app;
+			this.state = new window.CGCanvasState(this.app);
 			this.cards = [];
 			this.links = [];
 			this.history = [];
@@ -39,19 +41,23 @@
 
 		open() {
 			if (this.active) return;
-			this.desk.pick(null);
-			this.desk.cancelDrag?.();
-			this.desk.viewport.stop();
+			// A removed card may still be in the undo stack across view
+			// switches. Do not assign its ID to a newly added card.
+			const nextID = this.nextID;
+			Object.assign(this, this.state.restore());
+			this.nextID = Math.max(this.nextID, nextID);
 			this.active = true;
+			// Only unmounting invalidates every pending PDF. Within one mount,
+			// changing a source replaces just that card and detaches its old page.
 			this.revision = this.desk.generation();
-			this.desk.root.inert = true;
+			this.dataRevision = this.revision;
 			document.documentElement.classList.add("canvas-open");
-			document.querySelector("#tb-canvas").setAttribute("aria-pressed", "true");
 			this.app.drawPaperList();
 			this.createRoot();
 			this.bindViewport();
 			this.bindTools();
 			this.render();
+			if (!this.camera && this.cards.length) this.fit(false);
 			this.root.focus({ preventScroll: true });
 		}
 
@@ -59,13 +65,12 @@
 			const root = this.root = document.createElement("section");
 			root.className = "scratch";
 			root.tabIndex = 0;
-			root.setAttribute("aria-label", "Temporary canvas");
+			root.setAttribute("aria-label", "Desk");
 			root.innerHTML = [
 				'<div class="world"><svg class="links"><defs><marker id="scratch-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z"/></marker></defs><g></g></svg><div class="pieces"></div></div>',
-				'<div class="scratch-head"><span>Temporary canvas · Clears when you close the tab</span><button class="tb text" data-tool="close">Back to Desk</button></div>',
-				'<div class="scratch-hint">Drag papers from Items or select one and choose Place Paper.<br>Drag a card’s round handle to another card to connect them.</div>',
+				'<div class="scratch-hint"><strong>Add a paper to your Desk</strong>Drag a paper from Items or select one and choose Add Paper.<br>Pin pages, add notes and connect cards with their round handles.</div>',
 				'<div class="scratch-tools" role="toolbar" aria-label="Canvas tools">',
-				'<button class="tb text" data-tool="paper">Place Paper</button>',
+				'<button class="tb text" data-tool="paper">Add Paper</button>',
 				'<span class="scratch-pin"><button class="tb text" data-tool="page">Pin Page</button>',
 				'<input type="number" step="1" min="1" required aria-label="PDF page number" title="PDF page number"></span>',
 				'<button class="tb text" data-tool="image">Image…</button>',
@@ -89,12 +94,18 @@
 				this.app.setZoom(t.k);
 				this.notes.place();
 				this.refineSoon();
+				// Record a settled camera once instead of copying a large board
+				// on every wheel or animation frame. close() flushes it too.
+				if (!this.restoring) this.saveSoon();
 			}, { isBackground: e => e.target === root, min: 0.1, max: 4 });
+			this.restoring = true;
 			if (this.camera) {
+				this.viewport.min = Math.min(this.viewport.min, this.camera.k);
 				this.viewport.set(this.camera);
 				this.viewport.moved = true;
 			}
 			else this.viewport.set({ x: 0, y: 0, k: 1 });
+			this.restoring = false;
 		}
 
 		bindTools() {
@@ -112,8 +123,16 @@
 				if (e.target === root) this.pick(null);
 			};
 			root.onclick = event => {
+				if (event.target === root && !this.viewport.panned && this.cards.length > previewLimit) {
+					const point = this.point(event);
+					const hit = this.cards.findLast(card => card.kind !== "frame" && card.x <= point.x && card.y <= point.y &&
+						point.x <= card.x + card.w && point.y <= card.y + card.h);
+					if (hit) {
+						this.selectCard(hit);
+						this.viewport.centre(hit.x + hit.w / 2, hit.y + hit.h / 2, { minZoom: .75 });
+					}
+				}
 				switch (event.target.dataset.tool) {
-					case "close": this.close(); break;
 					case "note": this.addNote(); break;
 					case "image": input.click(); break;
 					case "paper": this.addPaper(this.selectedPaper()); break;
@@ -150,25 +169,38 @@
 			button.ondragstart = event => event.dataTransfer.setData(paperType, button.dataset.item);
 		}
 
-		close({ restoreDesk = true } = {}) {
+		saveSoon() {
+			clearTimeout(this.pendingSave);
+			this.pendingSave = setTimeout(() => this.save(), 100);
+		}
+
+		save({ cardsChanged = false } = {}) {
+			// A host flush may call remember() while it is taking this snapshot.
+			if (!this.active || this.saving) return;
+			clearTimeout(this.pendingSave);
+			this.saving = true;
+			try {
+				this.state.save(this);
+			}
+			finally {
+				this.saving = false;
+			}
+			// Go To and the status bar read linked notes from the saved copy.
+			if (cardsChanged) this.app.renderStatus?.();
+		}
+
+		close() {
 			if (!this.active) return;
 			this.desk.cancelDrag?.();
 			this.notes.finish();
+			this.save();
 			clearTimeout(this.sharpen);
 			this.active = false;
-			this.camera = this.viewport.t;
 			this.viewport.destroy();
 			this.root.remove();
+			this.outlines = null;
 			this.viewport = this.root = this.world = this.lines = this.pieces = null;
-			this.desk.root.inert = false;
 			document.documentElement.classList.remove("canvas-open");
-			document.querySelector("#tb-canvas").setAttribute("aria-pressed", "false");
-			if (!restoreDesk) return;
-			this.app.drawPaperList();
-			this.desk.selection();
-			this.desk.resized();
-			this.app.setZoom(this.desk.viewport.t.k);
-			this.desk.root.focus({ preventScroll: true });
 		}
 
 		point(event) {
@@ -188,16 +220,22 @@
 			return this.cards.find(card => card.id === this.selection && matches(card)) || this.cards.find(matches);
 		}
 
+		selectPaper(id) {
+			const card = this.paperCard(id);
+			if (card && this.selection !== card.id) this.pick(card.id);
+		}
+
 		findPaper(id) {
 			const card = this.paperCard(id);
 			this.pick(card?.id);
-			if (card) this.viewport.centre(card.x + card.w / 2, card.y + card.h / 2);
+			if (card) this.viewport.centre(card.x + card.w / 2, card.y + card.h / 2, { minZoom: .6 });
 		}
 
 		anchor(id) {
 			const card = this.paperCard(id);
 			if (!card) return null;
-			const rect = this.pieces.querySelector('[data-piece="' + card.id + '"]').getBoundingClientRect();
+			const rect = this.pieces.querySelector('[data-piece="' + card.id + '"]')?.getBoundingClientRect();
+			if (!rect) return null;
 			return { x: rect.left + rect.width / 2, y: rect.top + Math.min(rect.height / 2, 60) };
 		}
 
@@ -205,8 +243,8 @@
 			if (!paper) return [];
 			return [
 				{ separator: true },
-				{ id: "desk:canvas-paper", label: "Place Paper on Canvas" },
-				{ id: "desk:canvas-page", label: "Pin This Page to Canvas", disabled: !paper.pdf }
+				{ id: "desk:canvas-paper", label: "Add Paper to Desk" },
+				{ id: "desk:canvas-page", label: "Pin This Page to Desk", disabled: !paper.pdf }
 			];
 		}
 
@@ -218,7 +256,7 @@
 		}
 
 		// Public page indices are zero-based. Canvas cards store the number
-		// printed in their control, independently of the underlying Desk.
+		// shown in their control, starting at page one.
 		pageOf(paper) {
 			const view = this.pdfView();
 			if (view?.card.key === paper.key && view.card.attachment === paper.pdf?.key) return view.card.page - 1;
@@ -233,6 +271,7 @@
 			clearTimeout(this.sharpen);
 			this.sharpen = setTimeout(() => {
 				if (!this.active) return;
+				if (this.cards.length > previewLimit || this.outlines) this.updateVisibleCards();
 				for (const el of this.pieces.querySelectorAll(".scratch-pdf")) this.pdfViews.get(el)?.refine();
 			}, 180);
 		}
@@ -251,7 +290,7 @@
 				page.dataset.source = source;
 				page.value = number;
 			}
-			page.max = paper?.pdf ? active?.count || this.app.state.desk.cards[paper.key]?.n || 99999 : 1;
+			page.max = paper?.pdf ? active?.count || 99999 : 1;
 			this.root.querySelector('[data-tool="remove"]').disabled = !this.selection;
 			this.root.querySelector('[data-tool="undo"]').disabled = !this.history.length;
 			this.root.querySelector('[data-tool="redo"]').disabled = !this.future.length;
@@ -267,7 +306,11 @@
 			if (this.selection !== id) this.refineSoon();
 			this.keyboardSource = null;
 			this.selection = id;
-			for (const el of this.root.querySelectorAll("[data-piece]")) el.classList.toggle("picked", Number(el.dataset.piece) === id);
+			for (const el of this.root.querySelectorAll("[data-piece]")) {
+				const selected = Number(el.dataset.piece) === id;
+				el.classList.toggle("picked", selected);
+				el.classList.toggle("selected", selected);
+			}
 			this.message("");
 			this.updateTools();
 		}
@@ -299,8 +342,10 @@
 			}
 			this.cards = prior.cards;
 			this.links = prior.links;
+			this.desk.zoteroNotes.clear();
 			this.selection = null;
 			this.render();
+			this.save({ cardsChanged: true });
 		}
 
 		remove() {
@@ -310,16 +355,19 @@
 			this.checkpoint();
 			const keep = c => c.id !== this.selection;
 			this.cards = this.cards.filter(keep);
+			this.desk.zoteroNotes.delete(this.selection);
+			if (this.outlines || this.cards.length > previewLimit) this.refineSoon();
 			this.links = this.links.filter(link => keep(link) && link.from !== this.selection && link.to !== this.selection);
 			this.pieces.querySelector('[data-piece="' + this.selection + '"]')?.remove();
 			this.drawLinks();
 			this.pick(null);
+			this.save({ cardsChanged: true });
 		}
 
 		add(kind, fields, at) {
 			this.notes.finish();
-			if (this.cards.length >= 50) {
-				this.message("This temporary canvas holds up to 50 cards.");
+			if (this.cards.length >= 500) {
+				this.message("Remove cards to bring this Desk below 500 before adding another.");
 				return;
 			}
 			const centre = at || this.point();
@@ -337,6 +385,7 @@
 			}
 			this.checkpoint();
 			this.cards.push(card);
+			this.save({ cardsChanged: true });
 			const el = this.renderCard(card);
 			this.pick(card.id);
 			this.root.focus({ preventScroll: true });
@@ -365,15 +414,37 @@
 			if (paper.pdf) {
 				fields.attachment = paper.pdf.key;
 				const sourcePage = pin ? this.pageOf(paper) : null;
-				fields.page = (sourcePage ?? this.desk.pageOf(paper.id)) + 1;
+				fields.page = pin ? (sourcePage ?? this.desk.pageOf(paper.id)) + 1 : 1;
 				if (!pin) Object.assign(fields, { w: 276, h: 414 });
 			}
 			this.add(pin ? "page" : "paper", fields, at);
 		}
 
-		addNote() {
-			const el = this.add("note", { text: "" });
+		addNote(paper) {
+			const paperKeys = paper?.key ? [paper.key] : [];
+			const el = this.add("note", { text: "", paperKeys });
 			if (el) this.notes.edit(el, this.cards.at(-1));
+		}
+
+		goToNote(id) {
+			const note = this.cards.find(card => card.kind === "note" &&
+				(String(card.id) === String(id) || card.legacyNoteID === String(id)));
+			if (!note) return false;
+			this.pick(note.id);
+			this.viewport.centre(note.x + note.w / 2, note.y + note.h / 2, { minZoom: .75 });
+			return true;
+		}
+
+		pinZoteroNote(paper, source, { record = true } = {}) {
+			const matches = card => card.kind === "note" && card.zoteroKey === source.key && card.paperKeys?.[0] === paper.key;
+			let note = this.cards.find(matches);
+			if (!note) {
+				if (!this.add("note", { zoteroKey: source.key, paperKeys: [paper.key], colour: "sky" })) return;
+				note = this.cards.at(-1);
+			}
+			if (record) this.app.navigation.remember({ note: String(note.id) });
+			this.goToNote(note.id);
+			this.app.navigation.update();
 		}
 
 		async addImage(file, at) {
@@ -384,7 +455,7 @@
 			}
 			try {
 				// Decode as a bitmap, never as markup. Keep one bounded raster
-				// in this tab, without local paths, EXIF or an attachment import.
+				// on the Desk, without local paths, EXIF or an attachment import.
 				const bitmap = await createImageBitmap(file);
 				try {
 					if (root !== this.root) return;
@@ -393,7 +464,12 @@
 					image.width = Math.max(1, Math.round(scale * bitmap.width));
 					image.height = Math.max(1, Math.round(scale * bitmap.height));
 					image.getContext("2d").drawImage(bitmap, 0, 0, image.width, image.height);
-					this.add("image", { title: file.name || "Image", src: image.toDataURL("image/webp", 0.9) }, at);
+					const src = image.toDataURL("image/webp", 0.9);
+					if (!this.state.canAddImage(this.cards, src)) {
+						this.message("Images on this Desk can use up to 4 MB in total.");
+						return;
+					}
+					this.add("image", { title: file.name || "Image", src }, at);
 				}
 				finally {
 					bitmap.close();
@@ -407,22 +483,110 @@
 		render() {
 			this.notes.finish();
 			this.pieces.replaceChildren();
-			for (const card of this.cards) this.renderCard(card);
-			this.drawLinks();
+			this.updateVisibleCards();
 			this.pick(this.selection);
 		}
 
-		// A replacement PDF may have different pagination. Keep its old pin
-		// visible as unavailable until the user deliberately pins a new page.
-		refreshPapers(revision) {
-			if (revision === this.revision) return;
-			this.revision = revision;
+		// Old Desks can contain every paper in a large collection. Only mount
+		// interactive previews near the viewport. Other cards share one path
+		// so they stay visible while the user zooms without opening more PDFs.
+		visibleCards() {
+			if (this.cards.length <= previewLimit) return new Set(this.cards);
+			const { width, height } = this.root.getBoundingClientRect();
+			const { x, y, k } = this.viewport.t;
+			const centre = this.viewport.toWorld(width / 2, height / 2);
+			const distance = card => Math.hypot(card.x + card.w / 2 - centre.x, card.y + card.h / 2 - centre.y);
+			const nearby = this.cards.filter(card => (card.x + card.w) * k + x > 0 && (card.y + card.h) * k + y > 0 &&
+				card.x * k + x < width && card.y * k + y < height);
+			if (nearby.length > previewLimit) nearby.sort((a, b) => distance(a) - distance(b));
+			const visible = new Set(nearby.slice(0, previewLimit));
 			for (const card of this.cards) {
-				if (!card.key) continue;
-				this.pieces.querySelector('[data-piece="' + card.id + '"]').remove();
-				this.renderCard(card);
+				if (this.selection === card.id || this.notes.current?.card === card) visible.add(card);
 			}
-			this.updateTools();
+			return visible;
+		}
+
+		updateVisibleCards() {
+			const visible = this.visibleCards();
+			const mounted = new Map([...this.pieces.children].map(el => [Number(el.dataset.piece), el]));
+			const outlines = [];
+			for (const card of this.cards) {
+				const el = mounted.get(card.id);
+				if (visible.has(card)) {
+					if (!el) this.renderCard(card);
+				}
+				else {
+					el?.remove();
+					outlines.push("M" + card.x + " " + card.y + "h" + card.w + "v" + card.h + "h-" + card.w + "Z");
+				}
+			}
+			this.outlines?.remove();
+			this.outlines = null;
+			if (outlines.length) {
+				const path = this.outlines = document.createElementNS(svg, "path");
+				path.classList.add("scratch-outlines");
+				path.setAttribute("d", outlines.join(""));
+				this.lines.before(path);
+			}
+			this.drawLinks();
+		}
+
+		refreshPapers(revision) {
+			if (revision === this.dataRevision) return;
+			this.dataRevision = revision;
+			const mounted = new Map([...this.pieces.children].map(element => [Number(element.dataset.piece), element]));
+			for (const card of this.cards) {
+				const element = mounted.get(card.id);
+				if (!element) continue;
+				if (card.zoteroKey) {
+					// Detach the old preview so late note reads cannot win a race.
+					element.remove();
+					this.renderCard(card);
+				}
+				else if (card.kind === "note" && card.paperKeys?.length) {
+					// Replace only the shortcuts. The editable text, caret and
+					// format toolbar stay attached to their original DOM nodes.
+					element.querySelector(".scratch-sources")?.remove();
+					this.notes.paperButtons(element, card);
+				}
+				else if (card.key) this.refreshPaper(element, card);
+			}
+		}
+
+		refreshPaper(element, card) {
+			const paper = this.app.byKey.get(card.key);
+			const pdf = this.pdfViews.get(element);
+			const available = paper && (card.kind !== "page" || card.attachment === paper.pdf?.key);
+			if (!available && !element.dataset.item) return;
+
+			// In-place metadata updates can mutate the paper referenced by
+			// the PDF view. Compare the saved attachment key instead.
+			if (!available || element.dataset.item !== paper.id || (pdf?.card.attachment ?? null) !== (paper.pdf?.key ?? null)) {
+				element.remove();
+				this.renderCard(card);
+				return;
+			}
+			this.paperHeading(element, card, paper);
+			if (pdf) {
+				pdf.paper = paper;
+				const canvas = pdf.body.querySelector("canvas");
+				if (canvas) canvas.setAttribute("aria-label", paper.label + ", page " + card.page + " of " + pdf.count);
+			}
+			else {
+				element.querySelector(".scratch-body").textContent = paper.title;
+				element.querySelector("footer").textContent = paper.venue || paper.authors.join(", ");
+			}
+		}
+
+		paperHeading(element, card, paper) {
+			element.dataset.item = paper.id;
+			element.title = paper.title;
+			const heading = element.firstElementChild;
+			const caption = paper.label + (card.kind === "page" ? " · p. " + card.page : "");
+			if (heading.textContent === caption && heading.dataset.itemType === paper.type) return;
+			heading.dataset.itemType = paper.type;
+			heading.innerHTML = this.app.typeIcon(paper);
+			heading.append(caption);
 		}
 
 		renderCard(card) {
@@ -430,6 +594,7 @@
 			el.dataset.piece = card.id;
 			el.className = "scratch-card scratch-" + card.kind;
 			el.classList.toggle("picked", this.selection === card.id);
+			el.classList.toggle("selected", this.selection === card.id);
 			el.style.width = card.w + "px";
 			el.style.height = card.h + "px";
 			el.style.transform = "translate(" + card.x + "px," + card.y + "px)";
@@ -453,6 +618,10 @@
 			if (card.kind === "note") {
 				this.notes.render(el, card);
 			}
+			else if (card.kind === "frame" || card.kind === "label") {
+				heading.textContent = card.title;
+				if (card.colour) el.style.setProperty("--frame-colour", "var(" + card.colour + ")");
+			}
 			else if (card.kind === "image") {
 				heading.textContent = card.title;
 				const image = document.createElement("img");
@@ -465,9 +634,7 @@
 				heading.textContent = "PDF unavailable · p. " + card.page;
 			}
 			else if (paper) {
-				heading.innerHTML = this.app.typeIcon(paper);
-				heading.append(paper.label + (card.kind === "page" ? " · p. " + card.page : ""));
-				el.title = paper.title;
+				this.paperHeading(el, card, paper);
 				el.oncontextmenu = event => {
 					this.pick(card.id);
 					this.app.paperMenu(event, paper.id);
@@ -494,13 +661,19 @@
 			else heading.textContent = "Paper unavailable";
 		}
 
-		moveCard(e, el, card) {
-			if (e.button !== 0 || e.target.closest("input,button,[contenteditable=true]")) return;
+		// A distant outline and a mounted card select the same paper in
+		// Zotero's item pane and in the reader next to the Desk.
+		selectCard(card) {
 			this.pick(card.id);
 			this.root.focus({ preventScroll: true });
 			this.viewport.stop();
 			const source = this.app.byKey.get(card.key);
 			if (source) this.app.select([source.id]);
+		}
+
+		moveCard(e, el, card) {
+			if (e.button !== 0 || e.target.closest("input,button,[contenteditable=true]")) return;
+			this.selectCard(card);
 			const start = this.point(e);
 			const x = card.x, y = card.y;
 			let moving = false;
@@ -516,7 +689,10 @@
 				card.y = Math.round(y + p.y - start.y);
 				el.style.transform = "translate(" + card.x + "px," + card.y + "px)";
 				this.drawLinks();
-			}, () => el.classList.remove("moving"));
+			}, () => {
+				el.classList.remove("moving");
+				if (moving) this.save();
+			});
 		}
 
 		bindPort(port, card) {
@@ -562,7 +738,10 @@
 						moved = true;
 					}
 					resize(w + p.x - start.x, h + p.y - start.y);
-				}, () => this.refineSoon());
+				}, () => {
+					if (moved) this.save();
+					this.refineSoon();
+				});
 			};
 			grip.onkeydown = e => {
 				const direction = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] }[e.key];
@@ -573,6 +752,7 @@
 				if (!e.repeat) this.checkpoint();
 				const step = e.shiftKey ? 40 : 8;
 				resize(card.w + direction[0] * step, card.h + direction[1] * step);
+				this.save();
 				this.refineSoon();
 			};
 		}
@@ -580,7 +760,10 @@
 		drawLinks() {
 			const cards = new Map(this.cards.map(c => [c.id, c]));
 			this.lines.replaceChildren();
+			const visible = new Set([...this.pieces.children].map(el => Number(el.dataset.piece)));
 			for (const edge of this.links) {
+				if (!visible.has(edge.from) && !visible.has(edge.to)) continue;
+				if (!cards.has(edge.from) || !cards.has(edge.to)) continue;
 				const line = document.createElementNS(svg, "path");
 				line.setAttribute("d", connector(cards.get(edge.from), cards.get(edge.to)));
 				line.setAttribute("marker-end", "url(#scratch-arrow)");
@@ -592,7 +775,17 @@
 					this.root.focus({ preventScroll: true });
 				};
 				this.lines.append(line);
+				if (edge.label) {
+					const label = document.createElementNS(svg, "text");
+					const start = cards.get(edge.from), end = cards.get(edge.to);
+					label.setAttribute("x", (start.x + start.w / 2 + end.x + end.w / 2) / 2);
+					label.setAttribute("y", (start.y + start.h / 2 + end.y + end.h / 2) / 2);
+					label.textContent = edge.label;
+					this.lines.append(label);
+				}
 			}
+			// A delayed preview refresh can replace the link layer during a drag.
+			if (this.linkPreview) this.lines.append(this.linkPreview);
 		}
 
 		startLink(e, card) {
@@ -600,7 +793,7 @@
 			e.preventDefault();
 			this.pick(card.id);
 			this.root.focus({ preventScroll: true });
-			const ghost = document.createElementNS(svg, "path");
+			const ghost = this.linkPreview = document.createElementNS(svg, "path");
 			ghost.setAttribute("marker-end", "url(#scratch-arrow)");
 			ghost.classList.add("preview");
 			this.lines.append(ghost);
@@ -615,16 +808,23 @@
 			}, ev => {
 				target?.classList.remove("target");
 				ghost.remove();
+				if (this.linkPreview === ghost) this.linkPreview = null;
 				if (!ev) return;
 				this.connect(card.id, Number(hit(ev)?.dataset.piece));
 			});
 		}
 
 		connect(from, to) {
-			if (!to || to === from || this.links.some(l => l.from === from && l.to === to)) return;
+			if (!this.cards.some(c => c.id === from) || !this.cards.some(c => c.id === to)) return;
+			if (to === from || this.links.some(l => l.from === from && l.to === to)) return;
+			if (this.links.length >= 30000) {
+				this.message("This Desk has reached its limit of 30,000 connections.");
+				return;
+			}
 			this.checkpoint();
 			const id = this.nextID++;
 			this.links.push({ id, from, to });
+			this.save();
 			this.drawLinks();
 			this.pick(id);
 		}
@@ -656,15 +856,14 @@
 			else if (e.ctrlKey && key === "y") this.undo(true);
 			else if (e.metaKey || e.ctrlKey || e.altKey) return false;
 			else if (key === "escape") {
-				if (this.desk.cancelDrag) this.desk.cancelDrag();
-				else this.pick(null);
+				this.desk.cancelDrag?.();
+				this.pick(null);
 			}
 			else if (key === "delete" || key === "backspace") this.remove();
 			else if (key === "n") this.addNote();
 			else if (key === "enter" && this.pdfView()) this.pdfView().open();
 			else if (key === "pageup" || key === "pagedown") this.turnPage(key);
-			// L normally adds a persistent manual link to the Desk.
-			else if (key !== "l") return false;
+			else return false;
 			return true;
 		}
 	}

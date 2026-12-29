@@ -172,7 +172,7 @@ async function checkSmallScopes(dev, { empty, books, papers, pdf, note }) {
 		equal([app.nodes.length, app.groups.length, app.view.notice.hidden], [0, 0, false], "empty state");
 		for (const view of ["graph", "timeline", "desk"]) {
 			await dev.call(tab, "command", "view", view);
-			equal(shown(tab, ".node, .card, #papers .paper"), [], view);
+			equal(shown(tab, ".node, .scratch-card, #papers .paper"), [], view);
 			equal(/NaN|Infinity/.test(tab.doc.querySelector("#stage").innerHTML), false, "finite coordinates");
 		}
 		dev.win.Zotero_Tabs.close(tab.id);
@@ -197,7 +197,8 @@ async function checkSmallScopes(dev, { empty, books, papers, pdf, note }) {
 		equal(tab.doc.querySelector("#status-msg").textContent.includes("not looked up"), true, "status");
 		for (const view of ["graph", "timeline", "desk"]) {
 			await dev.call(tab, "command", "view", view);
-			equal(shown(tab, ".node.selected, .card.selected"), [id], view);
+			if (view === "desk") tab.doc.querySelector('[data-tool="paper"]').click();
+			equal(shown(tab, ".node.selected, .scratch-card.selected"), [id], view);
 			if (view !== "desk") equal(app.view.notice.hidden, true, "notice stays dismissed");
 		}
 		dev.win.Zotero_Tabs.close(tab.id);
@@ -296,15 +297,19 @@ async function checkCollection(dev, fixture) {
 
 	await dev.step("two-page Desk attachment and manual link", async () => {
 		await command("view", "desk");
-		const card = tab.doc.querySelector(`.card[data-item="${B}"]`);
-		await dev.until(() => card.querySelector(".pn").textContent === "1 / 2", 12000, "PDF page count");
-		card.querySelector(".next").click();
-		await dev.until(() => card.querySelector(".pn").textContent === "2 / 2", 6000, "page two");
-		app.addLink(A, B, "Compare");
-		equal(tab.doc.querySelectorAll(".world .link.manual").length, 1, "manual line");
+		const board = app.view.canvas;
+		for (const paper of [a, b, c]) board.addPaper(paper);
+		const card = tab.doc.querySelector(`.scratch-paper[data-item="${B}"]`);
+		const page = () => card.querySelector("canvas")?.getAttribute("aria-label");
+		await dev.until(() => page()?.includes("page 1 of 2"), 12000, "PDF page count");
+		card.querySelector('[aria-label="Next page"]').click();
+		await dev.until(() => page()?.includes("page 2 of 2"), 6000, "page two");
+		board.connect(board.cards[0].id, board.cards[1].id);
+		equal(tab.doc.querySelectorAll(".scratch .links g path").length, 1, "manual line");
 	});
 	await dev.step("non-citation layers leave citation totals unchanged", async () => {
 		await command("view", "graph");
+		app.addLink(A, B, "Compare");
 		await command("layer", "coauthor");
 		for (const layer of ["related", "coauthor", "manual"]) {
 			const ends = [...app.links[layer]].map(l => [code(l.s), code(l.t)].sort().join(""));
@@ -324,7 +329,7 @@ async function checkCollection(dev, fixture) {
 		await dev.step(`${layout} keeps C selected despite matching labels`, async () => {
 			const graph = layout !== "timeline" && layout !== "desk";
 			await command(graph ? "layout" : "view", layout);
-			const selector = graph ? `svg.graph[data-layout="${layout}"] .node` : layout === "desk" ? ".card" : "svg.timeline .node";
+			const selector = graph ? `svg.graph[data-layout="${layout}"] .node` : layout === "desk" ? ".scratch-paper" : "svg.timeline .node";
 			members(shown(tab, selector), ids("ABC"), "displayed IDs");
 			equal(shown(tab, `${selector}.selected`), [C], "canvas selection");
 			equal(shown(tab, '#papers .paper[aria-selected="true"]'), [C], "sidebar selection");

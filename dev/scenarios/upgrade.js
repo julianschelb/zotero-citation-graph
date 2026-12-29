@@ -32,7 +32,7 @@ async function scenario(dev) {
 	const tab = await dev.until(() => {
 		const [id, entry] = [...plugin._tabs].find(([, entry]) => entry.scope.type === "collection");
 		const frame = dev.frame(entry.iframe, id);
-		return frame.page.CitationGraphPage.app.view && frame;
+		return frame.page?.CitationGraphPage?.app?.view && frame;
 	}, 12000, "collection");
 	dev.win.Zotero_Tabs.select(tab.id);
 	await dev.wait(600);
@@ -44,6 +44,10 @@ async function scenario(dev) {
 	const saved = PathUtils.join(plugin.resolver().dir, "desks", collection.libraryID + "-C" + collection.key + ".json");
 	const durable = async () => {
 		const stored = await IOUtils.readJSON(saved);
+		if (!first) {
+			const canvas = stored.desk.canvas;
+			if (canvas?.version !== 1 || canvas.cards.find(card => card.legacyNoteID === expected.noteID)?.text !== expected.updated) return false;
+		}
 		return stored.view === "desk" && stored.desk.notes.at(-1)?.text === expected.text
 			&& stored.desk.links[0]?.label === "Verify statement"
 			&& stored.desk.cards[Zotero.Items.get(Number(a)).key]?.x === expected.x;
@@ -59,6 +63,7 @@ async function scenario(dev) {
 		editor.textContent = expected.text;
 		editor.dispatchEvent(new tab.win.Event("input", { bubbles: true }));
 		app.views.desk.finishNote();
+		expected.noteID = String(app.state.desk.notes.at(-1).id);
 		app.addLink(a, b, "Verify statement");
 		const card = app.views.desk.pos(app.byID.get(a));
 		card.x += 101;
@@ -74,13 +79,31 @@ async function scenario(dev) {
 		if (!left.hasTag("project:translation")) throw Error("Missing Zotero tag");
 		if (desk.links[0]?.a !== left.key || desk.links[0].b !== Zotero.Items.get(Number(b)).key || desk.links[0].label !== "Verify statement") throw Error("Wrong manual link");
 		if (app.nodes.filter(n => n.pdf).length !== expected.pdfs) throw Error("Wrong PDF count");
+		if (!first) {
+			const board = app.view.canvas;
+			const paper = key => board.cards.find(card => card.kind === "paper" && card.key === key);
+			const one = paper(left.key), two = paper(Zotero.Items.get(Number(b)).key);
+			if (!one || !two || one.x !== expected.x) throw Error("Migrated paper moved");
+			if (board.cards.filter(card => card.kind === "paper").length !== Object.keys(desk.cards).length) throw Error("Lost a paper during migration");
+			const link = board.links.find(link => link.from === one.id && link.to === two.id);
+			if (link?.label !== "Verify statement") throw Error("Migrated connection lost its endpoints or label");
+			const note = board.cards.find(card => card.legacyNoteID === expected.noteID);
+			if (note?.text !== expected.text || !board.goToNote(expected.noteID) || board.selection !== note.id) {
+				throw Error("Legacy note or its original destination missing");
+			}
+		}
 		return { items: app.nodes.length, pdfs: expected.pdfs, notes: desk.notes.length };
 	});
 	if (dev.report.steps.some(step => !step.ok)) return;
 	if (!first) {
-		expected.text += " ✓";
-		app.state.desk.notes.at(-1).text = expected.text;
-		app.save();
+		// Editing the migrated note must leave the original legacy data intact.
+		expected.updated = expected.text + " ✓";
+		const editor = tab.doc.querySelector(".scratch-note.picked .note-text");
+		editor.dispatchEvent(new tab.win.MouseEvent("dblclick", { bubbles: true }));
+		if (!editor.isContentEditable) throw Error("Migrated note is not editable");
+		editor.textContent = expected.updated;
+		editor.dispatchEvent(new tab.win.Event("input", { bubbles: true }));
+		editor.blur();
 		await dev.until(durable, 20000, "saved upgrade edit");
 	}
 	if (!await durable()) throw Error("Desk not on disk");

@@ -46,3 +46,24 @@
 }
 .scratch-note .note-text[contenteditable="true"] { cursor: text; }
 .scratch > .note-tools { z-index: 20; }
+.scratch-note .scratch-sources {
+	display: flex;
+	flex: none;
+	gap: 6px;
+	overflow-x: auto;
+	margin: auto 21px 8px 11px;
+	scrollbar-width: thin;
+}
+.scratch-note .scratch-sources .note-paper,
+.scratch-note .note-open {
+	flex-shrink: 0;
+	color: inherit;
+	border: 0;
+	border-radius: 4px;
+	background: #1419180d;
+	padding: 2px 6px;
+	font-weight: 500;
+	cursor: pointer;
+}
+.scratch-note header:has(.note-open)::after { display: none; }
+.scratch-note header:has(.note-open) { padding-top: 4px; }

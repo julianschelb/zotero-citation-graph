@@ -47,10 +47,12 @@ async function checkNavigation(dev) {
 		if (!rect.width || !rect.height) throw new Error("Paper icon has no area");
 		// SVG client rectangles include the label's outline and expand on
 		// rotated spokes. Compare the artwork and text in local coordinates.
+		const text = tab.doc.createRange();
+		text.selectNodeContents(label);
 		const gap = icon.localName === "use"
 			? label.getBBox().x - icon.x.baseVal.value - image.width.baseVal.value
-			: label.getBoundingClientRect().left - rect.right;
-		if (gap < 1) throw new Error("Paper icon has too little space beside its label (" + gap + ")");
+			: [...text.getClientRects()].find(box => box.left > rect.left)?.left - rect.right;
+		if (!Number.isFinite(gap) || gap < 1) throw new Error("Paper icon has too little space beside its label (" + gap + ")");
 		return rect;
 	};
 	const inLibrary = id => dev.until(() => {
@@ -74,6 +76,11 @@ async function checkNavigation(dev) {
 	for (const view of ["graph", "timeline", "desk"]) {
 		await dev.step(`${view} navigation and history`, async () => {
 			await command("view", view);
+			if (view === "desk") {
+				const board = app.view.canvas;
+				for (const id of [sourceID, referenceID]) board.addPaper(app.byID.get(id));
+				board.fit(false);
+			}
 			select(sourceID);
 			await dev.wait(350);
 			// A stationary pointer can land on a different paper after switching
@@ -84,7 +91,7 @@ async function checkNavigation(dev) {
 			// a label, so never click coordinates from the previous layout.
 			dev.call(tab, "select", []);
 			await dev.wait(450);
-			const selector = view === "desk" ? ".card .cap .lbl" : "svg.graph .node .lab .main";
+			const selector = view === "desk" ? ".scratch-paper header" : "svg.graph .node .lab .main";
 			const findCaption = () => [...tab.doc.querySelectorAll(selector)].find(label =>
 				label.closest("[data-item]")?.dataset.item === sourceID && label.getBoundingClientRect().width);
 			if (view === "graph" && !findCaption()) {
@@ -110,12 +117,23 @@ async function checkNavigation(dev) {
 			if (view === "graph") await chooseReference(dev, tab);
 			else if (view === "timeline") await chooseCitationRow(dev, tab, referenceID);
 			else await chooseDestination(dev, tab, 'menuitem[label*="Malmi"]', '[data-go="cites"]');
-			const target = view === "desk" ? ".card" : ".node";
+			const target = view === "desk" ? ".scratch-paper" : ".node";
 			await dev.until(() => selected(referenceID) && tab.doc.querySelector(`${target}.selected[data-item="${referenceID}"]`), 4000, "reference on canvas");
 			await dev.click(tab, "#paper-back");
 			if (!selected(sourceID)) throw new Error("Back did not restore the source");
 			await dev.click(tab, "#paper-forward");
 			if (!selected(referenceID)) throw new Error("Forward did not restore the destination");
+
+			// Use the same zoom controls in all three views. A camera change
+			// must retain the selected paper and the navigation destination.
+			const camera = app.view.viewport;
+			await dev.until(() => camera._raf == null, 3000, "stationary viewport");
+			const before = camera.t.k;
+			await dev.click(tab, before * 1.25 <= camera.max ? "#zoom-in" : "#zoom-out");
+			await dev.until(() => camera._raf == null && camera.t.k !== before, 3000, view + " zoom");
+			if (!selected(referenceID)) throw Error("Zoom changed the selected paper");
+			await dev.click(tab, "#zoom-fit");
+			await dev.until(() => camera._raf == null && Number.isFinite(camera.t.k) && camera.t.k > 0, 3000, view + " fit");
 		});
 	}
 
@@ -150,29 +168,29 @@ async function checkNavigation(dev) {
 	await dev.step("paper to Desk note and back", async () => {
 		await command("view", "desk");
 		select(sourceID);
-		await dev.click(tab, "#tb-note");
-		const editor = tab.doc.querySelector(".note .note-text");
+		await chooseDestination(dev, tab, 'menuitem[label="Add Linked Desk Note"]');
+		const editor = await dev.until(() => tab.doc.querySelector('.scratch-note [contenteditable="true"]'), 4000, "linked editor");
 		if (!editor.isContentEditable || editor !== tab.doc.activeElement) throw new Error("The new note is not ready for typing");
 		editor.textContent = "Compare with previous work";
 		editor.dispatchEvent(new tab.win.Event("input", { bubbles: true }));
 		editor.blur();
-		const sticky = app.state.desk.notes.at(-1);
+		const sticky = app.view.canvas.cards.at(-1);
 		if (!sticky?.paperKeys?.includes(source.key)) throw new Error("New note is not linked to the selected paper");
 		await command("view", "timeline");
 		await app.goToNote(sticky.id);
-		await dev.until(() => app.state.view === "desk" && app.views.desk.selectedNoteID() === sticky.id, 4000, "linked Desk note");
+		await dev.until(() => app.state.view === "desk" && app.views.desk.canvas.selection === sticky.id, 4000, "linked Desk note");
 		await dev.wait(400);
 		await dev.shot("navigation-desk-note");
 		if (sticky.text !== "Compare with previous work") throw new Error("Note text was lost");
-		await dev.click(tab, ".note .note-paper");
+		await dev.click(tab, ".scratch-note .note-paper");
 		if (!selected(sourceID)) throw new Error("Desk note did not return to its paper");
 		await dev.click(tab, "#paper-back");
-		if (app.views.desk.selectedNoteID() !== sticky.id) throw new Error("Back did not restore the linked note");
+		if (app.views.desk.canvas.selection !== sticky.id) throw new Error("Back did not restore the linked note");
 		await dev.click(tab, "#paper-forward");
 		if (!selected(sourceID)) throw new Error("Forward did not restore the linked paper");
 		await command("view", "graph");
 		await chooseDestination(dev, tab, 'menuitem[label*="Compare with previous work"]');
-		await dev.until(() => app.state.view === "desk" && app.views.desk.selectedNoteID() === sticky.id, 4000, "Desk note from Graph");
+		await dev.until(() => app.state.view === "desk" && app.views.desk.canvas.selection === sticky.id, 4000, "Desk note from Graph");
 		await dev.click(tab, "#paper-back");
 		if (app.state.view !== "graph" || !selected(sourceID)) throw new Error("Back did not restore the graph");
 		await dev.resize(900, 790);
@@ -184,10 +202,10 @@ async function checkNavigation(dev) {
 		await dev.shot("navigation-narrow");
 		await dev.resize(1440, 900);
 		await dev.click(tab, '[data-go="sticky"]');
-		await dev.until(() => app.views.desk.selectedNoteID() === sticky.id && app.state.view === "desk", 4000, "Desk note from status bar");
+		await dev.until(() => app.views.desk.canvas.selection === sticky.id && app.state.view === "desk", 4000, "Desk note from status bar");
 		await dev.click(tab, "#paper-back");
 		await dev.wait(900);
-		const saved = JSON.parse(await tab.iframe._cgHost.getState()).desk.notes.find(n => n.id === sticky.id);
+		const saved = JSON.parse(await tab.iframe._cgHost.getState()).desk.canvas.cards.find(n => n.id === sticky.id);
 		if (saved?.text !== sticky.text || !saved.paperKeys.includes(source.key)) throw new Error("Link or text missing in saved state");
 	});
 

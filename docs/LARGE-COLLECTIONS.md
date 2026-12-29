@@ -24,7 +24,7 @@ Above 2,500 papers, Citation Graph loads a shorter record for each paper. It als
 
 You can still follow citations, open a local PDF beside the graph, draw your own links and export the papers and links in the tab. Zotero finds the PDF when you select a paper with the reader open.
 
-Right-click a paper to open its attached notes. For full author lists, tags, Desk and Canvas PDF previews and note counts, open a smaller set. The smaller set also lets the plugin check for shared authors, shared references, Zotero Related items and frequently cited works missing from the collection.
+Right-click a paper to open its attached notes. For full author lists, tags, Desk PDF previews and note counts, open a smaller set. The smaller set also lets the plugin check for shared authors, shared references, Zotero Related items and frequently cited works missing from the collection.
 
 ## When a collection exceeds 10,000 papers
 

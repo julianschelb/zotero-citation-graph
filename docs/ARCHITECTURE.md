@@ -71,7 +71,9 @@ A citation search can outlive a selection. Before following a result, `src/graph
 
 `src/deskFiles.js` supplies the bytes of a local attachment and the pdf.js code shipped with Zotero. The page imports the renderer from a blob because it cannot import the module across `resource:` origins. The host checks the JPEG and file version before writing a thumbnail.
 
-Each mounted Desk owns a `content/deskPages.js` queue. Jobs share open documents. A thumbnail or high-resolution render can arrive after a page turn, so `deskview.js` checks the current request, card, placement, page and revision before displaying the result. Unmounting the Desk retires the queue, closes its PDFs and revokes image URLs.
+On first open, `content/canvasState.js` copies existing cards, notes, frames and connections into the collection’s canvas. The original layout stays in the save file for recovery. A saved canvas takes precedence even when empty. Graph and Timeline use paper keys for manual links. Canvas connections use card IDs so that multiple pages from one paper can have different connections.
+
+Each mounted Desk owns a `content/deskPages.js` queue. Jobs share open documents. A render can arrive after a page turn, so `canvaspdf.js` checks the current request, attachment, page and revision before displaying the result. Unmounting the Desk retires the queue, closes its PDFs and revokes image URLs.
 
 Desk computes the bounds of cards, notes, frames and headings for Fit. `viewport.js` lets the Desk zoom out far enough to include those bounds even when that requires going below the usual minimum scale.
 

@@ -1,10 +1,13 @@
+/* global IOUtils, PathUtils */
 /* Offline integration checks with the demo library and a generated image. */
 /* exported scenario */
 async function scenario(dev) {
 	const { plugin } = dev;
 	const { collection } = await dev.seed({ pdfDir: plugin.pref("devPDFs", ""), limit: 32 });
 	await dev.resize(1440, 900);
-	await plugin.openGraph({ type: "collection", id: collection.id });
+	const scope = { type: "collection", id: collection.id };
+	const saved = PathUtils.join(plugin.resolver().dir, "desks", collection.libraryID + "-C" + collection.key + ".json");
+	await plugin.openGraph(scope);
 	const tab = await dev.until(() => dev.tab()?.page?.CitationGraphPage?.app?.view && dev.tab());
 	const app = tab.page.CitationGraphPage.app;
 	const find = selector => tab.doc.querySelector(selector);
@@ -30,35 +33,18 @@ async function scenario(dev) {
 	const desk = app.view;
 	const source = app.nodes.find(n => n.pdf && n.label.includes("Malmi")) || app.nodes.find(n => n.pdf);
 	await dev.call(tab, "select", [source.id]);
-	const position = app.state.desk.cards[source.key];
-	const sourceCard = find('.card[data-item="' + source.id + '"]');
-	desk.viewport.centre(position.x + 80, position.y + 110, { minZoom: 1 });
-	await dev.until(() => sourceCard.querySelector(".sheet img") && position.n === 2, 15000, "a two-page PDF");
-	const savedItems = () => JSON.stringify([desk.desk.notes, desk.desk.links, desk.desk.frames]);
-	const initial = savedItems();
-	const pair = [source.id, app.nodes.find(item => item !== source).id];
-	await dev.call(tab, "select", pair);
-	const linkPapers = find("#link-pair");
-	check(linkPapers?.getBoundingClientRect().width, "Missing Link Papers action on Desk");
-	click("#tb-canvas");
-	check(!find("#link-pair")?.getBoundingClientRect().width, "Persistent link action visible on Canvas");
-	linkPapers.click();
-	check(savedItems() === initial, "Opening Canvas with two selected papers allowed a saved Desk link");
-	await dev.call(tab, "select", [source.id]);
 	const board = desk.canvas;
+	check(!board.cards.length && !find("#tb-canvas") && !find('[data-tool="close"]'), "Expected a new blank Desk");
 	const page = find(".scratch-pin input");
-	page.value = 3;
+	page.value = 0;
 	tool("page");
 	check(!board.cards.length && find(".scratch-feedback").textContent.includes("between"), "An invalid page was accepted");
-	page.value = 1;
-	tool("page");
-	await dev.until(() => find(".scratch-page canvas"), 12000, "page one");
-	tool("close");
-	sourceCard.querySelector(".next").click();
-	await dev.until(() => sourceCard.querySelector(".sheet").dataset.page === "2", 15000, "turn the Desk page");
-	await dev.call(tab, "command", "desk", "pinpage");
-	await dev.until(() => tab.doc.querySelectorAll(".scratch-page canvas").length === 2, 12000, "page two");
-	check(board.cards.map(c => c.page).join() === "1,2", "Page number changed with the Desk");
+	for (const number of [1, 2]) {
+		page.value = number;
+		tool("page");
+		await dev.until(() => tab.doc.querySelectorAll(".scratch-page canvas").length === number, 12000, "page " + number);
+	}
+	check(board.cards.map(c => c.page).join() === "1,2", "Independent pins used the wrong pages");
 	dev.ok("independent page pins");
 
 	const row = find('.paper[data-item="' + source.id + '"]');
@@ -67,16 +53,19 @@ async function scenario(dev) {
 	const paperCanvas = () => find(".scratch-paper canvas");
 	const read = page => dev.until(() => paperCanvas()?.getAttribute("aria-label")?.includes("page " + page + " of 2"),
 		12000, "paper card page " + page);
-	await read(2);
+	await read(1);
 	const controls = () => find(".scratch-pages");
 	const previous = () => controls().querySelector('[aria-label="Previous page"]');
 	const next = () => controls().querySelector('[aria-label="Next page"]');
+	check(previous().disabled && !next().disabled, "First page button state");
+	next().click();
+	await read(2);
 	check(next().disabled && !previous().disabled, "Final page button state");
 	previous().click();
 	next().click();
 	previous().click();
 	await read(1);
-	check(page.value === "1" && desk.pageOf(source.id) === 1 && board.cards[1].page === 2, "Page crossed into a different card");
+	check(page.value === "1" && board.cards[1].page === 2, "Page crossed into a different card");
 	const jump = controls().querySelector("input");
 	jump.value = 99;
 	jump.dispatchEvent(new tab.win.Event("change"));
@@ -207,18 +196,48 @@ async function scenario(dev) {
 	check(board.cards.length === 5 && board.links.length === 5 && find(".scratch-note .note-text").textContent === note && find(".scratch-note b"), "Undo lost an edit");
 	dev.ok("remove and undo");
 
+	// Serialize expectations before closing. A Firefox content-window array
+	// becomes a dead object as soon as its tab is torn down.
+	const geometry = cards => JSON.stringify(cards.map(({ id, kind, x, y, w, h, page }) => [id, kind, x, y, w, h, page]));
+	const endpoints = links => JSON.stringify(links.map(({ from, to }) => [from, to]));
+	const expected = geometry(board.cards);
+	const connections = endpoints(board.links);
+	const verify = canvas => {
+		check(canvas.version === 1 && canvas.cards.length === 5, "Incorrect saved card count");
+		check(geometry(canvas.cards) === expected, "Geometry or page changed on save");
+		check(endpoints(canvas.links) === connections, "Lost connections");
+		const memo = canvas.cards.find(card => card.kind === "note");
+		check(memo.text === note && memo.marks?.[0]?.style === "b" && memo.colour === "sage", "Lost formatted note");
+		const image = canvas.cards.find(card => card.kind === "image");
+		check(image.src.startsWith("data:image/") && image.title === "Iterations.png", "Lost image");
+	};
+	await dev.until(() => app.saved === app.edit || app.failedSave, 15000, "automatic Desk save");
+	check(!app.failedSave, "Failed to write Desk");
+	verify((await IOUtils.readJSON(saved)).desk.canvas);
 	await changeView("graph");
-	check(!find(".scratch") && !tab.doc.documentElement.classList.contains("canvas-open"), "Board controls leaked into Graph");
+	check(!find(".scratch"), "Desk controls leaked into Graph");
 	await changeView("desk");
-	click("#tb-canvas");
-	check(find(".scratch-note .note-text")?.textContent === note && find(".scratch-note b") && find(".scratch-note").dataset.colour === "sage", "View switch cleared notes");
+	check(find(".scratch-note .note-text")?.textContent === note && find(".scratch-note b"), "View switch cleared notes");
 	await read(1);
-	board.pick(paper.id);
-	tool("close");
-	await dev.call(tab, "command", "desk", "pinpage");
-	check(board.cards.at(-1).kind === "page" && board.cards.at(-1).page === 2, "Desk pin used the Canvas reading position");
-	tool("close");
-	check(savedItems() === initial && !JSON.stringify(app.state).includes(note) && desk.pageOf(source.id) === 1,
-		"Temporary items changed the saved Desk");
-	dev.ok("keep canvas separate from Desk");
+
+	// Change the camera and close before the regular autosave timer runs.
+	const viewport = app.view.viewport;
+	viewport.set(dev.into(tab, { x: 91, y: 128, k: 0.85 }));
+	viewport.moved = true;
+	dev.win.Zotero_Tabs.close(tab.id);
+	const reopened = await plugin.openGraph(scope);
+	const restored = await dev.until(() => {
+		const frame = dev.tab();
+		return frame?.id === reopened && frame.page?.CitationGraphPage?.app?.view?.canvas && frame;
+	}, 15000, "restored Desk");
+	const pageApp = restored.page.CitationGraphPage.app;
+	verify(pageApp.state.desk.canvas);
+	const { x, y, k } = pageApp.view.viewport.t;
+	check(x === 91 && y === 128 && k === 0.85, "Saved zoom or pan changed");
+	await dev.until(() => restored.doc.querySelectorAll(".scratch-page canvas").length === 2 &&
+		restored.doc.querySelector(".scratch-paper canvas") && restored.doc.querySelector(".scratch-image img")?.naturalWidth,
+		15000, "restored image, paper and both PDF pins");
+	check(restored.doc.querySelector(".scratch-note b")?.textContent === "Which edits", "Bold text not restored");
+	check(restored.doc.querySelectorAll(".scratch .links g path").length === 5, "Connections missing on reopen");
+	dev.ok("autosave and reopen the complete Desk");
 }

@@ -1,9 +1,4 @@
-/* Keep long link captions compact while preserving the complete editable text. */
-.linklabel:not([contenteditable="true"]) { max-width: 440px; overflow: hidden; text-overflow: ellipsis; }
-.linklabel[contenteditable="true"] { user-select: text; cursor: text; }
-
-#tb-choose-note { min-width: 17px; margin-inline-start: -8px; }
-:is(.note, .scratch-card.scratch-note) {
+.scratch-card.scratch-note {
   --tint: #ffda48;
   --surface: #fffae0;
   --ink: #322e22;
@@ -13,48 +8,19 @@
   color: var(--ink); cursor: grab; font-size: 15px; line-height: 1.4;
   box-shadow: inset 0 1px #ffffff57, 0 1px 2px #1c283313, 0 5px 13px -4px #1c283325;
 }
-:is(.note, .scratch-card.scratch-note)[data-colour="sky"] { --tint: #72baff; --surface: #f0f8ff; }
-:is(.note, .scratch-card.scratch-note)[data-colour="rose"] { --tint: #ff8899; --surface: #fff3f5; }
-:is(.note, .scratch-card.scratch-note)[data-colour="sage"] { --tint: #76c19a; --surface: #f1fff5; }
-:is(.note, .scratch-card.scratch-note)[data-colour="iris"] { --tint: #b19cf7; --surface: #faf6ff; }
-:is(.note, .scratch-card.scratch-note)[data-colour="neutral"] { --tint: #c6cbd3; --surface: #fdfdfd; }
-:is(.note, .scratch-card.scratch-note)[data-size="small"] { font-size: 13px; }
-:is(.note, .scratch-card.scratch-note)[data-size="large"] { font-size: 18px; }
-.note {
-  position: absolute; display: flex; flex-direction: column; align-items: stretch;
-  min-width: 120px; min-height: var(--note-height); padding: 27px 14px 12px;
-}
-.note.sel, .note:focus-within { z-index: 1; outline: 2px solid var(--accent-blue); outline-offset: 1px; }
-.note:not(.zotero-note)::before {
-  content: ""; position: absolute; top: 11px; left: calc(50% - 11px); width: 22px; height: 3px;
-  background: currentColor; opacity: .18; border-radius: 3px;
-}
+.scratch-card.scratch-note[data-colour="sky"] { --tint: #72baff; --surface: #f0f8ff; }
+.scratch-card.scratch-note[data-colour="rose"] { --tint: #ff8899; --surface: #fff3f5; }
+.scratch-card.scratch-note[data-colour="sage"] { --tint: #76c19a; --surface: #f1fff5; }
+.scratch-card.scratch-note[data-colour="iris"] { --tint: #b19cf7; --surface: #faf6ff; }
+.scratch-card.scratch-note[data-colour="neutral"] { --tint: #c6cbd3; --surface: #fdfdfd; }
+.scratch-card.scratch-note[data-size="small"] { font-size: 13px; }
+.scratch-card.scratch-note[data-size="large"] { font-size: 18px; }
 .note-text { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.4em; flex: 1; }
 .note-text[contenteditable="true"] { user-select: text; cursor: text; box-shadow: none; }
 .note-text:empty::before { content: attr(data-placeholder); opacity: .65; pointer-events: none; }
 .note-text[contenteditable="true"]:empty::before { content: "Write a note…"; }
-.note button {
-  border: none; background: transparent; padding: 0; cursor: pointer; color: var(--link);
-  font-size: 12px; font-weight: 550; line-height: 1.4; text-align: start;
-}
-.note button:not(.note-menu, :disabled):hover { text-decoration: underline; }
-.note .note-menu {
-  position: absolute; top: 3px; right: 4px; width: 22px; height: 20px; border-radius: 5px;
-  text-align: center; color: inherit; opacity: .55; font-size: 16px; line-height: 1;
-}
-.note .note-menu:hover, .note .note-menu:focus-visible { background: var(--fill-quarternary); opacity: 1; }
-.note .note-paper {
-  max-width: 100%; margin-top: 11px; padding-top: 8px; border-top: 1px solid #0002;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
 .note-paper .ti { width: 14px; height: 14px; vertical-align: -3px; margin-inline-end: 5px; pointer-events: none; }
 .note-paper:not(:has(.ti:not([hidden])))::before { content: "↗"; margin-inline-end: 5px; }
-.zotero-note { padding-top: 33px; }
-.note .note-open { position: absolute; top: 8px; left: 14px; font-weight: 650; }
-.note .note-open:not(:disabled)::after { content: " ↗"; }
-.note .note-open:disabled { opacity: .6; cursor: default; }
-.zotero-note:not(.expanded) .note-text { max-height: 7em; overflow: hidden; }
-.note .note-expand { margin-top: 5px; }
 .note-tools {
   position: absolute; display: flex; z-index: 6; background: var(--material-toolbar);
   border: 1px solid var(--color-border); border-radius: 9px; padding: 3px; gap: 1px;
@@ -68,11 +34,10 @@
 .note-tools [data-format="strikeThrough"] { text-decoration: line-through; }
 .note-tools [data-format="removeFormat"] { border-inline-start: 1px solid var(--color-border); border-radius: 0 5px 5px 0; }
 @media (prefers-color-scheme: dark) {
-  :is(.note, .scratch-card.scratch-note) {
+  .scratch-card.scratch-note {
     --ink: #fafafa; --link: #c7e4ff;
     background: color-mix(in srgb, var(--tint) 18%, #202329);
     border-color: color-mix(in srgb, var(--tint) 25%, #2c323b);
     box-shadow: inset 0 1px #ffffff0f, 0 2px 3px #0002, 0 5px 16px -4px #0003;
   }
-  .note .note-paper { border-color: #fff3; }
 }

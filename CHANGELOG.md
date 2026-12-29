@@ -7,7 +7,8 @@
 - Labels and links fade in and out as you explore a Constellation, even in small graphs. The fades respect your system’s reduced motion setting.
 - Above 2,500 papers, or when a collection has too many relations, the plugin loads shorter records and finds PDFs as you need them.
 - [Very large collections](docs/LARGE-COLLECTIONS.md) open with up to 10,000 papers. Overview and Filters searches the entire collection.
-- Open [Canvas](docs/CANVAS.md) from the Desk to compare PDF pages, add notes and images, and draw connections. Closing or reloading the tab clears the board.
+- Desk now opens directly on a canvas that saves automatically for each collection. Resize papers, turn and pin pages, add formatted notes and images, and draw connections.
+- Existing Desks keep their papers, notes, groups and links. New Desks start empty. Drag a paper from Items or select one and choose Add Paper.
 
 ## 0.8.0 - 2026-12-29
 

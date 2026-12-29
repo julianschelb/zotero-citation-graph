@@ -22,56 +22,74 @@ async function scenario(dev) {
 		const id = await plugin.openGraph({ type: "collection", id: collection.id });
 		return dev.until(() => {
 			const tab = dev.tab();
-			return tab.id === id && tab.page.CitationGraphPage.app.view && tab;
+			return tab.id === id && tab.page?.CitationGraphPage?.app?.view && tab;
 		}, 15000, "interactive tab");
 	};
 	let tab = await open();
 	await dev.call(tab, "command", "view", "desk");
-	const card = item => tab.doc.querySelector(`.card[data-item="${item.id}"]`);
+	const app = () => tab.page.CitationGraphPage.app;
+	for (const item of items) app().view.canvas.addPaper(app().byID.get(String(item.id)));
+	app().view.fit(false);
+	const card = item => tab.doc.querySelector(`.scratch-paper[data-item="${item.id}"]`);
 	const idle = () => {
 		const pages = tab.page.CitationGraphPage.app.view.pages;
 		return !pages.running && !pages.queue.length;
 	};
 	const displayed = (item, page, count, landscape = false) => {
-		const image = card(item).querySelector(`.sheet[data-page="${page}"] img`);
-		return image?.complete && image.naturalWidth && image.naturalHeight
-			&& (image.naturalWidth > image.naturalHeight) === landscape
-			&& card(item).querySelector(".pn").textContent === `${page} / ${count}`;
+		const image = card(item)?.querySelector("canvas");
+		return image?.width && image.height && (image.width > image.height) === landscape
+			&& image.getAttribute("aria-label")?.includes(`page ${page} of ${count}`);
 	};
 	await dev.step("metadata for missing, damaged and unattached PDFs", async () => {
 		for (const item of [missing, damaged, bare]) {
 			const node = tab.page.CitationGraphPage.app.byID.get(String(item.id));
 			if (node.pdf?.key !== attachments.get(item)) throw Error("Wrong attachment for " + item.key);
-			const sheet = await dev.until(() => card(item).querySelector(".typeset"), 15000, "metadata for " + item.key);
-			if (sheet.querySelector(".tt").textContent !== item.getField("title") || !sheet.querySelector(".au").textContent
-				|| !sheet.querySelector(".ab").textContent || !sheet.querySelector(".nopdf").textContent) throw Error("Incomplete card " + item.key);
+			await dev.until(() => card(item)?.querySelector(".scratch-body")?.textContent.includes(item.getField("title")),
+				15000, "title fallback for " + item.key);
+			if (!card(item).querySelector("header").textContent.includes(node.label) || card(item).querySelector("canvas")) {
+				throw Error("Incomplete card " + item.key);
+			}
+			if (item !== bare && !card(item).querySelector(".scratch-pages input").disabled) throw Error("Broken PDF controls enabled");
 			dev.call(tab, "select", [String(item.id)]);
 			if (!card(item).classList.contains("selected")) throw Error("Cannot select " + item.key);
 		}
 	});
 	await dev.step("render and turn pages after PDF failures", async () => {
 		await dev.until(() => readable.every(item => displayed(item, 1, 2)) && idle(), 15000, "three decoded PDFs and idle queue");
-		card(target).querySelector(".next").click();
+		card(target).querySelector('[aria-label="Next page"]').click();
 		await dev.until(() => displayed(target, 2, 2) && idle(), 15000, "decoded second page");
 	});
 	await dev.step("replace a linked PDF while panning", async () => {
 		const host = tab.iframe._cgHost;
 		const version = await host.pdfVersion(target.id);
-		const old = await dev.until(() => host.thumb(target.id, 1, version), 10000, "old thumbnail");
-		const desk = tab.doc.querySelector(".desk");
-		const pan = deltaX => desk.dispatchEvent(new tab.win.WheelEvent("wheel", { deltaX, cancelable: true }));
-		const distance = desk.clientWidth + 1000;
-		pan(distance);
-		await dev.until(() => !card(target).querySelector(".sheet img"), 10000, "offscreen image released");
+		// Exercise the thumbnail boundary independently of the canvas, which
+		// displays decoded pages directly instead of generating cached JPEGs.
+		const thumbnail = async () => {
+			const image = card(target).querySelector("canvas");
+			const blob = await new Promise(resolve => image.toBlob(resolve, "image/jpeg", 0.6));
+			return new Uint8Array(await blob.arrayBuffer());
+		};
+		const old = await thumbnail();
+		if (!await host.saveThumb(target.id, 2, old, version) || !await host.thumb(target.id, 2, version)) {
+			throw Error("Original thumbnail not accepted");
+		}
+		const board = app().view.canvas;
+		const camera = board.viewport.t;
+		board.viewport.set(dev.into(tab, { ...camera, x: camera.x - board.root.clientWidth - 1000 }));
+		const original = card(target).querySelector("canvas");
 		// Keep the fixture's xref offsets intact. The extra newline changes size even on coarse file clocks.
 		const replacement = pdf.replace("[3 0 R 5 0 R] /Count 2", "[3 0 R] /Count 1      ")
 			.replace("200 300", "300 200") + "\n";
 		await IOUtils.writeUTF8(file(target), replacement);
-		pan(-distance);
-		await dev.until(() => displayed(target, 1, 1, true) && idle(), 15000, "one landscape page");
+		board.viewport.set(camera);
+		await app().refresh();
+		await dev.until(() => !original.isConnected && displayed(target, 1, 1, true) && idle(), 15000, "one landscape page");
 		const current = await host.pdfVersion(target.id);
 		if (!current || current === version) throw Error("File version unchanged");
-		await dev.until(() => host.thumb(target.id, 1, current), 10000, "new thumbnail");
+		if (await host.thumb(target.id, 2, version)) throw Error("Stale thumbnail returned after replacement");
+		if (!await host.saveThumb(target.id, 1, await thumbnail(), current) || !await host.thumb(target.id, 1, current)) {
+			throw Error("Replacement thumbnail lost");
+		}
 		if (await host.saveThumb(target.id, 1, old, version)) throw Error("Accepted stale render");
 	});
 	await dev.step("reopen with the replacement thumbnail", async () => {
@@ -80,6 +98,8 @@ async function scenario(dev) {
 		const node = tab.page.CitationGraphPage.app.byID.get(String(target.id));
 		if (node.pdf?.key !== attachments.get(target)) throw Error("Attachment changed");
 		await dev.until(() => displayed(target, 1, 1, true) && idle(), 15000, "restored landscape page");
+		const host = tab.iframe._cgHost;
+		if (!await host.thumb(target.id, 1, await host.pdfVersion(target.id))) throw Error("Lost current thumbnail");
 	});
 	win.Zotero_Tabs.close(tab.id);
 }

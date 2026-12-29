@@ -35,7 +35,7 @@ The default list puts the title above the author and year. The number on the rig
 | --- | --- |
 | [![Titles above authors in the Items list in light mode](screenshot-items.png)](screenshot-items.png) | [![Titles above authors in the Items list in dark mode](screenshot-items-dark.png)](screenshot-items-dark.png) |
 
-To put authors first, click the list icon beside Most Cited Here and choose Author First. You can also show a single line, hide years or hide citation counts. Graph, Timeline and Desk share this setting. [Card Details](#card-details) controls the captions on the Desk separately.
+To put authors first, click the list icon beside Most Cited Here and choose Author First. You can also show a single line, hide years or hide citation counts. Graph, Timeline and Desk share this setting.
 
 | Light | Dark |
 | --- | --- |
@@ -89,39 +89,19 @@ Each band represents a subcollection. Dotted gaps mark years with no papers. Pap
 
 ### Desk
 
-The cards show sample reading sheets attached as PDFs. The two notes link back to Liang 2006 and Bhagat 2013.
+Desk opens a [canvas](CANVAS.md) that saves automatically for each collection. Here two pages of a sample PDF sit next to the paper, a note and an image.
 
 | Light | Dark |
 | --- | --- |
-| [![Desk with grouped PDF cards and two linked notes in light mode](screenshot-desk.png)](screenshot-desk.png) | [![Desk with grouped PDF cards and two linked notes in dark mode](screenshot-desk-dark.png)](screenshot-desk-dark.png) |
+| [![Desk with pinned pages, a note and an image in light mode](screenshot-desk.png)](screenshot-desk.png) | [![Desk with pinned pages, a note and an image in dark mode](screenshot-desk-dark.png)](screenshot-desk-dark.png) |
 
-Select a card to reveal page controls and its links. Here the blue arrow leads from Bhagat 2013 to a paper that cites it.
-
-| Light | Dark |
-| --- | --- |
-| [![Bhagat 2013 selected on the Desk with an arrow to Alvi 2021 in light mode](screenshot-desk-selected.png)](screenshot-desk-selected.png) | [![Bhagat 2013 selected on the Desk with an arrow to Alvi 2021 in dark mode](screenshot-desk-selected-dark.png)](screenshot-desk-selected-dark.png) |
-
-Hold Shift while dragging to select several cards. To link two papers, drag one card’s round handle onto the other, or select both and press L.
-
-Use Arrange to group cards by subcollection, topic, year or line of descent. Choose Back to My Own Arrangement to restore your layout. Press Cmd+Z or Ctrl+Z to undo a change.
-
-### Card Details
-
-Open Card Details beside Arrange to choose the lines below each page. These cards show the author and year, title, publication, citations, references and Zotero note count.
-
-| Light | Dark |
-| --- | --- |
-| [![Desk cards with publication and counts in light mode](screenshot-card-details.png)](screenshot-card-details.png) | [![Desk cards with publication and counts in dark mode](screenshot-card-details-dark.png)](screenshot-card-details-dark.png) |
+Drag a paper from Items, or select it and choose Add Paper. Drag the lower right corner to resize it. Choose Pin on the card to keep a page in view while you turn to another one. Drag a round handle to connect two cards.
 
 ### Notes on the Desk
 
-The yellow note was written on the Desk. Double-click its text to format it. The menu in the top right changes its colour and text size. To connect a note to another paper, select that paper and choose Link to Selected Paper from the note’s menu.
+Press N to write a note. Double-click the text to edit it, select a passage to format it and use the note’s menu to change its colour or text size. For a shortcut back to a paper, select it and choose Go To → Add Linked Desk Note.
 
-The blue note shows the text of a Zotero note attached to Liang 2006. Click Zotero note to edit the original. Both notes link back to the paper.
-
-| Light | Dark |
-| --- | --- |
-| [![Formatting a Desk note beside a paper and its Zotero note in light mode](screenshot-desk-notes.png)](screenshot-desk-notes.png) | [![Formatting a Desk note beside a paper and its Zotero note in dark mode](screenshot-desk-notes-dark.png)](screenshot-desk-notes-dark.png) |
+To display a note from your library, right-click its paper and choose Add Zotero Note to Desk. Click Zotero note on the card to edit the original.
 
 ## Large collections
 
@@ -173,4 +153,4 @@ To find works cited by several papers in this collection, open Often Cited, Not 
 
 ## Keyboard shortcuts
 
-Press 1, 2 or 3 for Graph, Timeline or Desk. Use the arrow keys to select a paper and M to open its menu. In Graph and Timeline, Alt+Left and Alt+Right go back and forward. For the full list, choose Display → Keyboard Shortcuts.
+Press 1, 2 or 3 for Graph, Timeline or Desk. Use the arrow keys to select a paper and M to open its menu. Alt+Left and Alt+Right go back and forward. For the full list, choose Display → Keyboard Shortcuts.

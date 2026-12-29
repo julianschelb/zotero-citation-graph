@@ -28,7 +28,6 @@
 			app.save();
 		},
 		"item-display": (app, choice) => app.setItemDisplay(choice),
-		"card-detail": (app, choice) => app.setCardDetail(choice),
 		colour: (app, mode) => app.changeColourMode(mode),
 		group(app, group) {
 			const hidden = app.state.hidden;
@@ -40,10 +39,6 @@
 		},
 		size: (app, size) => app.applyDisplayOption("sizeBy", size),
 		labels: (app, labels) => app.applyDisplayOption("labels", labels),
-		deskall(app) {
-			app.state.deskAll = !app.state.deskAll;
-			app.refreshLayers();
-		},
 		relayout(app) {
 			if (app.state.view === "graph" && app.state.graph.layout === "force") app.view.relayout();
 		},
@@ -55,9 +50,6 @@
 		"lookup-all": app => app.lookup(null, true),
 		open: (app, paperID) => app.openPaper(paperID),
 		export: (app, format) => app.exportAs(format),
-		arrange(app, layout) {
-			if (app.state.view === "desk" && !app.view?.canvas?.active) app.views.desk?.arrange(layout);
-		},
 		desk(app, command) {
 			if (app.state.view === "desk") app.views.desk?.command(command);
 		}

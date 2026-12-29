@@ -18,10 +18,10 @@ async function scenario(dev) {
 		const id = await plugin.openGraph(scope);
 		const tab = await dev.until(() => {
 			const active = dev.tab();
-			return active.id === id && active.page.CitationGraphPage.app.view && active;
+			return active.id === id && active.page?.CitationGraphPage?.app?.view && active;
 		});
 		const app = tab.page.CitationGraphPage.app;
-		if (i && app.state.desk.notes.at(-1)?.text !== "Cycle " + i) throw Error("Lost note at cycle " + i);
+		if (i && app.state.desk.canvas.cards.at(-1)?.text !== "Cycle " + i) throw Error("Lost note at cycle " + i);
 		for (const view of ["graph", "timeline", "desk"]) {
 			await dev.call(tab, "command", "view", view);
 			dev.call(tab, "select", [String(items[i].id)]);
@@ -33,13 +33,14 @@ async function scenario(dev) {
 		if (pdfs) {
 			const paper = items[1];
 			dev.call(tab, "select", [String(paper.id)]);
-			const card = await dev.until(() => {
-				const card = tab.doc.querySelector(`.card[data-item="${paper.id}"]`);
-				return card?.querySelector(".sheet img")?.naturalWidth && card;
-			}, 15000, "PDF ready");
-			card.querySelector(i % 2 ? ".prev" : ".next").click();
-			const page = i % 2 ? 1 : 2;
-			await dev.until(() => card.querySelector(`.sheet[data-page="${page}"] img`)?.naturalWidth, 10000, "PDF page " + page);
+			const board = app.view.canvas;
+			if (!board.paperCard(String(paper.id))) board.addPaper(app.byID.get(String(paper.id)));
+			const card = tab.doc.querySelector(`.scratch-paper[data-item="${paper.id}"]`);
+			const label = () => card.querySelector("canvas")?.getAttribute("aria-label");
+			const before = i % 2 ? 2 : 1;
+			await dev.until(() => label()?.includes(`page ${before} of 2`), 15000, "last saved reading position");
+			card.querySelector(i % 2 ? '[aria-label="Previous page"]' : '[aria-label="Next page"]').click();
+			await dev.until(() => label()?.includes(`page ${3 - before} of 2`), 10000, "changed PDF page");
 		}
 		if (i < 5) await dev.seedSynthetic({ n: 200, seed: 137 + i, name: "Import " + i });
 		const tag = "batch-" + i;
@@ -58,7 +59,8 @@ async function scenario(dev) {
 		if (sections > 3) throw Error("Detached item panes remain registered");
 		const deskFile = PathUtils.join(plugin.resolver().dir, "desks", collection.libraryID + "-C" + collection.key + ".json");
 		const saved = await IOUtils.readJSON(deskFile);
-		if (saved.desk.notes.length !== i + 1 || saved.desk.notes[i].text !== "Cycle " + (i + 1)) throw Error("Lost edit");
+		const notes = saved.desk.canvas.cards.filter(card => card.kind === "note");
+		if (notes.length !== i + 1 || notes[i].text !== "Cycle " + (i + 1)) throw Error("Lost edit");
 		const result = { cycle: i + 1, elapsed: Date.now() - start, sections, resident: memory?.resident };
 		dev.ok("cycle " + (i + 1), result);
 		log.push(result);

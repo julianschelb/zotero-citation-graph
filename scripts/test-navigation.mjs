@@ -66,7 +66,7 @@ function fixture() {
 		}
 	};
 	const nav = new window.CGNavigation(app);
-	nav.controls = { go, back: {}, forward: {}, chooseNote: { ...go } };
+	nav.controls = { go, back: {}, forward: {} };
 	nav.update();
 	return { app, nav, go };
 }
@@ -167,18 +167,13 @@ function fixture() {
 
 {
 	const { app, nav } = fixture();
-	const { chooseNote } = nav.controls;
-	assert.ok(chooseNote.hidden, "the toolbar picker belongs to the Desk");
 	app.setView("desk");
-	nav.update();
-	assert.equal(chooseNote.hidden, false);
 	app.select(["1", "2"]);
-	assert.ok(chooseNote.hidden, "no bulk pinning");
-	app.select(["2"]);
-	assert.ok(chooseNote.hidden, "no note picker on a paper without notes");
+	await nav.menu(nav.controls.go, "choose-note");
+	assert.equal(app.host.items, undefined, "no bulk pinning");
 	app.select(["1"]);
 	const history = nav.back.length;
-	await nav.menu(chooseNote, "choose-note");
+	await nav.menu(nav.controls.go, "choose-note");
 	assert.equal(app.host.items.length, 1, "offer a choice even with one Zotero note");
 	assert.equal(app.host.items[0].checked, false);
 	assert.equal(nav.back.length, history, "cancelling the picker leaves navigation alone");
@@ -227,7 +222,7 @@ for (const method of ["navigation", "menu"]) {
 	const { app, nav } = fixture();
 	let respond;
 	app.host[method] = () => new Promise(resolve => { respond = resolve; });
-	const pending = nav.menu(nav.controls.chooseNote, "choose-note");
+	const pending = nav.menu(nav.controls.go, "choose-note");
 	await new Promise(resolve => setImmediate(resolve));
 	app.select(["2"]);
 	respond(method === "navigation" ? destinations : "NOTE1");
@@ -241,8 +236,9 @@ for (const method of ["navigation", "menu"]) {
 	const { app, nav } = fixture();
 	app.setView("desk");
 	app.view.canvas = { active: true, close() { this.active = false; } };
-	app.view.command = name => {
-		assert.equal(app.view.canvas.active, false, "Add Linked Desk Note must leave the temporary Canvas");
+	app.view.command = (name, { paper }) => {
+		assert.equal(app.view.canvas.active, true, "add notes without unmounting the Desk");
+		assert.equal(paper, app.byID.get("1"));
 		app.action = name;
 	};
 	await nav.followChoice("new-note", app.byID.get("1"));
@@ -254,7 +250,7 @@ for (const method of ["navigation", "menu"]) {
 	app.host.choice = "NOTE1";
 	app.view.pinZoteroNote = () => { throw Error("Source no longer available"); };
 	app.host.showText = (title, message) => { app.error = message; };
-	await nav.menu(nav.controls.chooseNote, "choose-note");
+	await nav.menu(nav.controls.go, "choose-note");
 	assert.match(app.error, /still attached/);
 }
 
@@ -288,7 +284,7 @@ for (const method of ["navigation", "menu"]) {
 	assert.equal(go["aria-expanded"], "false");
 }
 
-console.log("ok - navigation history, filters, deleted targets, note links and stale menus");
+
 
 {
 	const { nav, app } = fixture();
@@ -300,3 +296,28 @@ console.log("ok - navigation history, filters, deleted targets, note links and s
 	assert.equal(nav.back[0].paper, "2");
 	assert.equal(nav.back.at(-1).paper, "61");
 }
+
+{
+	const { app, nav } = fixture();
+	app.state.desk.canvas = { cards: [
+		{ kind: "note", id: 8, legacyNoteID: "linked", paperKeys: ["A"], text: "After import" },
+		{ kind: "paper", id: 9, key: "A" }
+	] };
+	assert.equal(nav.exists({ note: "linked" }), true);
+	assert.equal(nav.exists({ note: "9" }), false);
+	await nav.menu(nav.controls.go, "sticky");
+	assert.deepEqual(app.destination, ["1", "sticky", "8"]);
+	app.state.desk.canvas.cards.length = 0;
+	assert.equal(nav.exists({ note: "linked" }), false, "clearing a board must not resurrect old notes");
+}
+
+{
+	const { app, nav } = fixture();
+	app.setView("desk");
+	app.note = "linked";
+	assert.equal(nav.current().paper, null, "an active note takes precedence over the sidebar selection");
+	nav.goToPaper("1");
+	assert.equal(nav.back.at(-1).note, "linked");
+}
+
+console.log("ok - navigation history, filters, deleted targets, note links and stale menus");

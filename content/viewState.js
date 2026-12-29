@@ -11,11 +11,6 @@
 				colorBy: "group",
 				sizeBy: "local",
 				labels: "author",
-				deskAll: false,
-				cardDetails: {
-					order: "authorFirst", showYear: true, showVenue: false,
-					showCitations: false, showReferences: false, showNotes: false
-				},
 				lookupDismissed: false,
 				layers: { citation: true, coauthor: false, coupling: false, related: true, manual: true },
 				hidden: [],
@@ -28,7 +23,7 @@
 				selected: [],
 				graph: { layout: "force", anchor: null, positions: {}, transform: null },
 				timeline: { transform: null },
-				desk: { cards: {}, notes: [], frames: [], links: [], labels: [], transform: null, arranged: null }
+				desk: { cards: {}, notes: [], frames: [], links: [], labels: [], transform: null }
 			};
 		},
 
@@ -42,10 +37,6 @@
 			const cameras = state.graph.transforms;
 			if (cameras != null && (typeof cameras !== "object" || Array.isArray(cameras))) delete state.graph.transforms;
 			if (!Object.hasOwn(strings.itemDisplays, state.sidebar.itemDisplay)) state.sidebar.itemDisplay = "titleFirst";
-			if (!state.cardDetails || typeof state.cardDetails !== "object" || Array.isArray(state.cardDetails)) {
-				state.cardDetails = this.defaults().cardDetails;
-			}
-			if (!Object.hasOwn(strings.itemDisplays, state.cardDetails.order)) state.cardDetails.order = "authorFirst";
 			if (!Object.hasOwn(strings.colourBy, state.colorBy)) {
 				state.colorBy = "group";
 				state.hidden = [];

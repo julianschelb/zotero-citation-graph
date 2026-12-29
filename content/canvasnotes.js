@@ -38,6 +38,8 @@
 			text.setAttribute("aria-keyshortcuts", "Enter F2");
 			notes.render(text, card);
 			el.append(text);
+			this.paperButtons(el, card);
+			if (card.zoteroKey) this.preview(el, card);
 
 			const menu = document.createElement("button");
 			menu.className = "note-menu";
@@ -76,12 +78,60 @@
 			}
 		}
 
+		paperButtons(el, card) {
+			if (!card.paperKeys?.length) return;
+			const links = document.createElement("div");
+			links.className = "scratch-sources";
+			for (const key of card.paperKeys) {
+				const paper = this.board.app.byKey.get(key);
+				if (!paper) continue;
+				const button = document.createElement("button");
+				button.className = "note-paper";
+				button.dataset.paperKey = key;
+				button.title = paper.title;
+				button.textContent = paper.label;
+				button.insertAdjacentHTML("afterbegin", this.board.app.typeIcon(paper));
+				button.onclick = () => this.board.app.goToPaper(paper.id);
+				links.append(button);
+			}
+			el.append(links);
+		}
+
+		// The saved card only holds the source keys. Fetch a fresh read-only
+		// preview when the paper changes and discard results after unmount.
+		async preview(el, card) {
+			const { app } = this.board;
+			const paper = app.byKey.get(card.paperKeys?.[0]);
+			const open = document.createElement("button");
+			open.className = "note-open";
+			open.textContent = "Zotero note";
+			open.disabled = true;
+			el.querySelector("header").append(open);
+			const text = el.querySelector(".note-text");
+			text.textContent = "Loading note…";
+			text.setAttribute("aria-keyshortcuts", "Enter");
+			const data = paper && await app.host.deskNote(paper.id, card.zoteroKey).catch(() => null);
+			if (!el.isConnected || !this.board.cards.includes(card)) return;
+			if (!data || data.key !== card.zoteroKey) {
+				text.textContent = "Note unavailable";
+				return;
+			}
+			this.board.desk.zoteroNotes.set(card.id, { title: data.title });
+			text.textContent = data.text || data.title;
+			open.disabled = false;
+			open.onclick = () => app.navigatePaper(paper.id, "note", data.id).catch(() => {
+				if (el.isConnected) this.board.message("Could not open this note in Zotero.");
+			});
+		}
+
 		async menu(event, el, card) {
 			event.preventDefault();
 			this.finish();
 			this.board.pick(card.id);
 			const anchor = event.type === "click" ? event.currentTarget.getBoundingClientRect() : null;
-			const items = [{ id: "edit", label: "Edit Note" }, ...notes.appearanceMenu(card)];
+			const action = card.zoteroKey ? { id: "edit", label: "Open in Zotero", disabled: el.querySelector(".note-open").disabled }
+				: { id: "edit", label: "Edit Note" };
+			const items = [action, ...notes.appearanceMenu(card)];
 			const choice = await this.board.app.host.menu(items, anchor?.left ?? event.clientX, anchor?.bottom ?? event.clientY)
 				.catch(error => {
 					if (el.isConnected) this.board.message(error.message);
@@ -96,9 +146,11 @@
 			this.board.checkpoint();
 			card[field] = value;
 			appearance(el, card);
+			this.board.save();
 		}
 
 		edit(el, card) {
+			if (card.zoteroKey) return el.querySelector(".note-open").click();
 			const text = el.querySelector(".note-text");
 			if (!text || text.isContentEditable || !el.isConnected) return;
 			this.finish();
@@ -113,6 +165,7 @@
 			text.onblur = () => this.finish();
 			text.oninput = () => {
 				applyText(card, notes.read(text));
+				this.board.save();
 				toolbar.place();
 			};
 			text.onkeydown = e => {
@@ -143,6 +196,7 @@
 				applyText(card, after);
 			}
 			notes.render(text, card);
+			this.board.save();
 		}
 
 		place() {

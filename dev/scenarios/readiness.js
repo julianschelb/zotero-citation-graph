@@ -20,7 +20,7 @@ async function runReadiness(dev) {
 		const id = await plugin.openGraph(scope);
 		return dev.until(() => {
 			const tab = dev.tab();
-			return tab.id === id && tab.page.CitationGraphPage.app.view && tab;
+			return tab.id === id && tab.page?.CitationGraphPage?.app?.view && tab;
 		}, 12000, "interactive tab");
 	};
 	for (const delay of [0, 250, 499, 501, 900]) {
@@ -28,6 +28,15 @@ async function runReadiness(dev) {
 			const tab = await open();
 			const app = tab.page.CitationGraphPage.app;
 			await dev.call(tab, "command", "view", "desk");
+			const board = app.view.canvas;
+			const paperKey = items[0].key;
+			const paper = app.byID.get(String(items[0].id));
+			if (!board.cards.length) board.addPaper(paper);
+			const placed = board.cards.find(card => card.key === paperKey);
+			const handle = tab.doc.querySelector(`[data-piece="${placed.id}"] .scratch-resize`);
+			const expected = placed.w + 8;
+			handle.dispatchEvent(new tab.win.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+			if (placed.w !== expected) throw Error("Resize did not apply");
 			dev.call(tab, "select", []);
 			await dev.call(tab, "command", "desk", "note");
 			const editor = tab.doc.querySelector('[contenteditable="true"]');
@@ -35,25 +44,21 @@ async function runReadiness(dev) {
 			const text = "Résumé 研究 " + delay;
 			editor.textContent = text;
 			editor.dispatchEvent(new tab.win.Event("input", { bubbles: true }));
-			const last = app.state.desk.notes.at(-1).id;
-			const key = items[0].key;
-			const pos = app.views.desk.pos(app.byID.get(String(items[0].id)));
-			pos.x += 10;
-			const expected = pos.x;
-			app.save();
+			const last = board.cards.at(-1).id;
 			if (delay) await dev.wait(delay);
 			dev.win.Zotero_Tabs.close(tab.id);
 			// Keep the close timing exact, but let the asynchronous final write finish.
 			await dev.until(async () => {
 				const state = await load();
-				return state?.desk.notes.find(n => n.id === last)?.text === text &&
-					state.desk.cards[key]?.x === expected && !plugin._tabs.size;
-			}, 5000, "saved note, card move and closed tab after " + delay + " ms");
+				const cards = state?.desk.canvas?.cards;
+				return cards?.find(card => card.id === last)?.text === text &&
+					cards.find(card => card.key === paperKey)?.w === expected && !plugin._tabs.size;
+			}, 5000, "saved note, card resize and closed tab after " + delay + " ms");
 		});
 	}
 	await dev.step("reopen desk", async () => {
 		const tab = await open();
-		const notes = tab.page.CitationGraphPage.app.state.desk.notes;
+		const notes = tab.page.CitationGraphPage.app.view.canvas.cards.filter(card => card.kind === "note");
 		if (notes.length !== 5) throw Error("restored " + notes.length + " of 5 notes");
 		dev.win.Zotero_Tabs.close(tab.id);
 	});

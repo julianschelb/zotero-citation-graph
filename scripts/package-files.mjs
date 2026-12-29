@@ -13,7 +13,7 @@ export const prerequisites = {
 	"src/libraryReader.js": ["nativeReader"],
 	"src/plugin.js": ["graphPane", "graphBridge", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "libraryChanges"],
 	"content/graphview.js": ["timelineLayout", "graphLabels", "graphDetail", "landmarkMotion", "graphDensity"],
-	"content/deskview.js": ["deskPages", "deskHistory", "deskLayouts", "deskLinks", "deskNoteController", "canvasnotes", "canvaspdf", "deskcanvas"],
+	"content/deskview.js": ["deskPages", "canvasState", "canvasnotes", "canvaspdf", "deskcanvas"],
 	"content/app.js": ["pageTools", "pageBridge", "viewState", "paperList", "pageCommands", "shortcuts"]
 };
 

@@ -37,6 +37,7 @@ var CitationGraphDeskState = {
 	validateLayout(layout) {
 		if (layout == null) return;
 		this.require(this.isRecord(layout));
+		if ("canvas" in layout) this.validateCanvas(layout.canvas);
 		if ("cards" in layout) {
 			this.require(this.isRecord(layout.cards));
 			this.require(Object.values(layout.cards).every(this.isRecord));
@@ -47,6 +48,77 @@ var CitationGraphDeskState = {
 		for (const note of layout.notes || []) {
 			if ("text" in note) this.require(typeof note.text === "string");
 			if ("paperKeys" in note) this.require(Array.isArray(note.paperKeys));
+		}
+	},
+
+	// IDs share a namespace for selection and deletion. A dangling endpoint
+	// would otherwise fail while drawing the very first frame of the Desk.
+	validateCanvas(canvas) {
+		this.require(this.isRecord(canvas) && canvas.version === 1);
+		this.require(Array.isArray(canvas.cards) && canvas.cards.length <= 15000);
+		this.require(Array.isArray(canvas.links) && canvas.links.length <= 30000);
+		const ids = new Set();
+		let imageBudget = 4 * 1024 * 1024;
+		for (const card of canvas.cards) {
+			this.claimID(card, ids);
+			this.validateCard(card);
+			if (card.kind === "image") {
+				this.require(typeof card.src === "string");
+				imageBudget -= card.src.length;
+				this.require(imageBudget >= 0 && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(card.src));
+			}
+		}
+
+		const cards = new Set(ids);
+		for (const link of canvas.links) {
+			this.claimID(link, ids);
+			this.require(cards.has(link.from) && cards.has(link.to) && link.from !== link.to);
+			if ("label" in link) this.require(typeof link.label === "string");
+		}
+	},
+
+	claimID(item, ids) {
+		this.require(this.isRecord(item) && !Object.hasOwn(item, "__proto__"));
+		this.require(Number.isSafeInteger(item.id) && item.id > 0 && item.id < Number.MAX_SAFE_INTEGER && !ids.has(item.id));
+		ids.add(item.id);
+	},
+
+	validateCard(card) {
+		this.require([card.x, card.y, card.w, card.h].every(Number.isFinite) && card.w > 0 && card.h > 0);
+		if (card.kind === "note") return this.validateNote(card);
+		if (card.kind === "paper" || card.kind === "page") {
+			this.require(typeof card.key === "string" && card.key);
+			if (card.kind === "page" || "page" in card) this.require(Number.isSafeInteger(card.page) && card.page > 0);
+			if (card.kind === "page" || "attachment" in card) this.require(typeof card.attachment === "string" && card.attachment);
+			return;
+		}
+		this.require(["frame", "label", "image"].includes(card.kind));
+		this.require(typeof card.title === "string");
+		if ("colour" in card) this.require(typeof card.colour === "string" && /^--[\w-]+$/.test(card.colour));
+	},
+
+	validateNote(card) {
+		if ("paperKeys" in card) {
+			this.require(Array.isArray(card.paperKeys) && card.paperKeys.every(key => typeof key === "string" && key));
+		}
+		for (const key of ["colour", "size", "legacyNoteID"]) {
+			if (key in card) this.require(typeof card[key] === "string");
+		}
+
+		if ("zoteroKey" in card) {
+			this.require(typeof card.zoteroKey === "string" && card.zoteroKey);
+			this.require(!("text" in card || "marks" in card || "title" in card || "body" in card));
+			return;
+		}
+		this.require(typeof card.text === "string");
+		if (!("marks" in card)) return;
+		this.require(Array.isArray(card.marks));
+		let offset = 0;
+		for (const mark of card.marks) {
+			this.require(this.isRecord(mark) && typeof mark.style === "string" && /^[bius]{1,4}$/.test(mark.style));
+			this.require(Number.isInteger(mark.start) && Number.isInteger(mark.end));
+			this.require(mark.start >= offset && mark.start < mark.end && mark.end <= card.text.length);
+			offset = mark.end;
 		}
 	},
 

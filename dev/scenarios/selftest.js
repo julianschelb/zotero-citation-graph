@@ -1,5 +1,5 @@
 /* The offline self-test loads dev/sample-library.json with its citation data.
- * It checks the three views, Zotero's item pane, Desk links, notes, groups,
+ * It checks the three views, Zotero's item pane, Desk links, notes, paper cards,
  * saved state and Zotero tag updates. Results go to <data dir>/citation-graph/dev/report.json.
  *
  * Optional pref extensions.zotero.citationgraph.devPDFs: a folder with "<index>.pdf" files to attach
@@ -120,72 +120,68 @@ async function scenario(dev) {
 
 	await dev.step("desk", async () => {
 		await dev.call(tab, "command", "view", "desk");
-		await dev.until(() => tab.doc.querySelectorAll(".card").length === 49, 6000, "49 cards");
-		let frames = tab.doc.querySelectorAll(".frame").length;
-		if (frames !== 9) throw new Error(`${frames} groups on a new desk, expected the 9 subcollections`);
-		let pages = 0;
-		if (pdfs) {
-			await dev.until(() => tab.doc.querySelectorAll(".card .sheet img").length >= Math.min(pdfs, 10), 30000, "page images");
-			pages = tab.doc.querySelectorAll(".card .sheet img").length;
+		const board = app.view.canvas;
+		if (board.cards.length || tab.doc.querySelector(".scratch-card")) throw Error("A new Desk must start empty");
+		const papers = [...new Set([app.byID.get(String(gector.id)), app.byID.get(String(malmi.id)), ...app.nodes.filter(n => n.pdf)])];
+		for (const [i, paper] of papers.entries()) {
+			const spot = { x: (i % 5) * 318, y: Math.floor(i / 5) * 455 };
+			board.addPaper(paper, false, dev.into(tab, spot));
 		}
+		if (tab.doc.querySelectorAll(".scratch-paper").length !== papers.length) throw Error("Missing paper cards");
+		board.fit(false);
+		if (pdfs) await dev.until(() => tab.doc.querySelectorAll(".scratch-paper canvas").length === pdfs, 30000, "PDFs on Desk");
 		await dev.wait(600);
 		await dev.shot("selftest-desk");
-		return { frames, pages };
+		return { cards: board.cards.length, pages: pdfs };
 	});
 
 	if (pdfs) {
 		await dev.step("turning pages", async () => {
-			let withPDF = items.find(it => tab.doc.querySelector(`.card[data-item="${it.id}"] .sheet img`));
-			let card = tab.doc.querySelector(`.card[data-item="${withPDF.id}"]`);
-			const pageImage = () => card.querySelector(".sheet img")?.src;
-			let first = pageImage();
-			card.querySelector(".next").click();
-			await dev.until(() => pageImage() && pageImage() !== first && /^2 \/ \d+/.test(card.querySelector(".pn").textContent), 20000, "page 2");
-			return card.querySelector(".pn").textContent;
+			const card = tab.doc.querySelector(".scratch-paper.scratch-pdf");
+			const first = card.querySelector("canvas");
+			card.querySelector('[aria-label="Next page"]').click();
+			await dev.until(() => card.querySelector("canvas")?.getAttribute("aria-label")?.includes("page 2 of") &&
+				!first.isConnected, 20000, "page two");
+			return card.querySelector("canvas").getAttribute("aria-label");
 		});
 	}
 
-	await dev.step("desk: link, note, group, arrange, undo", async () => {
-		let desk = app.views.desk;
-		let id = desk.addLink(String(gector.id), String(malmi.id), dev.into(tab, { label: "extends" }));
-		if (!id || tab.doc.querySelectorAll(".world .link.manual").length !== 1) throw new Error("the link was not drawn");
-		if (tab.doc.querySelector(".linklabel").textContent !== "extends") throw new Error("the link has no label");
+	await dev.step("desk: connect, edit, remove and undo", async () => {
+		const board = app.view.canvas;
+		const [source, target] = board.cards;
+		board.connect(source.id, target.id);
+		if (tab.doc.querySelectorAll(".scratch .links g path").length !== 1) throw Error("The link was not drawn");
 		await dev.call(tab, "command", "desk", "note");
-		tab.doc.activeElement.blur();
-		if (tab.doc.querySelectorAll(".note").length !== 1) throw new Error("no note");
-		const origin = app.state.desk.cards[gector.key];
-		const start = [origin.x, origin.y];
-		await dev.call(tab, "command", "arrange", "topic");
-		if (!app.state.desk.own) throw new Error("Missing initial arrangement");
-		await dev.wait(700);
-		let topicFrames = tab.doc.querySelectorAll(".frame").length;
-		await dev.shot("selftest-desk-topics");
-		await dev.call(tab, "command", "arrange", "own");
-		const card = app.state.desk.cards[gector.key];
-		if (card.x !== start[0] || card.y !== start[1]) throw new Error("Incorrect restored position");
+		const editor = tab.doc.querySelector('.scratch-note [contenteditable="true"]');
+		editor.textContent = "Compare these methods";
+		editor.dispatchEvent(new tab.win.Event("input", { bubbles: true }));
+		editor.blur();
+		board.connect(target.id, board.cards.at(-1).id);
+		board.pick(target.id);
+		board.remove();
+		if (board.links.length) throw Error("Dangling connections");
 		await dev.call(tab, "command", "desk", "undo");
-		await dev.call(tab, "command", "desk", "undo");
-		await dev.wait(600);
-		let back = tab.doc.querySelectorAll(".frame").length;
-		if (back !== 9) throw new Error(`undo left ${back} groups`);
-		return { topicFrames, links: app.state.desk.links.length, notes: app.state.desk.notes.length };
+		if (board.links.length !== 2 || board.cards.at(-1).text !== "Compare these methods") throw Error("Undo lost connections or text");
+		return { links: board.links.length, cards: board.cards.length };
 	});
 
 	await dev.step("kept between sessions", async () => {
-		await dev.wait(900);                                   // the state is written half a second after the last change
-		let stored = JSON.parse(await CitationGraphDesk.load(CitationGraphModel.scopeKey(scope)));
-		if (stored.view !== "desk" || stored.desk.links.length !== 1 || stored.desk.notes.length !== 1) throw new Error("the stored state is incomplete");
-		let before = JSON.stringify(stored.desk.cards[gector.key]);
+		await dev.until(() => app.saved === app.edit, 15000, "saved Desk");
+		const stored = JSON.parse(await CitationGraphDesk.load(CitationGraphModel.scopeKey(scope)));
+		const canvas = stored.desk.canvas;
+		if (stored.view !== "desk" || canvas.links.length !== 2 || canvas.cards.at(-1).text !== "Compare these methods") throw new Error("The stored state is incomplete");
+		const before = canvas.cards.map(card => [card.id, card.x, card.y, card.page]);
 		plugin._tabs.values().next().value.win.Zotero_Tabs.close(tab.id);
 		await dev.wait(400);
 		if (plugin._tabs.size) throw new Error("the tab did not close");
 		if (String(plugin.pref("openTabs", "")) !== "[]") throw new Error("a closed tab is still remembered");
 		await plugin.openGraph(scope);
 		tab = await dev.until(() => dev.tab(), 8000, "the tab again");
-		await dev.until(() => tab.doc.querySelectorAll(".card").length === 49, 10000, "the desk again");
+		await dev.until(() => tab.doc.querySelectorAll(".scratch-card").length === before.length, 10000, "the Desk again");
 		app = tab.page.CitationGraphPage.app;
-		if (JSON.stringify(app.state.desk.cards[gector.key]) !== before) throw new Error("a card moved");
-		if (tab.doc.querySelectorAll(".world .link.manual").length !== 1) throw new Error("the link is gone");
+		const after = app.view.canvas.cards.map(card => [card.id, card.x, card.y, card.page]);
+		if (JSON.stringify(before) !== JSON.stringify(after)) throw new Error("A card moved");
+		if (tab.doc.querySelectorAll(".scratch .links g path").length !== 2) throw new Error("The links are gone");
 		return { view: app.state.view, remembered: String(plugin.pref("openTabs", "")) };
 	});
 

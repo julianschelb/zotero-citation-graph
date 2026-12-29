@@ -29,7 +29,6 @@
 		list: "<rect x='2.5' y='3.5' width='3' height='4.5' rx='.6'/><rect x='2.5' y='12' width='3' height='4.5' rx='.6'/><path d='M8.5 4h9m-9 3.5H15m-6.5 5h9m-9 3.5H15'/>",
 		left: "<path d='m12 5-5 5 5 5'/>",
 		right: "<path d='m8 5 5 5-5 5'/>",
-		arrange: "<rect x='3' y='3.5' width='5.5' height='5.5' rx='1'/><rect x='11.5' y='3.5' width='5.5' height='5.5' rx='1'/><rect x='3' y='11.5' width='5.5' height='5.5' rx='1'/><rect x='11.5' y='11.5' width='5.5' height='5.5' rx='1'/>",
 		undo: "<path d='M7 4 3.5 7.5 7 11'/><path d='M3.5 7.5H12a4.5 4.5 0 0 1 0 9H8'/>"
 	};
 	const icon = (name, cls = "") => `<svg class="i ${cls}" viewBox="${name === "caret" ? "0 0 8 8" : "0 0 20 20"}" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -37,7 +36,7 @@
 	const SHORTCUTS = [
 		"Cmd/Ctrl+F    Filter items",
 		"1, 2, 3    Switch to Graph, Timeline or Desk",
-		"Alt+Left / Right    Go back or forward in Graph and Timeline",
+		"Alt+Left / Right    Go back or forward",
 		"Arrow keys    Select the next item. Hold Shift to extend the selection.",
 		"Enter    Open the PDF or show the item in the library",
 		"M or Menu    Open the selection’s menu",
@@ -46,12 +45,10 @@
 		"+  −  0    Zoom in, zoom out or fit the view",
 		"",
 		"On the Desk",
-		"Alt+Arrow keys    Move selected cards. Hold Shift for larger steps.",
 		"Page Down / Page Up    Turn pages on the selected card",
 		"N    Add a note",
-		"G    Group selected cards",
-		"Delete    Remove the selected note, group or manual link",
-		"Cmd/Ctrl+Z    Undo"
+		"Delete    Remove the selected card or connection",
+		"Cmd/Ctrl+Z    Undo. Hold Shift to redo."
 	].join("\n");
 
 	const strings = {            // every string of the page in one place
@@ -64,8 +61,7 @@
 			pathways: "Citation Pathways"
 		},
 		sidebar: "Show or Hide the Sidebar", pane: "Show or Hide the Item Pane",
-		display: "Display", lookup: "Look Up Citations", export: "Export", arrange: "Arrange", cardDetails: "Card Details",
-		addNote: "Add Desk Note", addGroup: "Add Group", undo: "Undo",
+		display: "Display", lookup: "Look Up Citations", export: "Export",
 		filter: "Filter Items", papers: "Items", relations: "Relations",
 		colourBy: { group: "Collections", topic: "Topics" },
 		layers: { citation: "Citations", coauthor: "Shared Authors", coupling: "Shared References", related: "Related in Zotero", manual: "My Links" },
@@ -78,10 +74,6 @@
 		},
 		missing: "Often Cited, Not Here",
 		itemDisplays: { titleFirst: "Title First", authorFirst: "Author First", titleOnly: "Title Only", authorOnly: "Author Only" },
-		cardFields: {
-			showYear: "Show Year", showVenue: "Show Publication", showCitations: "Show Citations",
-			showReferences: "Show References", showNotes: "Show Note Count"
-		},
 		sorts: { cited: "Most Cited Here", total: "Most Cited Overall", newest: "Newest First", oldest: "Oldest First", author: "Author", title: "Title" },
 		sortHints: { cited: "How many papers in this view cite each item.", total: "Total citations reported by the catalogues.", newest: "", oldest: "", author: "", title: "" },
 		referencesHere: count => `References (${count} here)`,

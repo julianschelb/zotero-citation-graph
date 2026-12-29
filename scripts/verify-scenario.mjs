@@ -8,7 +8,7 @@ const expected = {
 	"desk-canvas": [
 		"independent page pins", "turn, jump and pin pages independently", "format, recolour and cancel a note",
 		"paper, note and local image", "move and connect", "resize and redo at canvas zoom",
-		"remove and undo", "keep canvas separate from Desk"
+		"remove and undo", "autosave and reopen the complete Desk"
 	],
 	"landmark-tour": ["overview", "paper", "return"],
 	"landmark-motion": ["zoom in", "pan", "zoom out"],
@@ -81,7 +81,7 @@ const expected = {
 	selftest: [
 		"seed", "model", "tab", "native menu entries", "selection shows in Zotero's item pane",
 		"filter", "colour by topic", "graph layouts and focal paper", "timeline", "desk", "turning pages",
-		"desk: link, note, group, arrange, undo", "kept between sessions", "section in the library",
+		"desk: connect, edit, remove and undo", "kept between sessions", "section in the library",
 		"a Zotero tag becomes searchable without moving papers"
 	],
 	sidenav: [

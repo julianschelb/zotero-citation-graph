@@ -175,23 +175,19 @@ const preview = vm.createContext({
 		revokeObjectURL: url => revoked.add(url)
 	}
 });
-loadScript(preview, "content/deskview.js");
-const card = { x: 0, y: 0 };
-const paper = { id: "1", pdf: true, key: "P", title: "<Example>", authors: [] };
-const sheet = { dataset: {}, innerHTML: "", firstElementChild: {} };
-const host = { pdfVersion: async () => stamp, thumb: async () => image, log() {} };
-const app = { host, state: { desk: { cards: { P: card } } }, selected: new Set(), data: {}, save() {} };
-const view = new preview.window.CGDeskView(app);
-view.viewport = { t: { k: 1 } };
-view.cards.set(paper.id, { querySelector: () => sheet });
-view.paintPageNumber = () => {};
-const pages = view.pages;
-await view.showPage(paper);
-assert.match(sheet.innerHTML, /blob:1/);
-app.data = {};
+loadScript(preview, "content/deskPages.js");
+loadScript(preview, "content/canvaspdf.js");
+const paper = { id: "1", pdf: { key: "PDF" }, key: "P", label: "Example", title: "<Example>" };
+const host = { pdfVersion: async () => stamp, thumb: async () => image };
+const pages = new preview.window.CGDeskPages(host);
+const current = () => true;
+const loadPage = async (page, valid = current) => pages.thumbnail(paper.id, page, await pages.version(paper.id), valid);
+const first = await loadPage(1);
+assert.equal(first.url, "blob:1");
+assert.equal(await loadPage(1), first, "reuse the current page until the file changes");
 stamp = "file-2";
-await view.showPage(paper);
-assert.match(sheet.innerHTML, /blob:2/, "refreshing the same item replaces the in-memory image");
+const second = await loadPage(1);
+assert.equal(second.url, "blob:2", "refreshing the same item replaces the in-memory image");
 
 function deferred() {
 	let resolve;
@@ -205,32 +201,20 @@ host.thumb = async (id, page) => {
 	started.resolve();
 	return slow.promise;
 };
-card.page = 2;
-const oldPage = view.showPage(paper);
+let selectedPage = 2;
+const oldPage = loadPage(2, () => selectedPage === 2);
 await started.promise;
-card.page = 3;
-await view.showPage(paper);
+selectedPage = 3;
+assert.equal((await loadPage(3)).page, 3);
 slow.resolve(image);
-await oldPage;
-assert.equal(sheet.dataset.page, "3", "a late previous page must not cover the current one");
-const regenerate = deferred();
-const thumbnail = pages.thumbnail.bind(pages);
-pages.thumbnail = async (...args) => {
-	assert.equal(args[4], true, "decode failure retries from PDF");
-	regenerate.resolve();
-	return null;
-};
-sheet.firstElementChild.onerror();
-await regenerate.promise;
-assert.equal(sheet.dataset.kind, "typeset", "a broken image cannot hide the metadata");
-pages.thumbnail = thumbnail;
-stamp = null;
-app.data = {};
-await view.showPage(paper);
-assert.equal(sheet.dataset.kind, "typeset", "missing file falls back to metadata");
-assert.match(sheet.innerHTML, /&lt;Example&gt;/);
-assert.doesNotMatch(sheet.innerHTML, /blob:/);
+assert.equal(await oldPage, null, "skip the previous page when its read finishes late");
+assert.equal(urls, 3, "a stale thumbnail must not allocate a URL");
+pages.forgetThumbnail(second);
+assert.ok(revoked.has(second.url), "discard an undecodable thumbnail");
+assert.notEqual((await loadPage(1)).url, second.url, "a retry gets a fresh URL");
 
+stamp = null;
+await assert.rejects(loadPage(1), /unavailable/);
 let disposed = false;
 stamp = "locked";
 host.thumb = async () => null;
@@ -241,8 +225,7 @@ pages.engine = async () => ({
 		destroy: () => { disposed = true; }
 	})
 });
-await view.showPage(paper);
-assert.equal(sheet.dataset.kind, "typeset");
+await assert.rejects(loadPage(1), /Password required/);
 assert.equal(disposed, true, "clean up a failed password prompt");
 assert.equal(pages.opening.size, 0);
 host.thumb = async () => image;
@@ -252,7 +235,7 @@ for (let i = 1; i <= 105; i++) await pages.thumbnail(paper.id, i, "many", () => 
 pages.prune();
 assert.equal(pages.urls.size, 100);
 assert.ok(!revoked.has("blob:1"), "keep the image currently displayed");
-assert.ok(revoked.has("blob:2"), "drop old, unused images");
+assert.ok(revoked.has("blob:3"), "drop old, unused images");
 const canvas = await pages.render({
 	numPages: 2,
 	getPage: async () => ({
@@ -291,54 +274,66 @@ pending.resolve();
 await Promise.all(inFlight);
 console.log("ok - Desk PDF refresh, race, fallback, scan size, queue, LRU and teardown");
 
-// Turn the page while its high-resolution render still holds a PDF and a queue slot.
+// A page turn can finish before the selected card's sharper bitmap. A pin
+// is a fixed reference, so it must never silently show a different page.
 {
-	const placement = { page: 1 };
-	const zoomed = new preview.window.CGDeskView({
-		host: { pdfVersion: async () => version, thumb: async () => image },
-		state: { desk: { cards: { P: placement } } }, selected: new Set([paper.id]), data: {}
-	});
-	const target = { dataset: {}, firstElementChild: {} };
-	zoomed.cards.set(paper.id, { querySelector: () => target });
-	zoomed.paintPageNumber = () => {};
-	zoomed.viewport = { t: { k: 1 } };
-	const queue = zoomed.pages;
+	const queue = new preview.window.CGDeskPages({ pdfVersion: async () => version });
 	let destroyed = false;
-	queue.docs.set(version, { destroy() { destroyed = true; } });
+	queue.docs.set(version, { numPages: 2, destroy() { destroyed = true; } });
+	const painted = [];
+	const body = {
+		isConnected: true, getBoundingClientRect: () => ({ width: 900 }),
+		replaceChildren(bitmap) { painted.push(bitmap.label); }
+	};
+	preview.window.devicePixelRatio = 2;
+	const board = {
+		desk: { pages: queue }, app: { byKey: new Map([[paper.key, paper]]) },
+		selection: 1, revision: 1, saves: 0, save() { this.saves++; }
+	};
+	const card = { id: 1, kind: "paper", key: paper.key, attachment: paper.pdf.key, page: 1 };
+	const reader = Object.assign(Object.create(preview.window.CGCanvasPDF.prototype), {
+		board, card, body, paper, request: 0, live: true
+	});
 
-	// Hold page one until the second slot has displayed a sharper page two.
+	// Hold page one until the second slot has displayed page two.
 	const firstStarted = deferred(), releaseFirst = deferred();
-	const encoded = [];
-	queue.render = async (document, page) => {
+	queue.render = async (document, page, width) => {
+		assert.equal(width, 1792, "cap the bitmap even on a large high-DPI screen");
 		if (page === 1) {
 			firstStarted.resolve();
 			await releaseFirst.promise;
 		}
-		return { toDataURL() { encoded.push(page); return "page-" + page; } };
+		return { setAttribute(name, value) { this.label = value; } };
 	};
-	await zoomed.showPage(paper);
-	zoomed.viewport.t.k = 4;
-	const previous = zoomed.sharpen(paper);
+	const previous = reader.render(true);
 	await firstStarted.promise;
-	placement.page = 2;
-	await zoomed.showPage(paper);
-	await new Promise(resolve => setImmediate(resolve));
-	assert.match(target.innerHTML, /page-2/);
-	const currentKey = target.dataset.sharp;
-	assert.ok(currentKey);
-
+	card.page = 2;
+	await reader.render();
+	assert.ok(reader.ready);
+	assert.deepEqual(painted, ["Example, page 2 of 2"]);
 	releaseFirst.resolve();
 	await previous;
-	assert.deepEqual(encoded, [2], "skip encoding the superseded canvas");
-	assert.match(target.innerHTML, /page-2/);
-	assert.equal(target.dataset.sharp, currentKey, "keep the new render marked as sharp");
+	assert.equal(painted.length, 1, "discard the superseded canvas");
 	assert.equal(queue.running, 0);
 	assert.equal(queue.inUse.size, 0);
+
+	// A replacement PDF may have fewer pages than the saved position.
+	card.page = 9;
+	reader.live = false;
+	await reader.render();
+	assert.match(body.textContent, /Page unavailable.*<Example>/);
+	assert.equal(card.page, 9);
+	assert.equal(painted.length, 1);
+	reader.live = true;
+	await reader.render();
+	assert.equal(card.page, 2);
+	assert.equal(board.saves, 1, "remember the corrected position only on the live paper");
+	assert.equal(painted.length, 2);
 	queue.destroy();
 	assert.equal(destroyed, true);
 	assert.equal(revoked.size, urls);
 }
-console.log("ok - a late high-resolution page cannot replace a newer render");
+console.log("ok - late PDF renders, pinned pages and shorter replacement documents");
 
 {
 	const tab = desk.session("failed-close");
@@ -399,4 +394,21 @@ console.log("ok - a successful retry recovers both drafts after two windows clos
 	assert.equal(files.get(retry.conflict), saved("edited"));
 	assert.equal(await desk.load("retry-conflict"), saved("other window"));
 	assert.equal(desk._recoveries.size, 0);
+}
+
+// A missing attachment on upgrade is different from a replacement document.
+{
+	class ImportedReader extends preview.window.CGCanvasPDF {
+		controls() {}
+		render() {}
+	}
+	const el = { querySelector() {}, classList: { add() {} } };
+	const board = { saveSoon() {} };
+	const imported = { kind: "paper", page: 5 };
+	new ImportedReader(board, imported, el, paper);
+	assert.equal(imported.attachment, paper.pdf.key);
+	assert.equal(imported.page, 5);
+	imported.attachment = "PREVIOUS";
+	new ImportedReader(board, imported, el, paper);
+	assert.equal(imported.page, 1);
 }

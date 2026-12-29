@@ -55,6 +55,12 @@ CG_BENCH_SIZE=1500 node scripts/zotero-test.mjs "$ZOTERO" benchmark --xpi
 
 The self-test runs from the checkout. With `--xpi`, a separate driver runs the scenario against the archive in `build/`. The release contains no test code.
 
+### Check a saved Desk
+
+Run `desk-canvas` to place papers, pin two pages, format a note, add a local image, connect cards and resize them. The scenario reads the saved file independently, then closes and reopens the same collection to check the cards, connections, zoom and pan. Run `readiness` for edits made immediately before closing a tab and `lifecycle` for changes made while disabling the plugin.
+
+The page keeps the board in `state.desk.canvas` with a version number, cards and links. Links refer to card IDs because a single paper can appear several times. A paper card points to a Zotero item by key. Each pinned page also identifies its attachment. For attached notes, save the source keys and fetch the preview from Zotero when rendering. Keep the camera in `state.desk.transform`.
+
 ### Compare Constellation builds
 
 Run `landmark-comparison` against each package with the same window and theme settings. The scenario saves `constellation.png` and `positions.json` in the output folder. Compare the two runs with `node scripts/compare-landmarks.mjs <before> <after>`, using the temporary folders printed by the launcher. This checks every paper position, the direction of each citation and the zoom and pan settings. The number of visible labels and arrows can change.
@@ -69,7 +75,9 @@ Build the current XPI and put the [0.8.0 installer](https://github.com/juliansch
 CG_UPGRADE_FROM=0.8.0 node scripts/zotero-test.mjs "$ZOTERO" upgrade --xpi
 ```
 
-The first launch opens a collection and a selection with the older plugin. It changes a Desk and checks the file on disk. The second launch replaces the plugin in that temporary profile and checks both restored tabs, the note, card position, link, tag and PDFs. It edits the restored note and verifies the new save. Compare `dev/baseline.json` and `dev/report.json` under the temporary `data/citation-graph/` directory.
+The first launch opens a collection and a selection in version 0.8, changes a Desk and checks the file on disk. The next launch installs the new plugin in the same temporary profile. It checks both restored tabs, the paper positions, link endpoints, tag, PDFs and original note shortcut. It also edits the imported note and confirms that the saved file retains both the new text and the 0.8 data.
+
+Only import the old layout when `desk.canvas` is absent. An empty saved Desk is intentional. Compare `dev/baseline.json` and `dev/report.json` under the temporary `data/citation-graph/` directory.
 
 Use the `soak` scenario with `--xpi` for the two-hour endurance test. On Zotero 11, `zotero11-tabs` exercises multiple library tabs and windows.
 
@@ -110,12 +118,12 @@ The [architecture guide](ARCHITECTURE.md) explains how the page calls Zotero and
 | Position papers and labels | `graphview.js`, `graphlayouts.js`, `timelineLayout.js`, `graphLabels.js` | `test-graph-layouts.mjs`, `test-views-scale.mjs` |
 | Change which papers or links appear in Landmarks | `graphDensity.js` chooses when to simplify, `graphDetail.js` chooses what to draw, `landmarkMotion.js` handles zoom and fades | `test-graph-detail.mjs` |
 | Pan, zoom or fit the current view | `viewport.js` applies the bounds supplied by the view | `test-viewport-graph.mjs`, `test-views-scale.mjs` |
-| Diagnose a late PDF page | `deskview.js` checks `showPage()` and `sharpen()` requests, `deskPages.js` queues renders, `src/deskFiles.js` reads files on the host | `test-desk-cache.mjs` |
-| Move, connect or undo changes to cards | `deskview.js`, `deskLayouts.js`, `deskLinks.js`, `deskHistory.js` | `test-views-scale.mjs`, `test-desk-notes.mjs` |
-| Place a paper, pin a page or connect cards on [Canvas](CANVAS.md) | `deskcanvas.js` owns the temporary board, `canvaspdf.js` renders pages, `canvasnotes.js` edits notes | `desk-canvas` in Zotero |
-| Format a note or display an attached Zotero note | `desknotes.js` stores formatting, `deskNoteController.js` manages previews and links | `test-desk-notes.mjs` |
+| Diagnose a late PDF page | `canvaspdf.js` manages each card’s page and rendering requests, `deskPages.js` queues renders, `src/deskFiles.js` reads files on the host | `test-desk-cache.mjs`, `pdf-edges` in Zotero |
+| Move, resize, connect or undo changes on the [Desk](CANVAS.md) | `deskview.js` handles the tab lifecycle and selection, `deskcanvas.js` handles the cards and gestures | `desk-canvas` in Zotero |
+| Restore a saved Desk or import an older layout | `canvasState.js`, `viewState.js`, `src/deskState.js` | `test-canvas-state.mjs`, `upgrade` in Zotero |
+| Format a note or display an attached Zotero note | `desknotes.js` handles text formatting, `canvasnotes.js` handles editing and previews | `test-desk-notes.mjs`, `interaction` in Zotero |
 
-Keep the tab's markup in `content/graph.html` and its styles in `content/app.css` and `content/desknotes.css`. Native window styles belong in `content/zotero.css`. Settings use `content/preferences.xhtml`, `content/preferences.js` and the defaults in `prefs.js`. Native labels live in `locale/en-US/citation-graph.ftl`.
+Keep the tab's markup in `content/graph.html` and its styles in `content/app.css`. Desk styles live in `content/deskcanvas.css` and `content/canvasnotes.css`. Native window styles belong in `content/zotero.css`. Settings use `content/preferences.xhtml`, `content/preferences.js` and the defaults in `prefs.js`. Native labels live in `locale/en-US/citation-graph.ftl`.
 
 When adding a script, place it before its first consumer in `bootstrap.js` or `content/graph.html`. Update [the package list and prerequisites](../scripts/package-files.mjs) and run `node scripts/test-module-contracts.mjs`. For a new host call, update the [host API table](ARCHITECTURE.md#the-host-api) too.
 

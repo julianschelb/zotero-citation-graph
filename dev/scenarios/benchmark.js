@@ -18,7 +18,7 @@ async function scenario(dev) {
 				const id = await dev.plugin.openGraph(scope, { detail: true });
 				const tab = await dev.until(() => {
 					const tab = dev.tab();
-					return tab.id === id && tab.page.CitationGraphPage.app.view && tab;
+					return tab.id === id && tab.page?.CitationGraphPage?.app?.view && tab;
 				}, 60000, "usable graph");
 				const app = tab.page.CitationGraphPage.app;
 				const select = i => dev.call(tab, "select", [String(items[i % count].id)]);
@@ -78,6 +78,14 @@ async function scenario(dev) {
 					const time = clock();
 					await dev.call(tab, "command", "view", view);
 					select(2);
+					if (view === "desk") {
+						const board = app.view.canvas;
+						if (!board.cards.length) {
+							for (const item of items.slice(0, 12)) board.addPaper(app.byID.get(String(item.id)));
+						}
+						if (!board.paperCard(String(items[2].id))) throw Error("Missing benchmark card");
+						board.fit(false);
+					}
 					await paint();
 					result.views[view] = clock() - time;
 					if (!app.selected.has(String(items[2].id))) throw Error("selection missing in " + view);

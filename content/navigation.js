@@ -24,7 +24,9 @@
 		current() {
 			const { state, view, selected, el } = this.app;
 			const note = view?.selectedNoteID?.();
-			const paper = selected.size === 1 ? selected.values().next().value : null;
+			// A note may have its parent selected in the sidebar. Following that
+			// parent is still a new destination, so Back should return to the note.
+			const paper = !note && selected.size === 1 ? selected.values().next().value : null;
 			if (!paper && !note) return null;
 			const viewport = view?.viewport;
 			return {
@@ -34,9 +36,19 @@
 			};
 		}
 
+		// Before the first Desk visit, older collections still use their original
+		// note IDs. After import the Canvas is authoritative, even when empty.
+		deskNotes() {
+			const { canvas, notes } = this.app.state.desk;
+			return canvas ? canvas.cards.filter(card => card.kind === "note") : notes;
+		}
+
+		hasNote(id) {
+			return this.deskNotes().some(note => String(note.id) === String(id) || note.legacyNoteID === String(id));
+		}
+
 		exists(entry) {
-			return entry.note ? this.app.state.desk.notes.some(note => note.id === entry.note)
-				: this.app.byID.has(entry.paper);
+			return entry.note ? this.hasNote(entry.note) : this.app.byID.has(entry.paper);
 		}
 
 		remember(next) {
@@ -100,7 +112,7 @@
 
 		goToNote(id) {
 			const app = this.app;
-			if (!app.state.desk.notes.some(note => note.id === id)) return false;
+			if (!this.hasNote(id)) return false;
 			this.remember({ note: id });
 			app.setView("desk");
 			const shown = app.view.goToNote(id);
@@ -111,22 +123,18 @@
 		bind() {
 			const byID = id => document.getElementById(id);
 			this.controls = {
-				back: byID("paper-back"), forward: byID("paper-forward"), go: byID("paper-go"),
-				chooseNote: byID("tb-choose-note")
+				back: byID("paper-back"), forward: byID("paper-forward"), go: byID("paper-go")
 			};
-			const { back, forward, go, chooseNote } = this.controls;
+			const { back, forward, go } = this.controls;
 			back.onclick = () => this.move("back");
 			forward.onclick = () => this.move("forward");
 			go.onclick = () => this.menu(go);
-			chooseNote.onclick = () => this.menu(chooseNote, this.noteAction.id);
 		}
 
 		update() {
 			if (!this.controls) return;
-			const { go, back, forward, chooseNote } = this.controls;
+			const { go, back, forward } = this.controls;
 			go.hidden = this.app.selected.size !== 1;
-			const paper = !go.hidden && this.app.byID.get(this.app.selected.values().next().value);
-			chooseNote.hidden = this.app.state.view !== "desk" || !paper?.notes;
 			for (const [button, history] of [[back, this.back], [forward, this.forward]]) {
 				while (history.length && !this.exists(history.at(-1))) history.pop();
 				button.disabled = !history.length;
@@ -135,7 +143,7 @@
 		}
 
 		linkedNotes(paper) {
-			return this.app.state.desk.notes.filter(note => note.paperKeys?.includes(paper.key));
+			return this.deskNotes().filter(note => note.paperKeys?.includes(paper.key));
 		}
 
 		deskNoteItems(paper, sources = []) {
@@ -209,7 +217,6 @@
 			if (!note || !active()) return;
 			this.remember({ paper: null });
 			app.setView("desk");
-			app.view.canvas?.close();
 			await app.view.pinZoteroNote(paper, note, { record: false });
 		}
 
@@ -222,10 +229,7 @@
 			else if (choice === "new-note") {
 				this.remember({ paper: null });
 				app.setView("desk");
-				// This command promises a saved Desk note even when the temporary
-				// board is covering a Desk that is already the active view.
-				app.view.canvas?.close();
-				app.view.command("note", { record: false });
+				app.view.command("note", { record: false, paper });
 			}
 			else {
 				const [kind, target] = choice.split(":");

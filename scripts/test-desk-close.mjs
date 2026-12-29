@@ -7,7 +7,7 @@ import vm from "node:vm";
 async function closeDesk(action, delay, hidden = false) {
 	const files = new Map();
 	const page = Object.assign(new EventTarget(), { Event });
-	const editor = Object.assign(new EventTarget(), { focus() {}, parentElement: { classList: { toggle() {} } } });
+	const editor = { focus() {}, setAttribute() {}, innerText: "" };
 	let timer, onClose, autosave;
 	const context = vm.createContext({
 		window: page, CustomEvent,
@@ -50,16 +50,30 @@ async function closeDesk(action, delay, hidden = false) {
 	app.state = app.defaults();
 	app.state.view = "desk";
 	app.view = new page.CGDeskView(app);
+	// Mount the real editor and save path. Only the toolbar, DOM and camera
+	// are simulated. No blur or input is guaranteed on a closing browser.
 	const desk = app.state.desk;
-	desk.notes.push({ id: "n", text: "", paperKeys: ["A"] });
-	desk.cards.A = { x: 10, y: 20, page: 2 };
-	desk.frames.push({ id: "g", x: 0, y: 0, w: 440, h: 340, title: "Review" });
-	desk.links.push({ id: "l", a: "A", b: "B", label: "Compare" });
-	app.view.editText(editor, desk.notes[0], "text", { multiline: true });
+	desk.canvas = {
+		version: 1,
+		cards: [
+			{ kind: "note", id: 1, text: "", paperKeys: ["A"], x: 15, y: 30, w: 200, h: 150 },
+			{ kind: "paper", id: 2, key: "A", x: 10, y: 20, w: 276, h: 414, page: 2 },
+			{ kind: "frame", id: 3, x: 0, y: 0, w: 440, h: 340, title: "Review" }
+		],
+		links: [{ id: 4, from: 1, to: 2, label: "Compare" }]
+	};
+	page.CGDeskNotes.toolbar = () => ({ place() {}, close() {} });
+	const board = app.view.canvas = new page.CGDeskCanvas(app.view);
+	Object.assign(board, board.state.restore());
+	board.active = true;
+	board.viewport = { moved: true, t: { x: 38, y: -70, k: 1.4 } };
+	board.pick = () => {};
+	board.root = { querySelector: () => ({}) };
+	board.notes.edit({ querySelector: () => editor, isConnected: true }, board.cards[0]);
 	// Advance a fake clock. At 501 ms the posted save is in transit, at 900 it has completed.
 	if (delay) {
 		editor.innerText = "Draft";
-		editor.dispatchEvent(new Event("input"));
+		editor.oninput();
 		assert.equal(timer.ms, 500);
 		if (delay >= timer.ms) timer.fn();
 		if (delay === 900) await deliver(autosave);
@@ -70,16 +84,18 @@ async function closeDesk(action, delay, hidden = false) {
 	const text = "Final\n研究 🧪";
 	editor.innerText = text;
 	if (hidden) {
-		editor.dispatchEvent(new Event("input"));
+		editor.oninput();
 		// Gecko no longer renders the line break from a <br> after the
 		// iframe has been hidden, even though its DOM has not changed.
 		editor.getClientRects = () => [];
 		editor.querySelector = selector => selector.includes("br");
 		editor.innerText = text.replace("\n", "");
 	}
-	desk.cards.A.x = 45;
+	board.cards[1].x = 45;
 	const expected = structuredClone(desk);
-	expected.notes[0].text = text;
+	expected.canvas.cards[0].text = text;
+	expected.canvas.cards[1].x = 45;
+	expected.transform = [38, -70, 1.4];
 	if (action === "window") plugin.onMainWindowUnload(win);
 	else if (action === "shutdown") await plugin.shutdown();
 	else win.Zotero_Tabs.close("graph");

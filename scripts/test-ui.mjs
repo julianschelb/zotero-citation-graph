@@ -99,33 +99,20 @@ const renderToolbarState = app.renderToolbarState;
 }
 
 {
-	const paper = { title: "Writing & Editing", creator: "Kim and Hart", first_author: "Kim", year: 2020 };
-	app.state = app.restoreState({ view: "desk", desk: { cards: { PAPER: { x: 7, y: 8, page: 2 } } } });
-	const { view, save } = app;
-	const sidebar = JSON.stringify(app.state.sidebar);
-	const desk = JSON.stringify(app.state.desk);
-	let captions = 0, writes = 0;
-	app.view = { refreshCaptions() { captions++; } };
-	app.save = () => writes++;
-	const lines = () => [...app.itemLines(paper, app.state.cardDetails)];
-	assert.deepEqual(lines(), ["Kim 2020", paper.title]);
-	assert.equal(app.cardDetailsMenu().find(item => item.checked).label, "Author First");
-	for (const key of ["titleFirst", "showYear", "showVenue", "showCitations", "showReferences", "showNotes", "bogus"]) {
-		await app.command("card-detail", key);
-	}
-	app.state = app.restoreState(JSON.parse(JSON.stringify(app.state)));
-	assert.deepEqual(lines(), [paper.title, "Kim"]);
-	assert.deepEqual(app.cardDetailsMenu().filter(item => item.checked).map(item => item.id).join(","),
-		"card-detail:titleFirst,card-detail:showVenue,card-detail:showCitations,card-detail:showReferences,card-detail:showNotes");
-	assert.equal(captions, 6);
-	assert.equal(writes, 6);
-	assert.equal(JSON.stringify(app.state.sidebar), sidebar);
-	assert.equal(JSON.stringify(app.state.desk), desk);
-	assert.equal(app.restoreState({ cardDetails: { order: "bad" } }).cardDetails.order, "authorFirst");
-	assert.equal(app.restoreState({ cardDetails: null }).cardDetails.showYear, true);
-	app.view = view;
-	app.save = save;
-	console.log("ok - Desk captions retain their own fields, page and positions");
+	// The only Desk is the Canvas. Its commands must stay local to the
+	// current view, and loading older state must leave the import data intact.
+	const legacy = { PAPER: { x: 7, y: 8, page: 2 } };
+	app.state = app.restoreState({ view: "desk", desk: { cards: legacy } });
+	const originalViews = app.views;
+	const commands = [];
+	app.views = { desk: { command: name => commands.push(name) } };
+	await app.command("desk", "note");
+	app.state.view = "graph";
+	await app.command("desk", "remove");
+	assert.deepEqual(commands, ["note"]);
+	assert.deepEqual(JSON.parse(JSON.stringify(app.state.desk.cards)), legacy);
+	app.views = originalViews;
+	console.log("ok - Desk commands stay on the Canvas and legacy positions survive restore");
 }
 
 app.state = app.defaults();

@@ -22,7 +22,7 @@ When Constellation gets crowded, [Landmarks](GRAPH-DENSITY.md) shows some papers
 
 Choose Timeline to see the same papers by publication year. Select a paper to highlight its references in orange and the papers citing it in blue.
 
-Press Cmd+F on Mac or Ctrl+F on Windows and Linux to filter papers by title, author, year, publication, DOI or tag. Use Relations to show shared authors, shared references or links you’ve drawn yourself. These links do not count as citations.
+Press Cmd+F on Mac or Ctrl+F on Windows and Linux to filter papers by title, author, year, publication, DOI or tag. Use Relations to show shared authors, shared references or links you’ve drawn yourself. In Graph or Timeline, select two papers and press L to link them. Select the same pair and choose Unlink Papers to remove the link. These links do not count as citations.
 
 ## Follow a paper
 
@@ -42,13 +42,11 @@ Highlights and comments are shared with Zotero’s regular reader. Open in Tab c
 
 ## Arrange a Desk
 
-Drag cards together and select a card to turn the pages of its PDF. Double-click to open the reader. A paper without a local PDF shows its bibliographic details. To draw a personal connection, select two papers and press L.
+Choose Desk to open a saved canvas for this collection or selection. Drag papers from Items or select one and choose Add Paper. Drag a corner to resize a card. You can turn pages on each paper and pin a passage to keep it in sight. Drag a round handle between cards to connect them.
 
-Select a paper and press N to write a Desk note. Double-click the text to format it. To show a child note, right-click its paper and choose Add Zotero Note to Desk. Removing the preview leaves the original in Zotero. [Compare both kinds of notes](SCREENSHOTS.md#notes-on-the-desk).
+Press N to write a note, or select a paper and choose Go To → Add Linked Desk Note. To show a note already attached in Zotero, right-click its paper and choose Add Zotero Note to Desk. Removing the card leaves the original in your library.
 
-Use [Card Details](SCREENSHOTS.md#card-details) to choose what appears below a PDF. Change the [Items list](SCREENSHOTS.md#items) independently with the list icon beside the sort menu.
-
-To compare specific passages, choose [Canvas](CANVAS.md) on the Desk. Pin pages from different papers, add images or notes and connect them with arrows. The board clears when you close or reload the tab.
+The Desk saves automatically. Reopen the same collection or selection to continue. [See how to compare passages, add images and format notes](CANVAS.md).
 
 ## Export
 
@@ -66,7 +64,7 @@ A lookup started in a graph tab covers papers loaded in that tab, including pape
 
 Lookups can send titles and DOIs to OpenAlex and, by default, Semantic Scholar. Showing missing references sends uncached work IDs to OpenAlex. Adding a paper may fetch its full author list. Optional email addresses and API keys go only to the service you entered them for.
 
-Citation Graph renders PDFs locally and never uploads them. Zotero manages PDF annotations and syncs them according to your library settings. The plugin stores citation data, PDF thumbnails and saved Desks in the `citation-graph` folder inside your Zotero data directory.
+Citation Graph renders PDFs locally and never uploads them. Zotero manages PDF annotations and syncs them according to your library settings. The plugin stores citation data and saved Desks in the `citation-graph` folder inside your Zotero data directory. Desk notes and copies of images you add are saved locally. A linked Zotero note stays in your library and the Desk saves a reference to it.
 
 ## Recover a Desk
 

@@ -34,25 +34,6 @@
 			});
 		},
 
-		cardDetailsMenu() {
-			const details = this.state.cardDetails;
-			const menu = this.detailMenu("card-detail", details.order, details, strings.cardFields);
-			if (this.view?.root?.classList.contains("small")) {
-				menu.push({ separator: true }, { label: "Zoom in to see all fields", disabled: true });
-			}
-			return menu;
-		},
-
-		setCardDetail(choice) {
-			if (this.state.view !== "desk" || !this.view) return;
-			const details = this.state.cardDetails;
-			if (Object.hasOwn(strings.itemDisplays, choice)) details.order = choice;
-			else if (Object.hasOwn(strings.cardFields, choice)) details[choice] = !details[choice];
-			else return;
-			this.view.refreshCaptions();
-			this.save();
-		},
-
 		setItemDisplay(choice) {
 			const sidebar = this.state.sidebar;
 			if (Object.hasOwn(strings.itemDisplays, choice)) sidebar.itemDisplay = choice;
@@ -62,10 +43,9 @@
 			this.save();
 		},
 
-		itemLines(paper, cardDetails = null) {
-			const { showYear } = cardDetails || this.state.sidebar;
-			const itemDisplay = cardDetails ? cardDetails.order : this.state.sidebar.itemDisplay;
-			const author = cardDetails ? paper.first_author : paper.creator || paper.first_author;
+		itemLines(paper) {
+			const { showYear, itemDisplay } = this.state.sidebar;
+			const author = paper.creator || paper.first_author;
 			const year = showYear && paper.year ? String(paper.year) : "";
 			const byline = [author, year].filter(Boolean).join(" ");
 			const title = paper.title || "Untitled";

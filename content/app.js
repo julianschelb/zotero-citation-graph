@@ -409,13 +409,6 @@
 				<span class="grow"></span>
 				<button class="tb text" id="tb-reader" title="Show or hide the selected paper’s PDF" aria-label="PDF reader" aria-pressed="${!!this.settings.readerOpen}" ${this.settings.readerAvailable ? "" : "hidden"}>${icon("pane")}<span>PDF</span></button>
 				<button class="tb text only-graph" id="tb-layout" aria-haspopup="menu" aria-label="${strings.layout}">${icon("arrange")}<span>${strings.layout}</span>${icon("caret", "caret")}</button>
-				<button class="tb text only-desk" id="tb-canvas" aria-label="Canvas" aria-pressed="false" title="Temporary canvas for this tab">${icon("desk")}<span>Canvas</span></button>
-				<button class="tb text only-desk" id="tb-arrange" aria-haspopup="menu" aria-label="${strings.arrange}" title="${strings.arrange}">${icon("arrange")}<span>${strings.arrange}</span>${icon("caret", "caret")}</button>
-				<button class="tb text only-desk" id="tb-card-details" aria-haspopup="menu" aria-label="${strings.cardDetails}" title="${strings.cardDetails}">${icon("list")}<span>${strings.cardDetails}</span>${icon("caret", "caret")}</button>
-				<button class="tb only-desk" id="tb-note" title="${strings.addNote}" aria-label="${strings.addNote}">${icon("note")}</button>
-				<button class="tb only-desk" id="tb-choose-note" title="${this.navigation.noteAction.label}" aria-label="${this.navigation.noteAction.label}" aria-haspopup="menu" hidden>${icon("caret", "caret")}</button>
-				<button class="tb only-desk" id="tb-frame" title="${strings.addGroup}" aria-label="${strings.addGroup}">${icon("frame")}</button>
-				<span class="sep only-desk"></span>
 				<button class="tb" id="tb-display" title="${strings.display}" aria-label="${strings.display}" aria-haspopup="menu">${icon("sliders")}${icon("caret", "caret")}</button>
 				<button class="tb text" id="tb-lookup" aria-label="${strings.lookup}" hidden>${icon("lookup")}<span class="lookup-text">${strings.lookup}</span><span class="badge"></span></button>
 				<button class="tb" id="tb-export" title="Save the visible view or export the items and links in this graph, including hidden groups" aria-label="${strings.export}" aria-haspopup="menu">${icon("share")}${icon("caret", "caret")}</button>`;
@@ -455,12 +448,7 @@
 			findElement("#tb-layout").onclick = e => this.menu(e.currentTarget, this.layoutMenu());
 			findElement("#tb-display").onclick = e => this.menu(e.currentTarget, this.displayMenu());
 			findElement("#tb-export").onclick = e => this.menu(e.currentTarget, this.exportMenu());
-			findElement("#tb-canvas").onclick = () => this.command("desk", "canvas");
-			findElement("#tb-arrange").onclick = e => this.menu(e.currentTarget, this.arrangeMenu());
-			findElement("#tb-card-details").onclick = e => this.menu(e.currentTarget, this.cardDetailsMenu());
 			findElement("#tb-lookup").onclick = () => this.command("lookup");
-			findElement("#tb-note").onclick = () => this.command("desk", "note");
-			findElement("#tb-frame").onclick = () => this.command("desk", "frame");
 			findElement("#zoom-in").onclick = () => this.view && this.view.zoom(1.25);
 			findElement("#zoom-out").onclick = () => this.view && this.view.zoom(0.8);
 			findElement("#zoom-fit").onclick = () => this.view && this.view.fit(true);
@@ -571,12 +559,12 @@
 			const sortHint = [sortLabel, strings.sortHints[this.state.sort]].filter(Boolean).join("\n");
 			const desk = this.state.view === "desk";
 			const sizeHint = this.state.sizeBy === "local" ? "Larger dots have more citations here." : "Larger dots have more citations overall.";
-			const colourHint = desk ? "The dot beside a paper’s name shows its group."
+			const colourHint = desk ? "The colour beside a title shows its group."
 				: sizeHint + (this.nodes.some(n => !n.resolved) ? " Hollow dots have no citation data." : "");
-			const relationsHint = strings.layerHints.citation + (desk && !this.state.deskAll ? " The desk shows links for selected papers." : "");
+			const relationsHint = strings.layerHints.citation;
 			const details = this.data.citationOnly
 				? '<div class="hint">Use Overview to open a smaller set with more relations and paper details.</div>' : "";
-			const layers = Object.keys(strings.layers).filter(k => (this.links[k] || []).length || k === "citation" || (k === "manual" && this.state.view === "desk"));
+			const layers = Object.keys(strings.layers).filter(k => (this.links[k] || []).length || k === "citation");
 			const lineSample = k => `<svg class="line" viewBox="0 0 22 10"><path class="link ${k}" d="M1 5h20"/></svg>`;
 			this.el.sections.innerHTML =
 				sectionHTML("papers", strings.papers,
@@ -588,10 +576,10 @@
 				sectionHTML("colour", "Colour",
 					`<div class="rowlist">${this.groups.map(g => `<button class="r group${this.hidden.has(g.key) ? " off" : ""}" data-group="${escapeHTML(g.key)}" title="${this.hidden.has(g.key) ? "Show" : "Hide"} ${escapeHTML(g.name)}" aria-pressed="${!this.hidden.has(g.key)}">
 						<span class="dot" style="--c:var(${g.colour})"></span><span class="main-text">${escapeHTML(g.name)}</span><span class="n">${g.count}</span></button>`).join("")}</div>`, { hint: colourHint, extra: `<button class="tb text" id="colour-by" aria-haspopup="menu" title="What the colours stand for">${strings.colourBy[this.state.colorBy]}${icon("caret", "caret")}</button>` }) +
-				sectionHTML("relations", strings.relations,
+				(desk ? "" : sectionHTML("relations", strings.relations,
 					`<div class="rowlist">${layers.map(k => `<label class="r layer" title="${escapeHTML(strings.layerHints[k])}"><input type="checkbox" data-layer="${k}" ${this.state.layers[k] ? "checked" : ""}>${lineSample(k)}
 						<span class="main-text">${strings.layers[k]}</span><span class="n">${(this.links[k] || []).length}</span></label>`).join("")}</div>
-					${desk ? `<label class="r layer" title="Otherwise the lines of the selected items only, so that the pages stay readable"><input type="checkbox" id="desk-all" ${this.state.deskAll ? "checked" : ""}><span class="main-text">Draw them for all items</span></label>` : ""}${details}`, { hint: relationsHint }) +
+					${details}`, { hint: relationsHint })) +
 				sectionHTML("missing", strings.missing, `<div id="missing"></div>`, { count: this.data.missing || "" }) + `</div>`;
 			this.renderPapers();
 			this.renderMissing();
@@ -621,7 +609,6 @@
 				b.onmouseleave = () => this.view && this.view.highlightGroup(null);
 			}
 			for (const c of this.el.sections.querySelectorAll("[data-layer]")) c.onchange = () => this.command("layer", c.dataset.layer);
-			if (findElement("#desk-all")) findElement("#desk-all").onchange = () => this.command("deskall");
 		},
 
 		renderMissing() {
@@ -729,7 +716,11 @@
 			else if (this.selected.size > 1) {
 				html = `<b>${this.selected.size} items selected</b>`;
 				if ([...this.selected].every(id => this.byID.get(id)?.editable === false)) html += " · Read-only";
-				if (this.selected.size === 2) html += ' · <button class="link" id="link-pair">Link Papers</button>';
+				if (this.selected.size === 2 && this.state.view !== "desk") {
+					html += this.manualLink(...this.selected)
+						? ' · <button class="link" id="unlink-pair">Unlink Papers</button>'
+						: ' · <button class="link" id="link-pair">Link Papers</button>';
+				}
 			}
 			else if (query) {
 				html = `<b>${this.matchCount}</b> of ${this.nodes.length} items match “${escapeHTML(query)}”`;
@@ -755,6 +746,8 @@
 			if (b) b.onclick = () => this.command("lookup");
 			const pair = findElement("#link-pair");
 			if (pair) pair.onclick = () => this.addLink(...this.selected);
+			const unlink = findElement("#unlink-pair");
+			if (unlink) unlink.onclick = () => this.removeLink(...this.selected);
 		},
 
 		setZoom(k) {
@@ -824,8 +817,6 @@
 				{ id: "labels:author", label: "Label: Author and Year", type: "radio", group: "labels", checked: state.labels === "author" },
 				{ id: "labels:title", label: "Label: Title", type: "radio", group: "labels", checked: state.labels === "title" },
 				{ separator: true },
-				{ id: "deskall", label: "On the Desk, Draw the Lines of All Items", type: "checkbox", checked: state.deskAll },
-				{ separator: true },
 				{ id: "relayout", label: "Tidy Up the Graph Layout", disabled: state.view !== "graph" || state.graph.layout !== "force" },
 				{ id: "lookup-all", label: "Look Up All Citations Again" },
 				{ id: "keys", label: "Keyboard Shortcuts" },
@@ -841,18 +832,6 @@
 			];
 		},
 
-		arrangeMenu() {
-			return [
-				{ id: "arrange:group", label: "By Subcollection" },
-				{ id: "arrange:topic", label: "By Topic" },
-				{ id: "arrange:year", label: "By Year" },
-				{ id: "arrange:depth", label: "By Line of Descent" },
-				{ separator: true },
-				{ id: "arrange:own", label: "Back to My Own Arrangement", disabled: !this.state.desk.own },
-				{ id: "desk:undo", label: "Undo", disabled: !(this.views.desk && this.views.desk.canUndo()) }
-			];
-		},
-
 		paperActions(paper, ids) {
 			const one = ids.length === 1;
 			const items = [
@@ -865,7 +844,9 @@
 				{ id: "neighbours", label: "Select Connected Items", disabled: !one },
 				...(this.state.view === "graph" && this.state.graph.layout === "pathways" && one
 					? [{ id: "layout:pathways", label: "Use as Focal Paper" }] : []),
-				{ id: "link", label: "Link These Two Items", disabled: ids.length !== 2 || !!this.view?.canvas?.active },
+				...(this.state.view === "desk" ? [] : [ids.length === 2 && this.manualLink(...ids)
+					? { id: "unlink", label: "Unlink These Two Items" }
+					: { id: "link", label: "Link These Two Items", disabled: ids.length !== 2 }]),
 				{ id: "lookup-these", label: one ? "Look Up Its Citations" : `Look Up the Citations of ${ids.length} Items` }
 			];
 			if (this.state.view === "desk" && this.view.paperMenu) items.push(...this.view.paperMenu(ids));
@@ -889,6 +870,7 @@
 			else if (cmd === "doi") host.openURL(`https://doi.org/${paper.doi}`);
 			else if (cmd === "neighbours") this.select([id, ...this.neighbours(id)]);
 			else if (cmd === "link") this.addLink(ids[0], ids[1]);
+			else if (cmd === "unlink") this.removeLink(ids[0], ids[1]);
 			else if (cmd === "lookup-these") this.lookup(ids);
 			else this.command(cmd, arg);
 		},
@@ -917,16 +899,30 @@
 			}
 		},
 
-		/** A link drawn by hand between two items: made in any view, kept with the desk, shown as "My Links". */
+		/** Graph and Timeline share manual paper links, historically stored with the Desk. */
+		manualLink(fromID, toID) {
+			const from = this.byID.get(String(fromID)), to = this.byID.get(String(toID));
+			if (!from || !to || from === to) return null;
+			return this.state.desk.links.find(link => (link.a === from.key && link.b === to.key)
+				|| (link.a === to.key && link.b === from.key));
+		},
+
+		removeLink(fromID, toID) {
+			const link = this.manualLink(fromID, toID);
+			if (!link || this.state.view === "desk") return;
+			const links = this.state.desk.links;
+			links.splice(links.indexOf(link), 1);
+			this.manualLinksChanged();
+		},
+
 		addLink(fromID, toID, label = "") {
-			// A temporary Canvas stores connections on the board, never on the saved Desk.
+			// Canvas connections belong to individual cards, independently of graph links.
 			if (this.view?.canvas?.active) return null;
 			const a = this.byID.get(String(fromID)), b = this.byID.get(String(toID));
 			if (!a || !b || a === b) return null;
 			const links = this.state.desk.links;
-			let link = links.find(l => (l.a === a.key && l.b === b.key) || (l.a === b.key && l.b === a.key));
+			let link = this.manualLink(fromID, toID);
 			if (!link) {
-				if (this.views.desk) this.views.desk.pushUndo("links");
 				link = { id: Math.random().toString(36).slice(2, 10), a: a.key, b: b.key, label };
 				links.push(link);
 				this.state.layers.manual = true;
@@ -943,6 +939,7 @@
 			const regroup = this.state.colorBy === "topic";
 			if (regroup) this.derive();
 			this.renderSidebar();
+			this.renderStatus();
 			if (this.view) this.view.setData({ keepLayout: !regroup });
 			this.save();
 		},

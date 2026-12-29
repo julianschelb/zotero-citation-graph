@@ -10,8 +10,7 @@
 	}
 
 	function moveThroughHistory(app, event) {
-		// Desk reserves Alt+Arrow for moving a card.
-		if (!event.altKey || event.metaKey || event.ctrlKey || app.state.view === "desk") return false;
+		if (!event.altKey || event.metaKey || event.ctrlKey) return false;
 		if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return false;
 		app.navigation.move(event.key === "ArrowLeft" ? "back" : "forward");
 		return true;
@@ -36,8 +35,7 @@
 		}
 		else if (unmodified && event.key.toLowerCase() === "l" && app.selected.size === 2) {
 			const [sourceID, targetID] = app.selected;
-			if (app.state.view === "desk") app.views.desk.addLink(sourceID, targetID, { edit: true });
-			else app.addLink(sourceID, targetID);
+			if (app.state.view !== "desk") app.addLink(sourceID, targetID);
 		}
 		else if (event.key === "+" || event.key === "=") app.view.zoom(1.25);
 		else if (event.key === "-") app.view.zoom(0.8);

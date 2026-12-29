@@ -13,7 +13,12 @@ async function scenario(dev) {
 	// Keep strong references inside one call, outside the collection check.
 	async function openAndClose() {
 		const id = await plugin.openGraph({ type: "collection", id: collection.id });
-		const tab = await dev.until(() => dev.tab()?.page.CitationGraphPage.app.view && dev.tab());
+		const tab = await dev.until(() => dev.tab()?.page?.CitationGraphPage?.app?.view && dev.tab());
+		await dev.call(tab, "command", "view", "desk");
+		const app = tab.page.CitationGraphPage.app;
+		const board = app.view.canvas;
+		if (!board.cards.length) board.addPaper(app.byID.get(String(paper.id)));
+		if (board.cards.length !== 1) throw Error("Unexpected Desk contents on reopen");
 		const entry = plugin._tabs.get(id);
 		dev.call(tab, "select", [String(paper.id)]);
 		const rows = () => entry.details.querySelectorAll(".citation-graph-section .row[data-item]");
@@ -22,7 +27,9 @@ async function scenario(dev) {
 			entry: weak(entry),
 			browser: weak(tab.iframe),
 			host: weak(tab.iframe._cgHost),
-			document: weak(tab.doc)
+			document: weak(tab.doc),
+			canvas: weak(board.root),
+			card: weak(board.root.querySelector(".scratch-paper"))
 		};
 		win.Zotero_Tabs.close(id);
 		await dev.until(() => !tab.iframe.isConnected, 3000, "detached tab");

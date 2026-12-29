@@ -15,9 +15,12 @@
 			this.count = 0;
 			el.classList.add("scratch-pdf");
 			if (this.live) {
-				if (card.attachment !== paper.pdf.key) {
+				if (card.attachment !== paper.pdf.key || !card.page) {
+					// Legacy cards can have a page without an attachment key when
+					// the PDF was offline on import. Preserve that page on first load.
+					if (card.attachment || !card.page) card.page = 1;
 					card.attachment = paper.pdf.key;
-					card.page = 1;
+					board.saveSoon();
 				}
 				this.controls();
 			}
@@ -80,6 +83,7 @@
 			this.select();
 			if (page === this.card.page) return;
 			this.card.page = page;
+			this.board.save();
 			this.render();
 		}
 
@@ -135,7 +139,10 @@
 				if (!current()) return;
 				if (result) {
 					const { canvas, actual, count } = result;
-					card.page = actual;
+					if (card.page !== actual) {
+						card.page = actual;
+						board.save();
+					}
 					this.count = count;
 					canvas.setAttribute("aria-label", paper.label + ", page " + actual + " of " + count);
 					body.replaceChildren(canvas);

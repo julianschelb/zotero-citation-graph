@@ -1,86 +1,143 @@
-// Check the actual layout and movement handlers with a sized, in-memory DOM.
+// Exercise layout and movement handlers with a sized, in-memory DOM.
 import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import test from "node:test";
 
-let created = 0, pathsDrawn = 0, termChecks = 0;
-const scheduled = new Map();
-let nextFrame = 0;
+let termChecks = 0;
 class Element {
-	constructor() { created++; }
 	children = [];
 	style = { setProperty() {} };
 	classList = {
 		toggle: (key, enabled) => { this[key] = enabled; },
-		add() {},
-		remove() {}
+		contains: key => !!this[key],
+		add: key => { this[key] = true; },
+		remove: key => { this[key] = false; }
 	};
 	dataset = {};
 	addEventListener() {}
+	removeEventListener() {}
 	focus() {}
-	appendChild(element) { this.children.push(element); }
-	replaceChildren() { this.children = []; }
-	setAttribute(key, value) {
-		if (key === "d") pathsDrawn++;
-		this[key] = value;
+	before() {}
+	append(element) {
+		if (typeof element === "string") return;
+		element.parent = this;
+		this.children.push(element);
 	}
-	querySelector() { return new Element(); }
-	getBoundingClientRect() { return { width: 755, height: 790 }; }
+	replaceChildren() { this.children = []; }
+	remove() {
+		if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this);
+	}
+	setAttribute(key, value) { this[key] = value; }
+	querySelector(selector) {
+		if (selector.startsWith("[data-piece=")) {
+			return this.children.find(child => String(child.dataset.piece) === selector.split('"')[1]);
+		}
+		return this.children.find(child => "." + child.className === selector) || new Element();
+	}
+	getBoundingClientRect() { return { left: 0, top: 0, width: 755, height: 790 }; }
 }
 
 const page = vm.createContext({
 	document: {
 		createElement: () => new Element(),
-		createElementNS: () => new Element()
+		createElementNS: () => new Element(),
+		documentElement: new Element()
 	},
-	requestAnimationFrame(callback) { scheduled.set(++nextFrame, callback); return nextFrame; },
-	cancelAnimationFrame(id) { scheduled.delete(id); },
+	setTimeout() {}, clearTimeout() {},
 	Set: class extends Set {
 		has(key) { termChecks++; return super.has(key); }
 	}
 });
 page.window = page;
-for (const name of ["analysis", "viewport", "graphview", "deskview"]) {
+for (const name of ["analysis", "viewport", "graphview", "desknotes", "deskview"]) {
 	loadScript(page, `content/${name}.js`);
 }
 
-function fixture(size) {
+// Mount the production board with simple card bodies in place of decoded PDF
+// pages. Keep the actual viewport, state conversion, links and drag handlers.
+function fixture(size, extra = {}) {
 	const papers = Array.from({ length: size }, (_, i) => ({
-		id: String(i), key: "P" + i, label: "Paper " + i, year: i, group: "All", local: 1
+		id: String(i), key: "P" + i, label: "Paper " + i, tags: [], pdf: { key: "PDF" + i }
 	}));
-	const citation = papers.slice(1).map((paper, i) => ({
-		kind: "citation", source: papers[i], target: paper, s: papers[i].id, t: paper.id
-	}));
-	const links = [...citation];
-	const view = new page.CGDeskView({
-		nodes: papers, byID: new Map(papers.map(paper => [paper.id, paper])),
-		state: { desk: { cards: {}, frames: [], labels: [], notes: [], links: [] }, deskAll: true },
-		data: { groups: ["All"], relations: { citation } },
-		selected: new Set(), save() {}, visibleLinks: () => links
-	});
-	view.nodes = papers;
-	view.root = new Element();
-	view.viewport = new page.CGViewport(view.root, () => {}, { min: 0.06, max: 5 });
-	for (const paper of papers) view.cards.set(paper.id, new Element());
-	view.applyArrangement(view.arrangement("group"), { animate: false });
-	return { view, papers, links };
+	const cards = Object.fromEntries(papers.map((paper, index) => [
+		paper.key, { x: index % 120 * 200, y: Math.floor(index / 120) * 300, page: 1 }
+	]));
+	const desk = { cards, ...extra };
+	const app = {
+		byID: new Map(papers.map(paper => [paper.id, paper])),
+		byKey: new Map(papers.map(paper => [paper.key, paper])),
+		state: { desk }, selected: new Set(), hidden: new Set(),
+		matches: (paper, query) => paper.tags.includes(query),
+		select(ids) { this.selected = new Set(ids); },
+		save() {}, setZoom() {}, drawPaperList() {}
+	};
+	const view = new page.CGDeskView(app);
+	const board = view.canvas = new page.CGDeskCanvas(view);
+	board.createRoot = () => {
+		board.root = new Element();
+		board.world = new Element();
+		board.pieces = new Element();
+		board.lines = new Element();
+		board.root.querySelectorAll = selector => selector === "[data-item]"
+			? board.pieces.children.filter(element => element.dataset.item)
+			: [...board.pieces.children, ...board.lines.children];
+	};
+	board.bindTools = board.updateTools = () => {};
+	board.renderContent = (element, card) => {
+		const paper = app.byKey.get(card.key);
+		if (!paper) return;
+		element.dataset.item = paper.id;
+		const pdf = Object.create(page.CGCanvasPDF.prototype);
+		Object.assign(pdf, { board, card, paper, count: 15, live: card.kind === "paper", render() {} });
+		board.pdfViews.set(element, pdf);
+	};
+	view.mount(new Element());
+	return { app, view, board, papers, desk };
 }
 
-test("Fit includes every Desk card, frame and note without changing saved coordinates", () => {
-	for (const size of [1, 100, 1500, 2500]) {
-		const { view } = fixture(size);
-		for (const order of ["group", "year", "depth"]) {
-			view.applyArrangement(view.arrangement(order), { animate: false });
-			const expected = JSON.stringify(view.desk);
-			view.fit(false);
-			assert.ok(view.viewport.shows(view.bounds(), 20), `${size} papers grouped by ${order}`);
-			assert.equal(JSON.stringify(view.desk), expected);
-		}
-		view.desk.notes.push({ x: -50000, y: 120, text: "Remember this" });
+test("Fit includes every imported card, frame and note without changing saved coordinates", () => {
+	for (const size of [1, 100, 1500, 2500, 15000]) {
+		const { board, view, desk } = fixture(size, {
+			notes: [{ id: "memo", x: -50000, y: 120, text: "Remember this" }],
+			frames: [{ title: "Work", x: 100, y: -900, w: 600, h: 700 }],
+			labels: [{ title: "Heading", x: 10, y: 12 }]
+		});
+		const expected = JSON.stringify(desk);
 		view.fit(false);
-		assert.ok(view.viewport.shows(view.bounds(), 20));
+		assert.equal(board.cards.length, size + 3);
+		for (const { x, y, w, h } of board.cards) {
+			assert.ok(view.viewport.shows({ x0: x, y0: y, x1: x + w, y1: y + h }), "visible after fit");
+		}
+		assert.equal(JSON.stringify(desk), expected);
 	}
+});
+
+test("Large Desks draw one outline per distant card and reuse mounted previews during zoom", () => {
+	const { board, view, desk } = fixture(15000);
+	const mounted = () => board.pieces.children.map(element => element.dataset.piece);
+	const outlineCount = () => board.outlines.d.match(/M/g).length;
+	board.updateVisibleCards();
+	assert.equal(mounted().length, 64);
+	assert.equal(outlineCount(), 15000 - 64);
+	const sameCards = [...board.pieces.children];
+	board.updateVisibleCards();
+	assert.ok(sameCards.every((element, index) => element === board.pieces.children[index]));
+
+	// A selected or edited card must survive moving to another part of the Desk.
+	const last = board.cards.at(-1);
+	board.pick(last.id);
+	board.updateVisibleCards();
+	assert.ok(mounted().includes(last.id));
+	assert.ok(mounted().length <= 65);
+	view.viewport.set({ x: 0, y: 0, k: 1 });
+	board.updateVisibleCards();
+	assert.ok(mounted().includes(board.cards[0].id));
+	assert.ok(mounted().includes(last.id));
+	assert.ok(mounted().length < 20);
+	assert.equal(outlineCount() + mounted().length, 15000);
+	view.remember();
+	assert.equal(desk.canvas.cards.length, 15000, "offscreen cards remain in the save");
 });
 
 test("Topic ranking keeps title weights, Unicode, duplicate terms and empty clusters", () => {
@@ -121,104 +178,106 @@ test("Negative lookup results hide the prompt without layout or selection change
 	assert.equal(graph.layouts, 0);
 });
 
-test("Overlapping Desk labels separate without hanging on extreme saved coordinates", () => {
-	const links = new page.CGDeskLinks({});
-	for (const y of [100, 1e30, -1e30]) {
-		links.manual = ["First", "Second"].map(label => ({
-			x: 200, y, label: new Element(), link: { label }
-		}));
-		// Interrupt a synchronous loop so a regression cannot stall the test suite.
-		vm.runInNewContext("links.placeLabels()", { links }, { timeout: 1000 });
-		const [first, second] = links.manual;
-		assert.equal(first.label.style.top, `${y}px`);
-		assert.equal(second.label.style.top, `${y + 24}px`);
-	}
-});
+test("Dragging and resizing update arrows, survive undo and preserve later page turns", () => {
+	const { board, view, desk } = fixture(2, { links: [{ a: "P0", b: "P1", label: "Compare" }] });
+	const [paper, other] = board.cards;
+	const element = board.pieces.children[0];
+	const path = () => board.lines.children[0].d;
+	const before = path();
+	const nextID = board.nextID;
+	board.connect(paper.id, paper.id);
+	board.connect(paper.id, other.id);
+	board.connect(paper.id, 1000);
+	assert.equal(board.nextID, nextID, "reject self, duplicate and missing endpoints");
 
-test("Moving a card redraws incident links at most once per frame and releases pending work", () => {
-	const { view, papers, links } = fixture(1500);
-	links.push({ ...links[0], kind: "manual", id: "manual", label: "Compare" });
-	view.gLines = new Element();
-	view.gTop = new Element();
-	view.elLabels = new Element();
-	view.elFrames = new Element();
-	view.elNotes = new Element();
-	view.app.selected.add("0");
-	view.renderLinks();
-	const initial = view.gLines.children[0].d;
-	let drag, finish, frames = 0, reloads = 0;
+	let drag, finish;
 	view.trackDrag = (_, move, up) => { drag = move; finish = up; };
-	view.renderFrames = () => frames++;
-	view.loadVisibleSoon = () => reloads++;
-	view.cardDown({ button: 0, target: { closest() {} }, stopPropagation() {}, clientX: 0, clientY: 0 }, papers[0]);
-	created = pathsDrawn = 0;
-	for (let x = 10; x < 30; x++) drag({ clientX: x, clientY: 20 });
-	assert.equal(created, 0, "reuse all SVG elements during the drag");
-	assert.equal(scheduled.size, 1);
-	for (const [id, callback] of scheduled) {
-		scheduled.delete(id);
-		callback();
-	}
-	assert.equal(pathsDrawn, 3, "one citation and one manual link with a hit path");
-	assert.notEqual(initial, view.gLines.children[0].d);
-	assert.equal(view.gTop.children[0].d, view.gTop.children[1].d);
-	drag({ clientX: 40, clientY: 25 });
+	const start = { button: 0, target: { closest() {} }, clientX: 0, clientY: 0 };
+	element.onpointerdown(start);
+	drag({ clientX: 1, clientY: 1 });
+	assert.equal(board.history.length, 0, "a slight press is not a drag");
+	for (let x = 10; x <= 30; x++) drag({ clientX: x, clientY: 20 });
 	finish(null);
-	assert.equal(scheduled.size, 0);
-	assert.equal(frames, 1);
-	assert.equal(reloads, 1);
+	assert.equal(board.history.length, 1);
+	assert.notEqual(path(), before);
+	assert.equal(desk.canvas.cards[0].x, 30);
+	const grip = element.querySelector(".scratch-resize");
+	grip.onkeydown({ key: "ArrowRight", stopPropagation() {}, preventDefault() {} });
+	assert.equal(desk.canvas.cards[0].w, 168);
+	board.pdfView(paper.id).go(4);
+	assert.equal(desk.canvas.cards[0].page, 4);
+	assert.equal(view.pageOf("0"), 3, "the reader expects a zero-based index");
+	board.undo();
+	assert.equal(desk.canvas.cards[0].w, 160);
+	board.undo();
+	assert.equal(path(), before);
+	assert.equal(desk.canvas.cards[0].page, 4);
+	board.undo(true);
+	assert.equal(desk.canvas.cards[0].x, 30);
+	assert.equal(desk.canvas.links[0].label, "Compare");
 });
 
-test("Frame moves and keyboard adjustments refresh group counts and visible PDF work", () => {
-	const { view, papers } = fixture(10);
-	view.gLines = new Element();
-	view.gTop = new Element();
-	view.elLabels = new Element();
-	view.elFrames = new Element();
-	view.elNotes = new Element();
-	view.renderLinks();
-	let drag, finish, frames = 0, reloads = 0;
-	view.trackDrag = (_, move, up) => { drag = move; finish = up; };
-	view.renderFrames = () => frames++;
-	view.loadVisibleSoon = () => reloads++;
-
-	// All cards share a frame, so each endpoint is moved in the same gesture.
-	const original = view.pos(papers[0]).x;
-	const event = { button: 0, target: {}, stopPropagation() {}, clientX: 0, clientY: 0 };
-	view.frameDown(event, view.desk.frames[0], new Element());
-	pathsDrawn = 0;
-	drag({ clientX: 40, clientY: 0 });
-	finish(event);
-	assert.equal(pathsDrawn, 9);
-	assert.equal(view.pos(papers[0]).x, original + 40);
-	assert.equal(frames, 1);
-	assert.equal(reloads, 1);
-
-	view.app.selected.add("0");
-	const historySize = view.history.snapshots.length;
-	for (let press = 0; press < 2; press++) view.key({ key: "ArrowLeft", altKey: true });
-	assert.equal(view.pos(papers[0]).x, original + 40 - 48);
-	assert.equal(view.history.snapshots.length, historySize + 1);
-	assert.equal(frames, 3);
-	assert.equal(reloads, 3);
-	assert.equal(scheduled.size, 0);
+test("Page pins, links and camera survive returning to the Desk, including undo after removal", () => {
+	const { board, view, papers, desk } = fixture(1);
+	const [paper] = board.cards;
+	board.addPin(papers[0], 4);
+	const pin = board.cards.at(-1);
+	board.addPaper(papers[0]);
+	const copy = board.cards.at(-1);
+	assert.equal(copy.page, 1);
+	assert.equal(pin.page, 4);
+	board.connect(paper.id, pin.id);
+	board.connect(pin.id, copy.id);
+	assert.equal(desk.canvas.links.length, 2);
+	board.pick(pin.id);
+	board.remove();
+	assert.equal(desk.canvas.links.length, 0);
+	board.undo();
+	assert.equal(desk.canvas.links.length, 2);
+	assert.equal(desk.canvas.cards[1].page, 4);
+	const saved = JSON.stringify(desk.canvas);
+	const camera = { x: 91, y: 128, k: .85 };
+	view.viewport.set(camera);
+	view.viewport.moved = true;
+	view.unmount();
+	view.mount(new Element());
+	assert.deepEqual({ ...view.viewport.t }, camera);
+	assert.equal(JSON.stringify(desk.canvas), saved);
+	assert.equal(board.lines.children.length, 2);
+	assert.equal(board.nextID, 6);
 });
 
-test("Changing only the Zotero tags updates Desk search dimming in place", () => {
-	const { view, papers } = fixture(1);
-	const paper = papers[0];
-	paper.pdf = true;
-	paper.tags = [];
-	view.app.query = "review";
-	view.app.matches = (item, query) => item.tags.includes(query);
-	view.refreshCaptions = view.paintPageNumber = view.loadVisibleSoon = () => {};
-	const card = view.cards.get(paper.id);
+test("Undo keeps unique card IDs across remounts and cannot repopulate an empty saved board", () => {
+	const { board, view, desk, papers } = fixture(1);
+	board.addPin(papers[0], 2);
+	board.remove();
+	view.unmount();
+	view.mount(new Element());
+	board.undo();
+	board.addPin(papers[0], 3);
+	assert.equal(new Set(board.cards.map(card => card.id)).size, 3);
+	for (const card of [...board.cards]) {
+		board.pick(card.id);
+		board.remove();
+	}
+	view.unmount();
+	view.mount(new Element());
+	assert.equal(board.cards.length, 0);
+	assert.ok(desk.cards.P0, "the old Desk remains available for recovery");
+	for (let count = 0; count < 30; count++) board.addPin(papers[0], 1);
+	assert.equal(board.history.length, 20, "undo history stays bounded");
+});
+
+test("Changing only Zotero tags updates Desk search dimming in place", () => {
+	const { app, view, papers, board } = fixture(1);
+	app.query = "review";
+	const card = board.pieces.children[0];
 	view.restyle();
 	assert.equal(card.dim, true);
-	paper.tags.push("review");
+	papers[0].tags.push("review");
 	view.restyle();
 	assert.equal(card.dim, false);
-	assert.equal(view.cards.get(paper.id), card);
+	assert.equal(board.pieces.children[0], card);
 });
 
 test("Timeline columns retain year gaps, separate same-year labels and isolate undated papers", () => {

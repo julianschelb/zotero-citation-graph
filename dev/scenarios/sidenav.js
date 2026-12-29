@@ -51,6 +51,15 @@ async function scenario(dev) {
 	dev.ok("open a collapsed sidebar from Attachments");
 	for (const [view, target] of [["graph", "libraries-collections"], ["timeline", "tags"], ["desk", plugin._paneID]]) {
 		await dev.call(tab, "command", "view", view);
+		if (view === "desk") {
+			await select(other);
+			const app = tab.page.CitationGraphPage.app;
+			app.view.canvas.addPaper(app.byID.get(String(paper.id)));
+			const card = tab.doc.querySelector(".scratch-paper header");
+			card.dispatchEvent(new tab.win.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 7 }));
+			card.dispatchEvent(new tab.win.PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 7 }));
+			await dev.until(() => details.item?.id === paper.id && deck.selectedPanel === details, 5000, "Desk selection in item pane");
+		}
 		for (const section of details.getEnabledPanes()) position(section.dataset.pane);
 		await click("info");
 		await click(target);

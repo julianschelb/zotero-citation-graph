@@ -13,7 +13,7 @@ async function scenario(dev) {
 	const { native, browser } = library.reader;
 	const attachmentID = native.itemID;
 	await plugin.openGraph(scope);
-	const tab = await dev.until(() => dev.tab()?.page.CitationGraphPage.app.view && dev.tab());
+	const tab = await dev.until(() => dev.tab()?.page?.CitationGraphPage?.app?.view && dev.tab());
 	await dev.call(tab, "command", "view", "desk");
 	await dev.call(tab, "command", "desk", "note");
 	const field = tab.doc.querySelector('[contenteditable="true"]');
@@ -35,8 +35,8 @@ async function scenario(dev) {
 	await dev.step("re-enable restores final edit", async () => {
 		const entry = await dev.until(() => [...restarted._tabs.values()].find(tab => tab.scope.id === collection.id), 15000, "restored tab");
 		const page = dev.frame(entry.iframe);
-		const app = await dev.until(() => page.page.CitationGraphPage.app.view && page.page.CitationGraphPage.app);
-		if (app.state.desk.notes.at(-1)?.text !== "Survives disable and re-enable") throw Error("Note missing after restart");
+		const app = await dev.until(() => page.page?.CitationGraphPage?.app?.view && page.page.CitationGraphPage.app);
+		if (app.state.desk.canvas.cards.at(-1)?.text !== "Survives disable and re-enable") throw Error("Note missing after restart");
 		if (restarted._tabs.size !== 1) throw Error("Duplicate restored tab");
 		const mark = Zotero.Items.getByLibraryAndKey(paper.libraryID, id);
 		if (mark?.parentID !== attachmentID || mark.annotationComment !== "Last PDF edit") throw Error("Missing PDF edit after restart");

@@ -96,20 +96,19 @@ svg.i16 { width: 16px; height: 16px; }
 .views button[aria-pressed="true"] { font-weight: 600; background: var(--color-button); color: var(--fill-primary); box-shadow: 0 0 0 .5px var(--fill-quarternary), 0 1px 2px rgba(0, 0, 0, .12); }
 .views button[aria-pressed="true"] .i { color: var(--view-icon); }
 .views button:focus-visible { outline: 2px solid var(--color-focus-border); }
-.only-desk, .only-graph { display: none; }
-:root[data-view="desk"] .only-desk, :root[data-view="graph"] .only-graph { display: inline-flex; }
+.only-graph { display: none; }
+:root[data-view="graph"] .only-graph { display: inline-flex; }
 @media (max-width: 760px) {
   .toolbar { padding: 0 6px; gap: 3px; }
   .views button { padding: 0 7px; }
   .toolbar .tb.text { padding: 0 4px; }
-  #tb-card-details span { display: none; }
   :root[data-view="desk"] .toolbar .sep { display: none; }
 }
 #tb-lookup .i { display: none; }
 @media (max-width: 640px) {
   #tb-lookup .lookup-text { display: none; }
   #tb-lookup .i { display: inline; }
-  .views button span, #tb-layout span, #tb-arrange span, #tb-overview span, #tb-reader span, #tb-canvas span { display: none; }
+  .views button span, #tb-layout span, #tb-overview span, #tb-reader span { display: none; }
 }
 
 /* ---------- body ---------- */
@@ -299,115 +298,12 @@ svg.graph:not(.timeline, .dense) .node circle.body { filter: drop-shadow(0 1px 2
 .node.match circle.body { stroke: var(--fill-primary); }
 
 /* ---------- desk ---------- */
-.desk { position: absolute; inset: 0; overflow: hidden; outline: none; }
-.desk.panning { cursor: grabbing; }
 .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .world > svg.links { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
-.world > svg.links .link { pointer-events: stroke; }
-.world > svg.links .link.manual { cursor: pointer; }
-.world > svg.links .hit { stroke: transparent; stroke-width: 14px; fill: none; pointer-events: stroke; cursor: pointer; }
-.linklabel { position: absolute; transform: translate(-50%, -50%); padding: 1px 8px; border-radius: 9px; background: var(--material-background); border: 1.5px solid var(--fill-primary); color: var(--fill-primary); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
-.world > svg.links.top { z-index: 3; }
-.world > svg.links.top .link.manual { opacity: .85; }
-.world > .linklabels { z-index: 4; }
-.world > .notes { z-index: 2; }
-.linklabel.sel, .world > svg.links .link.manual.sel { border-color: var(--accent-blue); stroke: var(--accent-blue); }
-.frame {
-  position: absolute; border-radius: 14px;
-  border: 1px solid color-mix(in srgb, var(--c, #7d8b8e) 30%, transparent);
-  background: color-mix(in srgb, var(--c, #7d8b8e) 4%, rgba(255, 255, 255, .62));
-  box-shadow: 0 2px 6px rgba(43, 61, 70, .035), inset 0 1px rgba(255, 255, 255, .8);
-}
-@media (prefers-color-scheme: dark) {
-  .frame {
-    background: color-mix(in srgb, var(--c, #7d8b8e) 8%, rgba(36, 43, 44, .78));
-    box-shadow: 0 2px 6px rgba(0, 0, 0, .15), inset 0 1px rgba(255, 255, 255, .05);
-  }
-}
-.frame.sel { border-color: var(--accent-blue); box-shadow: 0 0 0 1px var(--accent-blue); }
-.frame .ft {
-  position: absolute; inset: 0 0 auto; height: 56px; line-height: 56px; padding: 0 16px;
-  font-weight: 650; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  color: var(--fill-primary); cursor: grab;
-}
-.frame .ft::before {
-  content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%;
-  margin-inline-end: 9px; background: var(--c, var(--fill-tertiary));
-}
-.frame .ft .cnt { font-weight: 400; font-size: .875em; color: var(--fill-secondary); margin-inline-start: 9px; }
-.frame .name[contenteditable="true"] { cursor: text; -moz-user-select: text; user-select: text; outline: none; }
-.frame .grip { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; }
-.collabel { position: absolute; height: 40px; line-height: 40px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fill-secondary); border-bottom: 1px solid var(--fill-quarternary); }
-.card { position: absolute; width: 160px; border-radius: 4px; }
-.card .page { position: relative; width: 160px; height: 214px; background: var(--paper); color: var(--paper-ink); border-radius: 3px; box-shadow: var(--paper-shadow); overflow: hidden; }
-.card .page img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; -moz-user-drag: none; pointer-events: none; }
-.card .page .typeset { padding: 14px 12px; height: 100%; display: flex; flex-direction: column; gap: 6px; font-family: Georgia, "Times New Roman", serif; background: repeating-linear-gradient(135deg, transparent 0 9px, rgba(0, 0, 0, .025) 9px 10px); outline: 1.5px dashed rgba(0, 0, 0, .28); outline-offset: -5px; }
-.card .page .typeset .tt { font-size: 11.5px; font-weight: 700; line-height: 1.25; text-align: center; }
-.card .page .typeset .au { font-size: 8.5px; text-align: center; color: #555; }
-.card .page .typeset .ab { font-size: 6.2px; line-height: 1.4; color: #666; text-align: justify; overflow: hidden; flex: 1; column-count: 2; column-gap: 8px; }
-.card .page .typeset .nopdf { font: 9px -apple-system, system-ui, sans-serif; color: #999; text-align: center; }
-.card .cap { padding: 6px 3px 0; color: var(--fill-secondary); font-size: 12px; line-height: 15px; }
-.card .cap > *, .card .cap .lbl { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.card .cap .who {
-  display: flex; align-items: center; gap: 5px; font-size: clamp(13px, calc(8.7px / var(--k, 1)), 28px);
-  font-weight: 650; line-height: 1.2; color: var(--fill-primary); margin-bottom: 2px;
-}
-.card .cap .who .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
-.card .cap .ti { flex: none; width: 1em; height: 1em; pointer-events: none; }
-.card .cap .ttl:last-child { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.card .cap .venue { font-style: italic; }
-.card .cap .stats { font-size: 11px; font-variant-numeric: tabular-nums; }
-/* Leave the page and the card footprint unchanged on an existing Desk. */
-.card .cap[data-lines="4"] { padding-top: 4px; font-size: 11.5px; line-height: 12px; }
-.card .cap[data-lines="4"] .who { font-size: 13px; line-height: 14px; margin-bottom: 0; }
-.card .new { position: absolute; top: -5px; left: -5px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent-blue); border: 2px solid var(--desk); }
-.card.selected .page { box-shadow: 0 0 0 3px var(--accent-blue), var(--paper-shadow); }
-.card.focus .page { box-shadow: 0 0 0 2px var(--accent-blue30), var(--paper-shadow); }
-.card.selected.focus .page { box-shadow: 0 0 0 3px var(--accent-blue), var(--paper-shadow); }
-.card.dim { opacity: .25; }
-.card.dragging { z-index: 10; }
-.card.dragging .page { box-shadow: 0 0 0 3px var(--accent-blue), 0 12px 30px rgba(0, 0, 0, .3); }
-.card.target .page { box-shadow: 0 0 0 3px var(--fill-primary), var(--paper-shadow); }
-.card .flip { position: absolute; left: 0; right: 0; bottom: 0; height: 28px; display: none; align-items: center; justify-content: space-between; padding: 0 3px; background: rgba(30, 30, 30, .82); color: #fff; font-size: 11.5px; font-weight: 600; }
-.card:hover .flip, .card.selected .flip { display: flex; }
-.card .flip button { width: 22px; height: 20px; border: 0; border-radius: 4px; background: rgba(255, 255, 255, .18); color: #fff; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
-.card .flip button:hover { background: rgba(255, 255, 255, .35); }
-.card .flip button:disabled { opacity: .3; }
-.card .flip svg.i { width: 12px; height: 12px; stroke-width: 2; }
-.card .handle { position: absolute; right: -10px; top: 14px; width: 20px; height: 20px; border-radius: 50%; background: var(--fill-primary); border: 2px solid var(--desk); display: none; cursor: crosshair; z-index: 5; }
-.card:hover .handle, .card.selected .handle { display: block; }
-.card .handle::after { content: ""; position: absolute; left: 4px; top: 7px; width: 8px; height: 2px; background: var(--material-background); }
-.card .handle::before { content: ""; position: absolute; left: 7px; top: 4px; width: 2px; height: 8px; background: var(--material-background); }
-@media (prefers-color-scheme: dark) {
-  /* Dim white pages without an image filter per thumbnail. */
-  .desk:not(.veryfar) .sheet[data-kind="image"]::after {
-    content: ""; position: absolute; inset: 0; background: rgba(0, 0, 0, .15); pointer-events: none;
-  }
-}
-.rubber { position: absolute; border: 1px solid var(--accent-blue); background: var(--accent-blue10); pointer-events: none; z-index: 30; }
-/* Keep the primary line legible at overview scale. */
-.small .card .cap .who .dot { display: none; }
-.frame .ft, .collabel { font-size: clamp(16px, calc(11px / var(--k, 1)), 28px); }
-.small .card .cap .who { font-size: clamp(13px, calc(8.7px / var(--k, 1)), 28px); line-height: 1.2; }
-.small .card .cap > :not(.who) { display: none; }
-.far .card .flip, .far .card .handle { display: none; }
-.veryfar .card .cap { display: none; }
-.veryfar .card .page img, .veryfar .card .page .typeset { visibility: hidden; }
-.veryfar .card .page { background: var(--c, var(--paper)); }
-.veryfar .card:not(.selected, .focus, .dragging, .target) .page { box-shadow: none; }
-
 
 /* graph: the title under the label only for the selected paper; keyboard focus on the canvas */
 .node:not(.selected) .lab text.sub { display: none; }
-svg.graph:focus-visible, .desk:focus-visible { box-shadow: none; outline: 2px solid var(--color-focus-border); outline-offset: -2px; }
-
-/* desk: the layers of the world, and cards gliding to their place when the desk is arranged */
-.world > .frames, .world > .cardlayer, .world > .notes, .world > .linklabels { position: absolute; left: 0; top: 0; }
-.card .sheet { width: 100%; height: 100%; }
-.world.moving .card { transition: transform .36s cubic-bezier(.2, .7, .2, 1); }
-.world > svg.links .link { opacity: .55; }
-.world > svg.links .link.manual, .world > svg.links .link.in, .world > svg.links .link.out, .world > svg.links .link.lit { opacity: 1; }
-.world > svg.links .link.dim { opacity: .1; }
+svg.graph:focus-visible { box-shadow: none; outline: 2px solid var(--color-focus-border); outline-offset: -2px; }
 
 /* Recovery controls stay available even if the graph needs to be narrowed. */
 .layout-progress { position: absolute; right: 12px; bottom: 12px; padding: 5px 9px; border-radius: 6px; background: var(--material-background); color: var(--fill-secondary); font-size: 12px; pointer-events: none; }
