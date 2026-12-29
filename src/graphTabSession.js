@@ -10,7 +10,7 @@ var CitationGraphTabSession = class {
 		this.entry = entry;
 		this.sequence = 0;
 		this.searchRequest = 0;
-		this.suggested = new Set();
+		this.suggested = new Map();
 		this.focus = entry.focus;
 		this.lastEdit = 0;
 	}
@@ -180,7 +180,7 @@ var CitationGraphTabSession = class {
 		const missing = CitationGraphModel.missingWorks(items);
 		const results = await this.plugin.findMissingReferences(items, missing);
 		if (request !== this.sequence || this.closed) return "[]";
-		this.suggested = new Set(results.map(work => work.doi).filter(Boolean));
+		this.suggested = new Map(results.filter(work => work.doi).map(work => [work.doi, work]));
 		return JSON.stringify(results);
 	}
 
@@ -189,7 +189,7 @@ var CitationGraphTabSession = class {
 		const { libraryID, collectionID } = await CitationGraphModel.collect(this.entry.scope);
 		if (this.closed || !this.suggested.has(doi)) throw new Error("Choose a paper from the current suggestions.");
 		this.plugin.referenceDestination(libraryID, collectionID);
-		return this.plugin.addByDOI(doi, libraryID, collectionID);
+		return this.plugin.addSuggestedWork(this.suggested.get(doi), libraryID, collectionID);
 	}
 
 	async makeCollection(name, ids) {

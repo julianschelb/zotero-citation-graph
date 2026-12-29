@@ -164,3 +164,57 @@ console.log("ok - linking an imported reference preserves the pending bibliograp
 	await assert.rejects(resolver.lookupWorks([id]), /cleared during lookup/);
 }
 console.log("ok - a cancelled reference lookup cannot return stale results after saving");
+
+// A work that several papers of a collection cite can already be in the
+// library, outside that collection. Adding the suggestion files that item.
+// Zotero's lookup runs only for a work the library does not hold.
+{
+	library.editable = true;
+	const shelf = collection("Shelf");
+	shelf.isEditable = () => true;
+	shelf.addItem = async id => {
+		shelf.items.push(id);
+		items.get(id).owners.push(shelf);
+	};
+	const citing = [new Paper(items.size + 1, [shelf]), new Paper(items.size + 1, [shelf])];
+	const held = new Paper(items.size + 1, [], { DOI: "10.5555/Held", title: "Held elsewhere", date: "2015" });
+	const heldID = "https://openalex.org/W900", absentID = "https://openalex.org/W901";
+	for (const paper of citing) cache(paper, [heldID, absentID]);
+	resolver.getJSON = async () => ({ results: [
+		{ id: heldID, title: "Held elsewhere", doi: "https://doi.org/10.5555/held", publication_year: 2015 },
+		{ id: absentID, title: "Not in the library", doi: "https://doi.org/10.5555/absent", publication_year: 2016 }
+	] });
+	const lookups = [];
+	let translators = [{}];
+	zotero.Translate = {
+		Search: class {
+			setIdentifier(identifier) { this.identifier = identifier; }
+			async getTranslators() { return translators; }
+			setTranslator(found) { assert.equal(found, translators); }
+			async translate(options) {
+				lookups.push({ ...this.identifier, ...options });
+				return [{}];
+			}
+		}
+	};
+	const host = plugin.makeHost("shelf", { scope: { type: "collection", id: shelf.id }, iframe: {} });
+	await host.getGraph();
+	const suggested = JSON.parse(await host.suggestions());
+	assert.deepEqual(suggested.map(work => work.doi).sort(), ["10.5555/absent", "10.5555/held"]);
+	const before = items.size;
+	assert.equal(await host.addWork("10.5555/held"), 1);
+	assert.deepEqual(lookups, [], "the library's own copy needs no lookup");
+	assert.equal(items.size, before);
+	assert.deepEqual(held.getCollections(), [shelf.id]);
+
+	assert.equal(await host.addWork("10.5555/absent"), 1);
+	assert.deepEqual(lookups.map(lookup => [lookup.DOI, lookup.libraryID, ...lookup.collections]), [["10.5555/absent", 1, shelf.id]]);
+	translators = [];
+	await assert.rejects(host.addWork("10.5555/absent"), /no metadata/);
+	await assert.rejects(host.addWork("10.5555/other"), /current suggestions/);
+	assert.equal(await plugin.addByDOI("10.5555/absent", 1, null).catch(error => error.message), "no metadata found for this DOI");
+	translators = [{}];
+	assert.equal(await plugin.addByDOI("10.5555/absent", 1, null), 1);
+	assert.equal(lookups.at(-1).collections, false, "without a collection the item goes to the library root");
+}
+console.log("ok - a suggested work the library already holds is filed, others use Zotero's lookup");
