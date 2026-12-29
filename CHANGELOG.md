@@ -2,6 +2,7 @@
 
 ## 0.8.0 - 2026-12-29
 
+- Look for the new Paper trail icon in Zotero’s plugin list, toolbar and graph tabs.
 - Zoom to Fit includes every card on a large Desk. Dragging a card updates the lines attached to it.
 - Graph and Desk share topic names. Opening a paper in a large library reuses recent citation results, and paging through a filtered list carries less data.
 - Changing tabs or selecting a different paper cancels an unfinished citation jump. Closing a tab stops unnecessary work on its attachments.

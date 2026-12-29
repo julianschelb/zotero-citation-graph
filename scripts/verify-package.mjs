@@ -10,6 +10,15 @@ const xpi = join(root, "build", filename);
 const unzip = (...args) => execFileSync("unzip", args);
 assert.deepEqual(unzip("-Z1", xpi).toString().trim().split("\n"), files);
 for (const file of files) assert.ok(unzip("-p", xpi, file).equals(read(file)), file);
+
+// Zotero chooses an icon by the declared pixel size. Check the PNG header in the installer.
+for (const [size, path] of Object.entries(manifest.icons)) {
+	const png = unzip("-p", xpi, path);
+	assert.equal(png.toString("hex", 0, 8), "89504e470d0a1a0a", path);
+	assert.equal(png.readUInt32BE(16), Number(size), path + " width");
+	assert.equal(png.readUInt32BE(20), Number(size), path + " height");
+}
+
 const digest = createHash("sha256").update(readFileSync(xpi)).digest("hex");
 assert.equal(read("build/SHA256SUMS").toString(), digest + "  " + filename + "\n");
 const { version } = manifest;

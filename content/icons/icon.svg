@@ -1,14 +1,52 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
-  <rect width="96" height="96" rx="20" fill="#2563a8"/>
-  <g fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round">
-    <path d="M26 66 L48 34 L70 66"/>
-    <path d="M26 66 L70 66"/>
-    <path d="M48 34 L48 18"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>Paper trail</title>
+  <defs>
+    <radialGradient id="red" cx=".48" cy=".21" r=".82">
+      <stop offset="0" stop-color="#ff9792"/>
+      <stop offset="0.5" stop-color="#f66151"/>
+      <stop offset="1" stop-color="#e01b24"/>
+    </radialGradient>
+    <linearGradient id="red-base" x2="1" y2="0">
+      <stop offset="0" stop-color="#a51d2d"/>
+      <stop offset="0.5" stop-color="#e01b24"/>
+      <stop offset="1" stop-color="#a51d2d"/>
+    </linearGradient>
+    <radialGradient id="blue" cx=".48" cy=".21" r=".82">
+      <stop offset="0" stop-color="#a8d7ff"/>
+      <stop offset="0.5" stop-color="#62a0ea"/>
+      <stop offset="1" stop-color="#1c71d8"/>
+    </radialGradient>
+    <linearGradient id="blue-base" x2="1" y2="0">
+      <stop offset="0" stop-color="#154c92"/>
+      <stop offset="0.5" stop-color="#1c71d8"/>
+      <stop offset="1" stop-color="#154c92"/>
+    </linearGradient>
+  </defs>
+  <g transform="rotate(-10 60 65)">
+    <rect x="19" y="16" width="75" height="96" rx="7" fill="#1a5fb4"/>
+    <rect x="19" y="13" width="75" height="96" rx="7" fill="#3584e4"/>
+    <path stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none" d="M 26 14 h 61" opacity=".42"/>
   </g>
-  <g fill="#ffffff">
-    <circle cx="48" cy="34" r="9"/>
-    <circle cx="26" cy="66" r="8"/>
-    <circle cx="70" cy="66" r="8"/>
-    <circle cx="48" cy="17" r="6"/>
+  <g transform="translate(0 4)">
+    <path fill="#b3b0ae" d="M40 14H84L110 40V104Q110 112 102 112H40Q32 112 32 104V22Q32 14 40 14Z"/>
   </g>
+  <path fill="#f1f0ef" d="M40 14H84L110 40V104Q110 112 102 112H40Q32 112 32 104V22Q32 14 40 14Z"/>
+  <path stroke="#deddda" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none" d="M32 100V22Q32 14 40 14H83"/>
+  <path fill="#b7c8dd" d="M84 14V35Q84 42 92 42H110V40Z"/>
+  <path fill="#d4e5fa" d="M84 14V32Q84 40 92 40H110Z"/>
+  <rect x="44" y="27" width="26" height="4" rx="2" fill="#aba9b1"/>
+  <rect x="44" y="35" width="18" height="4" rx="2" fill="#aba9b1"/>
+  <rect x="44" y="93" width="50" height="4" rx="2" fill="#d2d0d5"/>
+  <rect x="44" y="101" width="37" height="4" rx="2" fill="#d2d0d5"/>
+  <path stroke="#1a5fb4" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none" d="M49 73 70 54 92 75"/>
+  <path stroke="#62a0ea" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none" d="M49 73 92 75"/>
+  <circle cx="49" cy="75" r="9" fill="url(#blue-base)"/>
+  <circle cx="49" cy="72" r="9" fill="url(#blue)"/>
+  <path stroke="#fff" stroke-width="0.945" stroke-linecap="round" stroke-linejoin="round" fill="none" d="M 44.05 66.6q 4.5 -3.6 9.27 0" opacity=".38"/>
+  <circle cx="70" cy="56" r="11" fill="url(#red-base)"/>
+  <circle cx="70" cy="53" r="11" fill="url(#red)"/>
+  <path stroke="#fff" stroke-width="1.155" stroke-linecap="round" stroke-linejoin="round" fill="none" d="M 63.95 46.4q 5.5 -4.4 11.33 0" opacity=".38"/>
+  <circle cx="92" cy="77" r="8" fill="url(#blue-base)"/>
+  <circle cx="92" cy="74" r="8" fill="url(#blue)"/>
+  <path stroke="#fff" stroke-width="0.84" stroke-linecap="round" stroke-linejoin="round" fill="none" d="M 87.6 69.2q 4 -3.2 8.24 0" opacity=".38"/>
 </svg>
