@@ -44,10 +44,4 @@ To try the view above, choose Layout → Bundled Citation Wheel, click PDF and s
 </tbody>
 </table>
 
-## Exploring a large collection
-
-In Constellation, [Landmarks](docs/GRAPH-DENSITY.md) reveals more labels and arrows as you zoom in. Each dot is one paper. For very large collections, the graph starts with up to 10,000 papers. Use [Display → Overview and Filters](docs/LARGE-COLLECTIONS.md) to search the entire collection.
-
-[![Zooming from 3,000 papers to one article and back in Zotero](docs/landmarks.webp)](docs/GRAPH-DENSITY.md)
-
 [User guide](docs/USER-GUIDE.md) · [PDF reader](docs/PDF-READER.md) · [Screenshots and shortcuts](docs/SCREENSHOTS.md) · [Privacy](docs/USER-GUIDE.md#privacy) · [Changelog](CHANGELOG.md) · [Development](docs/DEVELOPMENT.md) · [License](LICENSE)
