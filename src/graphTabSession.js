@@ -164,13 +164,20 @@ var CitationGraphTabSession = class {
 	}
 
 	async makeCollection(name, ids) {
-		const { scope } = this.entry;
+		const { scope, libraryID } = this.entry;
+		const collectionID = scope.type === "collection" ? scope.id : null;
 		const selected = this.paperIDs(ids);
-		if (!await CitationGraphModel.checkIDsInScope(scope, selected)) {
-			throw new Error("The collection changed. Select the papers again.");
-		}
-		const { libraryID, collectionID } = await CitationGraphModel.collect(scope);
-		this.plugin.referenceDestination(libraryID, collectionID);
+		const checkWrite = async () => {
+			if (!await CitationGraphModel.checkIDsInScope(scope, selected)) {
+				throw new Error("The collection changed. Select the papers again.");
+			}
+			this.paperIDs(selected);
+			this.plugin.referenceDestination(libraryID, collectionID);
+		};
+
+		// Reject stale selections before queuing a write. The graph already
+		// knows its library, so there is no need to reload every paper's metadata.
+		await checkWrite();
 		const collection = new Zotero.Collection();
 		collection.libraryID = libraryID;
 		collection.name = String(name).slice(0, 200);
@@ -178,8 +185,7 @@ var CitationGraphTabSession = class {
 
 		// Scope membership may change while Zotero waits for another writer.
 		await Zotero.DB.executeTransaction(async () => {
-			this.paperIDs(selected);
-			this.plugin.referenceDestination(libraryID, collectionID);
+			await checkWrite();
 			await collection.save();
 			await collection.addItems(selected);
 		});

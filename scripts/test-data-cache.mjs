@@ -104,6 +104,23 @@ console.log("ok - clearing during a write leaves the empty cache as the last dur
 }
 console.log("ok - a title edit while waiting for disk invalidates a queued answer");
 
+for (const change of [{ DOI: "10.1000/new" }, { title: "Another paper" }, { date: "2023" }, { key: "NEWKEY" }]) {
+	const { resolver, paper, io } = setup();
+	paper.DOI = "10.1000/original";
+	const disk = pauseFirstWrite(io);
+	const first = resolver.save();
+	await disk.started;
+
+	// A queued alias must still belong to the paper selected for import.
+	const rejected = assert.rejects(resolver.rememberReference(paper, "W1"), /changed during import/);
+	Object.assign(paper, change);
+	disk.finish();
+	await Promise.all([first, rejected]);
+	assert.equal(disk.writes.length, 1);
+	assert.equal(resolver.entry(paper), null);
+}
+console.log("ok - an edit or move cannot attach a queued reference to another paper");
+
 {
 	const { resolver, io } = setup();
 	const write = pauseFirstWrite(io);
@@ -129,3 +146,71 @@ console.log("ok - shutdown waits for writes admitted before cache preparation");
 	assert.equal((await resolver.lookupWorks(["W1"]))[0].title, "Test");
 }
 console.log("ok - failed preview writes can be retried without stale in-memory answers");
+
+{
+	const { resolver, io } = setup();
+	const started = Promise.withResolvers();
+	const slow = Promise.withResolvers();
+	const writes = [];
+	io.writeJSON = async (path, data) => writes.push(structuredClone(data));
+	resolver.getJSON = () => {
+		started.resolve();
+		return slow.promise;
+	};
+
+	// The newer request refreshes just one work from the first tab's batch.
+	const first = resolver.lookupWorks(["W1", "W2"]);
+	await started.promise;
+	resolver.getJSON = async () => ({ results: [{ id: "W1", title: "Updated" }] });
+	await resolver.lookupWorks(["W1"], { refresh: true });
+	slow.resolve({ results: [{ id: "W1", title: "Old" }, { id: "W2", title: "Other" }] });
+	const [updated, other] = await first;
+	assert.equal(updated.title, "Updated");
+	assert.equal(other.title, "Other");
+	assert.equal(writes.at(-1).works.W1.title, "Updated");
+	assert.equal(writes.at(-1).works.W2.title, "Other");
+}
+console.log("ok - a late preview batch preserves newer refreshes and unrelated works");
+
+{
+	const { resolver, io } = setup();
+	const failedWrite = Promise.withResolvers();
+	const successor = Promise.withResolvers();
+	const started = Promise.withResolvers();
+	let writes = 0;
+	io.writeJSON = async () => {
+		if (++writes === 1) return failedWrite.promise;
+		started.resolve();
+		await successor.promise;
+	};
+
+	// Start shutdown before the second save is admitted. Report the first
+	// failure only after the later write has stopped touching cache.json.
+	const first = assert.rejects(resolver.save(), /disk full/);
+	let drained = false;
+	const flushing = assert.rejects(resolver.flush(), /disk full/).then(() => { drained = true; });
+	const second = resolver.save();
+	failedWrite.reject(new Error("disk full"));
+	await started.promise;
+	await new Promise(resolve => setImmediate(resolve));
+	assert.equal(drained, false);
+	successor.resolve();
+	await Promise.all([first, second, flushing]);
+	assert.equal(drained, true);
+}
+console.log("ok - a failed save cannot release shutdown while another write is pending");
+
+{
+	const { resolver, zotero } = fixture();
+	let cancelled = false;
+	const errors = [];
+	zotero.logError = error => errors.push(error.message);
+	resolver._requests.add(() => { throw Error("private-title"); });
+	resolver._requests.add(() => { cancelled = true; });
+	resolver.cancelLookups();
+	assert.equal(cancelled, true);
+	assert.equal(resolver._requests.size, 0);
+	assert.equal(errors.length, 1);
+	assert.doesNotMatch(errors[0], /private-title/);
+}
+console.log("ok - one stale transport handle cannot block cancellation or leak the request");

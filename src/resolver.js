@@ -48,6 +48,10 @@ var CitationGraphResolver = {
 		return this.storage.dir;
 	},
 
+	get path() {
+		return this.storage.path;
+	},
+
 	async load() {
 		if (this._cache) return this._cache;
 		try {
@@ -136,8 +140,18 @@ var CitationGraphResolver = {
 
 	cancelLookups() {
 		this._lookupEpoch++;
-		for (const cancel of this._requests) cancel();
+		// A stale transport handle must not block other requests from stopping.
+		const requests = [...this._requests];
 		this._requests.clear();
+		for (const cancel of requests) {
+			try {
+				cancel();
+			}
+			catch (error) {
+				// Transport errors can include the original request URL.
+				Zotero.logError(new Error("Could not stop a catalogue request."));
+			}
+		}
 	},
 
 	checkLookup(epoch) {
@@ -152,12 +166,16 @@ var CitationGraphResolver = {
 		return `${item.libraryID}/${item.key}`;
 	},
 
+	storedDOI(entry) {
+		return entry.doi || entry.openalex?.doi || entry.s2?.externalIds?.DOI;
+	},
+
 	/** Cache keys survive metadata edits and merges. Only reuse answers that
 	 * still identify this work. A matching DOI permits a corrected title. */
 	entry(item, current = null) {
 		const entry = this._cache?.items[this.idOf(item)];
 		if (!entry || item.deleted) return null;
-		const doi = entry.doi || entry.openalex?.doi || entry.s2?.externalIds?.DOI;
+		const doi = this.storedDOI(entry);
 		if (!doi && entry.title === undefined) return entry;
 		const meta = current || this.meta(item);
 		if (doi && meta.doi) return this.normDOI(doi) === meta.doi ? entry : null;
@@ -227,6 +245,11 @@ var CitationGraphResolver = {
 		return { title: item.getField("title") || "", doi: this.normDOI(doi), year };
 	},
 
+	/** Pending writes must still describe the exact paper requested. */
+	matchesIdentity(current, requested) {
+		return current.doi === requested.doi && current.title === requested.title && current.year === requested.year;
+	},
+
 	// ------------------------------------------------------------------ driver
 	/**
 	 * Resolve items against the two APIs and store the results.
@@ -293,7 +316,7 @@ var CitationGraphResolver = {
 		if (item.deleted) return null;
 		const requested = batch.identities.get(item.id);
 		const current = this.meta(item);
-		if (current.doi !== requested.doi || current.title !== requested.title || current.year !== requested.year) return null;
+		if (!this.matchesIdentity(current, requested)) return null;
 
 		// A later request might already have committed this one paper in the batch.
 		const key = this.idOf(item);
@@ -342,7 +365,7 @@ var CitationGraphResolver = {
 
 	async commitAnswers(cache, changes) {
 		if (!changes.size) return;
-		await this.storage.commit(cache, "items", changes);
+		cache.items = await this.storage.writeChanges(cache, "items", changes);
 		this.invalidateIndexes();
 	},
 
@@ -375,6 +398,7 @@ var CitationGraphResolver = {
 	 */
 	async lookupWorks(ids, { refresh = false } = {}) {
 		const epoch = this._lookupEpoch;
+		const sequence = ++this._lookupSequence;
 		const cache = await this.load();
 		this.checkLookup(epoch);
 		this.checkCache(cache);
@@ -394,11 +418,15 @@ var CitationGraphResolver = {
 			}
 		}
 
-		// Merge with any previews fetched by another tab while the requests ran.
+		// A second tab may have refreshed just part of this batch.
 		if (updates.size) {
 			await this.storage.enqueue(async () => {
 				this.checkCache(cache);
-				await this.storage.commit(cache, "works", updates);
+				for (const [id, preview] of updates) {
+					if (this._entrySequence.get(cache.works?.[id]) > sequence) updates.delete(id);
+					else this._entrySequence.set(preview, sequence);
+				}
+				if (updates.size) cache.works = await this.storage.writeChanges(cache, "works", updates);
 			});
 		}
 		this.checkLookup(epoch);
@@ -408,10 +436,17 @@ var CitationGraphResolver = {
 	/** An imported reference supplies an alias, never a new bibliography. */
 	rememberReference(item, id) {
 		const cache = this._cache;
+		const key = this.idOf(item);
+		const requested = this.meta(item);
 		return this.storage.enqueue(async () => {
 			this.checkCache(cache);
 			if (item.deleted) return;
 			const metadata = this.meta(item);
+			if (this.idOf(item) !== key || !this.matchesIdentity(metadata, requested)) {
+				throw new Error("The Zotero item changed during import.");
+			}
+
+			// Merge any aliases added while this write was waiting.
 			const current = this.entry(item, metadata);
 			if (current?.openalex?.id === id || current?.openalex?.ids?.includes(id) || current?.referenceIDs?.includes(id)) return;
 			const entry = { ...metadata, ...current, referenceIDs: [...(current?.referenceIDs || []), id] };
@@ -419,7 +454,7 @@ var CitationGraphResolver = {
 			// Keep the last provider sequence so a pending lookup can still fill
 			// in the references without removing any newly imported alias.
 			this._entrySequence.set(entry, this._entrySequence.get(current) || 0);
-			await this.commitAnswers(cache, new Map([[this.idOf(item), entry]]));
+			await this.commitAnswers(cache, new Map([[key, entry]]));
 		});
 	}
 };

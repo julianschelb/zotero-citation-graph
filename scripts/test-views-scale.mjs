@@ -121,6 +121,20 @@ test("Negative lookup results hide the prompt without layout or selection change
 	assert.equal(graph.layouts, 0);
 });
 
+test("Overlapping Desk labels separate without hanging on extreme saved coordinates", () => {
+	const links = new page.CGDeskLinks({});
+	for (const y of [100, 1e30, -1e30]) {
+		links.manual = ["First", "Second"].map(label => ({
+			x: 200, y, label: new Element(), link: { label }
+		}));
+		// Interrupt a synchronous loop so a regression cannot stall the test suite.
+		vm.runInNewContext("links.placeLabels()", { links }, { timeout: 1000 });
+		const [first, second] = links.manual;
+		assert.equal(first.label.style.top, `${y}px`);
+		assert.equal(second.label.style.top, `${y + 24}px`);
+	}
+});
+
 test("Moving a card redraws incident links at most once per frame and releases pending work", () => {
 	const { view, papers, links } = fixture(1500);
 	links.push({ ...links[0], kind: "manual", id: "manual", label: "Compare" });

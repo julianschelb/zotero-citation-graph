@@ -135,8 +135,13 @@ var CitationGraphNavigation = {
 		const destinationID = Number(targetID);
 		const token = entry.selectionToken;
 		const request = entry.navigationRequest = (entry.navigationRequest || 0) + 1;
-		const isCurrent = () => !this._shuttingDown && !entry.closed && !paper.deleted
-			&& request === entry.navigationRequest && token === entry.selectionToken && entry.itemIDs.has(String(sourceID));
+		const isCurrent = () => {
+			// A tab switch need not change the selected paper in the old tab.
+			const activeID = entry.win?.Zotero_Tabs?.selectedID;
+			if (activeID != null && entry.tabID != null && activeID !== entry.tabID) return false;
+			if (this._shuttingDown || entry.closed || paper.deleted) return false;
+			return request === entry.navigationRequest && token === entry.selectionToken && entry.itemIDs.has(String(sourceID));
+		};
 		if (!isCurrent()) return false;
 
 		// Recheck ownership because items can move while a menu is open.

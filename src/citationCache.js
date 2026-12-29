@@ -44,7 +44,18 @@ var CitationGraphCache = class {
 	}
 
 	async flush() {
-		while (this.pending) await this.pending;
+		// A later writer may have joined while the first one was failing.
+		// Drain all admitted work before surfacing an error to shutdown.
+		let failure;
+		while (this.pending) {
+			try {
+				await this.pending;
+			}
+			catch (error) {
+				failure ||= error;
+			}
+		}
+		if (failure) throw failure;
 	}
 
 	async write(snapshot) {
@@ -52,13 +63,12 @@ var CitationGraphCache = class {
 		await IOUtils.writeJSON(this.path, snapshot, { tmpPath: this.path + ".tmp" });
 	}
 
-	/** Inside a queued transaction, replace only the changed dictionary.
-	 * Bibliographies and all other records stay shared with the last revision. */
-	async commit(cache, section, changes) {
-		if (!changes.size) return;
+	/** Write only a shallow copy of the changed dictionary. The owning
+	 * transaction publishes it alongside its index invalidation after success. */
+	async writeChanges(cache, section, changes) {
 		const next = { ...cache[section] };
 		for (const [key, record] of changes) next[key] = record;
 		await this.write({ ...cache, [section]: next });
-		cache[section] = next;
+		return next;
 	}
 };

@@ -121,6 +121,22 @@ const scenarios = {
 		assert.equal(opened, 1);
 	},
 
+	async "switching tabs during a citation scan cannot steal focus back"() {
+		const { plugin, model, Paper } = createHost();
+		new Paper(1);
+		const destination = new Paper(2);
+		const tabs = { selectedID: "graph" };
+		const entry = { tabID: "graph", win: { Zotero_Tabs: tabs }, itemIDs: new Set(["1"]), selected: ["1"] };
+		const host = plugin.makeHost("graph", entry);
+		const request = deferred();
+		model.neighbours = () => request.promise;
+		plugin.showFromGraph = () => { throw Error("opened a different library tab"); };
+		const pending = host.navigate("1", "paper", "2", true);
+		tabs.selectedID = "another-tab";
+		request.resolve({ cites: [destination], citedBy: [] });
+		assert.equal(await pending, false);
+	},
+
 	async "a second request from the same paper supersedes the first"() {
 		const { plugin, model, Paper } = createHost();
 		new Paper(1);
@@ -138,6 +154,35 @@ const scenarios = {
 		slow.resolve(links);
 		assert.equal(await older, false);
 		assert.deepEqual(opened, [3]);
+	},
+
+	async "a queued collection write rechecks membership before saving"() {
+		const { plugin, zotero, Paper, collection } = createHost();
+		const parent = collection("Methods");
+		parent.isEditable = () => true;
+		new Paper(1, [parent]);
+		zotero.Libraries.get = () => ({ editable: true });
+		const host = plugin.makeHost("first", { scope: { type: "collection", id: parent.id } });
+		await host.getGraph();
+
+		// Another writer removes the paper before the graph gets its turn.
+		const saved = [];
+		zotero.DB = { executeTransaction(write) {
+			parent.items.pop();
+			return write();
+		} };
+		zotero.Collection = class {
+			async save() { saved.push(this.name); }
+			async addItems(ids) { saved.push(...ids); }
+		};
+		await assert.rejects(host.makeCollection("Selection", ["1"]), /collection changed/);
+		assert.deepEqual(saved, []);
+
+		// A fresh attempt can succeed once the parent includes the paper again.
+		parent.items.push(1);
+		zotero.DB.executeTransaction = write => write();
+		await host.makeCollection("Selection", ["1"]);
+		assert.deepEqual(saved, ["Selection", 1]);
 	},
 
 	async "notifications are coalesced within their originating libraries"() {

@@ -337,6 +337,33 @@ assert.deepEqual(errors, []);
 	assert.equal(openTabs.length, count + 1);
 }
 
+// Repeating a double-click during setup reuses the mounted document.
+// Zotero should still see one open and one close for the library reader.
+{
+	const { reader, frames, tick } = pane();
+	reader.library = true;
+	const events = [];
+	Zotero.Notifier = { trigger: (...args) => events.push(args) };
+	const openPreview = Zotero.Reader.openPreview;
+	Zotero.Reader.openPreview = async id => {
+		Zotero.Reader.openPreview = openPreview;
+		reader.select([a]);
+		return openPreview(id);
+	};
+	reader.select([a]);
+	await tick();
+	await reader.loading;
+	assert.equal(reader.displayed, a.id);
+	assert.equal(frames.length, 1);
+	assert.deepEqual(events, [["open", "file", 11]]);
+
+	reader.select([a]);
+	await tick();
+	reader.destroy();
+	await scope.CitationGraphReader.flush();
+	assert.deepEqual(events, [["open", "file", 11], ["close", "file", 11]]);
+}
+
 // A changed private API must leave a usable Open in Tab action.
 {
 	const { reader, tick } = pane();

@@ -7,10 +7,9 @@ import vm from "node:vm";
 export const checkout = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const library = { type: "library", libraryID: 1 };
 
-export function fixture(root = checkout) {
-	const items = new Map(), byKey = new Map(), collections = new Map();
-	const counters = { paperVisits: 0, attachments: 0 };
-	const zotero = {
+function mockZotero(items, byKey, collections) {
+	return {
+		DataDirectory: { dir: "/mock" },
 		Prefs: { get: () => undefined },
 		Date: { strToDate: date => ({ year: parseInt(date) || null }) },
 		CreatorTypes: { getPrimaryIDForType: () => 1 },
@@ -28,8 +27,13 @@ export function fixture(root = checkout) {
 		},
 		logError(e) { throw e; }
 	};
+}
+
+export function fixture(root = checkout) {
+	const items = new Map(), byKey = new Map(), collections = new Map();
+	const counters = { paperVisits: 0, attachments: 0 };
+	const zotero = mockZotero(items, byKey, collections);
 	const io = { async makeDirectory() {}, async writeJSON() {} };
-	zotero.DataDirectory = { dir: "/mock" };
 	const ctx = vm.createContext({
 		Zotero: zotero, IOUtils: io, PathUtils: { join: (...parts) => parts.join("/") },
 		URL, setTimeout, window: {}

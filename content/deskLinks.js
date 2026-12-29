@@ -32,6 +32,8 @@
 			const overlaps = box => Math.abs(box.x - x) < box.half + half && Math.abs(box.y - y) < 22;
 			let row = Math.floor(y / 24);
 			while (rows.get(row - 1)?.some(overlaps) || rows.get(row)?.some(overlaps) || rows.get(row + 1)?.some(overlaps)) {
+					// At extreme saved coordinates, advancing a row can round back to itself.
+					if (!Number.isSafeInteger(row)) break;
 				y += 24;
 				row++;
 			}

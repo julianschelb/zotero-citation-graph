@@ -99,7 +99,7 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 			const version = local ? (await CitationGraphDesk.pdfInfo(local))?.version : null;
 			if (request !== this.request) return;
 			if (local && this.native?.itemID === local.id && this.fileVersion === version) {
-				this.status("", local);
+				this.displayPDF(local);
 				return;
 			}
 
@@ -112,14 +112,20 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 			await this.mount(local);
 			this.fileVersion = version;
 			if (request !== this.request) return;
-			this.status("", local);
-			if (this.library) {
-				this.openedFile = local.id;
-				Zotero.Notifier.trigger("open", "file", local.id);
-			}
+			this.displayPDF(local);
 		}
 		catch (error) {
 			this.handleLoadFailure(error, request, local);
+		}
+	}
+
+	displayPDF(attachment) {
+		this.status("", attachment);
+		// A repeated selection can be the first to display a newly mounted file.
+		// Pair one library notification with the close sent by dispose().
+		if (this.library && this.openedFile !== attachment.id) {
+			this.openedFile = attachment.id;
+			Zotero.Notifier.trigger("open", "file", attachment.id);
 		}
 	}
 
