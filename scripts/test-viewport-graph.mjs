@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Focused tests for the shared viewport and placement of newly added papers.
+import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const listeners = new Map();
@@ -22,7 +22,7 @@ const d3 = {
 };
 const context = vm.createContext({ window, d3, setTimeout, clearTimeout });
 for (const file of ["../content/viewport.js", "../content/graphview.js"]) {
-	vm.runInContext(readFileSync(new URL(file, import.meta.url), "utf8"), context);
+	loadScript(context, file.slice(3));
 }
 const element = {
 	addEventListener() {}, removeEventListener() {},

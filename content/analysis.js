@@ -85,41 +85,41 @@
 		return member.map(c => rank.get(c));
 	};
 
-	function localMove(adj) {
-		const n = adj.length;
+	function localMove(adjacency) {
+		const nodeCount = adjacency.length;
 		// Weighted degree of each node, and twice the total graph weight.
-		const degree = adj.map((neighbours) => {
+		const degree = adjacency.map((neighbours) => {
 			let total = 0;
 			for (const weight of neighbours.values()) total += weight;
 			return total;
 		});
 		const totalWeight = degree.reduce((sum, weight) => sum + weight, 0);
-		const community = Array.from({ length: n }, (_, i) => i);
+		const community = Array.from({ length: nodeCount }, (_, i) => i);
 		const communityDegree = degree.slice();
 		let moved = false;
 		if (totalWeight > 0) {
 			for (let pass = 0; pass < 50; pass++) {
 				let changed = false;
-				for (let i = 0; i < n; i++) {
-					const own = community[i];
+				for (let index = 0; index < nodeCount; index++) {
+					const own = community[index];
 					const weightTo = new Map();
-					for (const [j, w] of adj[i]) {
-						if (j === i) continue;
-						weightTo.set(community[j], (weightTo.get(community[j]) || 0) + w);
+					for (const [neighbor, w] of adjacency[index]) {
+						if (neighbor === index) continue;
+						weightTo.set(community[neighbor], (weightTo.get(community[neighbor]) || 0) + w);
 					}
-					communityDegree[own] -= degree[i];
+					communityDegree[own] -= degree[index];
 					let best = own;
-					let bestGain = (weightTo.get(own) || 0) - communityDegree[own] * degree[i] / totalWeight;
+					let bestGain = (weightTo.get(own) || 0) - communityDegree[own] * degree[index] / totalWeight;
 					for (const [c, w] of weightTo) {
-						const gain = w - communityDegree[c] * degree[i] / totalWeight;
+						const gain = w - communityDegree[c] * degree[index] / totalWeight;
 						if (gain > bestGain + 1e-12 || (Math.abs(gain - bestGain) <= 1e-12 && c < best)) {
 							best = c;
 							bestGain = gain;
 						}
 					}
-					communityDegree[best] += degree[i];
+					communityDegree[best] += degree[index];
 					if (best !== own) {
-						community[i] = best;
+						community[index] = best;
 						changed = true;
 						moved = true;
 					}
@@ -182,48 +182,69 @@
 		return { of: new Map(nodes.map((n, i) => [n.id, comm[i]])), clusters };
 	};
 
-	/**
-	 * A name for each cluster: the terms its papers share and the other clusters lack
-	 * (document frequency inside the cluster against the whole set, titles counting three times).
-	 */
-	A.labels = function (nodes, comm, count) {
-		const docs = nodes.map(n => ({ title: A.terms(n.title), body: A.terms(n.abstract) }));
-		const df = new Map();
-		docs.forEach((d) => {
-			for (const t of new Set([...d.title, ...d.body])) df.set(t, (df.get(t) || 0) + 1);
-		});
-		const N = nodes.length;
-		const out = [];
-		for (let c = 0; c < count + 1; c++) {
-			const members = docs.filter((d, i) => comm[i] === c);
-			if (!members.length) continue;
-			const score = new Map();
-			for (const d of members) {
-				for (const t of d.title) score.set(t, (score.get(t) || 0) + 3);
-				for (const t of d.body) if (!d.title.has(t)) score.set(t, (score.get(t) || 0) + 1);
+	/** Count each term once per paper, giving title words triple weight.
+	 * Keeping coverage with the score avoids rescanning every abstract for every term. */
+	A.labels = function (papers, clusterByPaperIndex, count) {
+		const clusters = new Map();
+		const documentFrequency = new Map();
+		for (const [index, paper] of papers.entries()) {
+			const cluster = clusterByPaperIndex[index];
+			if (!clusters.has(cluster)) clusters.set(cluster, { size: 0, terms: new Map() });
+			const group = clusters.get(cluster);
+			group.size++;
+
+			const title = A.terms(paper.title);
+			const body = A.terms(paper.abstract);
+			for (const term of title) countTerm(term, 3, group.terms, documentFrequency);
+			for (const term of body) {
+				if (!title.has(term)) countTerm(term, 1, group.terms, documentFrequency);
 			}
-			let best = [];
-			for (const [t, s] of score) {
-				const inside = members.filter(d => d.title.has(t) || d.body.has(t)).length;
-				if (inside < Math.min(2, members.length)) continue;                 // one paper's wording is not a topic
-				const outside = (df.get(t) || 0) - inside;
-				const distinct = Math.log((N + 1) / (outside + 1));
-				const coverage = inside / members.length;
-				const bigram = t.includes(" ") ? 1.6 : 1;
-				best.push([t, s / (3 * members.length) * distinct * (0.4 + coverage) * bigram]);
-			}
-			best.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-			// Two terms, the second one not a part of the first
-			const picked = [];
-			for (const [t] of best) {
-				if (picked.some(p => p.includes(t) || t.includes(p) || p.split(" ").some(w => t.split(" ").includes(w)))) continue;
-				picked.push(t);
-				if (picked.length === 2) break;
-			}
-			out[c] = picked.map(t => t.replace(/\b[a-z]/g, ch => ch.toUpperCase())).join(" · ");
 		}
-		return out;
+
+		// Once global frequencies are known we can distinguish shared vocabulary
+		// from words that characterize a single cluster.
+		const labels = [];
+		for (const [index, group] of clusters) {
+			if (index <= count) labels[index] = nameCluster(group, documentFrequency, papers.length);
+		}
+		return labels;
 	};
+
+	function countTerm(term, weight, terms, documentFrequency) {
+		if (!terms.has(term)) terms.set(term, { papers: 0, score: 0 });
+		const counts = terms.get(term);
+		counts.papers++;
+		counts.score += weight;
+		documentFrequency.set(term, (documentFrequency.get(term) || 0) + 1);
+	}
+
+	function nameCluster({ size, terms }, documentFrequency, totalPapers) {
+		const ranked = [];
+		for (const [term, { papers, score }] of terms) {
+			// A single paper's wording only qualifies in a one-paper cluster.
+			if (papers < Math.min(2, size)) continue;
+			const outside = documentFrequency.get(term) - papers;
+			const distinct = Math.log((totalPapers + 1) / (outside + 1));
+			const coverage = papers / size;
+			const bigram = term.includes(" ") ? 1.6 : 1;
+			const weight = score / (3 * size) * distinct * (0.4 + coverage) * bigram;
+			ranked.push({ term, weight });
+		}
+		ranked.sort((a, b) => b.weight - a.weight || a.term.localeCompare(b.term));
+
+		// A second phrase adds information only if it uses different words.
+		const picked = [];
+		for (const { term } of ranked) {
+			if (picked.some(other => sharesWords(term, other))) continue;
+			picked.push(term);
+			if (picked.length === 2) break;
+		}
+		return picked.map(term => term.replace(/\b[a-z]/g, letter => letter.toUpperCase())).join(" · ");
+	}
+
+	function sharesWords(term, other) {
+		return term.includes(other) || other.includes(term) || other.split(" ").some(word => term.split(" ").includes(word));
+	}
 
 	// ------------------------------------------------------------------ citation depth
 	/**
@@ -263,8 +284,17 @@
 	 */
 	A.blocks = function (groups, { w = 160, h = 268, gap = 18, pad = 20, head = 46, between = 44, aspect = 1.4 } = {}) {
 		const filled = groups.filter(g => g.ids.length);
+		// Keep the familiar small grids. For a large group also try row counts
+		// around the aspect-matched rectangle instead of making a long strip.
+		const candidates = new Set([1, 2, 3, 4, 5, 6, 7, 8]);
+		const largest = Math.max(0, ...filled.map(group => group.ids.length));
+		const ideal = Math.sqrt(largest * (w + gap) / (aspect * (h + gap)));
+		if (ideal > 8) {
+			candidates.add(Math.floor(ideal));
+			candidates.add(Math.ceil(ideal));
+		}
 		let best = null;
-		for (let rows = 1; rows <= 8; rows++) {
+		for (const rows of candidates) {
 			const sized = filled.map((g) => {
 				// at least two cards wide, so that the name of the block has room
 				const cols = Math.max(Math.min(2, g.ids.length), Math.ceil(g.ids.length / rows)), used = Math.ceil(g.ids.length / cols);

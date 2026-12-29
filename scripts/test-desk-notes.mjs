@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Desk notes survive rearranging and link to stable Zotero keys, not temporary item IDs.
+import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 class Element {
@@ -30,8 +30,8 @@ class Element {
 
 const document = { createElement: () => new Element(), getSelection: () => ({ selectAllChildren() {} }) };
 const context = vm.createContext({ window: {}, document, setTimeout: fn => fn(), clearTimeout() {} });
-vm.runInContext(readFileSync(new URL("../content/desknotes.js", import.meta.url), "utf8"), context);
-vm.runInContext(readFileSync(new URL("../content/deskview.js", import.meta.url), "utf8"), context);
+loadScript(context, "content/desknotes.js");
+loadScript(context, "content/deskview.js");
 
 const papers = [
 	{ id: "1", key: "PAPER1", type: "conferencePaper", label: "Long 2023", title: "First" },
@@ -127,14 +127,14 @@ assert.equal(view.cardStats({ resolved: false, notes: 0 }), "– cit. · – ref
 	assert.equal(linked.zoteroKey, source.key);
 	assert.doesNotMatch(JSON.stringify(desk.desk), /private draft/);
 
-	const refresh = desk.refreshZoteroNote(linked);
+	const refresh = desk.notes.refreshZoteroNote(linked);
 	desk.renderNotes();
 	assert.equal(requests.length, 1, "a redraw reuses the pending note read");
 	requests.shift()({ ...source, text: "Changed in Zotero" });
 	await refresh;
 	assert.equal(desk.noteElements.get(linked).firstChild.textContent, "Changed in Zotero");
-	const earlier = desk.refreshZoteroNote(linked);
-	const removal = desk.refreshZoteroNote(linked);
+	const earlier = desk.notes.refreshZoteroNote(linked);
+	const removal = desk.notes.refreshZoteroNote(linked);
 	requests.pop()(null);
 	await removal;
 	requests.shift()(source);
@@ -161,27 +161,27 @@ assert.equal(history[0].note, note.id);
 assert.ok(note.x > 260, "the note leaves its paper uncovered");
 assert.ok(view.viewport.t.k >= 0.8, "creating a note zooms to a readable scale");
 const [editor, button] = view.noteElements.get(note).children;
-const stack = view.undoStack.length;
+const stack = view.history.snapshots.length;
 const lateBlur = editor.listeners.blur;
 editor.textContent = "Compare";
 editor.listeners.input();
 editor.textContent = "Compare methods";
 editor.listeners.input();
 assert.equal(note.text, "Compare methods", "typing updates the draft, even if blur is never fired");
-assert.equal(view.undoStack.length, stack, "typing does not add one undo step per keystroke");
+assert.equal(view.history.snapshots.length, stack, "typing does not add one undo step per keystroke");
 await button.listeners.click();
 assert.equal(note.text, "Compare methods", "the shortcut label stays out of editable text");
 assert.equal(button.textContent, "Long 2023");
 assert.equal(button.afterbegin, app.typeIcon(papers[0]), "the note link uses its paper's item type");
 papers[0].type = "book";
-view.refreshNoteLinks();
+view.notes.refreshNoteLinks();
 assert.equal(button.afterbegin, app.typeIcon(papers[0]), "changing the paper type refreshes the link");
 assert.equal(view.noteElements.get(note).firstChild, editor, "metadata refresh keeps the note editor");
 papers[0].type = "conferencePaper";
 assert.deepEqual(destination, { id: "1", from: note.id });
 lateBlur();
-assert.equal(view.undoStack.length, stack + 1, "following the paper commits just once");
-assert.equal(JSON.parse(view.undoStack.at(-1)).notes[0].text, "", "undo restores the beginning of the edit");
+assert.equal(view.history.snapshots.length, stack + 1, "following the paper commits just once");
+assert.equal(JSON.parse(view.history.snapshots.at(-1)).notes[0].text, "", "undo restores the beginning of the edit");
 
 const edit = text => {
 	view.editText(editor, note, "text", { multiline: true });
@@ -192,7 +192,7 @@ edit("Discard this");
 editor.listeners.input();
 press("Escape");
 assert.equal(note.text, "Compare methods", "Escape restores the note even after saving a draft");
-assert.equal(view.undoStack.length, stack + 1);
+assert.equal(view.history.snapshots.length, stack + 1);
 edit("New paragraph");
 press("Enter");
 assert.equal(note.text, "New paragraph");
@@ -210,7 +210,7 @@ view.renderNotes();
 const event = { preventDefault() {}, target: {} };
 app.select(["1", "2"]);
 nextChoice = "add";
-await view.noteMenu(event, note);
+await view.notes.noteMenu(event, note);
 assert.deepEqual([...note.paperKeys], ["PAPER1", "PAPER2"], "linking skips duplicates");
 assert.equal(view.noteElements.get(note).children[1].afterbegin, undefined, "a group has no single paper icon");
 nextChoice = "2";
@@ -220,11 +220,11 @@ assert.deepEqual(Array.from(menu, item => item.itemType), papers.map(paper => pa
 assert.deepEqual(destination, { id: "2", from: note.id });
 
 nextChoice = "PAPER1";
-await view.noteMenu(event, note);
+await view.notes.noteMenu(event, note);
 assert.deepEqual([...note.paperKeys], ["PAPER2"]);
 assert.equal(view.noteElements.get(note).children[1].afterbegin, app.typeIcon(papers[1]), "the icon follows the remaining link");
 nextChoice = "clear";
-await view.noteMenu(event, note);
+await view.notes.noteMenu(event, note);
 assert.equal(view.noteElements.get(note).children.some(el => el.className === "note-paper"), false, "an unlinked note has no shortcut");
 view.undo();
 const restored = view.desk.notes[0];
@@ -268,11 +268,11 @@ for (const [object, field] of [[d.frames[0], "title"], [d.links[0], "label"], [d
 	element.textContent = long;
 	element.listeners.input();
 	assert.equal(object[field], long, "autosave receives full Unicode text");
-	const change = view.undoStack.length;
+	const change = view.history.snapshots.length;
 	view.unmount();
 	blur();
 	assert.equal(object[field], long);
-	assert.equal(view.undoStack.length, change + 1);
+	assert.equal(view.history.snapshots.length, change + 1);
 }
 // A fresh Desk starts grouped. Notes and groups already make it personal,
 // even if the user has not dragged a card yet.
@@ -299,20 +299,20 @@ assert.notEqual(d.frames[0].title, "Old");
 assert.deepEqual(Array.from(d.frames, frame => frame.id), ["group", "new"]);
 
 for (let i = 0; i < 45; i++) view.pushUndo("notes");
-assert.equal(view.undoStack.length, 40);
-assert.ok(!("cards" in JSON.parse(view.undoStack[0])), "note edits do not copy all card positions");
+assert.equal(view.history.snapshots.length, 40);
+assert.ok(!("cards" in JSON.parse(view.history.snapshots[0])), "note edits do not copy all card positions");
 d.cards.PAPER1.page = 9;
 view.undo();
 assert.equal(d.cards.PAPER1.page, 9);
 d.notes[0].text = "a".repeat(3000000);
 for (let i = 0; i < 3; i++) view.pushUndo("notes");
-assert.equal(view.undoStack.length, 2, "large snapshots are limited by total size");
-assert.equal(view.undoLength, view.undoStack.reduce((n, value) => n + value.length, 0));
+assert.equal(view.history.snapshots.length, 2, "large snapshots are limited by total size");
+assert.equal(view.history.length, view.history.snapshots.reduce((n, value) => n + value.length, 0));
 console.log("ok - Desk group, link and long Unicode note edits, personal arrangement and bounded undo");
 
 // Compare the indexed group counts with the same centre-in-frame rule used
 // when dragging groups, including exact boundaries and overlapping groups.
-vm.runInContext(readFileSync(new URL("../content/analysis.js", import.meta.url), "utf8"), context);
+loadScript(context, "content/analysis.js");
 context.CGAnalysis = context.window.CGAnalysis;
 const nodes = Array.from({ length: 2500 }, (_, i) => ({
 	id: String(i), key: "P" + i, label: "Paper " + i, year: i, local: 1, builds: 1
@@ -328,14 +328,14 @@ const frames = Array.from({ length: 70 }, (_, i) => ({
 const expected = frames.map(frame => large.cardsInside(frame).length);
 assert.deepEqual([...large.countPapers(frames)], expected);
 assert.equal(expected[0], 1, "an exact centre on the boundary counts");
-const years = large.arrangementColumns("year", nodes.slice().reverse());
+const years = context.window.CGDeskLayouts.columnGroups("year", nodes.slice().reverse(), citation);
 assert.equal(years[0].title, "No Year");
 assert.equal(years.length, 2500);
 assert.deepEqual(Array.from(years, col => col.ids[0]), nodes.map(n => n.id));
-const lineage = large.arrangementColumns("depth", nodes);
+const lineage = context.window.CGDeskLayouts.columnGroups("depth", nodes, citation);
 assert.equal(lineage.length, 2500);
 assert.deepEqual(Array.from(lineage, col => col.ids[0]), nodes.map(n => n.id));
-const unlinked = large.arrangementColumns("depth", papers);
+const unlinked = context.window.CGDeskLayouts.columnGroups("depth", papers, citation);
 assert.equal(unlinked[0].title, "No Links Here");
 assert.deepEqual([...unlinked[0].ids], ["1", "2"]);
 large.pushUndo("cards", "arranged");

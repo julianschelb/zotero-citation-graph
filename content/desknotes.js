@@ -86,6 +86,24 @@
 		];
 	}
 
+	// Prevent mouse presses from stealing the selection being formatted.
+	function appendFormatButtons(bar, apply) {
+		for (const { name, label, key, shift, glyph } of commands) {
+			const button = document.createElement("button");
+			button.className = "tb";
+			button.dataset.format = name;
+			button.textContent = glyph;
+			button.setAttribute("aria-label", label);
+			const shortcut = (shift ? "Shift+" : "") + key.toUpperCase();
+			button.setAttribute("aria-keyshortcuts", "Meta+" + shortcut + " Control+" + shortcut);
+			button.title = label + " (" + (navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl+") + shortcut + ")";
+			button.tabIndex = -1;
+			button.onmousedown = e => e.preventDefault();
+			button.onclick = () => apply(name);
+			bar.appendChild(button);
+		}
+	}
+
 	function toolbar(root, editor) {
 		const bar = document.createElement("div");
 		bar.className = "note-tools";
@@ -103,20 +121,7 @@
 			document.execCommand(name, false);
 			update();
 		};
-		for (const { name, label, key, shift, glyph } of commands) {
-			const button = document.createElement("button");
-			button.className = "tb";
-			button.dataset.format = name;
-			button.textContent = glyph;
-			button.setAttribute("aria-label", label);
-			const shortcut = (shift ? "Shift+" : "") + key.toUpperCase();
-			button.setAttribute("aria-keyshortcuts", "Meta+" + shortcut + " Control+" + shortcut);
-			button.title = label + " (" + (navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl+") + shortcut + ")";
-			button.tabIndex = -1;
-			button.onmousedown = e => e.preventDefault();
-			button.onclick = () => apply(name);
-			bar.appendChild(button);
-		}
+		appendFormatButtons(bar, apply);
 		root.appendChild(bar);
 		const place = () => {
 			const stage = root.getBoundingClientRect();

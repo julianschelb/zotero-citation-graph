@@ -17,35 +17,36 @@
 		constructor(element, onChange, { min = 0.08, max = 4, isBackground = () => true } = {}) {
 			this.element = element;
 			this.onChange = onChange;
+			this.defaultMin = min;
 			this.min = min;
 			this.max = max;
 			this.t = { x: 0, y: 0, k: 1 };
 			this.moved = false;                               // the user changed the view since the last fit()
-			this._wheel = (e) => {
-				e.preventDefault();
+			this._wheel = (event) => {
+				event.preventDefault();
 				const bounds = element.getBoundingClientRect();
-				const pointerX = e.clientX - bounds.left;
-				const pointerY = e.clientY - bounds.top;
+				const pointerX = event.clientX - bounds.left;
+				const pointerY = event.clientY - bounds.top;
 				// A mouse wheel sends whole lines or large steps without a horizontal part; a trackpad sends small ones
-				const mouseWheel = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY));
-				if (e.ctrlKey || e.metaKey || mouseWheel) {
-					const unit = e.deltaMode === 1 ? 0.08 : e.ctrlKey ? 0.01 : 0.0022;
-					this.zoomAt(pointerX, pointerY, Math.exp(-e.deltaY * unit));
+				const mouseWheel = event.deltaMode !== 0 || (event.deltaX === 0 && Math.abs(event.deltaY) >= 50 && Number.isInteger(event.deltaY));
+				if (event.ctrlKey || event.metaKey || mouseWheel) {
+					const unit = event.deltaMode === 1 ? 0.08 : event.ctrlKey ? 0.01 : 0.0022;
+					this.zoomAt(pointerX, pointerY, Math.exp(-event.deltaY * unit));
 				}
 				else {
-					this.set({ x: this.t.x - e.deltaX, y: this.t.y - e.deltaY, k: this.t.k });
+					this.set({ x: this.t.x - event.deltaX, y: this.t.y - event.deltaY, k: this.t.k });
 				}
 				this.moved = true;
 			};
-			this._down = (e) => {
-				if (e.button !== 0 && e.button !== 1) return;
-				if (e.button === 0 && (!isBackground(e) || e.shiftKey)) return;
+			this._down = (event) => {
+				if (event.button !== 0 && event.button !== 1) return;
+				if (event.button === 0 && (!isBackground(event) || event.shiftKey)) return;
 				if (this.endPan) return;
 				this.stop();
-				const start = { x: e.clientX, y: e.clientY, tx: this.t.x, ty: this.t.y };
+				const start = { x: event.clientX, y: event.clientY, tx: this.t.x, ty: this.t.y };
 				let dragged = false;
 				const move = (ev) => {
-					if (ev.pointerId !== e.pointerId) return;
+					if (ev.pointerId !== event.pointerId) return;
 					const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
 					if (!dragged && Math.hypot(dx, dy) < 3) return;
 					dragged = true;
@@ -55,7 +56,7 @@
 				};
 				// Changing views or losing focus during a drag may skip pointerup.
 				const up = (ev) => {
-					if (ev?.pointerId != null && ev.pointerId !== e.pointerId) return;
+					if (ev?.pointerId != null && ev.pointerId !== event.pointerId) return;
 					window.removeEventListener("pointermove", move);
 					window.removeEventListener("pointerup", up);
 					window.removeEventListener("pointercancel", up);
@@ -118,10 +119,14 @@
 		}
 
 		/** Show a box of the world as large as it fits, at most at 100 %. */
-		fit(box, { animate = false, padding = 40, maxZoom = 1 } = {}) {
+		fit(box, { animate = false, padding = 40, maxZoom = 1, extendMin = false } = {}) {
 			const r = this.element.getBoundingClientRect();
 			const w = Math.max(1, box.x1 - box.x0), h = Math.max(1, box.y1 - box.y0);
-			const k = Math.max(this.min, Math.min(maxZoom, (r.width - 2 * padding) / w, (r.height - 2 * padding) / h));
+			const fitScale = Math.min(maxZoom, (r.width - 2 * padding) / w, (r.height - 2 * padding) / h);
+			// A very wide Desk may need a smaller scale. Keep this floor during
+			// subsequent wheel gestures and restore it on the next smaller Desk.
+			if (extendMin && fitScale > 0) this.min = Math.max(1e-6, Math.min(this.defaultMin, fitScale));
+			const k = Math.max(this.min, fitScale);
 			const t = { x: r.width / 2 - k * (box.x0 + box.x1) / 2, y: r.height / 2 - k * (box.y0 + box.y1) / 2, k };
 			this.moved = false;
 			if (animate) this.animate(t);
