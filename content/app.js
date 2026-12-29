@@ -517,7 +517,7 @@
 				<div class="views" role="group" aria-label="View">${Object.entries(T.views).map(([k, v]) => `<button data-view="${k}" aria-pressed="false" aria-label="${v}" title="${v}">${icon(k)}<span>${v}</span></button>`).join("")}</div>
 				<button class="tb text" id="tb-overview" title="Filter by collection, publication year or item type" hidden>Overview</button>
 				<span class="grow"></span>
-				<button class="tb text" id="tb-reader" title="Show or hide the selected paper’s PDF" aria-label="PDF preview" aria-pressed="${!!this.settings.readerOpen}" ${this.settings.readerAvailable ? "" : "hidden"}>${icon("pane")}<span>PDF</span></button>
+				<button class="tb text" id="tb-reader" title="Show or hide the selected paper’s PDF" aria-label="PDF reader" aria-pressed="${!!this.settings.readerOpen}" ${this.settings.readerAvailable ? "" : "hidden"}>${icon("pane")}<span>PDF</span></button>
 				<button class="tb text only-graph" id="tb-layout" aria-haspopup="menu" aria-label="${T.layout}">${icon("arrange")}<span>${T.layout}</span>${icon("caret", "caret")}</button>
 				<button class="tb text only-desk" id="tb-arrange" aria-haspopup="menu" aria-label="${T.arrange}" title="${T.arrange}">${icon("arrange")}<span>${T.arrange}</span>${icon("caret", "caret")}</button>
 				<button class="tb text only-desk" id="tb-card-details" aria-haspopup="menu" aria-label="${T.cardDetails}" title="${T.cardDetails}">${icon("list")}<span>${T.cardDetails}</span>${icon("caret", "caret")}</button>
@@ -602,7 +602,7 @@
 
 		/** The sidebar needs room: on a narrow page it steps aside by itself and comes back when there is space. */
 		fitSidebar() {
-			const narrow = window.innerWidth < 600;
+			const narrow = window.innerWidth < (this.settings.readerOpen ? 700 : 600);
 			if (narrow !== this._narrow) {
 				this._narrow = narrow;
 				this._forced = false;
@@ -1481,6 +1481,7 @@
 		else if (m.cg === "start") App.start();
 		else if (m.cg === "reader" && App.settings) {
 			App.settings.readerOpen = !!m.open;
+			App.fitSidebar();
 			$("#tb-reader")?.setAttribute("aria-pressed", String(!!m.open));
 		}
 		else if (m.cg === "refresh") App.refresh();

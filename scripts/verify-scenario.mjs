@@ -7,8 +7,10 @@ import { manifest } from "./package-files.mjs";
 const expected = {
 	demo: ["sample library", "open collection"],
 	"graph-reader": [
-		"opt in and follow selection", "hand page two to Zotero", "latest selection wins",
-		"unattached missing and multiple papers", "resize and return from overview", "restore item pane and clean up"
+		"opt in and follow selection", "place a note with the native PDF tool", "annotate and immediately change papers",
+		"hand page two to Zotero and sync annotations both ways", "latest selection wins",
+		"unattached missing and multiple papers", "resize and return from overview",
+		"save a pending comment and restore the item pane on close", "close the graph during selection"
 	],
 	citations: [
 		"headings, icons and totals", "sort all groups without another lookup", "file in nested collection and library",

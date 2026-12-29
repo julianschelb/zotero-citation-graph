@@ -49,6 +49,7 @@ var CitationGraphDev = {
 				Services.scriptloader.loadSubScript(url, scope);
 			}
 			await this.wait(2500);
+			await this.until(() => this.win?.ZoteroPane && this.win.Zotero_Tabs, 20000, "main window");
 			await scope.scenario(this);
 		}
 		catch (e) {

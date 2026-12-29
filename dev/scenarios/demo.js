@@ -10,12 +10,25 @@ async function scenario(dev) {
 		? await dev.seedSynthetic({ n: size, name })
 		: await dev.seed({ pdfDir: plugin.pref("devPDFs", ""), limit: 32, name });
 	if (items.length !== (size || 32) || (!size && pdfs !== 12)) throw Error("Incomplete demo library");
+	const paper = !size && items.find(item => item.getField("title").startsWith("GECToR"));
 	if (!size) {
 		const note = new Zotero.Item("note");
 		note.libraryID = collection.libraryID;
 		note.parentID = items.find(item => item.getField("title").startsWith("Encode, Tag, Realize")).id;
 		note.setNote("<p>Compare the editing tags in Malmi (2019) and GECToR (2020).</p>");
 		await note.saveTx();
+		// Give the generated reading sheet one real, editable Zotero highlight.
+		const mark = new Zotero.Item("annotation");
+		mark.libraryID = paper.libraryID;
+		mark.parentID = (await paper.getBestAttachment()).id;
+		mark.annotationType = "highlight";
+		mark.annotationText = "Tag, Not Rewrite";
+		mark.annotationComment = "Compare these edits with Malmi et al. (2019).";
+		mark.annotationColor = "#ffd400";
+		mark.annotationPageLabel = "1";
+		mark.annotationSortIndex = "00000|000079|00120";
+		mark.annotationPosition = JSON.stringify({ pageIndex: 0, rects: [[48, 651, 206, 671]] });
+		await mark.saveTx();
 		await dev.resize(1400, 880);
 	}
 	dev.ok("sample library", { items: items.length, pdfs: pdfs || 0 });
@@ -30,15 +43,20 @@ async function scenario(dev) {
 	if (!size) {
 		const tab = dev.tab();
 		const entry = plugin._tabs.get(id);
-		const paper = items.find(item => item.getField("title").startsWith("GECToR"));
 		tab.doc.getElementById("tb-reader").click();
 		await dev.until(() => entry.reader, 10000, "PDF pane");
+		entry.reader.sidebarOpen = true;
 		dev.call(tab, "select", [String(paper.id)]);
 		await dev.until(() => {
-			const { preview, open } = entry.reader;
-			return preview.hasPreview && preview.item?.parentID === paper.id
-				&& preview.style.visibility === "visible" && !open.disabled;
+			const { browser, displayed, open, native } = entry.reader;
+			return displayed === paper.id
+				&& Number.isInteger(native?._internalReader?._state.primaryViewStats?.pageIndex)
+				&& browser?.style.visibility === "visible" && !open.disabled;
 		}, 30000, "Omelianchuk 2020 PDF");
+		const doc = entry.reader.browser.contentDocument;
+		const annotations = await dev.until(() => doc.getElementById("viewAnnotations"), 5000, "annotation sidebar");
+		annotations.click();
+		await dev.until(() => doc.querySelector("[data-sidebar-annotation-id]"), 5000, "sample highlight");
 		// Give the neighbouring papers room, as in the example screenshot.
 		if (!tab.doc.getElementById("sidebar").hidden) tab.doc.getElementById("tb-sidebar").click();
 		tab.doc.getElementById("zoom-fit").click();

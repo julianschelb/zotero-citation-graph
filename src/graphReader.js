@@ -1,4 +1,4 @@
-/* Zotero's own paginated PDF preview, kept outside the graph's content window. */
+/* Keep Zotero's reader and privileged attachment access outside the graph page. */
 /* global CitationGraphDesk, Zotero */
 "use strict";
 
@@ -19,55 +19,52 @@ var CitationGraphReader = class {
 		this.root = doc.createXULElement("vbox");
 		this.root.className = "cg-reader";
 		this.root.setAttribute("role", "region");
-		this.root.setAttribute("aria-label", "PDF preview");
+		this.root.setAttribute("aria-label", "PDF reader");
 
 		const bar = html("div", "cg-reader-bar");
 		const closeButton = html("button", "cg-reader-close", "×");
-		closeButton.title = "Close PDF preview";
+		closeButton.title = "Close PDF reader";
 		closeButton.setAttribute("aria-label", closeButton.title);
 		closeButton.addEventListener("click", close);
 		this.title = html("span", "cg-reader-title");
-		bar.append(this.title, closeButton);
+		this.open = html("button", "cg-reader-open", "Open in Tab");
+		this.open.title = "Open this PDF at the current page in a Zotero tab";
+		this.open.disabled = true;
+		this.open.addEventListener("click", () => this.openTab().catch(error => this.reportError(error)));
+		bar.append(this.title, this.open, closeButton);
 
-		const body = html("div", "cg-reader-body");
 		this.message = html("div", "cg-reader-message");
 		this.message.setAttribute("role", "status");
-		this.preview = doc.createXULElement("attachment-preview");
-		this.preview.setAttribute("aria-label", "PDF pages");
-		this.preview.setAttribute("tabindex", "0");
-		this.open = html("button", "cg-reader-open", "Open PDF");
-		this.open.title = "Open at the current page in Zotero";
-		this.open.tabIndex = 0;
-		this.open.addEventListener("click", event => {
-			// The native component hands its current page to ZoteroPane.
-			this.preview.openAttachment(event).catch(error => Zotero.logError(error));
-		});
-		// Native Tab navigation looks for a focusable sibling after the preview.
-		body.append(this.message, this.preview, this.open);
-		this.root.append(bar, body);
+		this.popupset = doc.createXULElement("popupset");
+		this.root.append(bar, this.message, this.popupset);
 		entry.splitter.before(this.splitter, this.root);
-		this.preview.disableResize = false;
+		this.sidebarWidth = 230;
+		this.sidebarOpen = false;
 	}
 
-	status(text) {
+	status(text, attachment = null) {
 		this.message.textContent = text;
 		this.message.hidden = !text;
-		// Keep the preview measurable while Zotero fits the page to the pane.
-		this.preview.style.visibility = text ? "hidden" : "visible";
-		this.open.disabled = !!text;
+		if (this.browser) this.browser.style.visibility = text ? "hidden" : "visible";
+		this.attachment = attachment;
+		this.open.disabled = !attachment;
+		this.displayed = text ? null : this.request.item.id;
+	}
+
+	reportError(error) {
+		Zotero.logError(error);
+		if (!this.win.closed) Zotero.alert(this.win, "PDF reader", error.message);
 	}
 
 	select(items) {
+		if (this.closed) return;
 		const item = items.length === 1 ? items[0] : null;
-		this.title.title = this.title.textContent = item?.getField("title") || "PDF preview";
-		// Metadata refreshes can select the same paper while reading page two.
-		// Keep its page visible until we know the attachment actually changed.
+		this.title.title = this.title.textContent = item?.getField("title") || "PDF reader";
+		// Metadata notifications can repeat a selection, even as a comment saves.
+		// Don't hide the reader, steal focus or reset the current page.
 		if (!item || item.id !== this.displayed) {
-			this.displayed = null;
 			this.status(item ? "Loading PDF…" : "Select one paper to see its PDF.");
 		}
-		// Coalesce arrow-key repeats. Only a single native render may run at a
-		// time, and only the newest selection may reveal the resulting page.
 		this.win.clearTimeout(this.timer);
 		this.request = { item };
 		this.timer = this.win.setTimeout(() => this.load(), 90);
@@ -77,49 +74,246 @@ var CitationGraphReader = class {
 		if (this.busy || !this.request) return;
 		this.busy = true;
 		const request = this.request;
+		const { item } = request;
+		let local = null;
 		try {
-			const { item } = request;
-			const attachment = item && await CitationGraphDesk.attachment(item.id);
-			const local = attachment && !attachment.deleted && await attachment.fileExists();
+			const attachment = item && !item.deleted && await CitationGraphDesk.attachment(item.id);
+			if (attachment && !attachment.deleted && await attachment.fileExists()) local = attachment;
 			if (request !== this.request) return;
-			if (!local) {
-				this.displayed = null;
-				if (item) this.status(attachment ? "The PDF is missing on this computer." : "This paper has no PDF attachment.");
-				if (this.preview.item) {
-					this.preview.item = null;
-					await this.preview.discard();
-				}
+			if (local && this.native?.itemID === local.id) {
+				this.status("", local);
 				return;
 			}
-			if (attachment.id !== this.preview.item?.id || !this.preview.hasPreview) {
-				this.displayed = null;
-				this.status("Loading PDF…");
-				this.preview.item = attachment;
-				await this.preview.render();
+			if (this.browser) {
+				if (item) this.status("Loading PDF…");
+				await this.save();
+				this.dispose();
 			}
-			if (request !== this.request) return;
-			this.displayed = this.preview.hasPreview ? item.id : null;
-			this.status(this.preview.hasPreview ? "" : "Zotero could not preview this PDF.");
+			if (request !== this.request || !item) return;
+			if (!local) {
+				this.status(attachment ? "The PDF is missing on this computer." : "This paper has no PDF attachment.");
+				return;
+			}
+			await this.mount(local);
+			if (request === this.request) this.status("", local);
 		}
 		catch (error) {
-			if (request !== this.request) return;
-			this.displayed = null;
-			this.status("Zotero could not preview this PDF.");
 			Zotero.logError(error);
+			if (this.ready) {
+				if (request === this.request) this.status("Could not switch PDFs. Return to the previous paper and try again.");
+			}
+			else {
+				this.dispose();
+				if (request === this.request) this.status("Could not load the PDF here. Try opening it in a tab.", local);
+			}
 		}
 		finally {
 			this.busy = false;
-			if (request === this.request) this.request = null;
+			if (this.closed && !this.saving) this.dispose();
+			else if (request === this.request) this.request = null;
 			else if (this.request) this.load();
 		}
 	}
 
+	async mount(attachment) {
+		const browser = this.browser = this.win.document.createXULElement("browser");
+		browser.setAttribute("class", "reader");
+		browser.setAttribute("flex", "1");
+		browser.setAttribute("type", "content");
+		browser.setAttribute("transparent", "true");
+		browser.setAttribute("tooltip", "html-tooltip");
+		browser.setAttribute("aria-label", "PDF reader");
+		browser.setAttribute("src", "resource://zotero/reader/reader.html");
+		browser.style.visibility = "hidden";
+		this.root.append(browser);
+		const deadline = Date.now() + 10000;
+		while (!browser.contentWindow?.wrappedJSObject?.createReader) {
+			if (this.closed) return;
+			if (Date.now() > deadline) throw Error("Zotero reader frame did not load");
+			await Zotero.Promise.delay(25);
+		}
+
+		// openPreview supplies an unregistered reader for our own browser. Use
+		// ReaderInstance's normal open path on this instance only. ReaderTab
+		// would take ownership of the graph tab, and ReaderPreview._open hides
+		// annotation tools. Keep the transient lifetime and Zotero's own access
+		// checks, including read-only group libraries and trashed parents.
+		const reader = this.native = await Zotero.Reader.openPreview(attachment.id, browser);
+		const base = Object.getPrototypeOf(Object.getPrototypeOf(reader));
+		if (!base?._open || !base._isReadOnly || !base._getState || !base.uninit) {
+			throw Error("Unsupported Zotero reader interface");
+		}
+		this.base = base;
+		Object.assign(reader, {
+			_window: this.win,
+			_popupset: this.popupset,
+			_sidebarOpen: this.sidebarOpen,
+			_sidebarWidth: this.sidebarWidth,
+			_onToggleSidebarCallback: open => { this.sidebarOpen = open; },
+			_onChangeSidebarWidthCallback: width => { this.sidebarWidth = width; },
+			_bottomPlaceholderHeight: 0,
+			_contextPaneOpen: false,
+			_showContextPaneToggle: false,
+			_isReadOnly: base._isReadOnly,
+			_getState: base._getState,
+			// Don't overwrite the reading position of a separate Zotero tab.
+			_setState() {}
+		});
+		if (this.closed) return;
+		browser.addEventListener("contextmenu", reader._handleReaderTextboxContextMenuOpen);
+		// Let the reader show password prompts or file errors itself. Waiting
+		// for the first page here would hide the prompt until after decryption.
+		if (!await base._open.call(reader, { preview: false })) {
+			throw Error("Zotero could not initialize the PDF reader");
+		}
+		const manager = reader._internalReader?._annotationManager;
+		if (!manager?._triggerSaving || !manager._unsavedAnnotations) {
+			throw Error("Unsupported Zotero annotation manager");
+		}
+		if (this.closed) return;
+		this.fitToolbar(browser.contentDocument);
+		this.ready = true;
+	}
+
+	// Scope this to the embedded document. Normal Zotero tabs retain their
+	// native layout. Keep every annotation tool available at narrow widths.
+	fitToolbar(doc) {
+		const style = doc.createElement("style");
+		style.textContent = `
+			@media (max-width: 755px) {
+				.toolbar {
+					display: grid;
+					grid-template-columns: 1fr auto;
+					grid-template-rows: 1fr 1fr;
+					height: 76px !important;
+					overflow-x: auto;
+					scrollbar-width: thin;
+				}
+				.toolbar .start { grid-column: 1 / -1; }
+				#sidebarContainer, .sidebar-resizer, #split-view { top: 76px; }
+			}
+			@media (max-width: 435px) {
+				.toolbar .start, .toolbar .center, .toolbar .end { gap: 0; }
+				.toolbar .divider { margin: 0 1px; }
+				.toolbar #pageNumber { width: 38px; }
+			}
+		`;
+		doc.head.append(style);
+	}
+
+	async openTab() {
+		const attachment = this.attachment;
+		if (!attachment || attachment.deleted) return;
+		const pageIndex = this.native?._internalReader?._state.primaryViewStats?.pageIndex;
+		const location = Number.isInteger(pageIndex) ? { pageIndex } : undefined;
+		await this.save();
+		if (attachment === this.attachment && !this.closed) {
+			// A PDF can also be open in a standalone window. Request a tab
+			// explicitly so this button never redirects into that window.
+			await Zotero.Reader.open(attachment.id, location, { allowDuplicate: true });
+		}
+	}
+
+	// Embedded readers aren't in Zotero.Reader's list of tabs. Forward edits
+	// from other readers without feeding our own notifications back to them.
+	async notify(event, ids, extraData) {
+		const reader = this.native;
+		if (!this.ready || this.closed) return;
+		const item = Zotero.Items.get(reader.itemID);
+		if (!item || item.deleted || item.parentItem?.deleted) {
+			this.select([]);
+			return;
+		}
+		const changed = new Set(ids);
+		if (event === "delete") {
+			const keys = reader.annotationItemIDs
+				.filter(id => changed.has(id))
+				.map(id => extraData?.[id]?.key)
+				.filter(Boolean);
+			if (keys.length) await reader.unsetAnnotations(keys);
+		}
+		else if (event === "add" || event === "modify") {
+			const annotations = item.getAnnotations();
+			reader.annotationItemIDs = annotations.map(annotation => annotation.id);
+			const updates = annotations.filter(({ id }) => changed.has(id) && extraData?.[id]?.instanceID !== reader._instanceID);
+			if (updates.length) await reader.setAnnotations(updates);
+		}
+	}
+
+	// The native editor batches keystrokes. Start saving before detaching its
+	// frame and wait for both the in-flight batch and any subsequent edits.
+	save() {
+		if (this.saving) return this.saving;
+		if (!this.ready) return Promise.resolve();
+		const manager = this.native._internalReader._annotationManager;
+		if (!manager._unsavedAnnotations.size && !manager._savingInProgress) return Promise.resolve();
+		this.saving = this.flushEdits(manager).finally(() => { this.saving = null; });
+		return this.saving;
+	}
+
+	async flushEdits(manager) {
+		const previous = manager._skipAnnotationSavingDebounce;
+		manager._skipAnnotationSavingDebounce = true;
+		try {
+			const deadline = Date.now() + 15000;
+			let failure;
+			while (manager._unsavedAnnotations.size || manager._savingInProgress) {
+				if (Date.now() > deadline) throw Error("Timed out saving PDF annotations");
+				if (!manager._savingInProgress) manager._triggerSaving().catch(error => { failure = error; });
+				await Zotero.Promise.delay(20);
+				if (failure) throw failure;
+			}
+			// Zotero completes the callback even if it had to switch to
+			// read-only mode after a storage error. Keep that error visible.
+			const state = this.native._internalReader._state;
+			if (state.readOnly && state.errorMessage) throw Error(state.errorMessage);
+		}
+		finally {
+			manager._skipAnnotationSavingDebounce = previous;
+		}
+	}
+
+	dispose() {
+		try {
+			// A tab can already have been removed while the last edit saved.
+			// Newer Zotero versions can release the observer without its browser.
+			if (this.native?._blockingObserver?.dispose) {
+				this.native._blockingObserver.dispose();
+				this.native._blockingObserver = null;
+			}
+			this.base?.uninit.call(this.native);
+		}
+		catch (error) {
+			Zotero.logError(error);
+		}
+		this.ready = false;
+		this.native = this.base = null;
+		this.browser?.remove();
+		this.browser = null;
+		this.popupset.replaceChildren();
+	}
+
+	static closing = new Set();
+
+	static async flush() {
+		await Promise.all(this.closing);
+	}
+
 	destroy() {
+		if (this.closed) return;
+		this.closed = true;
 		this.win.clearTimeout(this.timer);
 		this.request = null;
-		// Disconnecting the native element releases its reader and observers.
-		this.preview.item = null;
-		this.root.remove();
+		this.status("Closing PDF…");
 		this.splitter.remove();
+		this.root.hidden = true;
+		const pending = this.save().catch(error => this.reportError(error)).finally(() => {
+			// An in-progress open can install observers until it finishes. Its
+			// finally block owns teardown in that case.
+			if (!this.busy) this.dispose();
+			this.root.remove();
+			CitationGraphReader.closing.delete(pending);
+		});
+		CitationGraphReader.closing.add(pending);
 	}
 };

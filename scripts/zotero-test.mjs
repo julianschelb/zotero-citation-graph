@@ -34,6 +34,7 @@ const prefs = {
 	"app.update.timerFirstInterval": 120000, "app.update.checkInstallTime": false,
 	"extensions.autoDisableScopes": 0, "extensions.startupScanScopes": 15, "extensions.update.enabled": false,
 	"extensions.zoteroMacWordIntegration.skipInstallation": true, "extensions.zoteroOpenOfficeIntegration.skipInstallation": true,
+	"extensions.zotero.triggerProxyAuthentication": false, "extensions.zotero.automaticScraperUpdates": false,
 	"extensions.zotero.firstRun2": false, "extensions.zotero.httpServer.enabled": false,
 	"extensions.zotero.sync.autoSync": false, "extensions.zotero.sync.fulltext.enabled": false,
 	"extensions.zotero.sync.reminder.setUp.enabled": false, "extensions.zotero.sync.reminder.autoSync.enabled": false,
@@ -41,6 +42,13 @@ const prefs = {
 	"extensions.zotero.citationgraph.devQuit": !interactive, "extensions.zotero.citationgraph.devDataDir": data,
 	"extensions.zotero.citationgraph.devPDFs": pdfs
 };
+// Only the new test profile receives these preferences.
+if (process.env.CG_TEST_THEME) {
+	const theme = process.env.CG_TEST_THEME;
+	if (!["light", "dark"].includes(theme)) throw Error("CG_TEST_THEME must be light or dark");
+	prefs["browser.theme.toolbar-theme"] = theme === "light" ? 1 : 0;
+	prefs["layout.css.prefers-color-scheme.content-override"] = theme === "light" ? 1 : 0;
+}
 if (name === "demo" || name === "graph-reader") {
 	const size = name === "demo" ? Number(process.env.CG_DEMO_SIZE || 0) : 0;
 	if (!Number.isInteger(size) || (size && (size < 2 || size > 10000))) throw Error("CG_DEMO_SIZE must be 2 to 10000");

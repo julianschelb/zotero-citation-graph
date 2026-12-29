@@ -198,9 +198,10 @@
 	-moz-context-properties: fill; fill: currentColor;
 }
 
-/* PDF preview beside the graph. The native component owns paging and the PDF. */
+/* The graph and PDF each have their own content browser. */
 .citation-graph-tab > .cg-reader {
-	width: min(42vw, 680px);
+	width: min(56vw, 940px);
+	position: relative;
 	min-width: 290px;
 	max-width: calc(100vw - 345px);
 	background-color: var(--material-sidepane);
@@ -222,39 +223,16 @@
 	text-overflow: ellipsis;
 	overflow: hidden;
 }
-.cg-reader-body {
-	display: flex;
-	flex: 1;
-	align-items: center;
-	justify-content: center;
-	flex-direction: column;
-	position: relative;
-	min-height: 0;
-	min-width: 0;
-	padding: 12px;
-	gap: 10px;
-}
 .cg-reader-message {
 	position: absolute;
 	inset: 42% 16px auto;
 	text-align: center;
 	color: var(--fill-secondary);
 }
-.cg-reader-body > attachment-preview {
-	min-height: 0;
-	max-height: 100%;
-	flex-shrink: 1;
-	height: var(--preview-height);
-}
-.cg-reader-body > attachment-preview > #preview {
+.cg-reader > browser.reader {
+	min-width: 0;
 	min-height: 0;
 	flex: 1;
-}
-/* Keep the native page controls visible for keyboard and mouse users. */
-.cg-reader .cg-reader-body > attachment-preview[data-preview-status="success"] .btn-container {
-	display: flex;
-	margin-top: 6px;
-	bottom: 0;
 }
 .cg-reader button {
 	appearance: none;
@@ -268,7 +246,7 @@
 	color: var(--fill-secondary);
 }
 .cg-reader .cg-reader-close { min-width: 28px; font-size: 19px; padding: 0; }
-.cg-reader .cg-reader-open { color: var(--accent-blue); }
+.cg-reader .cg-reader-open { color: var(--accent-blue); white-space: nowrap; }
 .cg-reader .cg-reader-open:disabled { visibility: hidden; }
 .cg-reader button:hover { background: var(--fill-quinary); }
 .cg-reader button:focus-visible { outline: 2px solid var(--color-focus-border); }

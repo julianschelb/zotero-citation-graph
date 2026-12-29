@@ -3,40 +3,80 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const desk = {};
-const scope = vm.createContext({ CitationGraphDesk: desk, Zotero: { logError: assert.fail } });
+const errors = [];
+const openTabs = [];
+const Zotero = {
+	logError(error) { errors.push(error); },
+	Reader: {
+		open(itemID, location) { openTabs.push([itemID, location?.pageIndex]); },
+		openPreview: async id => new Preview(id)
+	},
+	Promise: { delay: () => new Promise(setImmediate) }
+};
+const scope = vm.createContext({ CitationGraphDesk: desk, Zotero });
 vm.runInContext(readFileSync(new URL("../src/graphReader.js", import.meta.url), "utf8"), scope);
 const a = { id: 1, getField: () => "Paper A" };
 const b = { id: 2, getField: () => "Paper B" };
 const attachment = id => ({ id: id + 10, fileExists: async () => true });
 
+class NativeReader {
+	constructor(id) {
+		this.itemID = id;
+		this._instanceID = "embedded";
+	}
+	_isReadOnly() { return this.itemID === 12; }
+	_getState() { return { pageIndex: 2 }; }
+	async _open(options) {
+		assert.equal(options.preview, false);
+		this._internalReader = {
+			_state: { primaryViewStats: this._getState(), readOnly: this._isReadOnly() },
+			_annotationManager: { _unsavedAnnotations: new Map(), async _triggerSaving() {} }
+		};
+		return true;
+	}
+	uninit() {
+		this.closed = (this.closed || 0) + 1;
+	}
+}
+class Preview extends NativeReader {
+	_isReadOnly() { return true; }
+	_getState() { return { pageIndex: 0 }; }
+	_open() { assert.fail("Used the read-only preview"); }
+}
+
 function pane() {
 	const reader = Object.create(scope.CitationGraphReader.prototype);
-	const preview = {
-		style: {},
-		async render() { this.hasPreview = true; },
-		async discard() { this.hasPreview = false; }
-	};
+	const frames = [];
 	let task;
 	const win = {
+		document: {
+			createXULElement() {
+				const frame = {
+					style: {}, setAttribute() {}, addEventListener() {},
+					contentWindow: { wrappedJSObject: { createReader() {} } },
+					remove() { this.removed = true; }
+				};
+				frames.push(frame);
+				return frame;
+			}
+		},
 		setTimeout(fn) { task = fn; },
 		clearTimeout() { task = null; }
 	};
-	const remove = () => {};
-	Object.assign(reader, { preview, win, title: {}, message: {}, open: {}, root: { remove }, splitter: { remove } });
-	return { reader, preview, tick: () => task() };
+	Object.assign(reader, {
+		win, title: {}, message: {}, open: {}, root: { append() {}, remove() {} },
+		splitter: { remove() {} }, popupset: { replaceChildren() {} }, fitToolbar() {}
+	});
+	desk.attachment = attachment;
+	return { reader, frames, tick: () => task() };
 }
 
-// The first file's lookup finishes after the user has asked for a different file.
+// A slow attachment lookup must never replace a more recent selection.
 {
-	const { reader, preview, tick } = pane();
+	const { reader, frames, tick } = pane();
 	let resolve;
 	const slow = new Promise(done => { resolve = done; });
 	desk.attachment = id => id === a.id ? slow : attachment(id);
-	const seen = [];
-	preview.render = async () => {
-		seen.push(preview.item.id);
-		preview.hasPreview = true;
-	};
 	reader.select([a]);
 	const old = tick();
 	reader.select([b]);
@@ -44,36 +84,146 @@ function pane() {
 	resolve(attachment(a.id));
 	await old;
 	await new Promise(setImmediate);
-	assert.deepEqual(seen, [12]);
-	assert.equal(preview.style.visibility, "visible");
+	assert.equal(frames.length, 1);
+	assert.equal(reader.native.itemID, 12);
+	assert.equal(reader.native._internalReader._state.readOnly, true);
 	assert.equal(reader.title.textContent, "Paper B");
-	// A repeated selection should retain the page and avoid flicker.
 	reader.select([b]);
-	assert.equal(preview.style.visibility, "visible");
+	assert.equal(reader.browser.style.visibility, "visible");
 	await tick();
-	assert.deepEqual(seen, [12]);
+	assert.equal(frames.length, 1);
 	reader.select([a, b]);
 	assert.equal(reader.open.disabled, true);
-	assert.equal(preview.style.visibility, "hidden");
+	assert.equal(reader.browser.style.visibility, "hidden");
 	await tick();
-	assert.equal(preview.item, null);
+	assert.equal(reader.native, null);
+	assert.equal(frames[0].removed, true);
 }
 
-// Closing while the native component is busy must not restore a detached page.
+// Only the embedded instance uses normal permissions and the saved page.
 {
-	const { reader, preview, tick } = pane();
-	desk.attachment = attachment;
+	const { reader, tick } = pane();
+	reader.select([a]);
+	await tick();
+	assert.equal(reader.native._internalReader._state.readOnly, false);
+	assert.equal(new Preview(11)._isReadOnly(), true);
+	await reader.openTab();
+	assert.deepEqual(openTabs, [[11, 2]]);
+	const added = [];
+	const removed = [];
+	reader.native.setAnnotations = items => added.push(...items);
+	reader.native.unsetAnnotations = keys => removed.push(...keys);
+	Zotero.Items = { get: () => ({ getAnnotations: () => [{ id: 1 }, { id: 2 }] }) };
+	await reader.notify("modify", [1, 2, 3], { 1: { instanceID: "embedded" } });
+	await reader.notify("delete", [2, 3], { 2: { key: "external" }, 3: { key: "unrelated" } });
+	assert.deepEqual(added, [{ id: 2 }]);
+	assert.deepEqual(removed, ["external"]);
+}
+
+// A user can close the pane while handing off to another tab. The last
+// keystroke must be saved once and no tab should open after cancellation.
+{
+	const { reader, tick } = pane();
+	reader.select([a]);
+	await tick();
+	const native = reader.native;
+	const manager = native._internalReader._annotationManager;
+	manager._unsavedAnnotations.set("annotation", "comment");
+	let saves = 0;
+	manager._triggerSaving = async () => {
+		saves++;
+		manager._savingInProgress = true;
+		manager._unsavedAnnotations.clear();
+		await new Promise(setImmediate);
+		assert.equal(manager._skipAnnotationSavingDebounce, true);
+		assert.equal(native.closed, undefined);
+		manager._savingInProgress = false;
+	};
+	const handoff = reader.openTab();
+	reader.destroy();
+	await Promise.all([handoff, scope.CitationGraphReader.flush()]);
+	assert.equal(manager._skipAnnotationSavingDebounce, undefined);
+	assert.equal(native.closed, 1);
+	assert.equal(saves, 1);
+	assert.equal(openTabs.length, 1);
+}
+
+// Closing during open must release even observers that registered late.
+{
+	const { reader, frames, tick } = pane();
 	let finish;
-	preview.render = () => new Promise(resolve => { finish = resolve; });
+	const opening = new Promise(resolve => { finish = resolve; });
+	const original = NativeReader.prototype._open;
+	NativeReader.prototype._open = async function (options) {
+		await opening;
+		return original.call(this, options);
+	};
 	reader.select([a]);
 	const pending = tick();
 	await new Promise(setImmediate);
+	const native = reader.native;
 	reader.destroy();
-	preview.hasPreview = true;
 	finish();
 	await pending;
-	assert.equal(preview.item, null);
+	await scope.CitationGraphReader.flush();
+	assert.equal(native.closed, 1);
+	assert.equal(frames[0].removed, true);
 	assert.equal(reader.request, null);
 	assert.equal(reader.open.disabled, true);
+	NativeReader.prototype._open = original;
 }
-console.log("ok - native PDF preview superseded file lookup, metadata refresh, multiple selection and teardown");
+
+// Refreshes can be in flight while an edit is being written. Closing the
+// panel must keep the original browser alive until the write completes.
+{
+	const { reader, tick } = pane();
+	reader.select([a]);
+	await tick();
+	const native = reader.native;
+	const manager = native._internalReader._annotationManager;
+	manager._savingInProgress = true;
+	reader.select([a]);
+	const refresh = tick();
+	reader.destroy();
+	await refresh;
+	assert.equal(native.closed, undefined);
+	manager._savingInProgress = false;
+	await scope.CitationGraphReader.flush();
+	assert.equal(native.closed, 1);
+}
+assert.deepEqual(errors, []);
+
+// A failed save must leave the original editor intact for inspection.
+{
+	const { reader, tick } = pane();
+	reader.select([a]);
+	await tick();
+	const native = reader.native;
+	const manager = native._internalReader._annotationManager;
+	manager._unsavedAnnotations.set("annotation", "pending");
+	manager._triggerSaving = async () => { throw Error("Storage unavailable"); };
+	reader.select([b]);
+	await tick();
+	assert.equal(errors.pop().message, "Storage unavailable");
+	assert.equal(native.closed, undefined);
+	assert.equal(reader.open.disabled, true);
+	reader.select([a]);
+	await tick();
+	assert.equal(reader.native, native);
+	assert.equal(reader.browser.style.visibility, "visible");
+	assert.equal(manager._skipAnnotationSavingDebounce, undefined);
+}
+
+// A changed private API must leave a usable Open in Tab action.
+{
+	const { reader, tick } = pane();
+	Zotero.Reader.openPreview = async () => ({});
+	reader.select([a]);
+	await tick();
+	assert.equal(errors.length, 1);
+	assert.equal(reader.browser, null);
+	assert.equal(reader.open.disabled, false);
+	await reader.openTab();
+	assert.deepEqual(openTabs.at(-1), [11, undefined]);
+}
+console.log("ok - native reader selection, permissions, tab handoff, annotation sync, teardown and fallback");

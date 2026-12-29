@@ -23,7 +23,7 @@ async function closeDesk(action, delay, hidden = false) {
 		}
 	});
 	const load = file => vm.runInContext(readFileSync(new URL("../" + file, import.meta.url), "utf8"), context, { filename: file });
-	for (const file of ["src/plugin.js", "src/model.js", "src/desk.js"]) load(file);
+	for (const file of ["src/plugin.js", "src/model.js", "src/desk.js", "src/graphReader.js"]) load(file);
 	const plugin = context.CitationGraph;
 	const win = {
 		removeEventListener() {},

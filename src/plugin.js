@@ -169,6 +169,7 @@ var CitationGraph = {
 		this._prefPaneID = null;
 		for (let win of this._windows) this.onMainWindowUnload(win);
 		delete Zotero.CitationGraph;
+		await CitationGraphReader.flush();
 		await CitationGraphDesk.flush();
 	},
 
@@ -482,10 +483,13 @@ var CitationGraph = {
 	/** The library changed: tell the open views, once things have settled. */
 	registerNotifier() {
 		this._notifierID = Zotero.Notifier.registerObserver({
-			notify: (event, type, ids) => {
+			notify: (event, type, ids, extraData) => {
 				if (this._shuttingDown) return;
 				// Invalidate cached pages immediately, even during a long import.
-				for (const entry of this._tabs.values()) entry.overviewIndex = null;
+				for (const entry of this._tabs.values()) {
+					entry.overviewIndex = null;
+					if (type === "item") entry.reader?.notify(event, ids, extraData).catch(error => Zotero.logError(error));
+				}
 				// Tags and collection membership affect views, but never citation identities.
 				if (type === "item" && ids?.length) CitationGraphResolver.itemsChanged(event, ids);
 				else if (!["item-tag", "collection-item", "collection"].includes(type)) CitationGraphResolver._libraryIndex.clear();
@@ -918,12 +922,12 @@ var CitationGraph = {
 		}
 	},
 
-	/** Preview and item details share the right side, with independent splitters.
+	/** Reader and item details share the right side, with independent splitters.
 	 * Switching between them never writes the user's item pane preferences. */
 	setReader(entry, open) {
 		if (entry.closed || open === !!entry.reader || (open && entry.limited)) return;
 		if (open && entry.win.innerWidth < 700) {
-			this.post(entry.iframe, { cg: "notice", message: "Widen the Zotero window to preview a PDF." });
+			this.post(entry.iframe, { cg: "notice", message: "Widen the Zotero window to read a PDF." });
 			return;
 		}
 		if (open) {
