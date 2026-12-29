@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { manifest } from "./package-files.mjs";
 
 const expected = {
+	"graph-options": ["native graph", "landmarks", "communities", "lens", "small graph"],
+	"density-baseline": [1, 4, 50, 100, 150, 250, 350, 500, 700, 999, 1250].map(count => "density " + count),
 	demo: ["sample library", "open collection"],
 	"library-reader": [
 		"double-click a paper in the library", "open page two in a tab and sync comments both ways",

@@ -7,7 +7,7 @@ async function scenario(dev) {
 	const size = plugin.pref("demoSize", 0);
 	const name = "Library and Graph Reader";
 	const { collection, items, pdfs } = size
-		? await dev.seedSynthetic({ n: size, name })
+		? await dev.seedSynthetic({ n: size, name: "Graph experiments", seed: 137 })
 		: await dev.seed({ pdfDir: plugin.pref("devPDFs", ""), limit: 32, name });
 	if (items.length !== (size || 32) || (!size && pdfs !== 12)) throw Error("Incomplete demo library");
 	const paper = !size && items.find(item => item.getField("title").startsWith("GECToR"));
@@ -34,6 +34,7 @@ async function scenario(dev) {
 	}
 	dev.ok("sample library", { items: items.length, pdfs: pdfs || 0 });
 
+	if (size) await dev.resize(1400, 900);
 	await dev.selectCollection(collection);
 	const libraryTab = dev.win.Zotero_Tabs.selectedID;
 	const id = await plugin.openGraph({ type: "collection", id: collection.id });
@@ -42,6 +43,16 @@ async function scenario(dev) {
 		const app = tab?.page.CitationGraphPage?.app;
 		return tab?.id === id && (app?.view || (app?.picker && !app.picker.busy));
 	}, 60000, "demo collection");
+	if (size) {
+		const tab = dev.tab();
+		const view = await dev.until(() => {
+			const graph = tab.page.CitationGraphPage.app.view;
+			return graph && !graph._layoutJob && graph;
+		}, 60000, "settled graph");
+		if (size >= 500 && !view.density?.current?.points.length) throw Error("No projected papers");
+		await dev.wait(450);
+		await dev.shot("demo-ready", { scale: 1 });
+	}
 	if (!size) {
 		const tab = dev.tab();
 		const entry = plugin._tabs.get(id);

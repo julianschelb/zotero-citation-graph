@@ -23,6 +23,37 @@ var CitationGraphRelations = {
 		return { citation, coauthor, related, coupling };
 	},
 
+	// Every paper retains its original ID. Deduplicate one bibliography at
+	// a time so temporary storage depends on its length, not all graph edges.
+	async citationLayer(items, scope, snapshot, shouldCancel) {
+		const resolver = CitationGraphResolver;
+		const index = await resolver.scopeIdentities(items, scope, { snapshot, shouldCancel });
+		if (!index || shouldCancel?.()) return null;
+		const citation = [];
+		const targets = new Map();
+		let lastYield = Date.now();
+		for (const item of items) {
+			const { id, entry } = snapshot.get(item.id);
+			targets.clear();
+			resolver.visitCitations(index, item, (cited, via) => {
+				const source = snapshot.get(cited);
+				if (!source) return;
+				const prior = targets.get(cited);
+				if (!prior) {
+					const edge = { s: source.id, t: id, via: [via] };
+					targets.set(cited, edge);
+					citation.push(edge);
+				}
+				else if (!prior.via.includes(via)) prior.via.push(via);
+			}, entry);
+			if (Date.now() - lastYield < 12) continue;
+			await resolver.sleep(0);
+			if (shouldCancel?.()) return null;
+			lastYield = Date.now();
+		}
+		return { citation, coauthor: [], coupling: [], related: [] };
+	},
+
 	indexAuthors(items, snapshot) {
 		const byAuthor = new Map();
 		for (const item of items) {

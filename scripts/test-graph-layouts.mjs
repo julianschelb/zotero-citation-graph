@@ -18,6 +18,8 @@ class Element {
 	};
 
 	constructor(tag) { this.tag = tag; }
+	append(child) { this.appendChild(child); }
+	removeAttribute(key) { delete this.attributes[key]; }
 	appendChild(child) { this.children.push(child); child.parent = this; }
 	replaceChildren() { this.children = []; }
 	remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); }
@@ -37,13 +39,14 @@ class Element {
 
 const document = {
 	documentElement: new Element("html"),
+	getElementById: () => Object.assign(new Element("select"), { value: "landmarks" }),
 	createElement: tag => new Element(tag),
 	createElementNS: (_, tag) => new Element(tag),
 	querySelector: () => new Element()
 };
 const context = vm.createContext({
 	document, setTimeout, clearTimeout, setInterval, clearInterval, performance,
-	addEventListener() {}, postMessage() {}, cancelAnimationFrame() {},
+	addEventListener() {}, postMessage() {}, cancelAnimationFrame: clearTimeout, requestAnimationFrame: handler => setTimeout(handler, 15),
 	getComputedStyle: () => ({ fontFamily: "sans-serif" })
 });
 context.window = context;
@@ -319,6 +322,15 @@ const firstForce = count => {
 	assert.ok(graph._layoutJob && !graph.progress.hidden);
 	checkDrawing();
 };
+// Exercise the projected nodes first, then isolate the original renderer
+// for its existing full-SVG, drag and cancellation regression tests.
+const useDensity = context.CGGraphDensity.large;
+app.state = app.defaults();
+app.setData(fixtures(350), { first: true });
+assert.ok(graph.density && graph.gNodes.children.length > 0 && graph.gNodes.children.length < 350);
+assert.equal(graph.nodes.length, 350);
+assert.ok(graph.density.current.points.length + graph.density.current.dust.length === 350);
+context.CGGraphDensity.large = () => false;
 firstForce(299);
 assert.equal(graph.svg.classes.has("dense"), false);
 const originalJob = graph._layoutJob;
@@ -385,6 +397,7 @@ const dragged = [...app.state.graph.positions.KEY2];
 await app.command("layout", "pathways");
 await app.command("layout", "force");
 assert.deepEqual([node(2).x, node(2).y], dragged);
+context.CGGraphDensity.large = useDensity;
 const hiddenNode = node(2), hiddenEdge = graph.links[0];
 app.setHidden(["g:A"]);
 assert.equal(hiddenNode._g, null, "release the hidden SVG node");

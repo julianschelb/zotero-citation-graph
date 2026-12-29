@@ -115,12 +115,12 @@ console.log("ok - deep, wide and duplicate collection paths, selection isolation
 {
 	const { model, collection, Paper, counters } = fixture();
 	const root = collection("Large");
-	for (let n = 1; n <= 10000; n++) new Paper(n, [root]);
+	for (let n = 1; n <= 10000; n++) new Paper(n, [root], { numAttachments: () => 1 });
+	const expected = root.items.map(String);
 	for (const scope of [library, scopeOf(root), selection(...root.items)]) {
 		const graph = await model.build(scope);
-		assert.equal(graph.limited, true);
-		assert.equal(graph.total, 10000);
-		assert.equal(graph.reason, "items");
+		assert.equal(graph.citationOnly, true);
+		assert.deepEqual(Array.from(graph.nodes, node => node.id), expected);
 		assert.equal(counters.attachments, 0);
 	}
 	const page = await model.searchScope(library, "", { offset: 9997 });
@@ -133,33 +133,42 @@ console.log("ok - deep, wide and duplicate collection paths, selection isolation
 	assert.ok(!await model.checkIDsInScope(library, ["1", "10001"]));
 	assert.ok(!await model.checkIDsInScope(library, ["1", "1"]));
 }
-console.log("ok - large scope fallback, pagination, cancellation and membership checks");
+console.log("ok - large library, collection and selection IDs, pagination, cancellation and membership checks");
 
-// L05. Stop before layout at every oversized tier, including the first item over budget.
+// L05. An unfiled library stays browsable far beyond the item write guard.
 {
-	const { model, Paper, items, counters } = fixture();
+	const { model, Paper, items, counters, zotero } = fixture();
+	let loaded = 0;
+	const loadDataTypes = zotero.Items.loadDataTypes;
+	zotero.Items.loadDataTypes = async (batch, types) => {
+		assert.ok(batch.length <= 512);
+		assert.deepEqual([...types], ["itemData", "collections"]);
+		loaded += batch.length;
+	};
 	for (const size of [2500, 2501, 5000, 10000, 25000, 50000, 100000]) {
 		for (let i = items.size; i < size; i++) new Paper(i + 1);
+		loaded = 0;
 		const graph = await model.build(library);
-		if (size === 2500) {
-			assert.equal(graph.nodes.length, size);
-			assert.deepEqual([...graph.groups], ["Unfiled"]);
-		}
-		else {
-			assert.equal(graph.total, size);
-			assert.equal(graph.reason, "items");
-			assert.equal(graph.nodes.length, 0);
-		}
+		assert.equal(loaded, size, "read each paper once");
+		assert.equal(graph.citationOnly, true);
+		assert.equal(graph.nodes.length, size);
+		assert.ok(graph.nodes.every((node, i) => node.id === String(i + 1)));
+		assert.deepEqual([...graph.groups], ["Unfiled"]);
+		assert.equal(graph.unresolved, size);
 	}
 	assert.equal(counters.attachments, 0);
+	loaded = 0;
+	assert.equal(await model.build(library, { shouldCancel: () => loaded >= 1024 }), null);
+	assert.equal(loaded, 1024, "stop the cancelled graph before the third batch");
+	zotero.Items.loadDataTypes = loadDataTypes;
 	let batches = 0;
 	const cancel = () => ++batches === 4;
 	assert.equal(await model.searchScope(library, "unknown", { shouldCancel: cancel }), null);
 	assert.equal(batches, 4);
 }
-console.log("ok - unfiled records, full scope boundary, staged 100k guard and mid-search cancellation");
+console.log("ok - unfiled graphs through 100k items, bounded reads and cancellation during builds and searches");
 
-// L08/F01. At thresholds the plugin either shows a complete graph or offers a smaller scope.
+// L08/F01. Dense graphs retain both directions even after pair analysis stops.
 {
 	const { model, Paper, cache, analysis } = fixture();
 	const papers = Array.from({ length: 61 }, (_, i) => new Paper(i + 1, [], { firstCreator: "Müller" }));
@@ -171,10 +180,17 @@ console.log("ok - unfiled records, full scope boundary, staged 100k guard and mi
 	for (let id = 62; id <= 180; id++) papers.push(new Paper(id));
 	const refs = papers.map(p => "W" + p.id);
 	for (const p of papers) cache(p, refs);
-	assert.equal((await model.build(library)).reason, "edges");
-	assert.equal((await model.build(selection(1, 2))).relations.citation.length, 2);
+	const dense = await model.build(library);
+	assert.equal(dense.citationOnly, true);
+	const links = pairs(dense.relations.citation);
+	assert.equal(links.length, papers.length * (papers.length - 1));
+	assert.equal(new Set(links).size, links.length);
+	assert.ok(dense.relations.citation.every(edge => edge.s !== edge.t));
+	const pair = await model.build(selection(1, 2));
+	assert.ok(!pair.citationOnly);
+	assert.deepEqual(pairs(pair.relations.citation), ["1>2", "2>1"]);
 }
-console.log("ok - author threshold, cyclic citations, undated items and dense scope guard");
+console.log("ok - author threshold, cyclic citations, undated items and complete dense citation sets");
 
 {
 	const { model, Paper, cache, analysis } = fixture();
@@ -298,8 +314,13 @@ console.log("ok - independent coupling oracle, threshold ties, order and three s
 		assert.equal(model.couplingEdges(papers, budget).length, 0);
 	}
 	for (let i = 0; i < 1250; i++) cache(papers[i], ["a", "b", "c", "d", "e", "f", "g"]);
-	const dense = selection(...papers.slice(0, 2500).map(p => p.id));
-	assert.equal((await model.build(dense)).reason, "edges");
+	const dense = papers.slice(0, 2500);
+	assert.equal(model.couplingEdges(dense, budget), null, "the seven shared references exceed the pair budget");
+	model.couplingEdges = () => assert.fail("large scopes should skip pair analysis entirely");
+	const graph = await model.build(selection(...dense.map(paper => paper.id)));
+	assert.equal(graph.citationOnly, true);
+	assert.equal(graph.nodes.length, dense.length);
+	assert.equal(graph.relations.coupling.length, 0);
 }
 console.log("ok - half-library hubs and dense scopes are checked before expanding candidate pairs");
 

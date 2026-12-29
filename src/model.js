@@ -20,8 +20,10 @@ var CitationGraphModel = {
 	},
 
 	// ------------------------------------------------------------------ scopes
-	// A readability default, independent of the hard rendering budgets below.
+	// The first threshold controls the optional selection button. Large
+	// graphs open directly, with one node per paper and only citation edges.
 	OVERVIEW_THRESHOLD: 100,
+	CITATION_ONLY_THRESHOLD: 500,
 	MAX_SUBSET: 500,
 	MAX_ITEMS: 2500,
 	MAX_EDGES: 30000,
@@ -29,10 +31,14 @@ var CitationGraphModel = {
 
 	async collect(scope, items = null) {
 		if (!items) items = await this.scopeItems(scope);
+		await Zotero.Items.loadDataTypes(items); // Group libraries can load metadata lazily.
+		return this.groupScope(scope, items);
+	},
+
+	async groupScope(scope, items) {
 		const name = await this.scopeName(scope);
 		const collectionID = scope.type === "collection" ? scope.id : null;
 		const libraryID = collectionID ? Zotero.Collections.get(collectionID).libraryID : scope.libraryID;
-		await Zotero.Items.loadDataTypes(items); // Group libraries can load metadata lazily.
 		const { groupOf, groups } = this.groupItems(items, libraryID, collectionID, collectionID ? name : "Unfiled");
 		return { items, groupOf, groups, name, libraryID, collectionID };
 	},
@@ -86,10 +92,28 @@ var CitationGraphModel = {
 
 	/** Read once per graph, after Zotero has loaded the item data. This snapshot
 	 * expires with the build. Catalogue writes always revalidate live metadata. */
-	readPaper(item) {
+	readPaper(item, citationOnly = false) {
 		const metadata = CitationGraphResolver.meta(item);
 		const entry = CitationGraphResolver.entry(item, metadata);
-		return { metadata, entry, authors: this.authorsOf(item) };
+		return { id: String(item.id), metadata, entry, authors: citationOnly ? null : this.authorsOf(item) };
+	},
+
+	// Large graphs do not need attachments, tags, full creator lists or notes.
+	// Yield between batches so closing a tab can interrupt a long library scan.
+	async citationPapers(items, shouldCancel) {
+		const snapshot = new Map();
+		let lastYield = Date.now();
+		for (let offset = 0; offset < items.length; offset += 512) {
+			const batch = items.slice(offset, offset + 512);
+			await Zotero.Items.loadDataTypes(batch, ["itemData", "collections"]);
+			if (shouldCancel?.()) return null;
+			for (const item of batch) snapshot.set(item.id, this.readPaper(item, true));
+			if (Date.now() - lastYield < 12) continue;
+			await CitationGraphResolver.sleep(0);
+			if (shouldCancel?.()) return null;
+			lastYield = Date.now();
+		}
+		return snapshot;
 	},
 
 	async findPDF(item) {
@@ -128,31 +152,43 @@ var CitationGraphModel = {
 		};
 	},
 
-	async nodeOf(item, group, paper = this.readPaper(item)) {
-		const { metadata, entry, authors } = paper;
+	nodeSummary(item, group, { metadata, entry }) {
 		const summary = this.citationSummary(entry);
-		const names = authors.map(creator => creator.fieldMode === 1
-			? creator.lastName : [creator.lastName, creator.firstName].filter(Boolean).join(", "));
-
 		return {
-			id: String(item.id),
-			key: item.key,
-			type: item.itemType,
-			title: metadata.title,
-			authors: names,
-			creator: item.getField("firstCreator") || "",
-			first_author: authors[0]?.lastName?.trim() || "",
-			...this.bibliography(item, paper),
-			group,
-			tags: item.getTags().map(tag => tag.tag),
-			editable: item.isEditable(),
+			id: String(item.id), key: item.key, type: item.itemType,
+			title: metadata.title, creator: item.getField("firstCreator") || "",
+			group, editable: item.isEditable(),
 			resolved: summary.resolved,
 			notFound: !summary.resolved && !!summary.lookedUp && !summary.incomplete,
 			incomplete: summary.incomplete,
 			lookedUp: summary.lookedUp,
 			cited: summary.citations,
 			refs: summary.references,
-			topic: entry?.openalex?.topic?.name || null,
+			topic: entry?.openalex?.topic?.name || null
+		};
+	},
+
+	citationNode(item, group, paper) {
+		const { metadata, entry } = paper;
+		const node = this.nodeSummary(item, group, paper);
+		// Zotero supplies a display-ready byline without loading every creator.
+		node.authors = node.creator ? [node.creator] : [];
+		node.tags = [];
+		node.first_author = node.creator.replace(/\s+et al\.?$/i, "").split(" and ")[0];
+		node.year = metadata.year || entry?.openalex?.year || entry?.s2?.year || null;
+		node.doi = metadata.doi || entry?.openalex?.doi || "";
+		return node;
+	},
+
+	async nodeOf(item, group, paper = this.readPaper(item)) {
+		const names = paper.authors.map(creator => creator.fieldMode === 1
+			? creator.lastName : [creator.lastName, creator.firstName].filter(Boolean).join(", "));
+		return {
+			...this.nodeSummary(item, group, paper),
+			authors: names,
+			first_author: paper.authors[0]?.lastName?.trim() || "",
+			...this.bibliography(item, paper),
+			tags: item.getTags().map(tag => tag.tag),
 			pdf: await this.findPDF(item),
 			notes: item.getNotes().length
 		};
@@ -180,46 +216,48 @@ var CitationGraphModel = {
 		};
 	},
 
-	overviewReason(mode, count) {
-		if (count > this.MAX_ITEMS) return "items";
-		if (mode === "overview" && count > 1) return "overview";
-		if (mode === "auto" && count > this.OVERVIEW_THRESHOLD) return "overview";
-		return null;
+	// The compact response keeps all directed citations. Pair analysis,
+	// bibliography suggestions and attachment scans belong to smaller scopes.
+	async buildCitations(scope, items, shouldCancel) {
+		const snapshot = await this.citationPapers(items, shouldCancel);
+		if (!snapshot) return null;
+		const context = await this.groupScope(scope, items);
+		const relations = await this.citationLayer(items, scope, snapshot, shouldCancel);
+		if (!relations || shouldCancel?.()) return null;
+		const nodes = items.map(item => this.citationNode(item, context.groupOf.get(item.id), snapshot.get(item.id)));
+		return this.graphData(scope, context, nodes, relations, { citationOnly: true });
 	},
 
-	/** Build the complete graph, an explicit limited response, or null on cancellation. */
+	/** Build the graph directly. Only an explicit overview opens the picker. */
 	async build(scope, { mode = "detail", shouldCancel = null } = {}) {
 		if (shouldCancel?.()) return null;
 		const items = await this.scopeItems(scope);
 		if (shouldCancel?.()) return null;
+		if (mode === "overview" && items.length > 1) return this.limitedScope(scope, items.length, "overview");
+		if (items.length > this.CITATION_ONLY_THRESHOLD) return this.buildCitations(scope, items, shouldCancel);
 
-		// Overview and oversized scopes never load full bibliographies or attachments.
-		const reason = this.overviewReason(mode, items.length);
-		if (reason) return this.limitedScope(scope, items.length, reason);
-
-		const { groupOf, groups, name, libraryID, collectionID } = await this.collect(scope, items);
+		const context = await this.collect(scope, items);
 		if (shouldCancel?.()) return null;
 		const snapshot = new Map(items.map(item => [item.id, this.readPaper(item)]));
 		const relations = await this.buildRelations(items, scope, snapshot, shouldCancel);
 		if (shouldCancel?.()) return null;
-		if (!relations) return this.limitedScope(scope, items.length, "edges");
+		if (!relations) return this.buildCitations(scope, items, shouldCancel);
 
-		const nodes = await this.loadNodes(items, groupOf, snapshot, shouldCancel);
+		const nodes = await this.loadNodes(items, context.groupOf, snapshot, shouldCancel);
 		if (!nodes || shouldCancel?.()) return null;
+		return this.graphData(scope, context, nodes, relations, { missing: this.missingWorks(items, { snapshot }).length });
+	},
+
+	graphData(scope, context, nodes, relations, extra) {
+		const { name, libraryID, collectionID, groups } = context;
 		return {
 			generated: new Date().toISOString(),
-			name,
-			scope,
+			name, scope, libraryID, collectionID, groups, nodes, relations,
 			overviewThreshold: this.OVERVIEW_THRESHOLD,
 			key: this.scopeKey(scope),
-			libraryID,
-			collectionID,
-			groups,
-			nodes,
-			relations,
 			unresolved: nodes.filter(node => !node.resolved).length,
 			incomplete: nodes.filter(node => node.incomplete).length,
-			missing: this.missingWorks(items, { snapshot }).length
+			...extra
 		};
 	},
 

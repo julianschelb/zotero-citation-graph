@@ -14,6 +14,10 @@
 
 [![Citation Graph in dark mode with the graph on the left, a PDF in the middle and the paper’s citations on the right](docs/citation-graph.png)](docs/PDF-READER.md)
 
+## Try the three graph experiments
+
+On this local branch, [start the demo](scripts/try-native-graphs.command) and use the menu next to Desk to compare Landmarks, Citation communities and Reading lens. [Research, measurements and limitations](docs/GRAPH-DENSITY.md).
+
 ## Install
 
 1. Download [Citation Graph 0.8.0 (.xpi)](https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.8.0/citation-graph-0.8.0.xpi) for Zotero 8–11.

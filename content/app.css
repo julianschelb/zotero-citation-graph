@@ -465,3 +465,37 @@ svg.graph:focus-visible, .desk:focus-visible { box-shadow: none; outline: 2px so
   .scope-filters { width: auto; max-height: 32vh; border: 0; border-bottom: var(--material-panedivider); }
   .scope-papers { min-height: 390px; }
 }
+
+/* Large Constellations keep the standard paper labels and selection rings. */
+.density-choice {
+  align-self: center; margin-inline-start: 10px; padding: 3px 8px; max-width: 13em;
+  font: inherit; color: var(--fill-primary); background: var(--fill-quinary);
+  border: 1px solid var(--color-border); border-radius: 6px;
+}
+.detail-readout {
+  position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+  pointer-events: none; font-size: 12px; color: var(--fill-secondary); width: max-content;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 90%;
+  border-radius: 7px; padding: 5px 10px; background: var(--material-toolbar);
+  border: 1px solid var(--color-border);
+}
+.graph[data-detail] .lanes { pointer-events: none; }
+.graph .detail-dots { fill: none; stroke-width: 3px; stroke-linecap: round; opacity: .27; }
+.graph[data-detail] .link { stroke-opacity: .82; }
+.graph .node.community .body {
+  fill: color-mix(in srgb, var(--c) 14%, var(--graph-surface)); stroke: var(--c); stroke-width: 2px;
+}
+.graph .node.community .sel { stroke: var(--c); opacity: .22; stroke-width: 1px; }
+.graph .node.community:is(:hover, :focus) .sel { opacity: 1; }
+.graph .detail-count { text-anchor: middle; font-weight: 600; fill: var(--fill-primary); }
+.graph .region { fill: currentColor; fill-opacity: .045; stroke: currentColor; stroke-opacity: .25; }
+.graph[data-detail] .node.context { opacity: .14; }
+.graph[data-detail] .node.context:hover { opacity: .85; }
+.graph[data-detail] .node.context .lab { display: none; }
+.graph[data-detail] .node.focal .sel { opacity: .75; stroke: var(--c); }
+.graph[data-detail="lens"] .detail-dots { opacity: .12; }
+.graph[data-detail="lens"] .guides text { font-size: 13px; }
+@media (prefers-reduced-motion: no-preference) {
+  .graph[data-detail] .node { animation: reveal-paper 175ms ease-out; }
+  @keyframes reveal-paper { from { opacity: 0; } }
+}

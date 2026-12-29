@@ -74,6 +74,8 @@
 			if (!this.viewport) return;
 			this.cancelLayout();
 			this.remember();
+			this.density?.destroy();
+			this.density = null;
 			this.viewport.destroy();
 			clearTimeout(this._remember);
 			clearTimeout(this._thin);
@@ -120,9 +122,29 @@
 				graph.anchor = anchor;
 				if (graph.transforms) delete graph.transforms.pathways;
 			}
+			if (this.density || this.needsDetail()) return this.setData({ first: true });
 			this.style(); // restore any text shortened to fit around the wheel
 			this.layout({ first: true });
 			this.selection();
+		}
+
+		// The same Constellation canvas owns large scopes. Other layouts keep
+		// their existing placement, camera and interaction code.
+		needsDetail() {
+			return this.layoutName === "force" && window.CGGraphDensity.large(this);
+		}
+
+		prepareDrawing() {
+			if (this.needsDetail()) {
+				this.density ||= new window.CGGraphDensity(this);
+				this.density.prepare();
+			}
+			else {
+				this.density?.destroy();
+				this.density = null;
+				this.syncNodeElements();
+				this.rebuildPaths();
+			}
 		}
 
 		// ---------------------------------------------------------------- data
@@ -137,12 +159,11 @@
 			this.links = app.visibleLinks();
 			if (this.group && !this.nodes.some(node => node.g === this.group)) this.group = null;
 			this.svg.classList.toggle("dense", this.nodes.length >= 300);
-			this.syncNodeElements();
-			this.rebuildPaths();
+			this.prepareDrawing();
 
 			if (this.pressed && !this.nodes.includes(this.pressed)) this.pressed = null;
 			if (this.hover && !this.nodes.includes(this.hover)) this.setHover(null);
-			this.style();
+			if (!this.density) this.style();
 			this.refreshNotice();
 			if (keepLayout && !this._layoutJob && this.layoutName !== "pathways" && this.nodes.every(n => coordinate(n.x) && coordinate(n.y))) {
 				this.draw();
@@ -203,13 +224,14 @@
 				if (!press.dragged && Math.hypot(dx, dy) < 4) return;
 				press.dragged = true;
 				this.app.hideTip();
-				if (this.layoutName !== "force") return;
+				if (this.layoutName !== "force" || this.density && this.density.mode !== "landmarks") return;
 				this.cancelLayout();
 				paper.x = press.nx + dx / this.viewport.t.k;
 				paper.y = press.ny + dy / this.viewport.t.k;
 				paper.moved = true;
 				const k = this.viewport.t.k;
 				group.setAttribute("transform", `translate(${paper.x * k},${paper.y * k}) scale(${this._z})`);
+				if (this.density) return this.density.draw();
 				for (const link of this.incident.get(paper.id)) this.drawLink(link, k, this._z);
 			});
 			group.addEventListener("pointerup", (event) => {
@@ -334,13 +356,13 @@
 			}
 		}
 
-		style() {
+		style(papers = this.nodes) {
 			// Measure offscreen to avoid forcing an SVG layout for each paper.
 			const font = this.scaled ? "500 12px" : this.layoutName === "wheel" ? "550 11px" : "550 12px";
 			this.metrics.font = font + " " + getComputedStyle(this.svg).fontFamily;
 			const labelFont = this.metrics.font;
 			let sizesChanged = false;
-			for (const paper of this.nodes) {
+			for (const paper of papers) {
 				const group = paper._g, r = this.radius(paper);
 				if (paper._r !== r) sizesChanged = true;
 				paper._r = r;
@@ -371,6 +393,7 @@
 
 		restyle() {
 			this.refreshNotice();
+			if (this.density) return this.setData({ keepLayout: true });
 			const sizesChanged = this.style();
 			// A tag update or a completed lookup leaves Timeline rows intact.
 			if (this.mode === "timeline" && sizesChanged) this.layout();
@@ -390,7 +413,8 @@
 			if (this.mode === "timeline") this.layoutTimeline();
 			else if (this.layoutName === "force") this.layoutGraph();
 			else this.layoutStructured();
-			this.viewport.min = 0.08;
+			this.viewport.min = this.density ? .001 : .08;
+			this.viewport.max = this.density ? 12 : 4;
 			if (this.structure) {
 				// A large wheel can span tens of thousands of world units. Allow a
 				// complete overview while retaining the usual limit on small graphs.
@@ -689,6 +713,7 @@
 		// ---------------------------------------------------------------- drawing
 		draw() {
 			this.cancelZoom();
+			if (this.density) return this.density.draw();
 			const zoom = this.scaled ? 1 : this.viewport.t.k;
 			// Zoomed far out there is not enough room for full-size dots: they shrink to half, the labels do not
 			const dotScale = this.scaled ? 1 : Math.min(1, Math.max(0.5, zoom / 0.55));
@@ -745,6 +770,7 @@
 		}
 
 		transformed(t) {
+			if (this.density) return this.density.transform(t);
 			const zoom = !this.scaled && this.nodes && t.k !== this._k;
 			const ratio = this._k ? t.k / this._k : 1;
 			// During a dense pinch, update a single SVG transform. Once the
@@ -775,7 +801,7 @@
 		// Priority depends on the active selection and hover, but label geometry
 		// needs only the screen bounds and the current set of visible dots.
 		thin() {
-			if (this.mode !== "graph" || !this.nodes) return;
+			if (this.mode !== "graph" || !this.nodes || this.density) return;
 			if (this._zoom != null) this.draw();
 			const order = this.nodes.filter(paper => !paper._g._dim);
 			for (const paper of order) paper._rank = this.rank(paper);
@@ -820,6 +846,7 @@
 			}
 			this.near = near;
 			this.focusLinks = focus.size ? focusLinks : null;
+			if (this.density) return this.density.draw();
 			this.highlightPapers(nodes, focus.size > 0);
 			this.highlightLinks(links, focus);
 			this.thinSoon();
@@ -892,12 +919,13 @@
 			}
 			const r = this.svg.getBoundingClientRect();
 			const size = Math.min(r.width, r.height);
+			if (this.density) this.density.home = this.bounds();
 			const titles = this.app.state.labels === "title";
 			let padding = Math.max(64, Math.min(100, size * 0.13));
 			if (this.structure?.arcs) padding = Math.min(titles ? 180 : 145, size * 0.26);
 			else if (this.structure && titles) padding = Math.min(128, size * 0.22);
 			else if (this.structure) padding = Math.min(padding, size * 0.26);
-			this.viewport.fit(this.bounds(), { animate, maxZoom: 1.6, padding });
+			this.viewport.fit(this.bounds(), { animate, maxZoom: 1.6, padding: this.density ? 56 : padding });
 		}
 
 		zoom(factor) {
@@ -905,6 +933,7 @@
 		}
 
 		centre(id) {
+			if (this.density) return this.density.centre(id);
 			const n = this.app.byID.get(id);
 			if (!n || !Number.isFinite(n.x) || !this.nodes.includes(n)) return;
 			if (!this.viewport.shows({ x0: n.x - 20, x1: n.x + 20, y0: n.y - 20, y1: n.y + 20 }, 60)) this.viewport.centre(n.x, n.y, { minZoom: this.scaled ? 0.6 : 0 });
@@ -950,6 +979,7 @@
 
 		/** Where an item is on the screen: for a menu opened from the keyboard. */
 		anchor(id) {
+			if (this.density) return this.density.anchor(id);
 			const n = this.app.byID.get(id);
 			if (!n || !n._g || !n._g.isConnected) return null;
 			const r = n._g.getBoundingClientRect();

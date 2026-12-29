@@ -389,6 +389,11 @@
 			this.el.toolbar.innerHTML = `
 				<button class="tb" id="tb-sidebar" title="${strings.sidebar}" aria-label="${strings.sidebar}">${icon("sidebar")}</button>
 				<div class="views" role="group" aria-label="View">${Object.entries(strings.views).map(([k, v]) => `<button data-view="${k}" aria-pressed="false" aria-label="${v}" title="${v}">${icon(k)}<span>${v}</span></button>`).join("")}</div>
+				<select class="density-choice" id="graph-density" aria-label="Large graph behaviour" hidden>
+					<option value="landmarks">Landmarks</option>
+					<option value="communities">Citation communities</option>
+					<option value="lens">Reading lens</option>
+				</select>
 				<button class="tb text" id="tb-overview" title="Filter by collection, publication year or item type" hidden>Overview</button>
 				<span class="grow"></span>
 				<button class="tb text" id="tb-reader" title="Show or hide the selected paper’s PDF" aria-label="PDF reader" aria-pressed="${!!this.settings.readerOpen}" ${this.settings.readerAvailable ? "" : "hidden"}>${icon("pane")}<span>PDF</span></button>
@@ -524,7 +529,8 @@
 		},
 
 		renderToolbarState() {
-			findElement("#tb-overview").hidden = this.nodes.length <= this.data.overviewThreshold;
+			findElement("#tb-overview").hidden = true;
+			findElement("#tb-reader").hidden = !this.settings.readerAvailable || !!this.data.citationOnly;
 			findElement("#tb-layout").title = `Graph layout: ${strings.layouts[this.state.graph.layout]}`;
 			// Only shown while there is something to look up: items never looked up, or left unanswered
 			const n = this.nodes.filter(x => x.incomplete || (!x.resolved && !x.notFound)).length;
@@ -599,6 +605,10 @@
 		renderMissing() {
 			const box = findElement("#missing");
 			if (!box) return;
+			if (this.data.citationOnly) {
+				box.closest(".sec").hidden = true;
+				return;
+			}
 			if (!this.data.missing) {
 				box.innerHTML = `<div class="hint">${!this.nodes.length ? "There are no papers here yet." : this.data.unresolved === this.nodes.length ? "Look up the citations first." : "Nothing that several papers here cite is missing from this collection."}</div>`;
 				return;

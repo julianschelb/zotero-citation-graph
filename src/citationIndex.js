@@ -101,20 +101,24 @@ var CitationGraphIndex = {
 		return ambiguous || entry?.s2?.references?.some(reference => this.semanticTarget(index, reference));
 	},
 
-	async scopeEdges(items, scope, maxEdges, { snapshot, shouldCancel } = {}) {
-		if (items.length < 2) return [];
-		let index = this.itemIndex(items, false, snapshot);
-		if (scope.type !== "library") {
-			const duplicate = await this.duplicateWorks();
-			if (shouldCancel?.()) return null;
-			for (const item of items) {
-				const entry = snapshot ? snapshot.get(item.id).entry : this.entry(item);
-				if (!this.needsLibraryIdentity(index, entry, duplicate)) continue;
-				index = await this.libraryEdges(item.libraryID, null, { identitiesOnly: true });
-				break;
+	async scopeIdentities(items, scope, { snapshot, shouldCancel } = {}) {
+		const index = this.itemIndex(items, false, snapshot);
+		if (scope.type === "library") return index;
+		const duplicate = await this.duplicateWorks();
+		if (shouldCancel?.()) return null;
+		for (const item of items) {
+			const entry = snapshot ? snapshot.get(item.id).entry : this.entry(item);
+			if (this.needsLibraryIdentity(index, entry, duplicate)) {
+				return this.libraryEdges(item.libraryID, null, { identitiesOnly: true });
 			}
 		}
-		if (shouldCancel?.()) return null;
+		return index;
+	},
+
+	async scopeEdges(items, scope, maxEdges, { snapshot, shouldCancel } = {}) {
+		if (items.length < 2) return [];
+		const index = await this.scopeIdentities(items, scope, { snapshot, shouldCancel });
+		if (!index || shouldCancel?.()) return null;
 		return this.buildEdges(items, { related: false, maxEdges, index, snapshot });
 	},
 

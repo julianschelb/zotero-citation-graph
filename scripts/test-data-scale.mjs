@@ -90,35 +90,45 @@ console.log("ok - paging skips only acknowledged counts for the same query revis
 }
 console.log("ok - superseded or closed graph builds stop between attachment batches");
 
-function assertLimited(graph, count, reason) {
-	assert.equal(graph.reason, reason);
-	assert.equal(graph.total, count);
-	assert.equal(graph.nodes.length, 0);
-	assert.ok(!("relations" in graph), "a limited response cannot expose a partial graph");
-}
-
-// Automatic overview, selection size and the hard cap have different meanings.
-// Check an empty library and both sides of each boundary with the same records.
+// The picker is explicit. Neither its selection limit nor the write guard
+// should truncate the set of IDs that can be read in a graph.
 {
 	const { model, Paper } = fixture();
 	let created = 0;
-	for (const count of [0, 1, 49, 100, 101, 500, 501, 1500, 2500, 2501]) {
+	for (const count of [0, 1, 2, 49, 100, 101, 500, 501, 1500, 2500, 2501]) {
 		while (created < count) new Paper(++created);
-		const graph = await model.build(library, { mode: "auto" });
-		if (count <= 100) assert.equal(graph.nodes.length, count);
-		else assertLimited(graph, count, count > 2500 ? "items" : "overview");
+		const ids = Array.from({ length: count }, (_, index) => String(index + 1));
+		for (const mode of ["auto", "detail"]) {
+			const graph = await model.build(library, { mode });
+			assert.deepEqual(Array.from(graph.nodes, node => node.id), ids);
+			assert.equal(!!graph.citationOnly, count > 500);
+			assert.equal(graph.relations.citation.length, 0);
+		}
 
-		const detail = await model.build(library);
-		if (count <= 2500) assert.equal(detail.nodes.length, count);
-		else assertLimited(detail, count, "items");
+		const picker = await model.build(library, { mode: "overview" });
+		if (count < 2) assert.equal(picker.nodes.length, count);
+		else {
+			assert.equal(picker.reason, "overview");
+			assert.equal(picker.total, count);
+			assert.equal(picker.nodes.length, 0);
+			assert.ok(!("relations" in picker), "a picker cannot expose a partial graph");
+		}
 		const page = await model.searchScope(library, "", { filters: {} });
 		assert.equal(page.matchIDs.length, count <= 500 ? count : 0);
+		if (count) assert.equal(await model.checkIDsInScope(library, ids), count <= 2500);
 	}
 }
-console.log("ok - opening, selecting and drawing have independent size limits");
+console.log("ok - graph access, picker selections and write validation have independent limits");
 
-// Each relation type consumes the same budget. One extra pair must
-// switch the whole response to the overview, with no incomplete edge lists.
+// An exhausted analysis budget drops all optional layers together.
+// Even if citations alone exceed that budget, none may be lost.
+function assertCitationFallback(graph, original) {
+	assert.equal(graph.citationOnly, true);
+	assert.deepEqual(Array.from(graph.nodes, node => node.id), ["1", "2"]);
+	assert.deepEqual(graph.relations.citation, original.relations.citation);
+	for (const layer of ["coauthor", "related", "coupling"]) assert.equal(graph.relations[layer].length, 0);
+}
+
 for (const kind of ["citation", "coauthor", "related", "coupling"]) {
 	const { model, Paper, cache } = fixture();
 	const first = new Paper(1, [], { firstCreator: "Lee" });
@@ -130,15 +140,16 @@ for (const kind of ["citation", "coauthor", "related", "coupling"]) {
 	cache(second, kind === "citation" ? ["W1"] : common);
 	model.MAX_EDGES = 1;
 	const atLimit = await model.build(library);
+	assert.ok(!atLimit.citationOnly);
 	assert.equal(atLimit.relations[kind].length, 1, kind);
 	model.MAX_EDGES = 0;
-	assertLimited(await model.build(library), 2, "edges");
+	assertCitationFallback(await model.build(library), atLimit);
 	if (kind === "coupling") {
 		model.MAX_EDGES = 1;
 		model.MAX_PAIR_VISITS = 3;
 		assert.equal((await model.build(library)).relations.coupling.length, 1);
 		model.MAX_PAIR_VISITS = 2;
-		assertLimited(await model.build(library), 2, "edges");
+		assertCitationFallback(await model.build(library), atLimit);
 	}
 }
-console.log("ok - each relation and shared reference budget returns a full graph or none");
+console.log("ok - every analysis budget preserves all citations and drops incomplete optional layers");
