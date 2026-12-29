@@ -30,7 +30,7 @@ async function scenario(dev) {
 		catch (error) {
 			await dev.shot("failure-library-reader", { scale: 1 });
 			throw Error(error.message + " (tab " + tabs.selectedID + ", PDF " + panel()?.native?.itemID
-				+ ", sidebar " + details?.item?.id + ", " + panel()?.message.textContent + ")");
+				+ ", tabs " + tabs.numTabs + ", sidebar " + details?.item?.id + ", " + panel()?.message.textContent + ")");
 		}
 	};
 	const selectRow = async (item, libraryView = view) => {
@@ -111,6 +111,9 @@ async function scenario(dev) {
 		}
 		finally {
 			tabs.select(libraryID);
+			// Complete the native tab switch before asking Zotero to tear down
+			// the old reader. Reopening its attachment must create a new tab.
+			await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
 			tabs.close(tabID);
 		}
 		// Removing a tab and unregistering its native reader are separate steps.
@@ -238,8 +241,22 @@ async function scenario(dev) {
 	}));
 	await returnFromTab(other.getAttachments()[0], undefined, async separate => {
 		await waitFor("saved comment after Enter", () => pending.inReader(separate)?.comment === finalComment);
-		pending.remove(separate);
-		await waitFor("annotation cleanup", () => !pending.stored() && !pending.inReader(separate));
+		// Erasing an annotation removes it from the item cache before Zotero
+		// notifies open tabs. Wait for this exact deletion before closing.
+		const deletedID = pending.stored().id;
+		let notified = false;
+		const observer = Zotero.Notifier.registerObserver({
+			notify(event, type, ids) {
+				if (event === "delete" && ids.includes(deletedID)) notified = true;
+			}
+		}, ["item"], "citation-graph-reader-test");
+		try {
+			pending.remove(separate);
+			await waitFor("annotation cleanup", () => notified && !pending.stored() && !pending.inReader(separate));
+		}
+		finally {
+			Zotero.Notifier.unregisterObserver(observer);
+		}
 	});
 	if (win.document.querySelector(".cg-reader")) throw Error("Enter also opened a side reader");
 	dev.ok("keep Zotero's Enter shortcut");
