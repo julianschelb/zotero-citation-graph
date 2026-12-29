@@ -9,7 +9,6 @@ function setup(count) {
 	const errors = [], sleeps = [], calls = [];
 	zotero.logError = e => errors.push(String(e));
 	resolver.sleep = async ms => sleeps.push(ms);
-	resolver.save = async () => {};
 	const papers = Array.from({ length: count }, (_, i) =>
 		new Paper(i + 1, [], { title: "", DOI: "10.0000/" + (i + 1) }));
 	const metas = new Map(papers.map(p => [p.id, resolver.meta(p)]));

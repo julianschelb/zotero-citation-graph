@@ -150,6 +150,7 @@
 			this.chosen.clear();
 			this.matchIDs = [];
 			this.groups = [];
+			this.summaryRevision = null;
 			this.results.replaceChildren();
 			for (const section of Object.values(this.sections)) section.replaceChildren();
 			this.update();
@@ -284,12 +285,19 @@
 			if (background) this.busy = true;
 			else this.beginSearch();
 			try {
-				const result = await this.app.host.searchScope(this.input.value, this.offset, PAGE_SIZE, this.filters);
+				// Acknowledge only counts already drawn in this picker. A stale
+				// response must never suppress a later update to the filter buttons.
+				const result = await this.app.host.searchScope(
+					this.input.value, this.offset, PAGE_SIZE, this.filters, this.summaryRevision
+				);
 				if (request !== this.serial || !result) return;
 				const { items, matches, facets, matchIDs } = result;
 				if (!items.length && this.offset) return this.search(0);
 				this.matchIDs = matchIDs;
-				if (facets) this.renderFacets(facets);
+				if (facets) {
+					this.renderFacets(facets);
+					this.summaryRevision = result.summaryRevision;
+				}
 				this.renderRows(items);
 				// Type filters also include the types on later result pages.
 				this.app.loadIcons((facets?.types || items).map(row => row.type));

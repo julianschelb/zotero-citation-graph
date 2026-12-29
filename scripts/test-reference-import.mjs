@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Test importing missing references offline, including the link back to the source paper.
+import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { fixture } from "./model-fixture.mjs";
 
 const { model, resolver, items, zotero, cache, Paper, collection } = fixture();
 const context = vm.createContext({ Zotero: zotero, CitationGraphResolver: resolver, CitationGraphModel: model });
-vm.runInContext(readFileSync(new URL("../src/plugin.js", import.meta.url), "utf8"), context);
+loadScript(context, "src/plugin.js");
 const plugin = context.CitationGraph;
 const reading = collection("Reading");
 const group = collection("Reading", null, 2);
@@ -57,7 +57,6 @@ const id = "https://openalex.org/W123";
 const source = new Paper(1), other = new Paper(2);
 cache(source, [id]);
 cache(other, [id]);
-resolver.save = async () => {};
 resolver.getJSON = async () => ({ results: [{
 	id, title: "Winter archive", type: "article", publication_year: 2017, publication_date: "2017-01-30",
 	primary_location: { source: { type: "conference", display_name: "Ice studies" } },
@@ -146,7 +145,6 @@ console.log("ok - title and year alone are insufficient to file an unrelated ref
 	const { resolver, Paper } = fixture();
 	const paper = new Paper(1);
 	let finish;
-	resolver.save = async () => {};
 	resolver.resolveOpenAlex = () => new Promise(resolve => { finish = resolve; });
 	resolver.resolveSemanticScholar = async () => ({ papers: new Map(), failed: new Set() });
 	const pending = resolver.resolveItems([paper]);
@@ -162,7 +160,7 @@ console.log("ok - linking an imported reference preserves the pending bibliograp
 {
 	const { resolver } = fixture();
 	resolver.getJSON = async () => ({ results: [{ id, title: "Winter archive" }] });
-	resolver.save = async () => resolver.cancelLookups();
+	resolver.storage.write = async () => resolver.cancelLookups();
 	await assert.rejects(resolver.lookupWorks([id]), /cleared during lookup/);
 }
 console.log("ok - a cancelled reference lookup cannot return stale results after saving");

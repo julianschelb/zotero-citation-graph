@@ -1,11 +1,11 @@
 #!/usr/bin/env node
+import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const context = vm.createContext({ Zotero: { Libraries: { userLibraryID: 1 } }, setTimeout, clearTimeout });
-vm.runInContext(readFileSync(new URL("../src/plugin.js", import.meta.url), "utf8"), context);
-vm.runInContext(readFileSync(new URL("../src/model.js", import.meta.url), "utf8"), context);
+loadScript(context, "src/plugin.js");
+loadScript(context, "src/model.js");
 const plugin = context.CitationGraph;
 
 function makeWindow() {

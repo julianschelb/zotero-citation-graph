@@ -1,5 +1,5 @@
 /** In-memory Zotero objects for deterministic scope, identity and scale tests. */
-import { readFileSync } from "node:fs";
+import { loadScript } from "./load-app-script.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
@@ -28,9 +28,14 @@ export function fixture(root = checkout) {
 		},
 		logError(e) { throw e; }
 	};
-	const ctx = vm.createContext({ Zotero: zotero, URL, setTimeout, window: {} });
+	const io = { async makeDirectory() {}, async writeJSON() {} };
+	zotero.DataDirectory = { dir: "/mock" };
+	const ctx = vm.createContext({
+		Zotero: zotero, IOUtils: io, PathUtils: { join: (...parts) => parts.join("/") },
+		URL, setTimeout, window: {}
+	});
 	for (const file of ["src/resolver.js", "src/model.js", "content/analysis.js"]) {
-		vm.runInContext(readFileSync(join(root, file), "utf8"), ctx, { filename: file });
+		loadScript(ctx, file, root);
 	}
 	const resolver = ctx.CitationGraphResolver;
 	resolver._cache = { version: 1, items: {} };
@@ -81,5 +86,5 @@ export function fixture(root = checkout) {
 	}
 
 	return { model: ctx.CitationGraphModel, resolver, analysis: ctx.window.CGAnalysis,
-		zotero, items, collection, Paper, cache, counters };
+		zotero, items, collection, Paper, cache, counters, io };
 }

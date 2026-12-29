@@ -41,7 +41,7 @@ async function startup({ id, version, rootURI }) {
 	else {
 		resProto.setSubstitution("citationgraph", contentURI);
 	}
-	for (let file of ["resolver", "model", "desk", "citations", "preview", "graphReader", "libraryReader", "plugin"]) {
+	for (let file of ["citationCache", "citationProviders", "citationIndex", "resolver", "scopeMembership", "scopeSearch", "graphRelations", "model", "desk", "citations", "preview", "graphReader", "libraryReader", "plugin"]) {
 		Services.scriptloader.loadSubScriptWithOptions(`${rootURI}src/${file}.js`, {
 			target: globalThis,
 			allowUnsafeURL: true

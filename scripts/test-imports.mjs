@@ -1,6 +1,6 @@
 #!/usr/bin/env node
+import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { fixture } from "./model-fixture.mjs";
 
@@ -10,7 +10,7 @@ import { fixture } from "./model-fixture.mjs";
 	let notify;
 	zotero.Notifier = { registerObserver(observer) { notify = observer.notify; } };
 	const context = vm.createContext({ Zotero: zotero, CitationGraphResolver: resolver, setTimeout, clearTimeout });
-	vm.runInContext(readFileSync(new URL("../src/plugin.js", import.meta.url), "utf8"), context);
+	loadScript(context, "src/plugin.js");
 	const plugin = context.CitationGraph;
 	plugin.registerNotifier();
 	const source = new Paper(1), old = new Paper(2, [], { DOI: "10.0000/old" });
@@ -95,9 +95,11 @@ console.log("ok - a restored cached key invalidates OpenAlex-only lists");
 	let debounce;
 	const context = vm.createContext({ document, window: {},
 		setTimeout(fn) { debounce = fn; }, clearTimeout() { debounce = null; } });
-	vm.runInContext(readFileSync(new URL("../content/scopepicker.js", import.meta.url), "utf8"), context);
+	loadScript(context, "content/scopepicker.js");
 	const pending = [];
-	const host = { searchScope(query) { return new Promise(resolve => pending.push({ query, resolve })); } };
+	const host = { searchScope(query, offset, limit, filters, revision) {
+		return new Promise(resolve => pending.push({ query, resolve, revision }));
+	} };
 	const picker = new context.window.CGScopePicker({
 		host,
 		typeIcon: item => item.type,
@@ -136,5 +138,18 @@ console.log("ok - a restored cached key invalidates OpenAlex-only lists");
 	await complete(pending[4], "4");
 	assert.equal(pending.length, 5, "no queued search after hiding");
 	assert.ok(picker.open.disabled);
+
+	// Only acknowledge the counts after they have been rendered. A new
+	// picker has no filter chart left to reuse, even with the same query.
+	picker.renderFacets = () => {};
+	refresh();
+	pending[5].resolve({ items: [], matches: 0, matchIDs: [], facets: {}, summaryRevision: 7 });
+	await new Promise(resolve => setImmediate(resolve));
+	refresh();
+	assert.equal(pending[6].revision, 7);
+	picker.hide();
+	refresh();
+	assert.equal(pending[7].revision, null);
+	picker.hide();
 }
 console.log("ok - picker coalesces import refreshes and respects typing and cancellation");

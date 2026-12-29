@@ -1,6 +1,6 @@
 #!/usr/bin/env node
+import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { fixture } from "./model-fixture.mjs";
 
@@ -11,8 +11,8 @@ const context = vm.createContext({
 	CitationGraphResolver: { _libraryIndex: { clear() { invalidations++; } } },
 	setTimeout, clearTimeout
 });
-vm.runInContext(readFileSync(new URL("../src/plugin.js", import.meta.url), "utf8"), context);
-vm.runInContext(readFileSync(new URL("../src/model.js", import.meta.url), "utf8"), context);
+loadScript(context, "src/plugin.js");
+loadScript(context, "src/model.js");
 let useS2 = false;
 context.Zotero.Prefs = { get: () => useS2 };
 assert.equal(context.CitationGraphModel.incomplete({ failed: { s2: true } }), false);
@@ -192,7 +192,7 @@ console.log("ok - clear during collection and restored selection desk identity")
 		return [{ doi, title: "Missing work" }];
 	};
 	const ctx = vm.createContext({ Zotero: zotero, CitationGraphModel: model, CitationGraphResolver: resolver });
-	vm.runInContext(readFileSync(new URL("../src/plugin.js", import.meta.url), "utf8"), ctx);
+	loadScript(ctx, "src/plugin.js");
 	const iframe = { contentWindow: { postMessage() {} } };
 	const host = ctx.CitationGraph.makeHost("group", { scope: { type: "collection", id: group.id }, iframe });
 	const graph = JSON.parse(await host.getGraph());

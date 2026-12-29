@@ -5,13 +5,10 @@
  * a minimal mock of the Zotero API. `node scripts/test.mjs`
  */
 
+import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 // ---------------------------------------------------------------- mock Zotero
 class MockItem {
@@ -56,9 +53,9 @@ const Zotero = {
 	CreatorTypes: { getPrimaryIDForType: () => 1 }
 };
 const context = vm.createContext({ Zotero, IOUtils: {}, PathUtils: { join: (...p) => p.join("/") }, setTimeout, clearTimeout, URL, console, window: {} });
-vm.runInContext(readFileSync(join(root, "src/resolver.js"), "utf8"), context, { filename: "resolver.js" });
+loadScript(context, "src/resolver.js");
 for (const file of ["src/model.js", "src/desk.js", "src/plugin.js", "content/analysis.js"]) {
-	vm.runInContext(readFileSync(join(root, file), "utf8"), context, { filename: file.split("/").pop() });
+	loadScript(context, file);
 }
 const R = context.CitationGraphResolver;
 const P = context.CitationGraph;
@@ -66,7 +63,7 @@ const M = context.CitationGraphModel;
 const A = context.window.CGAnalysis;
 const D = context.CitationGraphDesk;
 R.sleep = async () => {};                        // no waiting between requests or before retries
-R.save = async () => {};                         // no cache file
+R.storage.write = async () => {};                         // no cache file
 
 // ---------------------------------------------------------------- fixtures
 const gector = new MockItem({ id: 1, key: "AAAA0001", fields: { title: "GECToR – Grammatical Error Correction: Tag, Not Rewrite", DOI: "https://doi.org/10.18653/v1/2020.bea-1.16", date: "2020-07-10" } });

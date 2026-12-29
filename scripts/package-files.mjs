@@ -6,6 +6,8 @@ export const manifest = JSON.parse(readFileSync(new URL("../manifest.json", impo
 export const filename = `citation-graph-${manifest.version}.xpi`;
 
 export const prerequisites = {
+	"src/resolver.js": ["citationCache", "citationProviders", "citationIndex"],
+	"src/model.js": ["scopeMembership", "scopeSearch", "graphRelations"],
 	"content/app.js": ["pageTools", "pageBridge", "viewState", "paperList", "pageCommands", "shortcuts"]
 };
 

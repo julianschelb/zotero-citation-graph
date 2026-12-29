@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Regression tests for resolver failures and concurrent cache operations.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { loadScript } from "./load-app-script.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
@@ -17,7 +17,7 @@ const zotero = {
 };
 const context = vm.createContext({ Zotero: zotero, IOUtils: io, PathUtils: { join: (...parts) => parts.join("/") }, URL, setTimeout });
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-vm.runInContext(readFileSync(join(root, "src/resolver.js"), "utf8"), context);
+loadScript(context, "src/resolver.js", root);
 const resolver = context.CitationGraphResolver;
 const item = (id, key, relatedItems = []) => ({ id, key, libraryID: 1, deleted: false, relatedItems,
 	isRegularItem: () => true, getField: () => "" });
