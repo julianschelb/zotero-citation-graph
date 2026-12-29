@@ -5,11 +5,18 @@ export const root = fileURLToPath(new URL("../", import.meta.url));
 export const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url)));
 export const filename = `citation-graph-${manifest.version}.xpi`;
 
+export const prerequisites = {
+	"content/app.js": ["pageTools", "pageBridge", "viewState", "paperList", "pageCommands", "shortcuts"]
+};
+
 // Keep this list explicit. Local screenshots, scratch files, test hooks and
 // credentials must never enter a release through a recursive directory copy.
 export const files = [
 	"LICENSE", "manifest.json", "bootstrap.js", "prefs.js",
 	"locale/en-US/citation-graph.ftl",
+	...new Set(Object.entries(prerequisites).flatMap(([entry, names]) =>
+		names.map(name => entry.split("/")[0] + "/" + name + ".js")
+	)),
 	...["citations", "desk", "graphReader", "libraryReader", "model", "plugin", "preview", "resolver"].map(name => `src/${name}.js`),
 	...[
 		"analysis.js", "app.css", "app.js", "desknotes.css", "desknotes.js", "deskview.js", "graph.html",

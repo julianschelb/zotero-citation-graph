@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // F04. Exercise the editor, page, host and disk queue together without a Zotero window.
+import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 async function closeDesk(action, delay, hidden = false) {
@@ -22,7 +22,7 @@ async function closeDesk(action, delay, hidden = false) {
 			makeDirectory() {}, writeUTF8: (path, json) => files.set(path, json)
 		}
 	});
-	const load = file => vm.runInContext(readFileSync(new URL("../" + file, import.meta.url), "utf8"), context, { filename: file });
+	const load = file => loadScript(context, file);
 	for (const file of ["src/plugin.js", "src/model.js", "src/desk.js", "src/graphReader.js"]) load(file);
 	const plugin = context.CitationGraph;
 	const win = {

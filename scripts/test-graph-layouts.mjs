@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Exercise the real page commands, layouts and SVG drawing without a Zotero window.
+import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 class Element {
@@ -48,7 +48,7 @@ const context = vm.createContext({
 });
 context.window = context;
 for (const file of ["lib/d3.min.js", "analysis.js", "viewport.js", "graphlayouts.js", "graphview.js", "navigation.js", "app.js"]) {
-	vm.runInContext(readFileSync(new URL(`../content/${file}`, import.meta.url), "utf8"), context, { filename: file });
+	loadScript(context, "content/" + file);
 }
 const app = context.CitationGraphPage.app;
 app.el = { stage: new Element("main"), toolbar: new Element("header"), sidebar: new Element("aside") };

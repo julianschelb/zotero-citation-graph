@@ -1,0 +1,165 @@
+/* Toolbar and menu commands. Their string IDs are part of the public page API. */
+(function () {
+	"use strict";
+
+	const { $, T, SHORTCUTS } = window.CGPageTools;
+	// Quotes protect delimiters. A leading apostrophe also keeps imported
+	// titles and notes that start like formulas as literal spreadsheet text.
+	function csvCell(value) {
+		let text = String(value ?? "");
+		if (typeof value === "string" && /^\s*[=+@-]/u.test(text)) text = "'" + text;
+		return '"' + text.replaceAll('"', '""') + '"';
+	}
+
+	// Both keyboard shortcuts and native menus dispatch the same commands.
+	const actions = new Map(Object.entries({
+		overview: app => app.refresh("overview"),
+		view: (app, view) => app.setView(view),
+		layout: (app, layout) => app.setGraphLayout(layout),
+		sidebar: app => app.toggleSidebar(),
+		async pane(app) {
+			app.settings.paneOpen = await app.host.togglePane();
+			app.renderToolbarState();
+		},
+		sort(app, order) {
+			// Rebuild the ranking without discarding the current selection.
+			app.state.sort = order;
+			app.renderSidebar();
+			app.save();
+		},
+		"item-display": (app, choice) => app.setItemDisplay(choice),
+		"card-detail": (app, choice) => app.setCardDetail(choice),
+		colour: (app, mode) => app.changeColourMode(mode),
+		group(app, group) {
+			const hidden = app.state.hidden;
+			app.setHidden(app.hidden.has(group) ? hidden.filter(key => key !== group) : [...hidden, group]);
+		},
+		layer(app, layer) {
+			app.state.layers[layer] = !app.state.layers[layer];
+			app.refreshLayers();
+		},
+		size: (app, size) => app.applyDisplayOption("sizeBy", size),
+		labels: (app, labels) => app.applyDisplayOption("labels", labels),
+		deskall(app) {
+			app.state.deskAll = !app.state.deskAll;
+			app.refreshLayers();
+		},
+		relayout(app) {
+			if (app.state.view === "graph" && app.state.graph.layout === "force") app.view.relayout();
+		},
+
+		// Explicit user actions that may leave the current view.
+		settings(app) { app.host.openSettings(); },
+		keys(app) { app.host.showText("Keyboard Shortcuts", SHORTCUTS); },
+		lookup: app => app.lookup(null),
+		"lookup-all": app => app.lookup(null, true),
+		open: (app, paperID) => app.openPaper(paperID),
+		export: (app, format) => app.exportAs(format),
+		arrange(app, layout) {
+			if (app.state.view === "desk") app.views.desk?.arrange(layout);
+		},
+		desk(app, command) {
+			if (app.state.view === "desk") app.views.desk?.command(command);
+		}
+	}));
+
+	function linkDetail(layer, link) {
+		switch (layer) {
+			case "citation": return `${link.target.label} cites ${link.source.label} (${(link.via || []).join("+")})`;
+			case "coauthor": return (link.names || []).join("; ");
+			case "coupling": return `${link.n} shared references`;
+			default: return link.label || "";
+		}
+	}
+
+
+	window.CGPageCommands = {
+		/** Commands are grouped by their destination. Keep the public IDs stable. */
+		async command(commandName, value) {
+			const action = actions.get(commandName);
+			if (!action) {
+				this.host.log(`unknown command ${commandName}`);
+				return;
+			}
+			await action(this, value);
+		},
+
+		toggleSidebar() {
+			const sidebar = this.state.sidebar;
+			// A narrow window temporarily hides a sidebar that is still enabled.
+			if (this._narrow && sidebar.open && this.el.sidebar.hidden) this._forced = true;
+			else sidebar.open = !sidebar.open;
+			if (!sidebar.open) this._forced = false;
+			this.fitSidebar();
+			this.view?.resized();
+			this.save();
+		},
+
+		changeColourMode(mode) {
+			if (!Object.hasOwn(T.colourBy, mode)) return;
+			// Group keys belong to a particular colour mode.
+			this.state.colorBy = mode;
+			this.state.hidden = [];
+			this.derive();
+			this.renderSidebar();
+			this.view?.setData();
+			this.save();
+		},
+
+		refreshLayers() {
+			this.renderSidebar();
+			this.view?.setData({ keepLayout: true });
+			this.save();
+		},
+
+		applyDisplayOption(property, value) {
+			this.state[property] = value;
+			this.view?.restyle();
+			this.save();
+		},
+
+		openPaper(paperID) {
+			const paper = this.byID.get(String(paperID));
+			if (!paper) return;
+			if (paper.pdf) this.host.openPDF(paper.id, this.view?.pageOf?.(paper.id) ?? null);
+			else this.host.showInLibrary(paper.id);
+		},
+
+
+		async lookup(ids, again = false) {
+			const button = $("#tb-lookup");
+			button.disabled = true;
+			try {
+				const answer = JSON.parse(ids ? await this.host.fetchItems(ids) : await this.host.fetch(again));
+				this.suggestions = null;
+				this.setData(answer.graph);
+			}
+			catch (e) {
+				this.host.showText("Could not look up citations", e.message);
+			}
+			button.disabled = false;
+		},
+
+		async exportAs(what) {
+			const base = this.data.name.replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").slice(0, 180) || "citation-graph";
+			const csv = rows => rows.map(row => row.map(csvCell).join(",")).join("\n") + "\n";
+			if (what === "image") {
+				await this.host.exportImage(`${base}-${this.state.view}.png`);
+			}
+			else if (what === "papers") {
+				await this.host.exportText(`${base}-papers.csv`, csv([["Key", "Title", "Authors", "Year", "Venue", "DOI", "Group", "Cited in collection", "Builds on (in collection)", "Citations overall", "References known", "Citation data"],
+					...this.sorted(this.nodes).map(n => [n.key, n.title, n.authors.join("; "), n.year, n.venue, n.doi, n.group, n.local, n.builds, n.cited, n.refs, n.resolved ? "yes" : "no"])]));
+			}
+			else if (what === "links") {
+				const rows = [["Relation", "From (key)", "From", "To (key)", "To", "Detail"]];
+				for (const [layer, list] of Object.entries(this.links)) {
+					for (const link of list) {
+						const { source, target } = link;
+						rows.push([T.layers[layer], source.key, source.label, target.key, target.label, linkDetail(layer, link)]);
+					}
+				}
+				await this.host.exportText(`${base}-links.csv`, csv(rows));
+			}
+		}
+	};
+})();

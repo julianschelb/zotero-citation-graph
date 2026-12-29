@@ -1,12 +1,9 @@
 #!/usr/bin/env node
 // Regression tests for refreshing the page without a browser or Zotero.
+import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const elements = new Map();
 const document = { querySelector(selector) {
 	if (!elements.has(selector)) elements.set(selector, { hidden: false, setAttribute() {} });
@@ -20,8 +17,8 @@ const window = {
 	postMessage() {}
 };
 const context = vm.createContext({ window, document, console, setTimeout, clearTimeout });
-vm.runInContext(readFileSync(join(root, "content/navigation.js"), "utf8"), context);
-vm.runInContext(readFileSync(join(root, "content/app.js"), "utf8"), context);
+loadScript(context, "content/navigation.js");
+loadScript(context, "content/app.js");
 const app = window.CitationGraphPage.app;
 const renderToolbarState = app.renderToolbarState;
 
