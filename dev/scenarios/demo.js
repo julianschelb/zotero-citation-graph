@@ -5,7 +5,7 @@ async function scenario(dev) {
 	const { plugin } = dev;
 	plugin.resolver().getJSON = async () => { throw Error("Catalogue lookups are disabled in this demo."); };
 	const size = plugin.pref("demoSize", 0);
-	const name = "2 · Graph Reader";
+	const name = "Graph Reader · Item Pane";
 	const { collection, items, pdfs } = size
 		? await dev.seedSynthetic({ n: size, name })
 		: await dev.seed({ pdfDir: plugin.pref("devPDFs", ""), limit: 32, name });
@@ -49,7 +49,8 @@ async function scenario(dev) {
 		dev.call(tab, "select", [String(paper.id)]);
 		await dev.until(() => {
 			const { browser, displayed, open, native } = entry.reader;
-			return displayed === paper.id
+			return displayed === paper.id && entry.details.item?.id === paper.id
+				&& entry.sidenav.clientWidth > 0 && entry.pane.clientWidth > 0
 				&& Number.isInteger(native?._internalReader?._state.primaryViewStats?.pageIndex)
 				&& browser?.style.visibility === "visible" && !open.disabled;
 		}, 30000, "Omelianchuk 2020 PDF");

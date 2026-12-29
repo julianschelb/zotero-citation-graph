@@ -66,6 +66,30 @@ for (const ids of [[], [1, 2]]) {
 	assert.equal(sidenav.disabled, false, "selecting one paper restores the section buttons");
 }
 
+// The PDF and the item pane follow the same selection. A PDF refresh should
+// leave the user's current section and scroll position alone.
+{
+	let renders = 0;
+	const selections = [];
+	const tab = {
+		win: { innerWidth: 1200 }, pane: { collapsed: false }, splitter: { setAttribute() {} },
+		deck: {}, sidenav, initialPinHandled: true, details: { async render() { renders++; } },
+		reader: { select(items) { selections.push(items); } }
+	};
+	await plugin.showSelection(tab, [1]);
+	assert.equal(tab.details.item, item);
+	assert.equal(selections[0][0], item);
+	plugin.refreshReader(tab);
+	assert.equal(selections.length, 2);
+	assert.equal(renders, 1);
+	tab.win.innerWidth = 900;
+	plugin.resizeTabPane(tab);
+	assert.equal(tab.pane.collapsed, true);
+	plugin.togglePane(tab);
+	plugin.resizeTabPane(tab);
+	assert.equal(tab.pane.collapsed, false, "respect an explicitly reopened sidebar");
+}
+
 // A narrow window hides the pane when the first paper is selected. Zotero
 // may defer a request to pin a custom section until a later render.
 {

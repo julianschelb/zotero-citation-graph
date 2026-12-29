@@ -1,6 +1,6 @@
 # Annotate a PDF beside the graph
 
-The `experiment/graph-reader` branch adds a PDF button to Graph, Timeline and Desk. Turn it on and select a paper to read its primary PDF. Drag the divider to give the paper or the graph more room. Click × to bring back the item details.
+The `experiment/graph-reader` branch adds a PDF button to Graph, Timeline and Desk. Turn it on and select a paper. Its PDF opens between the graph and Zotero’s item pane. Drag either divider to adjust the layout. Click × to close just the PDF.
 
 ![A graph with the selected paper open in Zotero's PDF reader.](experiment-reader.png)
 
@@ -15,17 +15,18 @@ node scripts/zotero-test.mjs /Applications/Zotero.app/Contents/MacOS/zotero demo
 1. The demo opens on Omelianchuk 2020 with a sample highlight. Edit its comment or highlight another sentence. You can also underline text, place a note, add a text box, select an area or draw on the page.
 2. Select Malmi 2019, then return to Omelianchuk. Open the reader sidebar and choose Annotations to find your comment.
 3. Go to page two and choose Open in Tab. Edit the comment there and switch back to the graph. Both views use the same Zotero annotations.
-4. Narrow the window. The annotation tools move to a second row. Use the leftmost button above the graph to show the Items list again.
+4. Click Info, Attachments or Citations on the far right. The item pane follows the selected paper even if it has no PDF. Collapse and reopen the pane while reading to check that you stay on the same page.
+5. Narrow the window. The item pane collapses and its icons stay visible. Click an icon to open the pane again. In small windows the graph and PDF stack to its left.
 
 ![Highlight with a comment in the embedded annotation sidebar.](experiment-annotations.png)
 
-[Dark appearance](experiment-annotations-dark.png) · [Narrow window](experiment-reader-narrow.png)
+[Dark appearance](experiment-annotations-dark.png) · [Narrow window](experiment-reader-narrow.png) · [Narrow window with Info open](experiment-reader-stacked.png)
 
 ## Scope
 
 The reader follows one selected item and uses the same primary PDF as Desk. The file must be available locally. Zotero controls editing permissions. With a read-only library, you can still read and search the PDF.
 
-The pane closes when you open Overview or make the Zotero window narrower than 700 pixels. Its size, sidebar and open state belong to the graph tab. Use Open in Tab for the regular Zotero context pane and note editor. The embedded reader leaves the normal tab's saved reading position alone.
+The PDF closes when you open Overview or make the Zotero window narrower than 700 pixels. Opening and closing it leaves your item pane width, visibility and pinned section alone. The PDF’s own sidebar lists annotations, thumbnails and the outline. Use Open in Tab for the regular reader’s context pane and note editor.
 
 This experiment relies on internal Zotero reader interfaces. It loads a separate reader document for each attachment, handles the current selection on the Zotero side and leaves Zotero's regular reader tabs unchanged. If the embedded reader cannot start, Open in Tab remains available for a local PDF.
 

@@ -37,9 +37,11 @@ async function scenario(dev) {
 	};
 	const current = () => entry.reader?.browser;
 	const native = () => entry.reader?.native;
+	const { pane, sidenav, deck, details } = entry;
+	const showsItem = item => deck.selectedPanel === details && details.item?.id === item.id;
 	const ready = item => entry.reader?.displayed === item.id && !entry.reader.open.disabled
 		&& current()?.isConnected && Zotero.Items.get(native().itemID)?.parentID === item.id
-		&& Number.isInteger(page(native()));
+		&& Number.isInteger(page(native())) && showsItem(item);
 	const page = reader => reader?._internalReader?._state.primaryViewStats?.pageIndex;
 	const waitFor = async (label, predicate) => {
 		try {
@@ -49,6 +51,29 @@ async function scenario(dev) {
 			await dev.shot("failure-" + label.replaceAll(" ", "-"), { scale: 1 });
 			throw Error(error.message + " (" + entry.reader?.message.textContent + ", attachment " + native()?.itemID + ")");
 		}
+	};
+	const layoutFits = collapsed => {
+		const graph = tab.iframe.getBoundingClientRect();
+		const pdf = entry.reader.root.getBoundingClientRect();
+		const item = pane.getBoundingClientRect();
+		const rail = sidenav.getBoundingClientRect();
+		return !pane.hidden && pane.collapsed === collapsed && graph.width > 0 && pdf.width > 250
+			&& graph.right <= pdf.left + 1 && pdf.right <= rail.left + 1
+			&& rail.width > 0 && rail.right <= win.innerWidth + 1
+			&& (collapsed || (item.width > 0 && pdf.right <= item.left + 1 && item.right <= rail.left + 1));
+	};
+	// A direct click can bypass Zotero's disabled styling or a pane covering the rail.
+	const railButton = selector => {
+		const button = sidenav.querySelector(selector);
+		if (!button || button.hasAttribute("disabled")) throw Error("Unavailable sidebar button " + selector);
+		const rect = button.getBoundingClientRect();
+		const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+		if (!rect.width || !button.contains(win.document.elementFromPoint(x, y))) throw Error("Blocked sidebar button " + selector);
+		return { x, y };
+	};
+	const clickRail = selector => {
+		const { x, y } = railButton(selector);
+		for (const type of ["mousedown", "mouseup"]) sendMouse(type, x, y, win);
 	};
 
 	await dev.step("opt in and follow selection", async () => {
@@ -65,7 +90,9 @@ async function scenario(dev) {
 			sendMouse(type, rect.x + rect.width / 2, rect.y + rect.height / 2);
 		}
 		await waitFor("first PDF", () => ready(a));
-		if (!entry.pane.hidden || entry.reader.root.clientWidth < 250 || current().clientHeight < 250) throw Error("Reader layout");
+		await waitFor("graph then PDF then item pane", () => layoutFits(false) && current().clientHeight > 250);
+		railButton('[data-pane="info"]');
+		railButton('[data-pane="attachments"]');
 		if (win.Zotero_Tabs.selectedID !== id) throw Error("Reading a paper opened a new tab");
 		sendMouse("mousemove", 8, 8);
 		await dev.wait(450);
@@ -147,6 +174,16 @@ async function scenario(dev) {
 	await dev.step("hand page two to Zotero and sync annotations both ways", async () => {
 		await native().navigate({ pageIndex: 1 });
 		await waitFor("inline page two", () => page(native()) === 1);
+		const original = native();
+		clickRail('[data-action="toggle-pane"]');
+		await waitFor("collapsed item pane", () => layoutFits(true));
+		clickRail('[data-pane="attachments"]');
+		await waitFor("open Attachments from the rail", () => {
+			const section = details.getEnabledPane("attachments");
+			return layoutFits(false) && Math.abs(section.getBoundingClientRect().top - section.parentElement.getBoundingClientRect().top) < 2;
+		});
+		await dev.wait(250);
+		if (native() !== original || page(native()) !== 1 || !ready(a)) throw Error("Sidebar toggles interrupted reading");
 		entry.reader.open.click();
 		await waitFor("reader page two", () => page(Zotero.Reader.getByTabID(win.Zotero_Tabs.selectedID)) === 1);
 		const readerID = win.Zotero_Tabs.selectedID;
@@ -188,13 +225,16 @@ async function scenario(dev) {
 			select(...papers);
 			await waitFor(message, () => entry.reader.message.textContent.includes(message) && !entry.reader.request);
 			if (!entry.reader.open.disabled || current() || native()) throw Error("A stale paper is still accessible");
+			await waitFor("sidebar follows selection", () => papers.length === 1 ? showsItem(papers[0]) : deck.selectedPanel === entry.message);
 		}
 	});
 	await dev.step("resize and return from overview", async () => {
 		select(b);
 		await waitFor("reader before resizing", () => ready(b));
+		const original = native();
 		await dev.resize(900, 800);
-		await waitFor("resized reader", () => ready(b) && tab.iframe.clientWidth > 320 && current().clientWidth > 250);
+		await waitFor("resized reader", () => ready(b) && layoutFits(true) && tab.iframe.clientWidth > 320 && current().clientWidth > 250);
+		railButton('[data-pane="attachments"]');
 		await dev.wait(450);
 		const doc = current().contentDocument;
 		const toolbar = doc.querySelector(".toolbar");
@@ -206,7 +246,24 @@ async function scenario(dev) {
 			}
 		}
 		await dev.shot("graph-reader-narrow", { scale: 1 });
+		clickRail('[data-pane="info"]');
+		await dev.wait(600);
+		await waitFor("stacked graph and PDF beside Info", () => {
+			const graph = tab.iframe.getBoundingClientRect();
+			const pdf = entry.reader.root.getBoundingClientRect();
+			const item = pane.getBoundingClientRect();
+			const rail = sidenav.getBoundingClientRect();
+			const info = details.getEnabledPane("info");
+			return !pane.collapsed && graph.height > 100 && pdf.height > 200 && graph.bottom <= pdf.top + 1
+				&& pdf.right <= item.left + 1 && item.width >= 320 && item.right <= rail.left + 1
+				&& Math.abs(info.getBoundingClientRect().top - info.parentElement.getBoundingClientRect().top) < 2
+				&& rail.right <= win.innerWidth + 1;
+		});
+		await dev.wait(450);
+		await dev.shot("graph-reader-stacked", { scale: 1 });
 		await dev.resize(1440, 900);
+		await waitFor("item pane restored on widening", () => layoutFits(false) && ready(b));
+		if (native() !== original) throw Error("Resizing replaced the reader");
 		await dev.selectCollection(collection);
 		const previous = current();
 		await dev.call(tab, "command", "overview");

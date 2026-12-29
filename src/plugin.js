@@ -835,15 +835,20 @@ var CitationGraph = {
 		}
 	},
 
-	/** The contents of a tab: the canvas, a splitter, and Zotero's item pane for the selected paper. */
+	/** Keep the graph and optional PDF inside one resizable area. Zotero's
+	 * item pane and section buttons stay at the far end of the tab. */
 	buildTab(win, tab, scope) {
 		let doc = win.document;
 		let box = doc.createXULElement("hbox");
 		box.className = "citation-graph-tab";
 		box.setAttribute("flex", "1");
 
+		const workspace = doc.createXULElement("hbox");
+		workspace.className = "citation-graph-workspace";
+		workspace.setAttribute("flex", "1");
 		let iframe = this.createFrame(doc);
 		iframe.setAttribute("flex", "1");
+		workspace.append(iframe);
 
 		let splitter = doc.createXULElement("splitter");
 		splitter.className = "citation-graph-splitter";
@@ -872,7 +877,7 @@ var CitationGraph = {
 		sidenav.className = "zotero-view-item-sidenav";
 		sidenav.setAttribute("no-context-notes", "true");
 		pane.append(deck);
-		box.append(iframe, splitter, pane, sidenav);            // the rail stays when the pane is closed, as in the library
+		box.append(workspace, splitter, pane, sidenav);
 		tab.container.appendChild(box);
 
 		details.tabID = tab.id;
@@ -880,7 +885,8 @@ var CitationGraph = {
 		details.tabType = this.TAB_TYPE;
 		details.sidenav = sidenav;
 		// In a narrow window the canvas needs the room: the pane starts closed there
-		let open = this.pref("paneOpen", true) !== false && win.innerWidth >= 1100;
+		const narrow = win.innerWidth < 1100;
+		const open = this.pref("paneOpen", true) !== false && !narrow;
 		pane.collapsed = !open;
 		splitter.setAttribute("state", open ? "" : "collapsed");
 		// Remember the width the user dragged the pane to
@@ -888,7 +894,7 @@ var CitationGraph = {
 			let width = Math.round(pane.getBoundingClientRect().width);
 			if (width > 0) this.setPref("paneWidth", width);
 		});
-		let entry = { tabID: tab.id, win, iframe, scope, pane, splitter, deck, details, message, text, sidenav, selected: [] };
+		let entry = { tabID: tab.id, win, iframe, scope, pane, splitter, deck, details, message, text, sidenav, narrow, selected: [] };
 		entry.autoClosed = !open && this.pref("paneOpen", true) !== false;
 		entry.onResize = () => this.resizeTabPane(entry);
 		win.addEventListener("resize", entry.onResize);
@@ -903,7 +909,18 @@ var CitationGraph = {
 			if (!event.target.matches(".btn[data-pane]:not([disabled])")) return;
 			// A section chosen by the user takes precedence over the initial Citations pin.
 			entry.initialPinHandled = true;
-			if (pane.collapsed) this.togglePane(entry);
+			if (!pane.collapsed) return;
+			this.togglePane(entry);
+			// Reflowing both documents can interrupt Zotero's scroll to the
+			// clicked section. Align it once the expanded pane has a size.
+			if (entry.reader) {
+				const section = event.target.dataset.pane;
+				const selection = entry.selectionToken;
+				win.requestAnimationFrame(() => {
+					if (entry.closed || pane.collapsed || selection !== entry.selectionToken) return;
+					details.scrollToPane(section, "instant").catch(error => Zotero.logError(error));
+				});
+			}
 		}, true);
 		return entry;
 	},
@@ -911,7 +928,11 @@ var CitationGraph = {
 	/** Give the canvas more space in a narrow window; restore the pane when it widens. */
 	resizeTabPane(entry) {
 		if (entry.reader && entry.win.innerWidth < 700) this.setReader(entry, false);
-		let narrow = entry.win.innerWidth < 1100;
+		const narrow = entry.win.innerWidth < 1100;
+		// Expanding a section also resizes the graph and PDF. Only collapse
+		// automatically when the window crosses into the narrow layout.
+		if (narrow === entry.narrow) return;
+		entry.narrow = narrow;
 		if (narrow && !entry.pane.collapsed) {
 			entry.autoClosed = true;
 			this.togglePane(entry, false);
@@ -922,8 +943,7 @@ var CitationGraph = {
 		}
 	},
 
-	/** Reader and item details share the right side, with independent splitters.
-	 * Switching between them never writes the user's item pane preferences. */
+	/** Toggling the PDF leaves the current item, pinned section and pane width alone. */
 	setReader(entry, open) {
 		if (entry.closed || open === !!entry.reader || (open && entry.limited)) return;
 		if (open && entry.win.innerWidth < 700) {
@@ -932,14 +952,19 @@ var CitationGraph = {
 		}
 		if (open) {
 			entry.reader = new CitationGraphReader(entry, () => this.setReader(entry, false));
+			this.refreshReader(entry);
 		}
 		else {
 			entry.reader.destroy();
 			entry.reader = null;
 		}
-		for (const element of [entry.pane, entry.splitter, entry.sidenav]) element.hidden = open || entry.limited;
 		this.post(entry.iframe, { cg: "reader", open });
-		if (!entry.limited) this.showSelection(entry, entry.selected);
+	},
+
+	/** Recheck the PDF after an attachment change without scrolling Zotero's
+	 * item pane back to the pinned section on every saved annotation. */
+	refreshReader(entry) {
+		entry.reader?.select(Zotero.Items.get(entry.selected.map(Number)).filter(Boolean));
 	},
 
 	/** Zotero's item pane shows the paper selected on the canvas; a line of text when it is none or several. */
@@ -948,7 +973,7 @@ var CitationGraph = {
 		entry.selected = ids.map(String);
 		let items = Zotero.Items.get(ids.map(id => parseInt(id))).filter(Boolean);
 		try {
-			if (entry.reader) return entry.reader.select(items);
+			entry.reader?.select(items);
 			if (items.length === 1) {
 				let item = items[0];
 				entry.details.editable = item.isEditable() && !item.deleted;
@@ -1531,9 +1556,10 @@ var CitationGraph = {
 					// The overview has no selected item. Give it the full width
 					// without changing the saved visibility or width of the pane.
 					if (entry.limited && entry.reader) self.setReader(entry, false);
-					for (const element of [entry.pane, entry.splitter, entry.sidenav]) element.hidden = entry.limited || !!entry.reader;
+					for (const element of [entry.pane, entry.splitter, entry.sidenav]) element.hidden = entry.limited;
 					const selected = entry.selected.filter(id => entry.itemIDs.has(id));
-					if (entry.reader || !selected.length || selected.length !== entry.selected.length) await self.showSelection(entry, selected);
+					if (!selected.length || selected.length !== entry.selected.length) await self.showSelection(entry, selected);
+					else self.refreshReader(entry);
 				}
 			}
 			return JSON.stringify(data);

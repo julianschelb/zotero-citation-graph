@@ -216,6 +216,11 @@ img.ti { flex: none; width: 15px; height: 15px; }
 .statusbar .tb { height: 20px; min-width: 22px; padding: 0 2px; }
 .statusbar .tb svg.i { width: 16px; height: 16px; }
 .statusbar .zoom { min-width: 40px; text-align: center; font-size: calc(var(--font-size) - 1.5px); font-variant-numeric: tabular-nums; }
+/* Beside the PDF and item pane, keep links readable across the graph's width. */
+@media (max-width: 540px) {
+	.statusbar:has(.msg button) { flex-wrap: wrap; row-gap: 0; padding-block: 4px; }
+	.statusbar .msg:has(button) { flex-basis: 100%; order: 1; }
+}
 
 /* ---------- empty states ---------- */
 .notice { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100% - 32px)); max-height: calc(100% - 24px); overflow: auto; padding: 18px 22px; text-align: center; color: var(--fill-secondary); z-index: 5;

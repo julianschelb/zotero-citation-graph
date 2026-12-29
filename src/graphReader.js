@@ -37,7 +37,7 @@ var CitationGraphReader = class {
 		this.message.setAttribute("role", "status");
 		this.popupset = doc.createXULElement("popupset");
 		this.root.append(bar, this.message, this.popupset);
-		entry.splitter.before(this.splitter, this.root);
+		entry.iframe.after(this.splitter, this.root);
 		this.sidebarWidth = 230;
 		this.sidebarOpen = false;
 	}
