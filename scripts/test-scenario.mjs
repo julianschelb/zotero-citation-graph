@@ -20,6 +20,8 @@ assert.throws(() => check({}, { menuIDs: ["1", "1", "2"] }));
 assert.throws(() => check({}, { menuKeys: ["citation-graph-tools", "citation-graph-item", "other"] }));
 assert.throws(() => check({ steps: report.steps.slice(0, 1) }));
 assert.throws(() => check({ steps: [report.steps[0], { ...report.steps[1], ok: false }] }));
+assert.throws(() => check({ steps: [report.steps[0], { name: "scenario", ok: false, error: "timeout" }] }),
+	/desk, tags and attachments failed: timeout/);
 assert.throws(() => check({ finished: null }));
 assert.throws(() => check({ scenario: "unknown.js" }));
 assert.throws(() => check({}, { errors: ["deliberate failure"] }));

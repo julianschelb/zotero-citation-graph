@@ -117,7 +117,12 @@ export function verify(status, report, scenario, version = manifest.version, maj
 	const script = report.scenario.split(/[\\/]/).at(-1).replace(/\.js$/, "");
 	assert.equal(script, scenario === "upgrade-seed" ? "upgrade" : scenario);
 	assert.ok(Object.hasOwn(expected, scenario), "unknown scenario");
-	for (const step of report.steps) assert.equal(step.ok, true, step.name + " failed: " + step.error);
+	for (const [index, step] of report.steps.entries()) {
+		// An uncaught driver error is reported as "scenario". Include the action
+		// that was underway so identical waits can be distinguished in CI logs.
+		const name = step.name === "scenario" ? expected[scenario][index] || step.name : step.name;
+		assert.equal(step.ok, true, name + " failed: " + step.error);
+	}
 	const names = expected[scenario].filter(name => name !== "turning pages" || report.steps[0].detail.pdfs);
 	assert.deepEqual(report.steps.map(step => step.name), names, "missing or unexpected step");
 	return `${scenario} passed all ${names.length} steps on Zotero ${status.zotero} with Citation Graph ${status.version}`;

@@ -38,6 +38,9 @@ async function scenario(dev) {
 		const itemPane = libraryView === view ? details : libraryView.getElement("zotero-item-pane").querySelector("item-details");
 		const table = libraryView.itemsView;
 		await table.selectItem(item.id);
+		// Scroll and layout can replace a virtualized row after selection.
+		// Let the tree paint before resolving the target of the next input.
+		await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve())));
 		return waitFor("selected row for " + item.id, () => {
 			if (itemPane.item?.id !== item.id || !table.getSelectedItems(true).includes(item.id)) return false;
 			const row = list.querySelector('[aria-selected="true"]');
@@ -110,7 +113,10 @@ async function scenario(dev) {
 			tabs.select(libraryID);
 			tabs.close(tabID);
 		}
-		await waitFor("original library tab", () => tabs.selectedID === libraryID && tabs.numTabs === tabCount);
+		// Removing a tab and unregistering its native reader are separate steps.
+		// The next activation may immediately open the same attachment.
+		await waitFor("original library tab", () => tabs.selectedID === libraryID
+			&& tabs.numTabs === tabCount && !Zotero.Reader.getByTabID(tabID));
 	};
 	// Use the reader's editor, then inspect Zotero's stored copy independently.
 	// Both fixture PDFs have the same heading on their second page.
