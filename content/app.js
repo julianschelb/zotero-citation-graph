@@ -408,7 +408,7 @@
 				<button class="tb text" id="tb-overview" aria-label="Overview and Filters" title="Filter by collection, publication year or item type" hidden>${icon("sort")}<span>Overview</span></button>
 				<span class="grow"></span>
 				<button class="tb text" id="tb-reader" title="Show or hide the selected paper’s PDF" aria-label="PDF reader" aria-pressed="${!!this.settings.readerOpen}" ${this.settings.readerAvailable ? "" : "hidden"}>${icon("pane")}<span>PDF</span></button>
-				<button class="tb text only-graph" id="tb-layout" aria-haspopup="menu" aria-label="${strings.layout}">${icon("arrange")}<span>${strings.layout}</span>${icon("caret", "caret")}</button>
+				<button class="tb text only-graph" id="tb-layout" aria-haspopup="menu" aria-label="${strings.layout}">${icon("layout")}<span>${strings.layout}</span>${icon("caret", "caret")}</button>
 				<button class="tb" id="tb-display" title="${strings.display}" aria-label="${strings.display}" aria-haspopup="menu">${icon("sliders")}${icon("caret", "caret")}</button>
 				<button class="tb text" id="tb-lookup" aria-label="${strings.lookup}" hidden>${icon("lookup")}<span class="lookup-text">${strings.lookup}</span><span class="badge"></span></button>
 				<button class="tb" id="tb-export" title="Save the visible view or export the items and links in this graph, including hidden groups" aria-label="${strings.export}" aria-haspopup="menu">${icon("share")}${icon("caret", "caret")}</button>`;

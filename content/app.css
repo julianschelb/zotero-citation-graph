@@ -151,7 +151,7 @@ svg.i16 { width: 16px; height: 16px; }
 .sec > .head .grow { flex: 1; }
 .sec > .head .tb { height: 22px; min-width: 22px; padding: 0 3px; }
 .sec > .head .tb.text { padding: 0 5px; color: var(--fill-secondary); font-size: calc(var(--font-size) - 1px); gap: 5px; }
-.sec.papers > .head { gap: 2px; padding-inline-end: 8px; }
+.sec.papers > .head { gap: 2px; }
 .papers > .head .title, .papers > .head .tb:not(.text) { flex: none; }
 .papers > .head #sort { padding-inline: 3px; }
 #sort span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -311,7 +311,8 @@ svg.graph:focus-visible { box-shadow: none; outline: 2px solid var(--color-focus
 .save-alert button { margin-inline-start: 8px; }
 
 /* ---------- large collections ---------- */
-.scope-picker { height: 100%; display: flex; flex-direction: column; overflow: auto; }
+/* The heading ends where the paper column ends, and starts where the filters start. */
+.scope-picker { --scope-edge: clamp(14px, 2vw, 36px); height: 100%; display: flex; flex-direction: column; overflow: auto; }
 .scope-picker :is(h1, h2, h3, p) { margin: 0; overflow-wrap: anywhere; }
 .scope-picker h1 { font-size: 1.28em; }
 .scope-picker h2 { font-size: 1.1em; }
@@ -320,7 +321,7 @@ svg.graph:focus-visible { box-shadow: none; outline: 2px solid var(--color-focus
 .scope-picker .btn { flex: none; height: auto; min-height: 26px; padding-block: 4px; }
 .scope-picker .btn:focus-visible { outline: 2px solid var(--color-focus-border); }
 .scope-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-  padding: 14px 20px; border-bottom: var(--material-panedivider); background: var(--material-toolbar); }
+  padding: 14px var(--scope-edge) 14px 16px; border-bottom: var(--material-panedivider); background: var(--material-toolbar); }
 .scope-heading p { margin-top: 3px; }
 .scope-body { flex: 1; min-height: 0; display: flex; }
 .scope-filters, .scope-papers { display: flex; flex-direction: column; min-width: 0; padding: 16px; gap: 14px; overflow-y: auto; }
@@ -341,7 +342,7 @@ svg.graph:focus-visible { box-shadow: none; outline: 2px solid var(--color-focus
 .scope-bar[aria-pressed="true"], #scope-active button { background: var(--accent-blue10); color: var(--view-icon); }
 #scope-active button { height: auto; min-height: 26px; overflow-wrap: anywhere; }
 #scope-type i::before { background: var(--tag-purple); }
-.scope-papers { flex: 1; padding-inline: clamp(14px, 2vw, 36px); }
+.scope-papers { flex: 1; padding-inline: var(--scope-edge); }
 .scope-picker input[type="search"] { padding: 8px 10px; color: inherit; background: var(--material-background); border: 1px solid var(--color-border); border-radius: 7px; }
 #scope-find { width: 100%; margin-bottom: 10px; }
 #scope-year .scope-bars { display: flex; overflow-x: auto; gap: 3px; padding: 3px; scrollbar-width: thin; }

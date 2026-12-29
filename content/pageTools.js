@@ -14,11 +14,10 @@
 		sidebar: "<rect x='2.5' y='3.5' width='15' height='13' rx='2'/><path d='M7.5 3.5v13'/>",
 		pane: "<rect x='2.5' y='3.5' width='15' height='13' rx='2'/><path d='M12.5 3.5v13'/>",
 		search: "<circle cx='8.5' cy='8.5' r='5'/><path d='m12.5 12.5 4.5 4.5'/>",
+		layout: "<rect x='3' y='3.5' width='5.5' height='5.5' rx='1'/><rect x='11.5' y='3.5' width='5.5' height='5.5' rx='1'/><rect x='3' y='11.5' width='5.5' height='5.5' rx='1'/><rect x='11.5' y='11.5' width='5.5' height='5.5' rx='1'/>",
 		sliders: "<path d='M3 6h6m4 0h4M3 14h3m4 0h7'/><circle cx='11' cy='6' r='2'/><circle cx='8' cy='14' r='2'/>",
 		lookup: "<path d='M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M3.5 13v2.5a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V13'/>",
 		share: "<path d='M10 12.5V3m0 0L6.5 6.5M10 3l3.5 3.5M3.5 11v4.5a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V11'/>",
-		note: "<path d='M4 3.5h12v9l-4 4H4z'/><path d='M16 12.5h-4v4'/>",
-		frame: "<rect x='3' y='4' width='14' height='12' rx='2' stroke-dasharray='2.5 2'/>",
 		caret: "<path d='m1.5 3 2.5 2.5L6.5 3' />",
 		twisty: "<path d='m6 8 4 4 4-4'/>",
 		minus: "<path d='M5 10h10'/>",
@@ -28,8 +27,7 @@
 		sort: "<path d='M4 6h12M6 10h8M8 14h4'/>",
 		list: "<rect x='2.5' y='3.5' width='3' height='4.5' rx='.6'/><rect x='2.5' y='12' width='3' height='4.5' rx='.6'/><path d='M8.5 4h9m-9 3.5H15m-6.5 5h9m-9 3.5H15'/>",
 		left: "<path d='m12 5-5 5 5 5'/>",
-		right: "<path d='m8 5 5 5-5 5'/>",
-		undo: "<path d='M7 4 3.5 7.5 7 11'/><path d='M3.5 7.5H12a4.5 4.5 0 0 1 0 9H8'/>"
+		right: "<path d='m8 5 5 5-5 5'/>"
 	};
 	const icon = (name, cls = "") => `<svg class="i ${cls}" viewBox="${name === "caret" ? "0 0 8 8" : "0 0 20 20"}" aria-hidden="true">${ICONS[name]}</svg>`;
 

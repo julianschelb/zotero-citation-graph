@@ -1,7 +1,10 @@
 // Exercise page boundaries without a running Zotero instance.
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import vm from "node:vm";
 import { loadScript } from "./load-app-script.mjs";
+import { root } from "./package-files.mjs";
 
 const page = new EventTarget();
 page.postMessage = () => {};
@@ -53,3 +56,16 @@ press("Escape");
 press("+");
 assert.deepEqual(events, ["handled", 1.25, "handled"]);
 console.log("ok - closing snapshots, superseded builds, topic cache and shortcut ownership");
+
+// A control that asks for an icon without a drawing renders an empty box and an uneven gap.
+{
+	const { icon, strings } = page.CGPageTools;
+	const scripts = readdirSync(join(root, "content")).filter(name => name.endsWith(".js"));
+	const requested = scripts.flatMap(name =>
+		[...readFileSync(join(root, "content", name), "utf8").matchAll(/\bicon\("([^"]+)"/g)].map(match => match[1]));
+	assert.ok(requested.length > 10);
+	for (const name of new Set([...requested, ...Object.keys(strings.views)])) {
+		assert.doesNotMatch(icon(name), /undefined/, `No drawing for the "${name}" icon`);
+	}
+}
+console.log("ok - every requested toolbar icon has a drawing");
