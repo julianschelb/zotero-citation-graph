@@ -467,24 +467,31 @@ var CitationGraph = {
 			},
 			onDestroy: ({ body }) => {
 				body._cgToken = (body._cgToken || 0) + 1;
-				body._cgItemID = null;
+				body._cgItemID = body._cgAskedID = null;
 				body._cgSection = null;
 				body.replaceChildren();
 				this._sections.delete(body);
 			},
-			onItemChange: ({ body, item, setEnabled }) => {
+			onItemChange: ({ body, item, setEnabled, setSectionSummary }) => {
+				const regular = !!item && item.isRegularItem();
 				if (body && body._cgItemID !== item?.id) {
 					body._cgItemID = item?.id;
 					body._cgSection = null;
 					body._cgToken = (body._cgToken || 0) + 1;
 					body.replaceChildren();
+					// Zotero asks for a paper once, and only while the section is in view. After
+					// another paper passed out of view, it does not ask again for the one before.
+					if (regular && body._cgAskedID === item.id) {
+						this.renderSection(body, item, setSectionSummary, preview).catch(error => Zotero.logError(error));
+					}
 				}
-				setEnabled(!!item && item.isRegularItem());
+				setEnabled(regular);
 			},
 			onRender: ({ body }) => {
 				body.classList.add(name);
 			},
 			onAsyncRender: async ({ body, item, setSectionSummary }) => {
+				body._cgAskedID = item?.id;
 				if (item && item.isRegularItem()) await this.renderSection(body, item, setSectionSummary, preview);
 			}
 		});

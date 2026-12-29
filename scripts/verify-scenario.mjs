@@ -87,7 +87,7 @@ const expected = {
 	],
 	sidenav: [
 		"open a collapsed sidebar from Attachments", "graph section icons", "timeline section icons",
-		"desk section icons", "clear, select several and reselect"
+		"desk section icons", "citations after returning to a paper", "clear, select several and reselect"
 	],
 	navigation: [
 		"paper destinations", "graph navigation and history", "timeline navigation and history",

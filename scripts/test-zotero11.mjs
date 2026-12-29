@@ -84,6 +84,29 @@ assert.equal(opened.options.win, sectionWindow, "section opens graph in the orig
 await section.sectionButtons[0].onClick({ item, doc: { defaultView: { top: {} } } });
 assert.equal(opened.options.win, null, "standalone reader falls back to a main window");
 
+// Zotero asks a section for a paper once. If another paper passes while the section is out
+// of view, the emptied section must fill itself again when the selection returns.
+{
+	const asked = [];
+	const renderSection = plugin.renderSection;
+	plugin.renderSection = async (body, paper) => { asked.push(paper.id); };
+	const body = { replaceChildren() {}, classList: { add() {} } };
+	const props = paper => ({ body, item: paper, setEnabled() {}, setSectionSummary() {} });
+	const other = { ...item, id: 70 };
+	section.onItemChange(props(item));
+	await section.onAsyncRender(props(item));
+	section.onItemChange(props(other));
+	assert.deepEqual(asked, [7], "a paper out of view waits for Zotero");
+	section.onItemChange(props(item));
+	assert.deepEqual(asked, [7, 7], "returning to the rendered paper");
+	section.onItemChange(props(item));
+	assert.deepEqual(asked, [7, 7], "the same paper keeps its rows");
+	await section.onAsyncRender(props(other));
+	section.onItemChange(props(item));
+	assert.deepEqual(asked, [7, 7, 70], "Zotero asks again after rendering another paper");
+	plugin.renderSection = renderSection;
+}
+
 let readerArgs;
 context.CitationGraphDesk = { attachment: async () => ({ id: 99 }) };
 context.Zotero.Reader = { async open(...args) { readerArgs = args; } };

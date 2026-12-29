@@ -65,6 +65,9 @@ async function scenario(dev) {
 		await click(target);
 		dev.ok(view + " section icons");
 	}
+	// Citations showed this paper before another one passed while the section was out of view.
+	await dev.until(() => details.querySelector(".citation-graph-section .row"), 4000, "citations of the paper");
+	dev.ok("citations after returning to a paper");
 	await dev.shot("sidebar-citations");
 	for (const selection of [[], [paper, other]]) {
 		await select(...selection);
