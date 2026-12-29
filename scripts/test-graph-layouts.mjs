@@ -113,6 +113,41 @@ for (const where of ["left", "right", "above", "below"]) {
 	assert.equal(n._labelWidth, n._label.length * 7 + 18);
 }
 
+// Zoom opens up the preferred space below the dot. The visible title
+// should stay above it, including after leaving and re-entering the view.
+{
+	const paper = { ...node(2), x: 200, y: 120, _r: 8, _subtitle: "A selected paper with a second line" };
+	const neighbour = { x: 200, y: 145, _r: 7 };
+	const options = { selected: new Set(), stableSides: true };
+	const screen = { x: 0, y: 0, k: 1, scale: 1, width: 800, height: 600 };
+	const place = changes => graph.labels.arrange([paper], [paper, neighbour], { ...screen, ...changes }, options);
+	place();
+	assert.equal(paper._where, "above", "a neighbouring dot occupies the space below");
+	place({ k: 2 });
+	assert.equal(paper._where, "above", "extra space should not move the label");
+	options.moving = true;
+	place({ y: -300 });
+	assert.ok(paper._g.classes.has("nolabel"));
+	place({ k: 2 });
+	assert.ok(!paper._g.classes.has("nolabel"), "returning labels appear during zoom");
+	assert.equal(paper._where, "above");
+	options.moving = false;
+	place({ k: 2, y: -230 });
+	assert.equal(paper._where, "below", "avoid clipping at the top after zoom settles");
+
+	options.selected.add(paper.id);
+	place({ k: 2 });
+	const title = paper._g._label.children[1];
+	assert.equal(title.textContent, paper._subtitle);
+	options.moving = true;
+	place({ k: 2, y: 340 });
+	assert.equal(title.textContent, paper._subtitle, "keep a selected title through a gesture");
+	assert.equal(paper._where, "below");
+	options.moving = false;
+	place({ k: 2, y: 340 });
+	assert.equal(paper._where, "above", "move both lines together when the camera settles");
+}
+
 // Keep the paper name legible in a narrow viewport. The full title can
 // return as soon as the user zooms in or widens the view.
 {

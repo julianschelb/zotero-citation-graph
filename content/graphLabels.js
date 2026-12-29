@@ -45,7 +45,7 @@
 		}
 	}
 
-	// Try each side in the same order so equal layouts do not shuffle on refresh.
+	// Use a consistent order for the initial layout and any necessary fallback.
 	function positions(x, y, radius, width, height) {
 		return [
 			["below", { x0: x - width / 2, x1: x + width / 2, y0: y + radius + 2, y1: y + radius + 2 + height }],
@@ -53,6 +53,32 @@
 			["right", { x0: x + radius + 4, x1: x + radius + 4 + width, y0: y - 8, y1: y - 8 + height }],
 			["left", { x0: x - radius - 4 - width, x1: x - radius - 4, y0: y - 8, y1: y - 8 + height }]
 		];
+	}
+
+	// Keep the same side as long as it fits. Fade crowded labels during a
+	// gesture and look for another side once the camera settles.
+	function choosePosition(candidates, preferred, moving, free) {
+		if (preferred) {
+			const previous = candidates.find(([side]) => side === preferred);
+			if (previous && free(previous)) return previous;
+			if (moving) return;
+		}
+		return candidates.find(free);
+	}
+
+	// Reserve the selected paper's whole caption during a gesture. Toggling
+	// its second line at a crowded spot would also shift the first line.
+	function positionWithTitle(paper, dot, preferred, moving, free) {
+		const line = paper._g._label.children[1];
+		const width = Math.max(paper._labelWidth, textWidth(paper._subtitle) * 0.9) + 4;
+		const candidates = positions(...dot, width, 29);
+		if (moving && preferred) {
+			return line.textContent ? candidates.find(([side]) => side === preferred) : undefined;
+		}
+		const place = choosePosition(candidates, preferred, false, free);
+		const title = place ? paper._subtitle : "";
+		if (line.textContent !== title) line.textContent = title;
+		return place;
 	}
 
 	function reserveDots(papers, { x, y, k, scale, width, height }) {
@@ -70,7 +96,7 @@
 			this.metrics = metrics;
 		}
 
-		arrange(order, papers, screen, { selected, hover, fadeMoves }) {
+		arrange(order, papers, screen, { selected, hover, stableSides, animateMoves, moving }) {
 			const { x, y, k, scale, width, height } = screen;
 			const occupied = reserveDots(papers, screen);
 			const fits = box => box.x0 >= 3 && box.x1 <= width - 3 && box.y0 >= 3 && box.y1 <= height - 3;
@@ -78,48 +104,30 @@
 
 			for (const paper of order) {
 				const chosen = selected.has(paper.id);
+				// Landmark records are temporary. Their SVG groups survive zooms.
+				const preferred = stableSides && paper._g._labelSide;
 				const cx = paper.x * k + x, cy = paper.y * k + y, radius = paper._r * scale;
 				let place;
 				if (chosen && paper._subtitle) {
-					const labelWidth = Math.max(paper._labelWidth, textWidth(paper._subtitle) * 0.9) + 4;
-					place = positions(cx, cy, radius, labelWidth, 29).find(free);
-					const line = paper._g._label.children[1];
-					const title = place ? paper._subtitle : "";
-					if (line.textContent !== title) line.textContent = title;
+					place = positionWithTitle(paper, [cx, cy, radius], preferred, moving, free);
 				}
 
 				// Keep the selected author and year visible even in a crowded graph.
 				if (!place) {
 					const candidates = positions(cx, cy, radius, paper._labelWidth + 4, 15);
-					place = candidates.find(free);
-					if (!place && (chosen || paper === hover)) place = candidates.find(([, box]) => fits(box)) || candidates[0];
+					place = choosePosition(candidates, preferred, moving, free);
+					if (!place && (chosen || paper === hover)) {
+						place = choosePosition(candidates, preferred, false, ([, box]) => fits(box)) || candidates[0];
+					}
 				}
-				if (fadeMoves && place && place[0] !== paper._where) this.fadePreviousSide(paper._g);
 				paper._g.classList.toggle("nolabel", !place);
 				if (!place) continue;
 				occupied.add(place[1]);
-				this.placeLabel(paper, place[0], scale, chosen);
+				// draw() already follows the dot at the current scale while zooming.
+				if (moving && preferred === place[0] && paper._where === preferred) continue;
+				paper._g._labelSide = place[0];
+				this.placeLabel(paper, place[0], scale, chosen, animateMoves && !!preferred);
 			}
-		}
-
-		// When a collision moves a label to another side, keep a temporary
-		// copy on the original side. Both travel with the same paper.
-		fadePreviousSide(group) {
-			const label = group._label;
-			if (!label.animate || group.classList.contains("nolabel")) return;
-			group._oldLabel?.remove();
-			const old = label.cloneNode(true);
-			old.classList.add("retiring");
-			old.setAttribute("aria-hidden", "true");
-			group.appendChild(old);
-			group._oldLabel = old;
-			const timing = { duration: 280, easing: "ease-in-out" };
-			const fade = old.animate([{ opacity: 1 }, { opacity: 0 }], timing);
-			fade.onfinish = fade.oncancel = () => {
-				old.remove();
-				if (group._oldLabel === old) group._oldLabel = null;
-			};
-			label.animate([{ opacity: 0 }, { opacity: 1 }], timing);
 		}
 
 		// Position the icon and the first line together. The optional second
@@ -201,7 +209,7 @@
 		}
 
 		/** Puts the label of a paper under, above, right or left of its dot. */
-		placeLabel(paper, where, dotScale, selected) {
+		placeLabel(paper, where, dotScale, selected, animate = false) {
 			const lab = paper._g._label, r = paper._r;
 			paper._where = where;
 			this.placeIcon(paper, where);
@@ -214,6 +222,21 @@
 				left: [-r - 5 / dotScale, 4 / dotScale]
 			}[where];
 			lab.setAttribute("transform", `translate(${at[0]},${at[1]}) scale(${1 / dotScale})`);
+
+			// Compare visual centres, since changing sides also changes the
+			// text anchor. Translate the icon and text together in dot space.
+			const halfWidth = paper._labelWidth / (2 * dotScale);
+			const x = at[0] + (where === "left" ? -halfWidth : where === "right" ? halfWidth : 0);
+			const y = at[1];
+			if (animate && lab._centerX != null && (lab._centerX !== x || lab._baseline !== y)) {
+				// Add offsets so a reversal starts at the current rendered position.
+				lab.animate?.([
+					{ translate: `${lab._centerX - x}px ${lab._baseline - y}px` },
+					{ translate: "0px 0px" }
+				], { duration: 280, easing: "ease-in-out", composite: "add" });
+			}
+			lab._centerX = x;
+			lab._baseline = y;
 		}
 
 	}

@@ -160,7 +160,7 @@
 
 		// Reuse existing controls so focus, pointer capture and hover survive
 		// a change in detail. Style only papers that have just appeared.
-		drawPoints({ points }, frame) {
+		drawPoints({ points }, frame, animateMoves) {
 			const view = this.view;
 			const next = new Map(), marks = [], fresh = [];
 			for (const point of points) {
@@ -188,7 +188,7 @@
 			this.limitLabels(order, frame);
 			const hover = marks.find(mark => mark.id === view.hover?.id);
 			view.labels.arrange(order, marks, { x: 0, y: 0, k: 1, width: frame.width, height: frame.height, scale: 1 },
-				{ selected: view.app.selected, hover });
+				{ selected: view.app.selected, hover, stableSides: true, animateMoves });
 		}
 
 		// Reserve breathing room between text, especially when Fit puts

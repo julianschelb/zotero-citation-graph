@@ -378,7 +378,7 @@ svg.graph:focus-visible { box-shadow: none; outline: 2px solid var(--color-focus
 .graph[data-detail] .link { stroke-opacity: .82; }
 .graph[data-detail="landmarks"] :is(.node, .link):not(.dim) { opacity: var(--presence, 1); }
 .graph[data-detail="landmarks"] .node:not(.selected) .lab { opacity: var(--label-visibility, 1); }
-.graph .retiring, .graph .retiring * { pointer-events: none; }
+.graph .retiring, .graph .retiring *, .graph .retiring .lab text { pointer-events: none; }
 
 /* Keep ordinary graphs in place during a zoom. A hidden label can finish
    fading, but the pointer must immediately reach the paper underneath. */

@@ -36,8 +36,50 @@ async function scenario(dev) {
 	await dev.wait(550);
 	checkDrawing(view, papers, links);
 	if (view.gLinks.querySelector(".dim")) throw Error("Hover left links dimmed");
-	dev.ok("same layout");
+	dev.ok("same layout", await checkSideChange(dev, tab, view, reduced));
 	win.Zotero_Tabs.close(id);
+}
+
+// Constrain one real label to the space above its dot without moving the graph.
+async function checkSideChange(dev, tab, view, reduced) {
+	const paper = view.nodes.find(node => node._where === "below" && !node._g.classList.contains("nolabel"));
+	if (!paper) throw Error("No visible label below a dot");
+	const index = view.nodes.indexOf(paper);
+	const papers = view.nodes.slice(index, index + 1);
+	const options = dev.into(tab, { selected: new Set(), stableSides: true, animateMoves: !reduced });
+	const group = paper._g;
+	const main = group.querySelector("text.main");
+	const width = paper._labelWidth + 16, height = 200, scale = view._z;
+	function arrange(centerY) {
+		const screen = { x: width / 2 - paper.x, y: centerY - paper.y, k: 1, scale, width, height };
+		view.labels.arrange(papers, papers, dev.into(tab, screen), options);
+	}
+
+	// Read the rendered title, since the destination transform can change before it moves.
+	function offset() {
+		if (!group.contains(main) || group.querySelectorAll("text.main").length !== 1 || group.classList.contains("nolabel")) {
+			throw Error("Title replaced, duplicated or hidden while changing sides");
+		}
+		const title = main.getBoundingClientRect(), dot = group._body.getBoundingClientRect();
+		return title.top + title.height / 2 - (dot.top + dot.height / 2);
+	}
+	const before = offset();
+	arrange(height - paper._r * scale - 4);
+	const samples = [offset()];
+	const start = tab.win.performance.now();
+	do {
+		await new Promise(resolve => tab.win.requestAnimationFrame(resolve));
+		samples.push(offset());
+	} while (tab.win.performance.now() - start < 550);
+	const after = samples.at(-1);
+	if (!(before > 0 && after < 0)) throw Error("Title did not move above the dot");
+	const intermediate = samples.find(value => value > after + 1 && value < before - 1);
+	if (reduced && samples.some(value => Math.abs(value - after) > 1)) throw Error("Title animated with reduced motion");
+	if (!reduced && intermediate === undefined) throw Error("Title jumped to the opposite side");
+
+	arrange(height / 2);
+	if (paper._where !== "above" || Math.abs(offset() - after) > 1) throw Error("Title switched back when space returned");
+	return { before, intermediate: intermediate ?? null, after };
 }
 
 function zoom(tab, view, target) {

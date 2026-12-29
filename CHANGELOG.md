@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1 - 2026-12-29
+
+- Paper labels stay on the same side of each dot as you pan and zoom in Constellation. When a label needs to move, its text and icon slide together. With reduced motion enabled, the move is immediate.
+- The selected paper’s title stays visible during zoom. In smaller graphs, labels fade back in as papers return to view.
+- Fading labels in large graphs no longer block clicks on the papers underneath.
+
 ## 0.9.0 - 2026-12-29
 
 - Collections open directly, including those with more than 100 papers. Choose Display → Overview and Filters to open a smaller set in a new tab.

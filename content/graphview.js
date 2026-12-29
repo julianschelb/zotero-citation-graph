@@ -79,6 +79,8 @@
 			this.viewport.destroy();
 			clearTimeout(this._remember);
 			clearTimeout(this._thin);
+			cancelAnimationFrame(this._labelFrame);
+			this._labelFrame = null;
 			clearTimeout(this._tip);
 			this.cancelZoom();
 			// Paper and link objects live as long as the tab. Do not retain a
@@ -798,8 +800,8 @@
 			const ratio = this._k ? t.k / this._k : 1;
 			// During a dense pinch, update a single SVG transform. Once the
 			// gesture pauses, restore constant-sized dots, labels and strokes.
-			const defer = zoom && this._k != null && (this.nodes.length >= 300 || this.links.length > 1000)
-				&& ratio > 0.66 && ratio < 1.5;
+			const dense = this.nodes.length >= 300 || this.links.length > 1000;
+			const defer = zoom && this._k != null && dense && ratio > 0.66 && ratio < 1.5;
 			this.transformWorld(t, this.scaled ? t.k : defer ? ratio : 1);
 			this.app.setZoom(t.k);
 			if (defer) {
@@ -808,6 +810,14 @@
 			}
 			else if (zoom) this.draw();
 			this.app.hideTip();
+			// Reveal returning labels as the camera moves, at most once per
+			// frame. Dense graphs keep the cheaper transform-only gesture.
+			if (!dense && this.layoutName === "force" && this.labelsReady && this._labelFrame == null) {
+				this._labelFrame = requestAnimationFrame(() => {
+					this._labelFrame = null;
+					if (this.labelsReady) this.thin(true);
+				});
+			}
 			this.thinSoon();
 			clearTimeout(this._remember);
 			this._remember = setTimeout(() => {
@@ -823,7 +833,7 @@
 
 		// Priority depends on the active selection and hover, but label geometry
 		// needs only the screen bounds and the current set of visible dots.
-		thin() {
+		thin(moving = false) {
 			if (this.mode !== "graph" || !this.nodes || this.density) return;
 			if (this._zoom != null) this.draw();
 			const order = this.nodes.filter(paper => !paper._g._dim);
@@ -835,8 +845,9 @@
 			const focus = { selected: this.app.selected, hover: this.hover };
 			if (this.structure?.spokes) this.labels.arrangeWheel(order, this.structure, screen, focus);
 			else {
-				focus.fadeMoves = this.layoutName === "force" && this.labelsReady &&
-					!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+				focus.stableSides = this.layoutName === "force" && this.labelsReady;
+				focus.moving = moving;
+				focus.animateMoves = focus.stableSides && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 				this.labels.arrange(order, this.nodes, screen, focus);
 				this.labelsReady = true;
 			}

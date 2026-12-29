@@ -149,7 +149,7 @@
 			if (animate && this.base) this.reproject(frame);
 			else this.positionLayers(frame);
 			const prior = animate && this.snapshot();
-			density.drawPoints(detail, frame);
+			density.drawPoints(detail, frame, animate);
 			for (const { element } of density.elements.values()) this.restore(element, animate);
 			this.updateEdges(detail, frame, prior);
 			this.restZoom = frame.k;
@@ -163,9 +163,9 @@
 			layer.setAttribute("class", "retiring");
 			layer.style.setProperty("--label-visibility", this.legibility);
 			layer.setAttribute("aria-hidden", "true");
-			const labels = new Map();
-			for (const [id, { element, mark }] of this.density.elements) {
-				if (mark._where) labels.set(id, { side: mark._where, copy: element._label.cloneNode(true) });
+			const labels = new Set();
+			for (const [id, { mark }] of this.density.elements) {
+				if (mark._where) labels.add(id);
 			}
 			return { layer, labels, elements: this.density.elements };
 		}
@@ -182,17 +182,18 @@
 					if (!element._dim) this.reveal(element);
 					continue;
 				}
-				const old = labels.get(id);
-				if (old?.side === mark._where) {
-					if (old && this.legibility < 1) this.reveal(element._label, this.legibility);
+				// GraphLabels moves retained titles in place. Only a disappearing
+				// title needs a separate copy to finish fading out.
+				if (mark._where) {
+					const opacity = labels.has(id) ? this.legibility : 0;
+					if (opacity < 1) this.reveal(element._label, opacity);
 					continue;
 				}
-				if (mark._where) this.reveal(element._label);
-				if (!old) continue;
+				if (!labels.has(id)) continue;
 				const group = svg("g");
 				group.setAttribute("class", "node");
 				group.setAttribute("transform", element.getAttribute("transform"));
-				group.appendChild(old.copy);
+				group.appendChild(element._label.cloneNode(true));
 				layer.appendChild(group);
 			}
 			if (!layer.firstChild) return;
