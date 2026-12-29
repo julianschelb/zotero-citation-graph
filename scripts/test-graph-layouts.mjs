@@ -448,6 +448,31 @@ const startX = draggedLandmark.x;
 drag(draggedLandmark);
 assert.ok(Math.abs(draggedLandmark.x - startX - 50 / graph.viewport.t.k) < .001);
 assert.equal(graph.pressed, null);
+
+// Only a selected paper that is on screen is a focus. One in a hidden
+// group must not dim the landmarks and arrows of every other paper.
+{
+	const regrouped = fixtures(350);
+	regrouped.groups.push("B");
+	for (const paper of regrouped.nodes.slice(300)) paper.group = "B";
+	app.setData(regrouped);
+	const marks = () => [...density.elements.values()].map(({ element }) => element);
+	const edges = () => [...density.camera.paths.values()].map(edge => edge._p._emphasis);
+	app.select(["350"]);
+	assert.ok(marks().some(element => element.classes.has("dim")));
+	assert.deepEqual(edges(), ["in"], "a focus shows the arrows of the selected paper");
+	app.setHidden(["g:B"]);
+	assert.ok(marks().length > 1 && !marks().some(element => element.classes.has("dim")), "a hidden selection dims no landmark");
+	assert.ok(edges().length > 1 && edges().every(emphasis => !emphasis), "a hidden selection dims no arrow");
+	app.el.search = { value: "Paper 29" };
+	graph.selection();
+	assert.ok(edges().length > 8, "the eight promoted search results do not narrow the arrows to their own");
+	app.el.search.value = "";
+	app.setHidden([]);
+	assert.ok(marks().some(element => element.classes.has("dim")));
+	assert.deepEqual(edges(), ["in"], "the selection is a focus again");
+	app.select([]);
+}
 graph.viewport.zoomAt(450, 260, 1.25);
 context.CGGraphDensity.large = () => false;
 firstForce(299);

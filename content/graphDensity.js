@@ -117,6 +117,8 @@
 			const { selected, query } = view.app;
 			const pinned = [...selected].map(id => view.app.byID.get(id)).filter(n => n && view.incident.has(n.id));
 			if (!pinned.length && view.hover) pinned.push(view.hover);
+			// A selected paper in a hidden group is no focus, as in GraphView.selection().
+			this.model.focused = pinned.length > 0;
 			if (!pinned.length && query) {
 				for (const n of this.model.ranked) {
 					if (view.app.matches(n, query)) pinned.push(n);
@@ -125,7 +127,6 @@
 			}
 			if (view.pressed && !pinned.includes(view.pressed)) pinned.push(view.pressed);
 			this.model.pinned = pinned;
-			this.model.focused = !!(selected.size || view.hover);
 		}
 
 		describe({ points }) {
@@ -202,10 +203,10 @@
 		}
 
 		mark({ paper, id, x, y, r }, element) {
-			const { app, group, hover, near } = this.view;
+			const { app, group, hover, near, focus } = this.view;
 			const selected = app.selected.has(id);
 			let dim = group && paper.g !== group;
-			if (app.selected.size || hover) dim = !near?.has(id);
+			if (focus.size) dim = !near.has(id);
 			else if (app.query) dim = !app.matches(paper, app.query);
 			element.setAttribute("transform", "translate(" + x + " " + y + ")");
 			element._body.setAttribute("r", r);

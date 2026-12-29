@@ -34,6 +34,7 @@
 			this.hover = null;
 			this.group = null;
 			this.structure = null;
+			this.focus = new Set();    // the selected papers in view, or else the hovered one
 			this.stage = stage;
 			this.svg = el("svg", { class: `graph ${mode}`, tabindex: "0", role: "application", "aria-label": mode === "timeline" ? "Timeline of the papers" : "Graph of the papers" }, stage);
 			const defs = el("defs", {}, this.svg);
@@ -91,7 +92,7 @@
 			this.svg = this.viewport = this.structure = this.hover = this.pressed = null;
 			this.labels = this.icons = this.iconDefs = this.metrics = null;
 			this.nodes = this.links = null;
-			this.incident = this.focusLinks = this.near = null;
+			this.incident = this.focusLinks = this.near = this.focus = null;
 		}
 
 		get layoutName() {
@@ -883,6 +884,7 @@
 				nodes = Array.from(new Set([...this.near, ...near]), id => this.app.byID.get(id));
 				links = new Set([...this.focusLinks, ...focusLinks]);
 			}
+			this.focus = focus;
 			this.near = near;
 			this.focusLinks = focus.size ? focusLinks : null;
 			if (this.density) return this.density.draw(animate);

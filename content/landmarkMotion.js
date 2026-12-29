@@ -236,9 +236,7 @@
 				prior.layer.appendChild(outgoing);
 			}
 			this.paths = next;
-			const focus = new Set(this.view.app.selected);
-			if (!focus.size && this.view.hover) focus.add(this.view.hover.id);
-			this.view.highlightLinks(next.values(), focus);
+			this.view.highlightLinks(next.values(), this.view.focus);
 		}
 
 		createEdge(source, target, kind) {
