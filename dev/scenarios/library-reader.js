@@ -106,20 +106,20 @@ async function scenario(dev) {
 		});
 		const tabID = tabs.selectedID;
 		if (tabID === libraryID || tabs.numTabs !== tabCount + 1) throw Error("Expected one new reader tab");
+		const reader = Zotero.Reader.getByTabID(tabID);
 		try {
-			if (visit) await visit(Zotero.Reader.getByTabID(tabID));
+			// A page number can arrive before the first PDF view has finished
+			// opening. Use Zotero's own reader lifecycle for both ends of the test.
+			await reader._internalReader._primaryView?.initializedPromise;
+			if (visit) await visit(reader);
 		}
 		finally {
-			tabs.select(libraryID);
-			// Complete the native tab switch before asking Zotero to tear down
-			// the old reader. Reopening its attachment must create a new tab.
-			await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
-			tabs.close(tabID);
+			reader.close();
 		}
-		// Removing a tab and unregistering its native reader are separate steps.
-		// The next activation may immediately open the same attachment.
-		await waitFor("original library tab", () => tabs.selectedID === libraryID
-			&& tabs.numTabs === tabCount && !Zotero.Reader.getByTabID(tabID));
+		await waitFor("original library tab", () => tabs.selectedID === libraryID && tabs.numTabs === tabCount);
+		// A detached tab must release its reader before the next activation
+		// opens the same attachment.
+		await waitFor("reader unregistration for " + fileID, () => !Zotero.Reader.getByTabID(tabID));
 	};
 	// Use the reader's editor, then inspect Zotero's stored copy independently.
 	// Both fixture PDFs have the same heading on their second page.
