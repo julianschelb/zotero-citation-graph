@@ -123,36 +123,40 @@
 			return JSON.stringify([papers, data.relations, data.groups]);
 		},
 
-		/** New data from the plugin. If the structure is unchanged, restyle without relaying out. */
-		setData(data, { first = false } = {}) {
-			if (data.sequence && data.sequence < this.lastSequence) return;
-			if (data.sequence) this.lastSequence = data.sequence;
-			if (data.limited) {
-				if (this.view) {
-					this.view.unmount();
-					this.save(); // unmount records the camera and cancels its delayed save
-				}
-				this.view = null;
-				this.navigation.menuRequest = null;
-				this.nodes = [];
-				this.paperList = [];
-				this.links = {};
-				this.byID.clear();
-				this.byKey.clear();
-				this.selected.clear();
-				this.topics = null;
-				this.el.stage.replaceChildren();
-				this.el.sections.replaceChildren();
-				this.el.tip.hidden = true;
-				this.data = null;
-				this.suggestions = null;
-				this.signature = null;
-				$("#boot").hidden = $("#app").hidden = true;
-				this.picker ||= new window.CGScopePicker(this);
-				this.picker.show(data);
-				if (this.pendingFocus) this.revealPaper(this.pendingFocus);
-				return;
+		/** A large scope uses the picker. Release objects still held by the previous graph. */
+		showOverview(data) {
+			if (this.view) {
+				this.view.unmount();
+				this.save(); // unmount records the camera and cancels its delayed save
 			}
+			this.view = null;
+			this.navigation.menuRequest = null;
+			this.nodes = [];
+			this.paperList = [];
+			this.links = {};
+			this.byID.clear();
+			this.byKey.clear();
+			this.selected.clear();
+			this.topics = null;
+			this.topicInputs = null;
+			this.el.stage.replaceChildren();
+			this.el.sections.replaceChildren();
+			this.el.tip.hidden = true;
+			this.data = null;
+			this.suggestions = null;
+			this.signature = null;
+			$("#boot").hidden = $("#app").hidden = true;
+			this.picker ||= new window.CGScopePicker(this);
+			this.picker.show(data);
+			if (this.pendingFocus) this.revealPaper(this.pendingFocus);
+		},
+
+		/** A cancelled refresh carries no graph. Keep the current view until its successor arrives. */
+		setData(data, { first = false } = {}) {
+			if (!data || (data.sequence && data.sequence < this.lastSequence)) return;
+			if (data.sequence) this.lastSequence = data.sequence;
+			if (data.limited) return this.showOverview(data);
+
 			if (this.picker && !this.picker.root.hidden) {
 				this.picker.hide();
 				first = true;
@@ -169,23 +173,9 @@
 			const same = !first && signature === this.signature;
 			this.signature = signature;
 			this.data = data;
-			// Search text is cached on the displayed node, which is reused across refreshes.
-			// Tags and other metadata can change without changing the graph structure.
-			for (const n of data.nodes) {
-				const existing = this.byID.get(n.id);
-				if (existing) delete existing._hay;
-			}
-			if (same) {
-				for (const n of data.nodes) Object.assign(this.byID.get(n.id), n);
-			}
-			else {
-				const old = this.byID;
-				this.nodes = data.nodes.map(n => Object.assign(old.get(n.id) || {}, n));
-				this.byID = new Map(this.nodes.map(n => [n.id, n]));
-				this.byKey = new Map(this.nodes.map(n => [n.key, n]));
-				this.topics = null;
-				this.buildLinks();
-			}
+			this.topicInputs = null;
+			this.topics = null;
+			this.updatePapers(data.nodes, same);
 			if (first) this.selected = new Set(this.state.selected.map(k => this.byKey.get(k)).filter(Boolean).map(n => n.id));
 			else this.selected = new Set([...this.selected].filter(id => this.byID.has(id)));
 			this.derive();
@@ -206,6 +196,26 @@
 				this.goToPaper(this.pendingFocus);
 				this.pendingFocus = null;
 			}
+		},
+
+		/** Keep object identity while the layout holds references to the displayed nodes. */
+		updatePapers(incoming, sameLayout) {
+			const mergePaper = paper => {
+				const displayed = this.byID.get(paper.id);
+				if (!displayed) return paper;
+				// Searchable tags can change without altering positions or links.
+				delete displayed._hay;
+				return Object.assign(displayed, paper);
+			};
+			if (sameLayout) {
+				incoming.forEach(mergePaper);
+				return;
+			}
+
+			this.nodes = incoming.map(mergePaper);
+			this.byID = new Map(this.nodes.map(paper => [paper.id, paper]));
+			this.byKey = new Map(this.nodes.map(paper => [paper.key, paper]));
+			this.buildLinks();
 		},
 
 		buildLinks() {
@@ -247,10 +257,20 @@
 			}
 		},
 
+		/** Graph colouring and Desk grouping share a result until a source changes. */
+		topicClusters() {
+			const manual = this.links.manual;
+			if (this.topicInputs?.data !== this.data || this.topicInputs?.manual !== manual) {
+				this.topics = CGAnalysis.clusters(this.nodes, { ...this.data.relations, manual });
+				this.topicInputs = { data: this.data, manual };
+			}
+			return this.topics;
+		},
+
 		/** Everything that follows from the data and the display options: counts, labels, groups, colours. */
 		derive() {
 			this.updateCitationCounts();
-			if (this.state.colorBy === "topic" && !this.topics) this.topics = CGAnalysis.clusters(this.nodes, Object.assign({}, this.data.relations, { manual: this.links.manual }));
+			if (this.state.colorBy === "topic") this.topicClusters();
 			const groups = new Map();
 			const addGroup = (key, name, colour) => {
 				if (!groups.has(key)) groups.set(key, { key, name, colour, count: 0 });
@@ -847,6 +867,7 @@
 		manualLinksChanged() {
 			this.buildManualLinks();
 			this.topics = null;
+			this.topicInputs = null;
 			const regroup = this.state.colorBy === "topic";
 			if (regroup) this.derive();
 			this.renderSidebar();
@@ -856,9 +877,9 @@
 
 		neighbours(id) {
 			const out = new Set();
-			for (const l of this.visibleLinks()) {
-				if (l.s === id) out.add(l.t);
-				else if (l.t === id) out.add(l.s);
+			for (const link of this.visibleLinks()) {
+				if (link.s === id) out.add(link.t);
+				else if (link.t === id) out.add(link.s);
 			}
 			return [...out];
 		},

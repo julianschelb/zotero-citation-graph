@@ -108,7 +108,7 @@
 			const [primary, secondary] = this.itemLines(paper);
 			const subtitle = secondary ? `<span class="sub">${esc(secondary)}</span>` : "";
 			const authors = paper.authors.join("; ");
-			const tooltip = [paper.title, [authors, paper.year].filter(Boolean).join(" ")].filter(Boolean).join("\paper");
+			const tooltip = [paper.title, [authors, paper.year].filter(Boolean).join(" ")].filter(Boolean).join("\n");
 			return `<button class="r paper" role="option" aria-setsize="${total}" aria-posinset="${position}"
 				data-item="${paper.id}" aria-selected="${this.selected.has(paper.id)}" title="${esc(tooltip)}">
 				<span class="dot${paper.resolved ? "" : " hollow"}" style="--c:${paper.c}"></span>${this.typeIcon(paper)}

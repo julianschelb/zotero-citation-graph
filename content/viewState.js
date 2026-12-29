@@ -36,6 +36,11 @@
 		restoreState(saved) {
 			const state = this.merge(this.defaults(), saved);
 			delete state.rings;
+			if (!Object.hasOwn(T.views, state.view)) state.view = "graph";
+
+			// A tab restored directly from an older session may bypass the file reader.
+			const cameras = state.graph.transforms;
+			if (cameras != null && (typeof cameras !== "object" || Array.isArray(cameras))) delete state.graph.transforms;
 			if (!Object.hasOwn(T.itemDisplays, state.sidebar.itemDisplay)) state.sidebar.itemDisplay = "titleFirst";
 			if (!state.cardDetails || typeof state.cardDetails !== "object" || Array.isArray(state.cardDetails)) {
 				state.cardDetails = this.defaults().cardDetails;
@@ -100,10 +105,16 @@
 			if (!this.state) return;
 			this.view?.cancelDrag?.();
 			this.view?.finishNote?.();
-			const [store, key] = this.view?.camera?.() || [this.state[this.state.view], "transform"];
-			const before = JSON.stringify(store?.[key]);
-			this.view?.remember?.();
-			if (before !== JSON.stringify(store?.[key])) this.edit++;
+			// Camera capture is optional. A detached view must not block note recovery.
+			try {
+				const [store, key] = this.view?.camera?.() || [this.state[this.state.view], "transform"];
+				const before = JSON.stringify(store?.[key]);
+				this.view?.remember?.();
+				if (before !== JSON.stringify(store?.[key])) this.edit++;
+			}
+			catch (error) {
+				this.host.log("Could not save camera position: " + error.message).catch(() => {});
+			}
 			if (this.edit <= this.saved) return;
 			clearTimeout(this._save);
 			window.dispatchEvent(new CustomEvent("citation-graph-snapshot", {

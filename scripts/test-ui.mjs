@@ -68,7 +68,7 @@ const renderToolbarState = app.renderToolbarState;
 	assert.deepEqual([...app.itemLines(paper)], ["Writing & Editing", "Kim and Hart 2020"]);
 	assert.deepEqual([...app.itemLines({ title: "Anonymous", year: 1940 })], ["Anonymous", "1940"]);
 	assert.equal(app.itemDisplayMenu().find(item => item.checked).label, "Title First");
-	assert.match(app.paperRow(paper, 1, 2), /Writing &amp; Editing/);
+	assert.match(app.paperRow(paper, 1, 2), /Writing &amp; Editing\nKim, Anna; Hart, Ben 2020/);
 	assert.match(app.paperCount(paper), />124</);
 	const drawList = app.drawPaperList, save = app.save;
 	let redraws = 0, writes = 0;

@@ -132,7 +132,7 @@
 			try {
 				const answer = JSON.parse(ids ? await this.host.fetchItems(ids) : await this.host.fetch(again));
 				this.suggestions = null;
-				this.setData(answer.graph);
+				this.setData(answer?.graph);
 			}
 			catch (e) {
 				this.host.showText("Could not look up citations", e.message);
