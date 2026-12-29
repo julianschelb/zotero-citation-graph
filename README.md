@@ -2,7 +2,7 @@
 
 Citation Graph shows which papers in your Zotero library cite each other. In the same tab, you can trace citations over time or read PDFs side by side with your notes.
 
-On this experimental branch, choose PDF to [read and annotate a paper beside the graph](docs/EXPERIMENT.md). The demo uses its own sample library. The download below is the published version and does not include this experiment.
+On this experimental branch, double-click a paper to [read and annotate its PDF beside the library list](docs/EXPERIMENT.md). You can also choose PDF in a graph tab. The demo uses its own sample library. The published download below does not include this experiment.
 
 [Download 0.6.0 for Zotero 8–11](https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.6.0/citation-graph-0.6.0.xpi) · [Screenshots](docs/SCREENSHOTS.md) · [Changelog](CHANGELOG.md)
 

@@ -10,7 +10,7 @@ export const filename = `citation-graph-${manifest.version}.xpi`;
 export const files = [
 	"LICENSE", "manifest.json", "bootstrap.js", "prefs.js",
 	"locale/en-US/citation-graph.ftl",
-	...["citations", "desk", "graphReader", "model", "plugin", "preview", "resolver"].map(name => `src/${name}.js`),
+	...["citations", "desk", "graphReader", "libraryReader", "model", "plugin", "preview", "resolver"].map(name => `src/${name}.js`),
 	...[
 		"analysis.js", "app.css", "app.js", "desknotes.css", "desknotes.js", "deskview.js", "graph.html",
 		"graphlayouts.js", "graphview.js", "navigation.js", "preferences.js", "preferences.xhtml",

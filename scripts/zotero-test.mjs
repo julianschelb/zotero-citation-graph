@@ -49,7 +49,7 @@ if (process.env.CG_TEST_THEME) {
 	prefs["browser.theme.toolbar-theme"] = theme === "light" ? 1 : 0;
 	prefs["layout.css.prefers-color-scheme.content-override"] = theme === "light" ? 1 : 0;
 }
-if (name === "demo" || name === "graph-reader") {
+if (name === "demo" || name === "graph-reader" || name === "library-reader") {
 	const size = name === "demo" ? Number(process.env.CG_DEMO_SIZE || 0) : 0;
 	if (!Number.isInteger(size) || (size && (size < 2 || size > 10000))) throw Error("CG_DEMO_SIZE must be 2 to 10000");
 	prefs["extensions.zotero.citationgraph.demoSize"] = size;

@@ -6,7 +6,7 @@
  * the plugin through a small "host" API (see makeHost).
  */
 
-/* global Zotero, Services, Components, IOUtils, PathUtils, ChromeUtils, Localization, CitationGraphResolver, CitationGraphModel, CitationGraphDesk, CitationGraphSection, CitationGraphPreview, CitationGraphCollectionPreview, CitationGraphReader */
+/* global Zotero, Services, Components, IOUtils, PathUtils, ChromeUtils, Localization, CitationGraphResolver, CitationGraphModel, CitationGraphDesk, CitationGraphSection, CitationGraphPreview, CitationGraphCollectionPreview, CitationGraphReader, CitationGraphLibraryReader */
 
 "use strict";
 
@@ -25,6 +25,7 @@ var CitationGraph = {
 	_paneID: null,
 	_previewPaneID: null,
 	_collectionPreviews: new Map(),
+	_libraryReaders: new Map(),
 	_neighbourRequests: new WeakMap(),
 	_prefPaneID: null,
 	_notifierID: null,
@@ -191,6 +192,7 @@ var CitationGraph = {
 			else {
 				this.addToolbarButton(win);
 				this.watchCollection(win, win.ZoteroPane);
+				this.watchLibrary(win, win.ZoteroPane);
 			}
 			// Belt and braces for the session-restore problem described in startup()
 			let hooks = win.Zotero_Tabs && win.Zotero_Tabs.tabHooks;
@@ -204,6 +206,9 @@ var CitationGraph = {
 	},
 
 	onMainWindowUnload(win) {
+		for (const [view, library] of this._libraryReaders) {
+			if (library.win === win) this.stopWatchingLibrary(view);
+		}
 		for (const [view, preview] of this._collectionPreviews) {
 			if (preview.win === win) this.stopWatchingCollection(view);
 		}
@@ -243,9 +248,11 @@ var CitationGraph = {
 		if (!libraryView || libraryView.loaded === false) return;
 		this.addToolbarButton(win, libraryView);
 		this.watchCollection(win, libraryView);
+		this.watchLibrary(win, libraryView);
 	},
 
 	onLibraryViewUnload(win, libraryView) {
+		this.stopWatchingLibrary(libraryView);
 		this.stopWatchingCollection(libraryView);
 		this.clearGraphReturn(libraryView);
 		let toolbar = libraryView && libraryView.getElement("zotero-items-toolbar");
@@ -401,6 +408,19 @@ var CitationGraph = {
 		});
 	},
 
+	watchLibrary(win, view) {
+		if (!view || this._libraryReaders.has(view) || !Zotero.Reader?.openPreview) return;
+		const tree = view === win.ZoteroPane
+			? win.document.getElementById("zotero-items-tree")
+			: view.getElement("zotero-items-tree");
+		if (tree) this._libraryReaders.set(view, new CitationGraphLibraryReader(this, win, view, tree));
+	},
+
+	stopWatchingLibrary(view) {
+		this._libraryReaders.get(view)?.destroy();
+		this._libraryReaders.delete(view);
+	},
+
 	watchCollection(win, view) {
 		if (!view || this._collectionPreviews.has(view) || !win.MutationObserver) return;
 		const preview = new CitationGraphCollectionPreview(this, win, view);
@@ -488,7 +508,11 @@ var CitationGraph = {
 				// Invalidate cached pages immediately, even during a long import.
 				for (const entry of this._tabs.values()) {
 					entry.overviewIndex = null;
-					if (type === "item") entry.reader?.notify(event, ids, extraData).catch(error => Zotero.logError(error));
+				}
+				if (type === "item") {
+					for (const entry of [...this._tabs.values(), ...this._libraryReaders.values()]) {
+						entry.reader?.notify(event, ids, extraData).catch(error => Zotero.logError(error));
+					}
 				}
 				// Tags and collection membership affect views, but never citation identities.
 				if (type === "item" && ids?.length) CitationGraphResolver.itemsChanged(event, ids);
@@ -951,7 +975,7 @@ var CitationGraph = {
 			return;
 		}
 		if (open) {
-			entry.reader = new CitationGraphReader(entry, () => this.setReader(entry, false));
+			entry.reader = new CitationGraphReader(entry.win, entry.iframe, () => this.setReader(entry, false));
 			this.refreshReader(entry);
 		}
 		else {

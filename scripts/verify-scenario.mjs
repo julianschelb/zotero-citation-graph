@@ -6,6 +6,12 @@ import { manifest } from "./package-files.mjs";
 
 const expected = {
 	demo: ["sample library", "open collection"],
+	"library-reader": [
+		"double-click a paper in the library", "open page two in a tab and return",
+		"resize the library without replacing the PDF",
+		"switch papers and close the library reader", "double-click a specific PDF attachment",
+		"keep Zotero's Enter shortcut", "respect the library reader preference"
+	],
 	"graph-reader": [
 		"opt in and follow selection", "place a note with the native PDF tool", "annotate and immediately change papers",
 		"hand page two to Zotero and sync annotations both ways", "latest selection wins",

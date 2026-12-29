@@ -5,12 +5,13 @@ async function scenario(dev) {
 	const { plugin } = dev;
 	plugin.resolver().getJSON = async () => { throw Error("Catalogue lookups are disabled in this demo."); };
 	const size = plugin.pref("demoSize", 0);
-	const name = "Graph Reader · Item Pane";
+	const name = "Library and Graph Reader";
 	const { collection, items, pdfs } = size
 		? await dev.seedSynthetic({ n: size, name })
 		: await dev.seed({ pdfDir: plugin.pref("devPDFs", ""), limit: 32, name });
 	if (items.length !== (size || 32) || (!size && pdfs !== 12)) throw Error("Incomplete demo library");
 	const paper = !size && items.find(item => item.getField("title").startsWith("GECToR"));
+	const sampleComment = "Compare these edits with Malmi et al. (2019).";
 	if (!size) {
 		const note = new Zotero.Item("note");
 		note.libraryID = collection.libraryID;
@@ -23,7 +24,7 @@ async function scenario(dev) {
 		mark.parentID = (await paper.getBestAttachment()).id;
 		mark.annotationType = "highlight";
 		mark.annotationText = "Tag, Not Rewrite";
-		mark.annotationComment = "Compare these edits with Malmi et al. (2019).";
+		mark.annotationComment = sampleComment;
 		mark.annotationColor = "#ffd400";
 		mark.annotationPageLabel = "1";
 		mark.annotationSortIndex = "00000|000079|00120";
@@ -34,6 +35,7 @@ async function scenario(dev) {
 	dev.ok("sample library", { items: items.length, pdfs: pdfs || 0 });
 
 	await dev.selectCollection(collection);
+	const libraryTab = dev.win.Zotero_Tabs.selectedID;
 	const id = await plugin.openGraph({ type: "collection", id: collection.id });
 	await dev.until(() => {
 		const tab = dev.tab();
@@ -63,6 +65,28 @@ async function scenario(dev) {
 		tab.doc.getElementById("zoom-fit").click();
 		await dev.wait(600);
 		await dev.shot("graph-reader", { scale: 1.5 });
+
+		// Leave the graph available in its tab, with the same PDF open in the
+		// library so users can try either reader and compare annotations.
+		const { win } = dev;
+		win.Zotero_Tabs.select(libraryTab);
+		await dev.selectCollection(Zotero.Collections.get(paper.getCollections()[0]));
+		const view = win.ZoteroPane.libraryView || win.ZoteroPane;
+		const library = plugin._libraryReaders.get(view);
+		await view.itemsView.selectItem(paper.id);
+		const row = await dev.until(() => {
+			const selected = library.tree.querySelector('[aria-selected="true"]');
+			const index = Number(selected?.id.split("-").pop());
+			return selected && view.itemsView.getRow(index)?.ref.id === paper.id && selected;
+		}, 8000, "library row");
+		row.dispatchEvent(new win.MouseEvent("dblclick", { bubbles: true, cancelable: true, detail: 2 }));
+		await dev.until(() => {
+			const state = library.reader?.native?._internalReader?._state;
+			return library.reader?.displayed === paper.id && Number.isInteger(state?.primaryViewStats?.pageIndex)
+				&& state.annotations.some(annotation => annotation.comment === sampleComment);
+		}, 15000, "library PDF with sample highlight");
+		await dev.wait(600);
+		await dev.shot("library-reader", { scale: 1.5 });
 	}
 	dev.ok("open collection");
 }

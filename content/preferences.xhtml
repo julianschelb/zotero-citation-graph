@@ -2,6 +2,10 @@
       xmlns:html="http://www.w3.org/1999/xhtml"
       id="citation-graph-prefs" onload="CitationGraphPrefs.init()">
 	<groupbox>
+		<label><html:h2>PDF reader</html:h2></label>
+		<checkbox id="cg-library-reader" label="Open PDFs beside the library list on double-click" preference="extensions.zotero.citationgraph.libraryReader" native="true"/>
+	</groupbox>
+	<groupbox>
 		<label><html:h2>Citation data</html:h2></label>
 		<description style="white-space: pre-wrap">When you start a citation lookup, the plugin sends titles and DOIs to OpenAlex and, if enabled, Semantic Scholar. It saves reference lists in your Zotero data directory and leaves your library items unchanged.</description>
 		<checkbox id="cg-use-s2" label="Also query Semantic Scholar (slower without an API key, but finds more references)" preference="extensions.zotero.citationgraph.useSemanticScholar" native="true"/>

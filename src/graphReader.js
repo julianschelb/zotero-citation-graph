@@ -3,15 +3,15 @@
 "use strict";
 
 var CitationGraphReader = class {
-	constructor(entry, close) {
-		const doc = entry.win.document;
+	constructor(win, anchor, close) {
+		const doc = win.document;
 		const html = (tag, className, text = "") => {
 			const element = doc.createElementNS("http://www.w3.org/1999/xhtml", tag);
 			element.className = className;
 			element.textContent = text;
 			return element;
 		};
-		this.win = entry.win;
+		this.win = win;
 		this.splitter = doc.createXULElement("splitter");
 		this.splitter.setAttribute("orient", "horizontal");
 		this.splitter.setAttribute("resizebefore", "closest");
@@ -37,7 +37,7 @@ var CitationGraphReader = class {
 		this.message.setAttribute("role", "status");
 		this.popupset = doc.createXULElement("popupset");
 		this.root.append(bar, this.message, this.popupset);
-		entry.iframe.after(this.splitter, this.root);
+		anchor.after(this.splitter, this.root);
 		this.sidebarWidth = 230;
 		this.sidebarOpen = false;
 	}
@@ -56,7 +56,7 @@ var CitationGraphReader = class {
 		if (!this.win.closed) Zotero.alert(this.win, "PDF reader", error.message);
 	}
 
-	select(items) {
+	select(items, attachment = null) {
 		if (this.closed) return;
 		const item = items.length === 1 ? items[0] : null;
 		this.title.title = this.title.textContent = item?.getField("title") || "PDF reader";
@@ -66,7 +66,7 @@ var CitationGraphReader = class {
 			this.status(item ? "Loading PDF…" : "Select one paper to see its PDF.");
 		}
 		this.win.clearTimeout(this.timer);
-		this.request = { item };
+		this.request = { item, attachment };
 		this.timer = this.win.setTimeout(() => this.load(), 90);
 	}
 
@@ -77,7 +77,7 @@ var CitationGraphReader = class {
 		const { item } = request;
 		let local = null;
 		try {
-			const attachment = item && !item.deleted && await CitationGraphDesk.attachment(item.id);
+			const attachment = item && !item.deleted && (request.attachment || await CitationGraphDesk.attachment(item.id));
 			if (attachment && !attachment.deleted && await attachment.fileExists()) local = attachment;
 			if (request !== this.request) return;
 			if (local && this.native?.itemID === local.id) {
@@ -210,7 +210,7 @@ var CitationGraphReader = class {
 		if (attachment === this.attachment && !this.closed) {
 			// A PDF can also be open in a standalone window. Request a tab
 			// explicitly so this button never redirects into that window.
-			await Zotero.Reader.open(attachment.id, location, { allowDuplicate: true });
+			await Zotero.Reader.open(attachment.id, location, { allowDuplicate: true, window: this.win });
 		}
 	}
 
