@@ -41,6 +41,7 @@ var CitationGraph = {
 	_tabs: new Map(),                   // tab ID -> { win, iframe, scope, key, pane, deck, details, message, sidenav, … }
 	_opening: new Map(),                // scope key -> in-flight tab creation
 	_windows: new Set(),
+	_closingWindows: new WeakSet(),      // Zotero is closing their tabs, not the user
 	_toolbarButtons: new Set(),
 	_graphReturns: new Map(),            // destination library view -> button and original graph tab
 	_shuttingDown: false,
@@ -213,6 +214,7 @@ var CitationGraph = {
 		this._windows.add(win);
 		const doc = win.document;
 		try {
+			win.addEventListener("pagehide", this);
 			win.MozXULElement.insertFTLIfNeeded("citation-graph.ftl");
 			// The look of everything we add to Zotero's own window: the tab's item pane, the section, the icons
 			const link = doc.createElement("link");
@@ -239,7 +241,16 @@ var CitationGraph = {
 		}
 	},
 
+	/** Zotero closes every tab of a window that unloads, on quit too. The list of open
+	 * graphs keeps them, so the next session can bring them back. On quit this hook runs
+	 * before the tabs close; when only the window closes, its pagehide comes first. */
+	handleEvent(event) {
+		const win = event.currentTarget;
+		if (event.type === "pagehide" && event.target === win.document) this._closingWindows.add(win);
+	},
+
 	onMainWindowUnload(win) {
+		this._closingWindows.add(win);
 		for (const [view, library] of this._libraryReaders) {
 			if (library.win === win) this.stopWatchingLibrary(view);
 		}
@@ -259,6 +270,7 @@ var CitationGraph = {
 		// Also runs when the plugin is disabled while the window stays open: take back what was added to it
 		try {
 			const doc = win.document;
+			win.removeEventListener("pagehide", this);
 			const hooks = win.Zotero_Tabs?.tabHooks;
 			if (hooks?.restoreState) delete hooks.restoreState[this.TAB_TYPE];
 			for (const button of this._toolbarButtons) {
@@ -834,7 +846,7 @@ var CitationGraph = {
 				}
 				if (closed) this.finishTab(closed);
 				this._tabs.delete(tab.id);
-				this.rememberTabs();
+				if (!this._closingWindows.has(win)) this.rememberTabs();
 			}
 		});
 		const entry = this.buildTab(win, tab, scope);
