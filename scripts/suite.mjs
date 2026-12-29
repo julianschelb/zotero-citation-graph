@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 
 const check = process.argv[2] === "check";
@@ -8,5 +8,12 @@ for (const dir of check ? ["src", "content", "dev", "dev/scenarios", "scripts"] 
 		if (check ? /\.m?js$/.test(name) : /^test(?:-.+)?\.mjs$/.test(name)) files.push(dir + "/" + name);
 	}
 }
-for (const file of files) execFileSync(process.execPath, check ? ["--check", file] : [file], { stdio: "inherit" });
-console.log(`Passed ${files.length} ${check ? "syntax checks" : "test suites"}`);
+// Run every file before reporting, so that one failure does not hide the next.
+const failed = files.filter(file =>
+	spawnSync(process.execPath, check ? ["--check", file] : [file], { stdio: "inherit" }).status !== 0);
+const kind = check ? "syntax checks" : "test suites";
+if (failed.length) {
+	console.error(`Failed ${failed.length} of ${files.length} ${kind}:\n${failed.join("\n")}`);
+	process.exitCode = 1;
+}
+else console.log(`Passed ${files.length} ${kind}`);
