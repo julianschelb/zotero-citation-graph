@@ -71,6 +71,14 @@ The native **Citation Graph** and **Citations** sections share a pending neighbo
 
 Collections without a selected paper use Zotero’s message pane. Each library view observes its own item count and adds a collapsible preview beside it when that element is available. The preview uses the collection’s citation edges to find the paper with the highest combined incoming and outgoing count. It skips PDF loading, the force simulation and the other relation layers. Oversized collections get a link to the overview. Changes of selection invalidate pending work, and closing the library view disconnects its observer.
 
+### PDF reader
+
+`libraryReader.js` listens for double-clicks on each library tree. It leaves Zotero’s own handlers in place for modified clicks, external readers and Duplicate Items. The library passes the chosen attachment to `graphReader.js`. A graph tab passes its selection and lets the reader find the same PDF as Desk.
+
+The PDF lives in a separate browser between the list or graph and the item pane. The panel uses a transient Zotero reader instance with the native permission checks and annotation tools. It does not patch Zotero’s global reader classes. The reader depends on internal Zotero interfaces, so check the library and graph scenarios when updating Zotero.
+
+Embedded readers do not appear in Zotero’s list of reader tabs. The plugin forwards annotation changes in order, ignores edits from the same reader and flushes pending comments and deletions before changing documents. Closing the host window releases the instance and its observers.
+
 ### Navigation
 
 `content/navigation.js` keeps up to 60 previous selections in memory per tab. Each entry captures the active view, search, hidden groups and viewport. Returning to a selection keeps the current graph layout and only reapplies the saved framing when the layout and grouping still match. Desk notes store linked paper keys in the optional `paperKeys` array. The host resolves library destinations on demand using local citation data.

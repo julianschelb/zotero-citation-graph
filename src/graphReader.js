@@ -272,6 +272,17 @@ var CitationGraphReader = class {
 			(this.duringOpen ||= []).push([event, ids, extraData]);
 			return;
 		}
+		if (event === "delete") {
+			// Cancel buffered comments immediately. An older asynchronous
+			// update can still be rendering when the user closes the pane.
+			const manager = reader._internalReader._annotationManager;
+			const known = new Set(reader.annotationItemIDs);
+			for (const id of ids) {
+				const key = extraData?.[id]?.key;
+				if (known.has(id)) manager._unsavedAnnotations.delete(key);
+				this.deleting?.delete(key);
+			}
+		}
 		// Native setAnnotations converts records asynchronously. Keep a later
 		// delete behind an earlier update, and never apply either to a new PDF.
 		const previous = this.updates;
@@ -297,20 +308,20 @@ var CitationGraphReader = class {
 		const changed = new Set(ids);
 		const pending = reader._internalReader._annotationManager._unsavedAnnotations;
 		if (event === "delete") {
-			// Zotero removes locally deleted IDs from annotationItemIDs before
-			// it notifies us. Clear the guard so Undo can restore the same key.
-			for (const id of ids) this.deleting?.delete(extraData?.[id]?.key);
 			const keys = reader.annotationItemIDs
 				.filter(id => changed.has(id))
 				.map(id => extraData?.[id]?.key)
 				.filter(Boolean);
-			// A buffered local edit must not recreate a deleted annotation.
-			for (const key of keys) pending.delete(key);
+			reader.annotationItemIDs = reader.annotationItemIDs.filter(id => !changed.has(id));
 			if (keys.length) await reader.unsetAnnotations(keys);
 		}
 		else if (event === "add" || event === "modify") {
 			const annotations = item.getAnnotations();
-			reader.annotationItemIDs = annotations.map(annotation => annotation.id);
+			// A batch can report modifications before deletions. Keep IDs
+			// missing from the database until their delete notification arrives.
+			const known = new Set(reader.annotationItemIDs);
+			for (const annotation of annotations) known.add(annotation.id);
+			reader.annotationItemIDs = [...known];
 			const updates = annotations.filter(({ id, key }) => changed.has(id)
 				&& !pending.has(key) && !this.deleting?.has(key) && extraData?.[id]?.instanceID !== reader._instanceID);
 			if (updates.length) await reader.setAnnotations(updates);

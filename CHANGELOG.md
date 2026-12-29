@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 - 2026-12-29
+
+- Double-click a paper or a PDF attachment to read and annotate it beside the library list. Turn this off in Settings → Citation Graph. Zotero keeps your choice of an external PDF app or a separate reader window.
+- Choose PDF in Graph, Timeline or Desk to follow the selected paper. The item pane and section buttons stay on the right.
+- Open in Tab takes you to the current page in Zotero’s regular reader. Highlights, notes and comments follow the paper across views.
+- In narrow windows, the PDF fits below the list. In dark mode, the library search toolbar keeps its background when the window loses focus.
+- Fixed the section buttons in graph tabs so they open the selected paper’s details even when the sidebar is collapsed.
+
 ## 0.6.0 - 2026-12-27
 
 - Reused Zotero’s item type icons in graph labels, Timeline, Desk captions, linked notes, sidebar previews and the large collection overview.

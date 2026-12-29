@@ -2,7 +2,16 @@
 
 [README](../README.md) · [Sidebar](#sidebar-graphs) · [Items](#items) · [Graph layouts](#graph-layouts) · [Timeline and Desk](#timeline-and-desk) · [Large collections](#large-collections) · [Follow a paper](#follow-a-paper) · [Shortcuts](#keyboard-shortcuts)
 
-These screenshots show [Citation Graph 0.6.0](https://github.com/julianschelb/zotero-citation-graph/releases/tag/v0.6.0) in Zotero 11 on macOS. Click any screenshot to open it at full size.
+The reader screenshots show Citation Graph 0.7.0 in Zotero 10 and 11 on macOS. The other views were captured with 0.6.0. Click any screenshot to open it at full size.
+
+## PDF reader
+
+Double-click a paper in the library, or choose PDF in a graph tab. [Read about annotations and opening a separate tab](PDF-READER.md).
+
+| Light | Dark |
+| --- | --- |
+| [![PDF beside the library list](screenshot-library.png)](screenshot-library.png) | [![PDF beside the list in dark mode](screenshot-library-dark.png)](screenshot-library-dark.png) |
+| [![Graph with a PDF and annotation](screenshot-annotations.png)](screenshot-annotations.png) | [![Graph with a PDF and annotation in dark mode](screenshot-annotations-dark.png)](screenshot-annotations-dark.png) |
 
 ## Sidebar graphs
 

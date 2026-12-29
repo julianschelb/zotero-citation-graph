@@ -2,9 +2,7 @@
 
 Citation Graph shows which papers in your Zotero library cite each other. In the same tab, you can trace citations over time or read PDFs side by side with your notes.
 
-On this experimental branch, double-click a paper to [read and annotate its PDF beside the library list](docs/EXPERIMENT.md). You can also choose PDF in a graph tab. The demo uses its own sample library. The published download below does not include this experiment.
-
-[Download 0.6.0 for Zotero 8–11](https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.6.0/citation-graph-0.6.0.xpi) · [Screenshots](docs/SCREENSHOTS.md) · [Changelog](CHANGELOG.md)
+[Download 0.7.0 for Zotero 8–11](https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.7.0/citation-graph-0.7.0.xpi) · [Screenshots](docs/SCREENSHOTS.md) · [Changelog](CHANGELOG.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-wheel-dark.png">
@@ -18,6 +16,19 @@ On this experimental branch, double-click a paper to [read and annotate its PDF 
 3. Right-click a collection and choose Show Citation Graph. To start with just a few papers, select them, right-click and choose Show Citation Graph of Selected Items.
 
 Choose Look Up Citations to fetch reference lists, or press Escape to browse locally. You can run the lookup later from the toolbar. [What does a lookup send?](#privacy)
+
+## Read a PDF beside the list or graph
+
+Double-click a paper in the library to read its PDF beside the list. Click another row once to check its details without losing your place. Double-click to switch papers. In Graph, Timeline or Desk, turn on PDF and select a paper.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-library-dark.png">
+  <img src="docs/screenshot-library.png" alt="Zotero’s item list, the selected paper in the PDF reader and its Info pane on the right.">
+</picture>
+
+Highlights and comments are shared with Zotero’s regular reader. Choose Open in Tab to continue on the same page, or click × to close the PDF.
+
+To keep opening PDFs in a tab by default, clear “Open PDFs beside the library list on double-click” in Settings → Citation Graph. If you already use an external PDF app or a separate reader window, Zotero keeps that preference. [Reader guide and screenshots](docs/PDF-READER.md)
 
 ## Graph
 
@@ -88,7 +99,7 @@ A collection or library lookup includes every paper in it, even when the list is
 
 Lookups can send both titles and DOIs to OpenAlex and, by default, Semantic Scholar. Showing missing references sends uncached work IDs to OpenAlex. Adding a paper may fetch its full author list. The plugin sends optional email addresses and API keys only to the service you entered them for.
 
-Citation Graph renders PDFs locally and never uploads them. It stores citation data, PDF thumbnails and saved Desks in the `citation-graph` folder inside your Zotero data directory.
+Citation Graph renders PDFs locally and never uploads them. Zotero manages PDF annotations and syncs them according to your library settings. The plugin stores citation data, PDF thumbnails and saved Desks in the `citation-graph` folder inside your Zotero data directory.
 
 ## Recover a Desk
 
@@ -98,7 +109,7 @@ To restore a file, quit Zotero and back up `citation-graph/desks` first. The `.j
 
 ## Development
 
-[Build and test the plugin](docs/DEVELOPMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [0.6.0 test results](docs/REVIEW-0.6.0.md)
+[Build and test the plugin](docs/DEVELOPMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Reader tests](docs/PDF-READER.md#tests)
 
 ## License
 

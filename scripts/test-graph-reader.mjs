@@ -269,9 +269,31 @@ assert.deepEqual(errors, []);
 	const pending = native._internalReader._annotationManager._unsavedAnnotations;
 	pending.set("external", "unsaved");
 	const removal = reader.notify("delete", [21], { 21: { key: "external" } });
+	assert.equal(pending.size, 0, "cancel pending edits before the earlier update finishes");
 	finish();
 	await Promise.all([modify, removal]);
 	assert.deepEqual(order, ["modify", "delete"]);
+	assert.equal(pending.size, 0);
+}
+
+// A batch modification already sees the database after a deletion, but
+// the reader must retain enough information to remove the old highlight.
+{
+	const { reader, tick } = pane();
+	reader.select([a]);
+	await tick();
+	const native = reader.native;
+	native.annotationItemIDs = [21];
+	const removed = [];
+	native.unsetAnnotations = keys => removed.push(...keys);
+	native.setAnnotations = () => {};
+	const pending = native._internalReader._annotationManager._unsavedAnnotations;
+	pending.set("gone", "editing");
+	Zotero.Items = { get: () => ({ getAnnotations: () => [{ id: 22, key: "new" }] }) };
+	await reader.notify("add", [22]);
+	await reader.notify("delete", [21], { 21: { key: "gone" } });
+	assert.deepEqual(removed, ["gone"]);
+	assert.deepEqual([...native.annotationItemIDs], [22]);
 	assert.equal(pending.size, 0);
 }
 

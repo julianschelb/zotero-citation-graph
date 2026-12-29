@@ -28,6 +28,8 @@ Each command creates a new profile and an empty data directory with sync disable
 ```sh
 ZOTERO=/Applications/Zotero.app/Contents/MacOS/zotero
 node scripts/zotero-test.mjs "$ZOTERO" selftest
+CG_TEST_THEME=dark node scripts/zotero-test.mjs "$ZOTERO" library-reader --xpi
+node scripts/zotero-test.mjs "$ZOTERO" graph-reader --xpi
 node scripts/zotero-test.mjs "$ZOTERO" interaction --xpi
 node scripts/zotero-test.mjs "$ZOTERO" sidenav --xpi
 node scripts/zotero-test.mjs "$ZOTERO" overview --xpi
@@ -53,6 +55,8 @@ The [0.6.0 review](REVIEW-0.6.0.md) covers the upgrade, simulated user tasks and
 bootstrap.js                Zotero entry point (startup / shutdown / window hooks)
 manifest.json, prefs.js     plugin metadata, default preferences
 src/plugin.js               menus, toolbar, tabs, item pane and host API
+src/libraryReader.js        library double-click handling and attachment selection
+src/graphReader.js          shared PDF panel, annotation saves and reader cleanup
 src/model.js                papers, groups, citation links and related works
 src/citations.js            Citations in the item pane, sorting, navigation and collection menus
 src/preview.js              local citation graphs for a paper or collection
