@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { manifest } from "./package-files.mjs";
 
 const expected = {
+	"desk-scopes": ["edit the same paper on two Desks", "restore each collection independently"],
 	"desk-canvas": [
 		"independent page pins", "turn, jump and pin pages independently", "format, recolour and cancel a note",
 		"paper, note and local image", "move and connect", "resize and redo at canvas zoom",

@@ -269,7 +269,7 @@ async function scenario(dev) {
 			await resizeAndCheckPane(900, 800);
 		}
 		finally {
-			reader.close();
+			await dev.closeReaderTab(reader);
 		}
 		await dev.until(() => win.Zotero_Tabs.selectedID === id && win.Zotero_Tabs.numTabs === tabs &&
 			!entry.details.skipRender, 10000, "active graph tab");

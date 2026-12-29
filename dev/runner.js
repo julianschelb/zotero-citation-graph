@@ -108,6 +108,18 @@ var CitationGraphDev = {
 		throw new Error(`timed out waiting for ${what}`);
 	},
 
+	// Zotero 9 queues tab-close notifications during a write, but removes
+	// the browser on the next tick. Its reader then cannot detach the observer.
+	// Keep the transaction check and native close in the same event-loop turn.
+	async closeReaderTab(reader) {
+		const deadline = Date.now() + 15000;
+		while (Zotero.DB.inTransaction()) {
+			if (Date.now() >= deadline) throw Error("Library still writing before PDF tab close");
+			await this.wait(100);
+		}
+		reader.close();
+	},
+
 	quit() {
 		this.quitRequested = true;
 	},

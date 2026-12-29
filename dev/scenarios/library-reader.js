@@ -114,7 +114,7 @@ async function scenario(dev) {
 			if (visit) await visit(reader);
 		}
 		finally {
-			reader.close();
+			await dev.closeReaderTab(reader);
 		}
 		await waitFor("original library tab", () => tabs.selectedID === libraryID && tabs.numTabs === tabCount);
 		// A detached tab must release its reader before the next activation

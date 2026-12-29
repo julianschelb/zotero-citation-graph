@@ -37,6 +37,7 @@ node scripts/zotero-test.mjs "$ZOTERO" interaction --xpi
 node scripts/zotero-test.mjs "$ZOTERO" sidenav --xpi
 node scripts/zotero-test.mjs "$ZOTERO" overview --xpi
 node scripts/zotero-test.mjs "$ZOTERO" desk-canvas --xpi
+node scripts/zotero-test.mjs "$ZOTERO" desk-scopes --xpi
 node scripts/zotero-test.mjs "$ZOTERO" small-motion --xpi
 CG_TEST_THEME=light node scripts/zotero-test.mjs "$ZOTERO" landmark-comparison --xpi
 CG_TEST_THEME=dark node scripts/zotero-test.mjs "$ZOTERO" landmark-motion --xpi

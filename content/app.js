@@ -702,6 +702,17 @@
 			return html;
 		},
 
+		selectionStatus() {
+			let html = `<b>${this.selected.size} items selected</b>`;
+			if ([...this.selected].every(id => this.byID.get(id)?.editable === false)) html += " · Read-only";
+			if (this.selected.size === 2 && this.state.view !== "desk") {
+				html += this.manualLink(...this.selected)
+					? ' · <button class="link" id="unlink-pair">Unlink Papers</button>'
+					: ' · <button class="link" id="link-pair">Link Papers</button>';
+			}
+			return html;
+		},
+
 		renderStatus() {
 			this.navigation.update();
 			const msg = findElement("#status-msg");
@@ -713,15 +724,7 @@
 				const n = this.byID.get([...this.selected][0]);
 				html = this.paperStatus(n);
 			}
-			else if (this.selected.size > 1) {
-				html = `<b>${this.selected.size} items selected</b>`;
-				if ([...this.selected].every(id => this.byID.get(id)?.editable === false)) html += " · Read-only";
-				if (this.selected.size === 2 && this.state.view !== "desk") {
-					html += this.manualLink(...this.selected)
-						? ' · <button class="link" id="unlink-pair">Unlink Papers</button>'
-						: ' · <button class="link" id="link-pair">Link Papers</button>';
-				}
-			}
+			else if (this.selected.size > 1) html = this.selectionStatus();
 			else if (query) {
 				html = `<b>${this.matchCount}</b> of ${this.nodes.length} items match “${escapeHTML(query)}”`;
 			}
