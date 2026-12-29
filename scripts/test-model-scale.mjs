@@ -141,8 +141,11 @@ console.log("ok - large library, collection and selection IDs, pagination, cance
 	let loaded = 0;
 	const loadDataTypes = zotero.Items.loadDataTypes;
 	zotero.Items.loadDataTypes = async (batch, types) => {
-		assert.ok(batch.length <= 512);
-		assert.deepEqual([...types], ["itemData", "collections"]);
+		if (items.size > model.MAX_ITEMS) {
+			assert.ok(batch.length <= 512);
+			assert.deepEqual([...types], ["itemData", "collections"]);
+		}
+		else assert.equal(types, undefined, "load complete metadata through the item budget");
 		loaded += batch.length;
 	};
 	for (const size of [2500, 2501, 5000, 10000, 25000, 50000, 100000]) {
@@ -150,7 +153,7 @@ console.log("ok - large library, collection and selection IDs, pagination, cance
 		loaded = 0;
 		const graph = await model.build(library);
 		assert.equal(loaded, size, "read each paper once");
-		assert.equal(graph.citationOnly, true);
+		assert.equal(!!graph.citationOnly, size > model.MAX_ITEMS);
 		assert.equal(graph.nodes.length, size);
 		assert.ok(graph.nodes.every((node, i) => node.id === String(i + 1)));
 		assert.deepEqual([...graph.groups], ["Unfiled"]);
@@ -316,11 +319,12 @@ console.log("ok - independent coupling oracle, threshold ties, order and three s
 	for (let i = 0; i < 1250; i++) cache(papers[i], ["a", "b", "c", "d", "e", "f", "g"]);
 	const dense = papers.slice(0, 2500);
 	assert.equal(model.couplingEdges(dense, budget), null, "the seven shared references exceed the pair budget");
-	model.couplingEdges = () => assert.fail("large scopes should skip pair analysis entirely");
 	const graph = await model.build(selection(...dense.map(paper => paper.id)));
 	assert.equal(graph.citationOnly, true);
 	assert.equal(graph.nodes.length, dense.length);
 	assert.equal(graph.relations.coupling.length, 0);
+	model.couplingEdges = () => assert.fail("oversized scopes should skip pair analysis entirely");
+	assert.equal((await model.build(library)).citationOnly, true);
 }
 console.log("ok - half-library hubs and dense scopes are checked before expanding candidate pairs");
 

@@ -135,16 +135,26 @@
 		}
 
 		prepareDrawing() {
+			this.cancelZoom();
 			if (this.needsDetail()) {
 				this.density ||= new window.CGGraphDensity(this);
 				this.density.prepare();
 			}
 			else {
-				this.density?.destroy();
-				this.density = null;
+				if (this.density) {
+					this.density.destroy();
+					this.density = null;
+					this.transformWorld(this.viewport.t, 1);
+				}
 				this.syncNodeElements();
 				this.rebuildPaths();
 			}
+			if (this.layoutName === "force") this.resetZoomLimits();
+		}
+
+		resetZoomLimits() {
+			this.viewport.min = this.density ? .001 : .08;
+			this.viewport.max = this.density ? 12 : 4;
 		}
 
 		// ---------------------------------------------------------------- data
@@ -231,7 +241,7 @@
 				paper.moved = true;
 				const k = this.viewport.t.k;
 				group.setAttribute("transform", `translate(${paper.x * k},${paper.y * k}) scale(${this._z})`);
-				if (this.density) return this.density.draw();
+				if (this.density) return this.density.camera.drag(paper);
 				for (const link of this.incident.get(paper.id)) this.drawLink(link, k, this._z);
 			});
 			group.addEventListener("pointerup", (event) => {
@@ -240,7 +250,7 @@
 				press = null;
 				this.pressed = null;
 				if (dragged) {
-					if (this.layoutName === "force") this.storePositions();
+					if (this.layoutName === "force") this.finishDrag();
 					this.thinSoon();
 				}
 				else {
@@ -249,7 +259,7 @@
 				}
 			});
 			const cancelPress = () => {
-				if (press?.dragged && this.layoutName === "force" && this.nodes) this.storePositions();
+				if (press?.dragged && this.layoutName === "force" && this.nodes) this.finishDrag();
 				press = null;
 				if (this.pressed === paper) this.pressed = null;
 			};
@@ -261,17 +271,29 @@
 				this.setHover(paper);
 				clearTimeout(this._tip);
 				const x = e.clientX, y = e.clientY;
-				this._tip = setTimeout(() => { if (this.hover === paper && !press) this.app.showTip(paper, x, y); }, 450);
+				this._tip = setTimeout(() => {
+					if (this.hover !== paper || press || this.density?.camera.moving) return;
+					const below = this.density?.mode === "landmarks" ? group.getBoundingClientRect().bottom : y;
+					this.app.showTip(paper, x, Math.max(y, below));
+				}, 450);
 			});
 			group.addEventListener("pointerleave", () => this.setHover(null));
 		}
 
+		finishDrag() {
+			this.storePositions();
+			if (!this.density) return;
+			this.density.home = null;
+			this.density.draw(true);
+		}
+
 		setHover(n) {
-			if (this.hover === n) return;
+			// Moving under a stationary pointer must not trigger a new layout.
+			if (this.hover === n || (n && this.density?.camera.moving)) return;
 			this.hover = n;
 			clearTimeout(this._tip);
 			this.app.hideTip();
-			this.selection();
+			if (!this.density?.camera.moving) this.selection(true);
 		}
 
 		// Negative results can change the lookup prompt without changing geometry.
@@ -366,7 +388,7 @@
 				const group = paper._g, r = this.radius(paper);
 				if (paper._r !== r) sizesChanged = true;
 				paper._r = r;
-				paper._importance = paper.local * 100 + Math.log10(1 + Math.max(0, paper.cited || 0));
+				paper._importance = window.CGGraphDetail.labelPriority(paper);
 				group.style.setProperty("--c", paper.c);
 				group.classList.toggle("unresolved", !paper.resolved);
 				group._body.setAttribute("r", r);
@@ -413,8 +435,7 @@
 			if (this.mode === "timeline") this.layoutTimeline();
 			else if (this.layoutName === "force") this.layoutGraph();
 			else this.layoutStructured();
-			this.viewport.min = this.density ? .001 : .08;
-			this.viewport.max = this.density ? 12 : 4;
+			this.resetZoomLimits();
 			if (this.structure) {
 				// A large wheel can span tens of thousands of world units. Allow a
 				// complete overview while retaining the usual limit on small graphs.
@@ -495,6 +516,7 @@
 		}
 
 		commitPositions(points) {
+			if (this.density) this.density.home = null;
 			for (const [i, node] of this.nodes.entries()) {
 				node.x = points[i].x;
 				node.y = points[i].y;
@@ -716,7 +738,7 @@
 			if (this.density) return this.density.draw();
 			const zoom = this.scaled ? 1 : this.viewport.t.k;
 			// Zoomed far out there is not enough room for full-size dots: they shrink to half, the labels do not
-			const dotScale = this.scaled ? 1 : Math.min(1, Math.max(0.5, zoom / 0.55));
+			const dotScale = this.scaled ? 1 : window.CGGraphDetail.dotScale(zoom);
 			const timeline = this.mode === "timeline";
 			const wheel = this.structure?.spokes;
 			if (this.structure) this.drawGuides(zoom);
@@ -822,7 +844,7 @@
 		}
 
 		// ---------------------------------------------------------------- selection, search, hover
-		selection() {
+		selection(animate = false) {
 			if (!this.nodes) return;
 			const focus = new Set([...this.app.selected].filter(id => this.incident.has(id)));
 			if (!focus.size && this.hover) focus.add(this.hover.id);
@@ -846,7 +868,7 @@
 			}
 			this.near = near;
 			this.focusLinks = focus.size ? focusLinks : null;
-			if (this.density) return this.density.draw();
+			if (this.density) return this.density.draw(animate);
 			this.highlightPapers(nodes, focus.size > 0);
 			this.highlightLinks(links, focus);
 			this.thinSoon();
@@ -882,7 +904,7 @@
 					else if (focus.has(link.s)) emphasis = link.kind === "citation" ? "out" : "lit";
 					else emphasis = "dim";
 				}
-				else if (link.source._g._dim || link.target._g._dim) emphasis = "dim";
+				else if (link.source._g?._dim || link.target._g?._dim) emphasis = "dim";
 				if (link._p._emphasis !== emphasis) {
 					link._p.setAttribute("class", `link ${link.kind} ${emphasis}`.trim());
 					link._p._emphasis = emphasis;
@@ -906,6 +928,11 @@
 			return { x0: d3.min(nodes, n => n.x), x1: d3.max(nodes, n => n.x), y0: d3.min(nodes, n => n.y), y1: d3.max(nodes, n => n.y) };
 		}
 
+		fitPadding(size) {
+			if (this.density && this.density.mode !== "landmarks") return 56;
+			return Math.max(64, Math.min(100, size * 0.13));
+		}
+
 		fit(animate) {
 			if (this.scaled) {
 				// The timeline is laid out for the width of the window: shown at full size from its top
@@ -919,13 +946,13 @@
 			}
 			const r = this.svg.getBoundingClientRect();
 			const size = Math.min(r.width, r.height);
-			if (this.density) this.density.home = this.bounds();
+			if (this.density && this.density.mode !== "landmarks") this.density.home = this.bounds();
 			const titles = this.app.state.labels === "title";
-			let padding = Math.max(64, Math.min(100, size * 0.13));
+			let padding = this.fitPadding(size);
 			if (this.structure?.arcs) padding = Math.min(titles ? 180 : 145, size * 0.26);
 			else if (this.structure && titles) padding = Math.min(128, size * 0.22);
 			else if (this.structure) padding = Math.min(padding, size * 0.26);
-			this.viewport.fit(this.bounds(), { animate, maxZoom: 1.6, padding: this.density ? 56 : padding });
+			this.viewport.fit(this.bounds(), { animate, maxZoom: 1.6, padding });
 		}
 
 		zoom(factor) {
@@ -933,7 +960,7 @@
 		}
 
 		centre(id) {
-			if (this.density) return this.density.centre(id);
+			if (this.density && this.density.mode !== "landmarks") return this.density.centre(id);
 			const n = this.app.byID.get(id);
 			if (!n || !Number.isFinite(n.x) || !this.nodes.includes(n)) return;
 			if (!this.viewport.shows({ x0: n.x - 20, x1: n.x + 20, y0: n.y - 20, y1: n.y + 20 }, 60)) this.viewport.centre(n.x, n.y, { minZoom: this.scaled ? 0.6 : 0 });
@@ -942,6 +969,7 @@
 		resized() {
 			if (["timeline", "neighborhoods", "pathways"].includes(this.layoutName) && !this.viewport.moved) this.layout();
 			else if (!this.viewport.moved) this.fit(false);
+			else if (this.density) this.density.transform(this.viewport.t);
 			this.thinSoon();
 		}
 

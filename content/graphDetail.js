@@ -8,8 +8,15 @@
 	const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 	const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 	const importance = node => node.local * 3 + node.builds;
+	const labelPriority = node => node.local * 100 + Math.log10(1 + Math.max(0, node.cited || 0));
+	const dotScale = zoom => clamp(zoom / .55, .5, 1);
 	const visible = (p, frame, margin = 30) => p.x >= -margin && p.y >= -margin
 		&& p.x <= frame.width + margin && p.y <= frame.height + margin;
+
+	function project(paper, { x, y, k }) {
+		return { id: paper.id, paper, x: paper.x * k + x, y: paper.y * k + y,
+			color: paper.c, r: paper._r * dotScale(k), count: 1 };
+	}
 
 	function paperPoint(paper, x, y) {
 		return { id: paper.id, paper, x, y, color: paper.c, r: Math.min(13, paper._r), count: 1 };
@@ -39,16 +46,34 @@
 		}
 	}
 
+	// Prepare coarser spacing levels once, in the same priority order.
+	// During a long zoom out we can fade a crowded mark without searching
+	// the whole network or making the edge of the old viewport visible.
+	function reserveSpace(points, gap, pinned) {
+		const levels = [1.5, 2.25, 3.375, 5].map(factor => new Spacing(gap * factor));
+		const selected = new Set(pinned.map(paper => paper.id));
+		for (const point of points) {
+			const fixed = selected.has(point.id);
+			point.minScale = 1;
+			for (const level of levels) {
+				if (!level.add(point, fixed)) break;
+				point.minScale = gap / level.gap;
+			}
+			if (fixed) point.minScale = 0;
+		}
+	}
+
 	// Keep only actual paper-to-paper citations between landmarks. A nearby
 	// paper never inherits another paper's authorship or citation links.
 	function landmarks(model, frame) {
-		const { x, y, k, ratio } = frame;
-		const spacing = new Spacing(clamp(53 / Math.pow(ratio, .28), 26, 64));
+		const { k, ratio } = frame;
+		const gap = clamp(30 + model.ranked.length / 50, 34, 53);
+		const spacing = new Spacing(clamp(gap / Math.pow(ratio, .28), 24, 64));
 		const points = [], dust = [], byID = new Map(), seen = new Set();
 		const place = (node, force) => {
 			if (seen.has(node.id)) return;
 			seen.add(node.id);
-			const p = paperPoint(node, node.x * k + x, node.y * k + y);
+			const p = project(node, frame);
 			if (!visible(p, frame)) return;
 			if (spacing.add(p, force)) {
 				points.push(p);
@@ -57,19 +82,13 @@
 			else dust.push(p);
 		};
 		for (const node of model.pinned) place(node, true);
-		// In the original force layout neighbours may lie offscreen. Draw
-		// every incident link to its real endpoint and let the SVG clip it.
-		const exits = [];
-		for (const anchor of model.pinned.slice(0, 1)) {
-			if (!byID.has(anchor.id)) continue;
-			for (const link of model.incident.get(anchor.id).slice(0, 80)) {
-				const node = link.source === anchor ? link.target : link.source;
-				place(node, true);
-				if (byID.has(node.id)) continue;
-				const outside = paperPoint(node, node.x * k + x, node.y * k + y);
-				const inside = byID.get(anchor.id);
-				const [a, b] = link.source === anchor ? [inside, outside] : [outside, inside];
-				exits.push({ a, b, count: 1, kind: link.kind });
+		// Prefer the actual neighbourhood, but respect the spacing budget
+		// even for a paper cited by thousands of others.
+		const incident = new Set();
+		for (const anchor of model.pinned) {
+			for (const link of model.incident.get(anchor.id)) {
+				incident.add(link);
+				place(link.source === anchor ? link.target : link.source, false);
 			}
 		}
 		// Prefer a connected pair over two unrelated landmarks with similar
@@ -88,14 +107,33 @@
 			}
 			if (nearest) place(nearest, false);
 		}
+		reserveSpace(points, spacing.gap, model.pinned);
+		// When inspecting one paper, sort neither the full graph nor the
+		// links among its neighbours. Every line has its true endpoint.
+		if (incident.size && model.focused !== false) {
+			const { links, exits } = focalEdges(incident, byID, frame);
+			return { points, links, dust, exits };
+		}
 		const links = connections(model, byID, points.length);
-		return { points, links, dust, exits };
+		return { points, links, dust, exits: [] };
+	}
+
+	function focalEdges(incident, byID, frame) {
+		const links = [], exits = [];
+		for (const { s, t, source, target, kind } of incident) {
+			if (!byID.has(s) && !byID.has(t)) continue;
+			const a = byID.get(s) || project(source, frame);
+			const b = byID.get(t) || project(target, frame);
+			const layer = byID.has(s) && byID.has(t) ? links : exits;
+			layer.push({ a, b, count: 1, kind });
+		}
+		return { links, exits };
 	}
 
 	// Communities are laid out once. Rearranging the camera, opening the
 	// inspector and expanding groups never run a second force simulation.
 	function arrangeCommunities(model, frame) {
-		const regions = window.CGCitationCommunities.build(model.ranked, model.links.filter(link => link.kind === "citation"));
+		const regions = window.CGCitationCommunities.build(model.connected || model.ranked, model.links.filter(link => link.kind === "citation"));
 		const owner = new Map();
 		for (const region of regions) {
 			for (const paper of region.members) owner.set(paper.id, region);
@@ -296,7 +334,7 @@
 	// A reading lens uses one actual work as its focus. Direct references
 	// and citing papers stay on opposite sides, with the wider network behind.
 	function lens(model, frame) {
-		const centre = model.pinned[0] || model.ranked[0];
+		const centre = model.pinned[0] || (model.connected || model.ranked)[0];
 		const papers = new Map([[centre.id, paperPoint(centre, frame.width / 2, frame.height / 2)]]);
 		const focal = papers.get(centre.id);
 		focal.r = 17;
@@ -334,5 +372,5 @@
 		return { points, links: direct, dust: background.dust.filter(p => !placed.has(p.id)), guides, focal };
 	}
 
-	window.CGGraphDetail = { landmarks, communities, lens, connections, importance, clamp };
+	window.CGGraphDetail = { landmarks, communities, lens, connections, importance, clamp, dotScale, labelPriority };
 })();

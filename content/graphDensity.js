@@ -25,6 +25,7 @@
 
 		constructor(view) {
 			this.view = view;
+			this.camera = new window.CGLandmarkMotion(this);
 			this.elements = new Map();
 			this.choice = document.getElementById("graph-density");
 			this.choice.hidden = false;
@@ -39,6 +40,7 @@
 		}
 
 		change(mode) {
+			this.resetLayers();
 			this.mode = this.choice.value = mode;
 			this.view.svg.setAttribute("data-detail", mode);
 			this.view.hover = null;
@@ -48,16 +50,24 @@
 			if (id) this.centre(id);
 		}
 
-		destroy() {
+		resetLayers() {
+			this.camera.reset();
 			if (this.frame != null) cancelAnimationFrame(this.frame);
 			if (this.motion != null) cancelAnimationFrame(this.motion);
+			this.frame = this.motion = null;
+			this.view.gLinks.replaceChildren();
+			this.view.gLanes.replaceChildren();
+			this.view.guides.replaceChildren();
+			this.current = this.home = null;
+			this.clearPoints();
+		}
+
+		destroy() {
+			this.resetLayers();
 			this.choice.hidden = true;
 			this.choice.onchange = null;
 			this.readout.remove();
-			const { svg, gNodes, gLinks, gLanes, guides } = this.view;
-			svg.removeAttribute("data-detail");
-			for (const layer of [gNodes, gLinks, gLanes, guides]) layer.replaceChildren();
-			this.elements.clear();
+			this.view.svg.removeAttribute("data-detail");
 		}
 
 		prepare() {
@@ -69,19 +79,22 @@
 			}
 			for (const node of view.nodes) {
 				node._r = view.radius(node);
-				node._importance = window.CGGraphDetail.importance(node);
+				node._importance = window.CGGraphDetail.labelPriority(node);
 			}
 			this.model = {
 				ranked: view.nodes.slice().sort((a, b) => b._importance - a._importance),
+				connected: view.nodes.slice().sort((a, b) => window.CGGraphDetail.importance(b) - window.CGGraphDetail.importance(a)),
 				links: view.links, incident: view.incident
 			};
-			this.current = this.home = null;
+			this.resetLayers();
 			view.focusLinks = null;
-			this.clearPoints();
 		}
 
 		clearPoints() {
-			for (const { element } of this.elements.values()) element.remove();
+			for (const { element, point } of this.elements.values()) {
+				if (point.paper) point.paper._g = null;
+				element.remove();
+			}
 			this.elements.clear();
 		}
 
@@ -94,6 +107,7 @@
 				view.remember();
 				view.app.save();
 			}, 400);
+			if (this.mode === "landmarks") return this.camera.move(camera);
 			if (this.frame == null) {
 				this.frame = requestAnimationFrame(() => {
 					this.frame = null;
@@ -107,21 +121,40 @@
 			const { width, height } = view.svg.getBoundingClientRect();
 			const { x, y, k } = view.viewport.t;
 			const box = this.home ||= view.bounds();
-			const fit = Math.max(.001, Math.min(1.6, (width - 112) / Math.max(1, box.x1 - box.x0),
-				(height - 112) / Math.max(1, box.y1 - box.y0)));
+			const inset = 2 * view.fitPadding(Math.min(width, height));
+			const fit = Math.max(view.viewport.min, Math.min(1.6, (width - inset) / Math.max(1, box.x1 - box.x0),
+				(height - inset) / Math.max(1, box.y1 - box.y0)));
 			return { width, height, box, fit, x, y, k, ratio: k / fit };
 		}
 
-		draw() {
+		draw(settle = false) {
 			const view = this.view;
 			if (!this.model || !Number.isFinite(view.nodes[0]?.x)) return;
+			if (!this.home && this.mode === "landmarks") this.drawBackdrop();
 			const frame = this.geometry();
 			if (frame.width < 5 || frame.height < 5) return;
 			view._k = frame.k;
 			view._z = 1;
 			view.world.setAttribute("transform", "translate(0 0)");
+			this.pinPapers();
+			const detail = window.CGGraphDetail[this.mode](this.model, frame);
+			const previous = this.current;
+			this.current = detail;
+			if (this.mode === "landmarks") {
+				this.camera.render(detail, frame, settle);
+				this.describe(detail);
+				return;
+			}
+			this.background(detail);
+			this.describe(detail);
+			this.present(detail, frame, previous);
+		}
+
+		pinPapers() {
+			const view = this.view;
 			const { selected, query } = view.app;
-			const pinned = [...selected].slice(0, 8).map(id => view.app.byID.get(id)).filter(n => n && view.incident.has(n.id));
+			const pinned = [...selected].map(id => view.app.byID.get(id)).filter(n => n && view.incident.has(n.id));
+			if (!pinned.length && view.hover && this.mode === "landmarks") pinned.push(view.hover);
 			if (!pinned.length && query) {
 				for (const n of this.model.ranked) {
 					if (view.app.matches(n, query)) pinned.push(n);
@@ -130,12 +163,7 @@
 			}
 			if (view.pressed && !pinned.includes(view.pressed)) pinned.push(view.pressed);
 			this.model.pinned = pinned;
-			const detail = window.CGGraphDetail[this.mode](this.model, frame);
-			const previous = this.current;
-			this.current = detail;
-			this.background(detail);
-			this.describe(detail);
-			this.present(detail, frame, previous);
+			this.model.focused = !!(selected.size || view.hover);
 		}
 
 		// Follow the focal paper to the centre. Re-project the incident
@@ -171,14 +199,27 @@
 			const papers = points.filter(point => point.paper && !point.context).length;
 			const parts = [];
 			if (groups) parts.push(groups + (groups === 1 ? " group" : " groups"));
-			if (papers) parts.push(papers + (papers === 1 ? " paper" : " papers"));
+			const landmark = this.mode === "landmarks";
+			if (papers) {
+				const name = landmark ? "landmark" : "paper";
+				parts.push(papers + " " + name + (papers === 1 ? "" : "s"));
+			}
 			if (focal) parts.unshift(focal.paper.label);
 			const focus = [...this.view.app.selected][0] || (!focal && this.view.hover?.id);
 			const drawn = focus && !focal ? links.filter(link => link.a.id === focus || link.b.id === focus) : links;
-			const visibleLinks = drawn.length + exits.length;
+			const visibleLinks = landmark ? this.camera.visibleLinks : drawn.length + exits.length;
 			parts.push(visibleLinks + (visibleLinks === 1 ? " link" : " links") + " in view");
 			const text = parts.join("  ·  ");
 			if (this.readout.textContent !== text) this.readout.textContent = text;
+		}
+
+		// All papers keep a footprint, including those outside the last
+		// screen. A single world-space path can pan and zoom with the camera.
+		drawBackdrop() {
+			const { gLanes, nodes } = this.view;
+			const path = nodes.map(node => "M" + node.x + "," + node.y + "h0").join("");
+			gLanes.replaceChildren();
+			svg("path", gLanes, { class: "detail-dots", d: path, "vector-effect": "non-scaling-stroke" });
 		}
 
 		// One batched SVG path per colour gives low-priority papers a visible
@@ -247,11 +288,25 @@
 			}
 			this.elements = next;
 			if (fresh.length) view.style(fresh);
-			for (const { point, element } of next.values()) marks.push(this.mark(point, element, focal));
+			for (const record of next.values()) {
+				record.mark = this.mark(record.point, record.element, focal);
+				marks.push(record.mark);
+			}
 			const order = marks.filter(mark => !mark.context && !mark._g._dim).sort((a, b) => b.priority - a.priority);
+			if (this.mode === "landmarks") this.limitLabels(order, frame);
 			const hover = marks.find(mark => mark.id === view.hover?.id);
 			view.labels.arrange(order, marks, { x: 0, y: 0, k: 1, width: frame.width, height: frame.height, scale: 1 },
 				{ selected: view.app.selected, hover });
+		}
+
+		// Reserve breathing room between text, especially when Fit puts
+		// most of the graph in a small central part of a wide window.
+		limitLabels(order, { width, height, box, k }) {
+			const area = Math.min(width, (box.x1 - box.x0) * k) * Math.min(height, (box.y1 - box.y0) * k);
+			const limit = Math.max(12, Math.ceil(area / 8400));
+			for (const mark of order.splice(Math.max(limit, this.view.app.selected.size))) {
+				mark._g.classList.add("nolabel");
+			}
 		}
 
 		mark(point, element, focal) {
@@ -309,6 +364,7 @@
 		}
 
 		centre(id) {
+			if (this.mode === "landmarks") return this.view.centre(id);
 			if (this.mode === "lens") return;
 			const view = this.view;
 			const position = this.mode === "communities" ? this.model.groups?.positions.get(id) : view.app.byID.get(id);

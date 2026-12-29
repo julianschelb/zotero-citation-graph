@@ -4,7 +4,7 @@ This is a local design study on `experiment/native-graph-density`, based on vers
 
 ## Recommendation
 
-Try Citation communities first for a large library. It is the only one of the three that lets you see which sets of papers cite each other and how many papers each circle contains. Landmarks is a better fit for someone who already knows the layout or has arranged their papers by hand. Reading lens works best when following references from a particular paper.
+Start with Landmarks to keep a familiar layout, including papers you moved by hand. Citation communities shows which groups cite each other and how many papers each circle contains. Reading lens works best when following references from a particular paper.
 
 I would keep the ordinary graph through 100 papers, then start reducing clutter according to the space available and the number of links. The evidence supports testing a transition near 100 to 150 papers in a typical split window. Waiting for 1,000 would leave much of the problem in place. In these samples, the lines became crowded well before the dots began to overlap.
 
@@ -18,9 +18,19 @@ Which papers can I recognise without losing my place?
 
 GraphMaps keeps positions stable across magnifications and limits how many objects occupy the screen. I adapted that idea to the original force layout. [Nachmanson et al., GraphMaps](https://www.microsoft.com/en-us/research/publication/graphmaps-browsing-large-graphs-interactive-maps/).
 
-Prominent papers get their usual icon, dot and label when there is room. For each landmark, the graph also tries to show a connected paper nearby. Smaller points show the remaining density in collection colours. These points share a drawing layer. Zooming promotes them to ordinary interactive paper nodes. Only actual connections between displayed papers become arrows. Select a paper and the graph also shows links heading offscreen.
+Prominent papers get their usual icon, dot and label when there is room. For each landmark, the graph also tries to show a connected paper nearby. Muted colours distinguish collections. Small grey dots show the positions of other papers on a shared drawing layer. Zooming promotes them to ordinary interactive paper nodes. Only actual connections between displayed papers become arrows. Select a paper and the graph also shows links heading offscreen.
 
 This is the most conservative change. It preserves saved paper positions and makes no claims that a cluster of dots forms a research topic. The cost is that distant links can be hard to follow, and a sparsely drawn area can still contain many citations. Faint dots can be reached by zooming or using the item list.
+
+#### Checking the camera and transitions
+
+The [comparison scenario](../dev/scenarios/landmark-comparison.js) opens 300 generated papers in eight collections. Under Zotero 10.0.11, the released 0.8.0 plugin and Landmarks produced identical layout coordinates, camera and screen projections for all 300 papers. The 587 directed citations also matched. At 1,070 × 790 pixels, Landmarks drew 100 prominent papers, 200 smaller dots, 36 labels and 90 arrows. The original drew 47 labels and all 587 arrows. The number of landmarks depends on the available space.
+
+To repeat the check, run the same scenario with each build. Pass the two output folders to `node scripts/compare-landmarks.mjs <before> <after>`.
+
+A wheel event moves the existing drawing immediately. Each frame corrects the dot sizes, label offsets and arrow endpoints. When zooming out, the closest papers and their links fade first. After a 115 ms pause the graph checks which labels fit and fades changed marks over 280 ms. Reduced motion skips the timed fade.
+
+The [gesture test](../dev/scenarios/landmark-motion.js) checks the position of a real SVG circle before the next animation frame. It checks that links survive each gesture, samples opacity during the transition and checks cleanup after reversing direction. The [README tour](../dev/scenarios/landmark-tour.js) steps the native camera and fade animations at fixed intervals for export. Use the gesture test for responsiveness measurements. Both the 3,000-paper and 10,000-paper tours reached 1,200% zoom and returned to their starting views in Zotero 10.0.11.
 
 ### 2. Citation communities
 
@@ -68,7 +78,7 @@ The prototype uses the formula `plot area / (3000 + 750 × min(6, visible links 
 
 ## Test results and scope
 
-The [native scenario](../dev/scenarios/graph-options.js) used the same camera and SVG throughout each comparison. It checked the native item pane against a selected paper, zoomed back out, changed options and opened ordinary graphs of 1, 4, 50 and 100 papers. The figures below include the initial force layout on this machine and exclude library generation.
+The following timings describe the initial three prototypes. The [native scenario](../dev/scenarios/graph-options.js) used the same camera and SVG throughout each comparison. It checked the native item pane against a selected paper, zoomed back out, changed options and opened ordinary graphs of 1, 4, 50 and 100 papers. The figures below include the initial force layout on this machine and exclude library generation.
 
 | Generated library | Cached citation links | Time to settled graph | Landmarks at Fit | Communities at Fit |
 | ---: | ---: | ---: | ---: | ---: |
@@ -77,7 +87,7 @@ The [native scenario](../dev/scenarios/graph-options.js) used the same camera an
 
 The screen recordings show automated gestures in real Zotero windows with the 3,000-paper fixture. The test data is synthetic. No human participants rated the options. The measurements cover Constellation. Other layouts, Desk and Timeline do not gain large-graph aggregation from this prototype.
 
-Above 500 papers or when the optional relation calculation exceeds its budget, the demo keeps the whole citation graph and skips extra relation layers, PDF and note scans, full author and tag data, and missing-work suggestions. This is a prototype trade-off. A production version should load details for selected or visible papers on demand, cache community membership across edits and avoid a full force simulation on first open. Stress tests of the data model alone are insufficient evidence of usable interaction at 100,000 papers.
+Above 2,500 papers or when the optional relation calculation exceeds its budget, the demo keeps the whole citation graph and skips extra relation layers, PDF and note scans, full author and tag data, and missing-work suggestions. This is a prototype trade-off. A production version should load details for selected or visible papers on demand, cache community membership across edits and avoid a full force simulation on first open. Stress tests of the data model alone are insufficient evidence of usable interaction at 100,000 papers.
 
 ## Try it
 

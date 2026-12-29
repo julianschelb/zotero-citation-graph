@@ -330,8 +330,38 @@ app.setData(fixtures(350), { first: true });
 assert.ok(graph.density && graph.gNodes.children.length > 0 && graph.gNodes.children.length < 350);
 assert.equal(graph.nodes.length, 350);
 assert.ok(graph.density.current.points.length + graph.density.current.dust.length === 350);
+const density = graph.density;
+const before = graph.viewport.t;
+const first = graph.gLinks.children[0];
+assert.ok(first);
+graph.viewport.zoomAt(450, 260, 1.25);
+assert.equal(density.camera.moving, true);
+assert.equal(graph.gLinks.children[0], first, "zoom must not replace the drawn links");
+assert.match(graph.world.getAttribute("transform"), /scale\(1\.25\)/);
+graph.viewport.set(before);
+
+// A compressed neighbourhood must recede gradually instead of leaving a
+// rectangle of full-strength marks from the previously visible screen.
+const records = [...density.elements.values()];
+density.camera.compress(.75);
+assert.ok(records.some(({ element }) => element._opacity > 0 && element._opacity < 1));
+assert.ok(records.some(({ element }) => (element._opacity ?? 1) === 1), "prominent papers stay visible");
+density.camera.compress(1);
+assert.ok(records.every(({ element }) => (element._opacity ?? 1) === 1));
+
+const draggedLandmark = records[0].point.paper;
+const startX = draggedLandmark.x;
+drag(draggedLandmark);
+assert.ok(Math.abs(draggedLandmark.x - startX - 50 / before.k) < .001);
+assert.equal(graph.pressed, null);
+graph.viewport.zoomAt(450, 260, 1.25);
 context.CGGraphDensity.large = () => false;
 firstForce(299);
+assert.equal(density.camera.moving, false, "switching views cancels the queued detail change");
+assert.equal(density.camera.frame, null);
+assert.equal(density.camera.paths.size, 0);
+assert.equal(graph.viewport.min, .08);
+assert.equal(graph.viewport.max, 4);
 assert.equal(graph.svg.classes.has("dense"), false);
 const originalJob = graph._layoutJob;
 await app.command("layout", "wheel");

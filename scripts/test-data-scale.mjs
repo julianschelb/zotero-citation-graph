@@ -101,7 +101,7 @@ console.log("ok - superseded or closed graph builds stop between attachment batc
 		for (const mode of ["auto", "detail"]) {
 			const graph = await model.build(library, { mode });
 			assert.deepEqual(Array.from(graph.nodes, node => node.id), ids);
-			assert.equal(!!graph.citationOnly, count > 500);
+			assert.equal(!!graph.citationOnly, count > 2500);
 			assert.equal(graph.relations.citation.length, 0);
 		}
 

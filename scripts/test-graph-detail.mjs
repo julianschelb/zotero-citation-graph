@@ -128,7 +128,37 @@ console.log("ok - small collections keep their graph and the threshold accounts 
 	const result = landmarks(model, { ...camera(3), x: 0, y: 0, k: 1 });
 	assert.deepEqual(Array.from(result.points, point => point.id), ["0", "1"]);
 }
-console.log("ok - landmark positions, spacing, selection and clipping");
+{
+	// Inspect two papers with overlapping neighbourhoods. Every referenced
+	// work keeps its true position, including those outside the viewport.
+	const model = fixture(102, Array.from({ length: 100 }, (_, i) => [0, i + 1])
+		.concat([[101, 100, "related"], [0, 101]]));
+	const [hub] = model.papers;
+	hub._r = 24;
+	for (const node of model.papers.slice(1)) node.x += 12000;
+	model.papers[101].x = 100;
+	model.papers[101].y = 0;
+	model.pinned = [hub, model.papers[101]];
+	for (const k of [.1, .45, 1.2]) {
+		const frame = { ...camera(102), k };
+		const { points, links, exits } = landmarks(model, frame);
+		assert.equal(points[0].r, 24 * Math.min(1, Math.max(.5, k / .55)));
+		assert.equal(links.length, 1, "an edge between two selected items must be drawn once");
+		assert.equal(exits.length, 101, "no hidden limit on the first 80 neighbours");
+		assert.equal(exits.filter(edge => edge.kind === "related").length, 1);
+		for (const { b } of exits) assert.equal(b.x, frame.x + b.paper.x * k);
+	}
+}
+
+{
+	const count = 10000;
+	const hub = fixture(count, Array.from({ length: count - 1 }, (_, i) => [0, i + 1]));
+	hub.pinned = [hub.papers[0]];
+	const { points, links, exits } = landmarks(hub, camera(count));
+	assert.ok(points.length < 400, "a hub cannot force thousands of interactive labels");
+	assert.equal(links.length + exits.length, count - 1);
+}
+console.log("ok - landmark positions, radii, spacing, hub selection and clipping");
 
 {
 	const model = network(1440);

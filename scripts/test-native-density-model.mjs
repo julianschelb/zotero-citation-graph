@@ -8,19 +8,57 @@ import { fixture, library } from "./model-fixture.mjs";
 {
 	const { model, Paper, counters } = fixture();
 	let created = 0;
-	for (const count of [0, 1, 100, 101, 500, 501]) {
+	for (const count of [0, 1, 100, 101, 500, 501, 2500, 2501]) {
 		while (created < count) new Paper(++created, [], { numAttachments: () => 1 });
 		const before = counters.attachments;
 		const graph = await model.build(library, { mode: "auto" });
 		assert.equal(graph.nodes.length, count);
-		assert.equal(!!graph.citationOnly, count > 500);
-		assert.equal(counters.attachments - before, count > 500 ? 0 : count);
+		assert.equal(!!graph.citationOnly, count > 2500);
+		assert.equal(counters.attachments - before, count > 2500 ? 0 : count);
 	}
 	const selected = await model.build(library, { mode: "overview" });
 	assert.equal(selected.reason, "overview");
-	assert.equal(selected.total, 501);
+	assert.equal(selected.total, 2501);
 }
 console.log("ok - graphs open at every threshold and the picker is opt-in");
+
+// A crowded viewport changes the drawing, not the underlying papers. Test
+// a full-sized scope with every relation layer and real sidebar fields.
+{
+	const { model, Paper, collection, cache } = fixture();
+	const folder = collection("Methods");
+	const author = { firstCreator: "García", itemType: "journalArticle" };
+	const first = new Paper(1, [folder], {
+		...author, publicationTitle: "Journal of Methods", abstractNote: "Paper abstract",
+		tags: ["review"], getNotes: () => [11, 12], numAttachments: () => 1,
+		getBestAttachment: async () => ({ id: 7001, key: "PDF1", isPDFAttachment: () => true })
+	});
+	const second = new Paper(2, [folder], { ...author, relatedItems: [first.key] });
+	const shared = ["A", "B", "C"];
+	cache(first, shared);
+	cache(second, ["W1", ...shared]);
+	for (let id = 3; id <= 2500; id++) {
+		const paper = new Paper(id, [folder]);
+		if (id <= 125) cache(paper, ["A"]);
+	}
+
+	const scope = { type: "collection", id: folder.id };
+	const graph = await model.build(scope, { mode: "auto" });
+	assert.ok(!graph.citationOnly);
+	assert.equal(graph.nodes.length, 2500);
+	for (const layer of ["citation", "related", "coauthor", "coupling"]) {
+		assert.deepEqual(Array.from(graph.relations[layer], edge => [edge.s, edge.t]), [["1", "2"]], layer);
+	}
+	const node = graph.nodes[0];
+	assert.equal(node.venue, "Journal of Methods");
+	assert.equal(node.abstract, "Paper abstract");
+	assert.equal(node.authors[0], "García, A");
+	assert.equal(node.pdf.id, "7001");
+	assert.equal(node.notes, 2);
+	assert.deepEqual([...node.tags], ["review"]);
+	assert.equal(graph.missing, 1);
+}
+console.log("ok - the full 2,500-paper budget retains relations, attachments and metadata");
 
 function tabFor(model, scope) {
 	const context = vm.createContext({ CitationGraphModel: model });
@@ -86,7 +124,7 @@ for (const count of [3000, 10000]) {
 	cache(new Paper(9), []);
 	const scope = { type: "collection", id: folder.id };
 	const small = await model.build(scope);
-	for (let id = 10; id <= 510; id++) new Paper(id, [folder]);
+	for (let id = 10; id <= 2510; id++) new Paper(id, [folder]);
 	const large = await model.build(scope);
 	assert.deepEqual(large.relations.citation, small.relations.citation);
 	assert.equal(large.relations.citation.length, 1);
@@ -95,7 +133,7 @@ for (const count of [3000, 10000]) {
 	assert.deepEqual([...large.relations.citation[0].via], ["openalex", "semanticscholar"]);
 	assert.equal(large.nodes[0].cited, 81);
 	assert.equal(large.nodes[1].refs, 4);
-	assert.equal(large.unresolved, 501);
+	assert.equal(large.unresolved, 2501);
 }
 
 {

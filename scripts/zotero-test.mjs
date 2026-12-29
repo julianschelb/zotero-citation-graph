@@ -47,7 +47,7 @@ const prefs = {
 	"extensions.zotero.citationgraph.devPDFs": pdfs
 };
 // Only the new test profile receives these preferences.
-if (name === "graph-options") {
+if (["graph-options", "landmark-motion", "landmark-tour"].includes(name)) {
 	if (process.env.CG_CAPTURE) prefs["extensions.zotero.citationgraph.devCapture"] = true;
 	if (process.env.CG_DEMO_SIZE === "10000") prefs["extensions.zotero.citationgraph.demoSize"] = 10000;
 }

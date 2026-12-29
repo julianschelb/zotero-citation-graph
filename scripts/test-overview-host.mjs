@@ -34,7 +34,7 @@ const ids = count => Array.from({ length: count }, (_, i) => String(i + 1));
 {
 	const { model, Paper, collection } = fixture();
 	const threshold = model.OVERVIEW_THRESHOLD;
-	assert.ok(Number.isInteger(threshold) && threshold > 0 && threshold < model.CITATION_ONLY_THRESHOLD);
+	assert.ok(Number.isInteger(threshold) && threshold > 0 && threshold < model.MAX_ITEMS);
 	const root = collection("Methods");
 	const child = collection("Meta-analysis", root);
 	const scope = { type: "collection", id: root.id };
@@ -168,7 +168,7 @@ console.log("ok - moving a paper cancels a cached page read and refreshes the fi
 	// Hold a real read in each graph mode until the user returns to the picker.
 	for (const method of ["collect", "citationPapers"]) {
 		if (method === "citationPapers") {
-			for (let i = model.OVERVIEW_THRESHOLD + 2; i <= model.CITATION_ONLY_THRESHOLD + 1; i++) new Paper(i);
+			for (let i = model.OVERVIEW_THRESHOLD + 2; i <= model.MAX_ITEMS + 1; i++) new Paper(i);
 		}
 		const read = model[method];
 		const started = Promise.withResolvers();
@@ -301,7 +301,7 @@ console.log("ok - preview expansion includes all direct neighbours and reuses th
 {
 	const { plugin, win, model, Paper, hostFor } = workspace();
 	const centre = new Paper(1);
-	const citedBy = Array.from({ length: model.CITATION_ONLY_THRESHOLD }, (_, index) => new Paper(index + 2));
+	const citedBy = Array.from({ length: model.MAX_ITEMS }, (_, index) => new Paper(index + 2));
 	const foreign = new Paper(citedBy.length + 2, [], { libraryID: 2 });
 	const unrelated = new Paper(citedBy.length + 3);
 	model.neighbours = async () => ({ cites: [foreign], citedBy });

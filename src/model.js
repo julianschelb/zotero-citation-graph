@@ -20,11 +20,10 @@ var CitationGraphModel = {
 	},
 
 	// ------------------------------------------------------------------ scopes
-	// The first threshold controls the optional selection button. Large
-	// graphs open directly, with one node per paper and only citation edges.
 	OVERVIEW_THRESHOLD: 100,
-	CITATION_ONLY_THRESHOLD: 500,
 	MAX_SUBSET: 500,
+	// Keep the full graph's original data budgets independent of how many
+	// dots and labels the current viewport has room to display.
 	MAX_ITEMS: 2500,
 	MAX_EDGES: 30000,
 	MAX_PAIR_VISITS: 5000000,
@@ -234,7 +233,7 @@ var CitationGraphModel = {
 		const items = await this.scopeItems(scope);
 		if (shouldCancel?.()) return null;
 		if (mode === "overview" && items.length > 1) return this.limitedScope(scope, items.length, "overview");
-		if (items.length > this.CITATION_ONLY_THRESHOLD) return this.buildCitations(scope, items, shouldCancel);
+		if (items.length > this.MAX_ITEMS) return this.buildCitations(scope, items, shouldCancel);
 
 		const context = await this.collect(scope, items);
 		if (shouldCancel?.()) return null;

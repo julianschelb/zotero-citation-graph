@@ -496,6 +496,41 @@ svg.graph:focus-visible, .desk:focus-visible { box-shadow: none; outline: 2px so
 .graph[data-detail="lens"] .detail-dots { opacity: .12; }
 .graph[data-detail="lens"] .guides text { font-size: 13px; }
 @media (prefers-reduced-motion: no-preference) {
-  .graph[data-detail] .node { animation: reveal-paper 175ms ease-out; }
+  .graph:is([data-detail="communities"], [data-detail="lens"]) .node { animation: reveal-paper 175ms ease-out; }
   @keyframes reveal-paper { from { opacity: 0; } }
 }
+
+/* Landmarks keeps collection hues for recognition. Quiet ink and restrained
+   arrowheads let the selection carry the strongest colour on the canvas. */
+.graph[data-detail="landmarks"] {
+  --landmark-ink: #495d73;
+  --landmark-line: #6a7d90;
+}
+@media (prefers-color-scheme: dark) {
+  .graph[data-detail="landmarks"] { --landmark-ink: #adbdcd; --landmark-line: #a4b3c5; }
+}
+.graph[data-detail="landmarks"] .node circle.body {
+  fill: color-mix(in srgb, var(--c) 55%, var(--landmark-ink));
+  stroke-width: 1.5px;
+  filter: none;
+}
+.graph[data-detail="landmarks"] .node:is(.selected, :hover) circle.body { fill: var(--c); }
+.graph[data-detail="landmarks"] .detail-dots {
+  stroke: var(--landmark-ink);
+  stroke-width: inherit;
+  opacity: .29;
+}
+.graph[data-detail="landmarks"] .link:not(.in, .out, .lit) {
+  stroke: var(--landmark-line);
+  stroke-opacity: .45;
+  stroke-width: 1.05px;
+}
+.graph[data-detail="landmarks"] .link:is(.in, .out, .lit) {
+  stroke-opacity: .95;
+  stroke-width: 1.6px;
+}
+.graph[data-detail="landmarks"] .link.in { stroke: color-mix(in srgb, var(--accent-orange) 62%, var(--landmark-ink)); }
+.graph[data-detail="landmarks"] .link.out { stroke: color-mix(in srgb, var(--accent-blue) 70%, var(--landmark-ink)); }
+.graph[data-detail="landmarks"] :is(.node, .link):not(.dim) { opacity: var(--presence, 1); }
+.graph[data-detail="landmarks"] .node:not(.selected) .lab { opacity: var(--label-visibility, 1); }
+.graph .retiring, .graph .retiring * { pointer-events: none; }

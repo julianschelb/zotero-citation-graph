@@ -14,9 +14,13 @@
 
 [![Citation Graph in dark mode with the graph on the left, a PDF in the middle and the paper’s citations on the right](docs/citation-graph.png)](docs/PDF-READER.md)
 
-## Try the three graph experiments
+## Try Landmarks on this branch
 
-On this local branch, [start the demo](scripts/try-native-graphs.command) and use the menu next to Desk to compare Landmarks, Citation communities and Reading lens. [Research, measurements and limitations](docs/GRAPH-DENSITY.md).
+Zoom from 3,000 papers to a single article and back. The papers stay in the same places as in Constellation. As you zoom in, more labels and citation arrows come into view.
+
+[![Landmarks in Zotero, from an overview of 3,000 papers to one article and back](docs/landmarks.webp)](docs/GRAPH-DENSITY.md#1-landmarks)
+
+[Start the demo](scripts/try-native-graphs.command) to explore the generated library. The menu beside Desk also includes Citation communities and Reading lens. These experiments are local to this branch. [See the comparison and test results](docs/GRAPH-DENSITY.md).
 
 ## Install
 
