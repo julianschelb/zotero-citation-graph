@@ -89,3 +89,56 @@ console.log("ok - paging skips only acknowledged counts for the same query revis
 	assert.equal(complete.nodes.length, 100);
 }
 console.log("ok - superseded or closed graph builds stop between attachment batches");
+
+function assertLimited(graph, count, reason) {
+	assert.equal(graph.reason, reason);
+	assert.equal(graph.total, count);
+	assert.equal(graph.nodes.length, 0);
+	assert.ok(!("relations" in graph), "a limited response cannot expose a partial graph");
+}
+
+// Automatic overview, selection size and the hard cap have different meanings.
+// Check an empty library and both sides of each boundary with the same records.
+{
+	const { model, Paper } = fixture();
+	let created = 0;
+	for (const count of [0, 1, 49, 100, 101, 500, 501, 1500, 2500, 2501]) {
+		while (created < count) new Paper(++created);
+		const graph = await model.build(library, { mode: "auto" });
+		if (count <= 100) assert.equal(graph.nodes.length, count);
+		else assertLimited(graph, count, count > 2500 ? "items" : "overview");
+
+		const detail = await model.build(library);
+		if (count <= 2500) assert.equal(detail.nodes.length, count);
+		else assertLimited(detail, count, "items");
+		const page = await model.searchScope(library, "", { filters: {} });
+		assert.equal(page.matchIDs.length, count <= 500 ? count : 0);
+	}
+}
+console.log("ok - opening, selecting and drawing have independent size limits");
+
+// Each relation type consumes the same budget. One extra pair must
+// switch the whole response to the overview, with no incomplete edge lists.
+for (const kind of ["citation", "coauthor", "related", "coupling"]) {
+	const { model, Paper, cache } = fixture();
+	const first = new Paper(1, [], { firstCreator: "Lee" });
+	const second = new Paper(2, [], { firstCreator: "Davis" });
+	if (kind === "coauthor") second.firstCreator = first.firstCreator;
+	if (kind === "related") first.relatedItems = [second.key];
+	const common = kind === "coupling" ? ["A", "B", "C"] : [];
+	cache(first, common);
+	cache(second, kind === "citation" ? ["W1"] : common);
+	model.MAX_EDGES = 1;
+	const atLimit = await model.build(library);
+	assert.equal(atLimit.relations[kind].length, 1, kind);
+	model.MAX_EDGES = 0;
+	assertLimited(await model.build(library), 2, "edges");
+	if (kind === "coupling") {
+		model.MAX_EDGES = 1;
+		model.MAX_PAIR_VISITS = 3;
+		assert.equal((await model.build(library)).relations.coupling.length, 1);
+		model.MAX_PAIR_VISITS = 2;
+		assertLimited(await model.build(library), 2, "edges");
+	}
+}
+console.log("ok - each relation and shared reference budget returns a full graph or none");

@@ -1,73 +1,53 @@
 # Architecture
 
-Two sides: privileged code inside Zotero, and an unprivileged page that draws.
+The plugin has two parts. Zotero hosts the library, native Reader and item pane. A separate page draws Graph, Timeline and Desk. For a task-by-task guide to the source files and their tests, see [Where to start a change](DEVELOPMENT.md#where-to-start-a-change).
 
-```
-┌──────────────────────────── Zotero (privileged) ─────────────────────────────┐
-│ bootstrap.js ──loadSubScript──▶ src/resolver.js, model.js, desk.js, plugin.js │
-│                                                                               │
-│ plugin.js    registers  menus (Zotero.MenuManager), a toolbar button,         │
-│                         the "Citations" section (Zotero.ItemPaneManager),     │
-│                         the settings pane (Zotero.PreferencePanes),           │
-│                         a Notifier observer (the views follow the library)    │
-│              opens      a tab of type "citationgraph" (Zotero_Tabs) holding   │
-│                         ┌──────────────────────┬───┬────────────────────────┐ │
-│                         │ <browser> the page   │ ┃ │ <item-details> +       │ │
-│                         │ (canvas, unprivileged)│ ┃ │ <item-pane-sidenav>:   │ │
-│                         │                      │ ┃ │ Zotero's own item pane │ │
-│                         └──────────────────────┴───┴────────────────────────┘ │
-│ model.js     papers, groups and relations of a scope, from Zotero items and   │
-│              the cache: citations, shared authors, Related, similar references│
-│ resolver.js  OpenAlex / Semantic Scholar lookups (Zotero.HTTP), cache.json,   │
-│              matching references to items                                     │
-│ desk.js      one JSON file of view state per scope; PDF bytes; page thumbnails│
-└───────────────────────────────────┬───────────────────────────────────────────┘
-                                    │ postMessage (the "host" API)
-             ┌──────────────────────▼───────────────────────┐
-             │ content/graph.html    resource://citationgraph │
-             │ app.js       toolbar, sidebar, status, state   │
-             │ graphview.js graph and timeline (SVG, d3-force)│
-             │ graphlayouts.js structured graph geometry       │
-             │ deskview.js  the desk (HTML cards, pdf.js)     │
-             │ analysis.js  clusters, names, arrangements     │
-             └────────────────────────────────────────────────┘
-```
+## Opening a graph tab
+
+1. [bootstrap.js](../bootstrap.js) registers `resource://citationgraph/` and loads the scripts in `src/` in dependency order. They share one privileged scope. `plugin.js` registers menus, preferences, item sections and a library observer.
+2. `plugin.js` opens a `citationgraph` tab in the originating window. `graphPane.js` puts a content browser beside Zotero's own item pane. The optional PDF reader sits between them.
+3. [content/graph.html](../content/graph.html) loads the page scripts. `app.js` coordinates the toolbar, sidebar and active view. The page asks the host for data and saved settings through `pageBridge.js`.
+4. The host gives each tab its own `CitationGraphTabSession`. The session tracks the current graph request, permitted paper IDs, overview query and save history. One tab changing its selection cannot grant another tab access to a paper.
 
 ## Why the page is unprivileged
 
-The page is served from `resource://citationgraph/` (registered in `bootstrap.js`) and shown in a `<browser type="content">`, so it runs with an ordinary content principal: it cannot touch Zotero, files or the network on its own. That matters because it parses PDFs. It is given the PDF bytes of an attachment and the source of the pdf.js that ships with Zotero (a content page cannot import across `resource:` origins, so it imports the source from a blob), renders the pages itself, and hands back JPEG thumbnails, which the plugin checks before writing them to disk.
+The graph runs in a `<browser type="content">` with ordinary web page permissions. It has no direct access to Zotero or local files. The host handles catalogue requests, file operations and native menus. The page can parse a PDF for a Desk card without gaining access to its path. See [Desk page rendering](#desk-page-rendering) for how this differs from the native Reader.
 
 ## The host API
 
 The page posts to its own window. The plugin listens on the page's `<browser>` element in the capture phase so it receives events across reloads. When the page sends `{cg:"ready"}`, the plugin waits for a host and replies with `{cg:"start"}`. Each `{cg:"call", id, method, args}` gets a `{cgReply:id, ok, result|error}` reply. The plugin sends `{cg:"refresh"}` after lookups and library changes. Selecting a paper in the tab's *Citations* section sends `{cg:"select", ids}` if the paper is in the view.
 
-Calls must come from the current plugin document. The host checks its own method list and validates paper IDs against the tab. Graph responses carry a sequence number so late results cannot replace a newer view. Changes received during startup cause a fresh request after the first render.
+`src/graphBridge.js` checks the source window and document URI. If the page reloads during a request, the old reply is discarded. Only the methods returned by `src/graphHost.js` are callable. `src/graphTabSession.js` checks paper IDs against the tab. Graph responses carry a sequence number so late results cannot replace a newer view. Changes received during startup cause a fresh request after the first render.
 
 | method | does |
 |---|---|
-| `getGraph(mode)` | the papers and relations, or the reason to show an overview, as a JSON string |
-| `searchScope(query, offset, limit, filters)` and `openSubset(ids)` | count collections, years and item types, page through matches and validate a selection before opening its own tab |
-| `getSettings()` | font, density, platform of the main window; an item to focus |
-| `getState()`, `recoveryWarning()`, `saveState(json, edit)` | the view state of the scope (see below) |
-| `fetch(force)` / `fetchItems(ids)` | looks citations up with a progress window; returns the summary and the new graph |
+| `getGraph(mode)` | the papers and relations, or the reason to show an overview, as a JSON string. Superseded requests return JSON null |
+| `searchScope(query, offset, limit, filters, summaryRevision)` and `openSubset(ids, focus)` | count collections, years and item types, page through matches and validate a selection before opening its own tab |
+| `getSettings()` | font, density, platform, pane and Reader settings, and any initial paper to focus |
+| `getState()`, `recoveryWarning()`, `saveState(json, edit, closing)` | load the view, report recovery options or queue a save. Only the final snapshot sets `closing` |
+| `fetch(force)` / `fetchItems(ids)` | looks up citations with a progress window and returns the summary and the new graph |
 | `select(ids)` | shows the selection in the tab's item pane |
 | `navigation(id, section)` | lists references, citing papers, child notes and collection paths for a paper in the tab. The notes shortcut skips citation lookup |
 | `deskNote(id, noteKey)` | returns a single attached note as plain text after checking the parent, library and current graph membership |
 | `navigate(sourceID, kind, targetID, preferLocal)` | checks the relationship again before following it in the current graph or library |
 | `showInLibrary(id)`, `openPDF(id, pageIndex)`, `openURL(url)` | leave the tab (only `http(s)` links are opened) |
-| `menu(items, x, y)` | opens a native menu over the page; resolves with the chosen id |
+| `menu(items, x, y)` | opens a native menu over the page and returns the chosen ID |
 | `togglePane(open)` | shows or hides the item pane |
+| `setReader(open)` | toggles the native reader alongside the current graph |
+| `openSettings()`, `showText(title, text)`, `log(message)` | opens preferences, displays a message or writes to the plugin log |
 | `itemIcons(types)` | Zotero's item-type icons as data URLs |
-| `pdfVersion(id)`, `thumb(id, page, version)`, `saveThumb(id, page, bytes, version)`, `pdf(id)`, `pdfLib()` | the desk's page images; PDF bytes carry a file version so an old render cannot overwrite a newer thumbnail |
-| `suggestions()`, `addWork(doi)` | works cited often and not in the collection; add one with Zotero's own lookup |
+| `pdfVersion(id)`, `thumb(id, page, version)`, `saveThumb(id, page, bytes, version)`, `pdf(id)`, `pdfLib()` | read PDF bytes, the renderer and the Desk’s page images. A file version prevents an old render from overwriting a newer thumbnail |
+| `suggestions()`, `addWork(doi)` | list frequently cited works missing from the collection and add one with Zotero’s lookup |
 | `makeCollection(name, ids)` | a subcollection from a topic |
 | `exportImage(name)`, `exportText(name, text)` | save a picture of the page or a CSV through a file dialog |
 
-Menus are built by the plugin as native `<menupopup>`s from a plain description, so the page never draws a menu itself. The item pane is the same `<item-details>` element Zotero uses in the library and next to the reader; the plugin sets its `item` and calls `render()`.
+Menus are built by the plugin as native `<menupopup>`s from a plain description, so the page never draws a menu itself. The item pane is the same `<item-details>` element Zotero uses in the library and next to the reader. The plugin sets its `item` and calls `render()`.
+
+## Native panels
 
 ### Sidebar previews
 
-The native **Citation Graph** and **Citations** sections share a pending neighbour lookup for the same item. `src/preview.js` draws a fixed SVG with HTML buttons for up to five references and five citing papers, sampled across publication years. Expanding reads all direct links again and opens the corresponding selection in Graph.
+The native Citation Graph and Citations sections share a pending neighbour lookup for the same item. `src/preview.js` draws a fixed SVG with HTML buttons for up to five references and five citing papers, sampled across publication years. Expanding reads all direct links again and opens the corresponding selection in Graph.
 
 Collections without a selected paper use Zotero’s message pane. Each library view observes its own item count and adds a collapsible preview beside it when that element is available. The preview uses the collection’s citation edges to find the paper with the highest combined incoming and outgoing count. It skips PDF loading, the force simulation and the other relation layers. Oversized collections get a link to the overview. Changes of selection invalidate pending work, and closing the library view disconnects its observer.
 
@@ -75,17 +55,25 @@ Collections without a selected paper use Zotero’s message pane. Each library v
 
 `libraryReader.js` listens for double-clicks on each library tree. It leaves Zotero’s own handlers in place for modified clicks, external readers and Duplicate Items. The library passes the chosen attachment to `graphReader.js`. A graph tab passes its selection and lets the reader find the same PDF as Desk.
 
-The PDF lives in a separate browser between the list or graph and the item pane. The panel uses a transient Zotero reader instance with the native permission checks and annotation tools. It does not patch Zotero’s global reader classes. The reader depends on internal Zotero interfaces, so check the library and graph scenarios when updating Zotero.
+`nativeReader.js` checks whether the attachment is available locally or needs a download. It adapts a single temporary Zotero reader instance to show the usual annotation tools with Zotero's own permission checks. These internal interfaces can change between versions. Exercise both `library-reader` and `graph-reader` when updating Zotero.
 
 Embedded readers do not appear in Zotero’s list of reader tabs. The plugin forwards annotation changes in order, ignores edits from the same reader and flushes pending comments and deletions before changing documents. Closing the host window releases the instance and its observers.
 
-### Navigation
+## Navigation and notes
 
 `content/navigation.js` keeps up to 60 previous selections in memory per tab. Each entry captures the active view, search, hidden groups and viewport. Returning to a selection keeps the current graph layout and only reapplies the saved framing when the layout and grouping still match. Desk notes store linked paper keys in the optional `paperKeys` array. The host resolves library destinations on demand using local citation data.
 
 `content/desknotes.js` stores local notes as text with optional formatting ranges in `marks`. Offsets use UTF-16 code units. The renderer accepts only bold, italic, underline and strikethrough. A Zotero preview stores the parent paper key, `zoteroKey` and display settings. The Desk reads its text into memory on demand and refreshes it when Zotero reports changes. Removing the preview changes only the saved layout.
 
-When a destination opens in Zotero's library, `src/plugin.js` associates a return button with that library view and the original graph tab. It drops the association when the user returns or either view closes.
+A citation search can outlive a selection. Before following a result, `src/graphNavigation.js` rechecks the active tab, selection, request and relationship. When a destination opens in the library, it associates a return button with that library view and the original graph tab. The association ends when the user returns or either view closes.
+
+## Desk page rendering
+
+`src/deskFiles.js` supplies the bytes of a local attachment and the pdf.js code shipped with Zotero. The page imports the renderer from a blob because it cannot import the module across `resource:` origins. The host checks the JPEG and file version before writing a thumbnail.
+
+Each mounted Desk owns a `content/deskPages.js` queue. Jobs share open documents. A thumbnail or high-resolution render can arrive after a page turn, so `deskview.js` checks the current request, card, placement, page and revision before displaying the result. Unmounting the Desk retires the queue, closes its PDFs and revokes image URLs.
+
+Desk computes the bounds of cards, notes, frames and headings for Fit. `viewport.js` lets the Desk zoom out far enough to include those bounds even when that requires going below the usual minimum scale.
 
 ## Graph data
 
@@ -111,15 +99,31 @@ The page compares new data with what it shows. A change to a title or a relation
 
 The Constellation layout reads and writes `graph.positions` by Zotero item key. The other layouts calculate temporary coordinates from visible papers and relations. The graph remembers the active `layout`, an optional `anchor` item key for Pathways, and a separate pan and zoom for each layout. Existing saves without a layout open in Constellation and keep their original `graph.transform`.
 
-## Scopes, groups, topics
+## Citation lookups and indexing
 
-A *scope* names the items of a view: a collection (all descendants), a library (all top-level regular items) or a list of item IDs. Groups are the immediate subcollections of the collection (items placed directly in it get the collection's own name) and, for a library or a selection, the top-level collections. Topics are computed in the page (`analysis.js`): Louvain community detection on the citations, the similar-reference pairs, shared authors and hand-drawn links, each with its own weight; a cluster is named by the two terms that are frequent in its titles and abstracts and rare in the others.
+`src/citationProviders.js` calls OpenAlex and Semantic Scholar outside the write queue. `src/resolver.js` records the title, normalized DOI and year before lookup. Once the batch reaches the queue, it rechecks all three fields and skips changed papers. An older response cannot replace a newer committed answer for the same paper. Reading an existing answer has a different rule. A matching DOI can still identify a work after a title correction.
 
-The model visits the collection tree iteratively, resolves overlapping memberships once and distinguishes repeated names. Lookups prefer unique provider identities and check weaker matches against the rest of the library. Changed identifiers invalidate stale evidence. The library index is built in batches, invalidated on item and cache changes, and switches to a single-paper calculation when retaining every relation would cost too much memory.
+`src/citationCache.js` serializes changes from all tabs. Each write starts from the last committed data. The resolver publishes the revision only after the file write succeeds, so a failed update leaves the previous answers visible.
 
-The host opens a scope in automatic mode. Above 100 regular papers, the model returns an overview before computing relations or loading attachments. A paper jump, an explicitly opened subset or **Show All** requests detail. A tab that already shows detail keeps it if an import crosses the threshold. A full view is limited to 2,500 papers, 30,000 computed relations and five million shared-reference pair visits. Exceeding any budget returns a `limited` response without a partial graph.
+`src/citationIndex.js` builds an identity index in batches. Concurrent readers share the build for one library revision. Above 500,000 stored references, the index keeps the most recent paper's neighbours on demand. The preview, Citations section and navigation menu can reuse that result. A new revision invalidates the old index.
 
-`scopepicker.js` requests 100 results per page. Each chart counts the text matches that pass the other two filters. Collection membership follows the same primary branch as Graph. The host keeps numeric IDs and counts for the last search in each tab, invalidated on a library notification or graph refresh. Only the visible rows and at most 500 matching IDs cross into the page. Opening a subset validates the IDs against the current scope and uses a separate Desk. The item list in a detailed graph mounts a moving window of rows above 250 papers.
+## Scopes, groups and topics
+
+A scope is a collection including its descendants, a library's top-level regular items or a list of item IDs. `src/scopeMembership.js` visits the tree iteratively, resolves overlapping memberships and distinguishes repeated names. In a collection, groups are the immediate subcollections. Papers filed directly in the parent get the parent's name. In a library or selection, groups are the top-level collections.
+
+`content/analysis.js` uses Louvain community detection on a weighted graph of citations, similar references, shared authors and manual links. A topic takes its name from two terms that occur frequently in its titles and abstracts and rarely elsewhere. The calculation counts each term's document frequency once across all papers and reuses those totals when ranking terms in each group.
+
+## Large scopes
+
+The host opens a scope in automatic mode. Above 100 regular papers, the model returns an overview before computing relations or loading attachments. A paper jump, an explicitly opened subset or Show All requests detail. A tab that already shows detail keeps it if an import crosses the threshold.
+
+`src/model.js` limits a full view to 2,500 papers, 30,000 computed relations and five million shared-reference pair visits. Exceeding any budget returns a `limited` response without a partial graph. For a graph that fits, the model loads papers in batches of 16. A closed tab or a newer request can stop further batches without interrupting other tabs' shared citation lookups.
+
+`content/scopepicker.js` requests 100 results per page. `src/scopeSearch.js` counts the text matches in each chart that pass the other two filters. Collection membership follows the same primary branch as Graph. The host retains numeric IDs and counts for the last query per tab. It sends visible rows and at most 500 matching IDs. Once the picker acknowledges a summary revision, later pages can omit unchanged chart counts.
+
+`src/libraryChanges.js` invalidates the affected tabs' search indexes immediately. If it cannot identify the library, it invalidates all tabs. A pending page from a replaced index is discarded. Graph refreshes wait for a burst of changes to settle, while Reader notifications continue in order.
+
+Opening a subset checks the selected IDs against the current scope and opens a separate Desk. In a detailed graph, `content/paperList.js` mounts a moving window of rows above 250 papers.
 
 ## What is stored
 
@@ -131,16 +135,19 @@ The plugin stores these files in `<Zotero data directory>/citation-graph/`.
 - `status.json` records what the plugin registered at startup.
 - `dev/` contains reports and screenshots from test scenarios.
 
-## Session restore
+## Closing a tab and restarting Zotero
 
-Zotero persists open tabs and restores them at startup, but has no restore hook for plugin tab types; an unknown type would abort the restoration of the remaining tabs. The plugin therefore removes its tabs from the saved session state after Zotero initialises (and registers a no-op restore hook in every main window as a second line of defence), keeps its own list of open scopes in a preference, and reopens them, unselected, once the UI is ready. A separate preference stores selection Desk identities, so deleting one item does not orphan a restored Desk or overwrite the Desk of a smaller selection.
+1. `plugin.js` marks the tab closed and requests a final snapshot before releasing the browser and Reader. An ordinary asynchronous message could be lost when Zotero detaches the page.
+2. `content/viewState.js` finishes the active note editor and tries to capture the camera. A missing or damaged camera must never prevent an edit from reaching the host. If there are unsaved changes, the page dispatches `citation-graph-snapshot` synchronously.
+3. `src/graphBridge.js` hands the snapshot to the tab session. The session rejects autosaves with an older edit number. `src/deskState.js` validates the document and resolves conflicting revisions. `src/desk.js` queues reads and writes by filename so an immediate reopen waits for the save.
+4. On plugin shutdown, `plugin.js` cancels lookups, unregisters controls and waits for pending Reader, Desk and citation writes. If Zotero reuses the same scope on re-enable, `bootstrap.js` waits for that shutdown to finish before loading scripts again.
 
-## Tests
+Zotero restores its own tabs at startup. An unknown plugin tab type can interrupt that process. The plugin removes its tabs from Zotero's saved session and registers a no-op restore hook in each main window. It remembers its own open scopes in a preference and reopens them in the background once the UI is ready. A separate preference stores selection Desk identities, so deleting one item does not orphan a restored Desk or overwrite the Desk of a smaller selection.
 
-`npm test` runs the resolver, the model and the analysis against a mock of the Zotero API. `dev/runner.js` runs scenarios in a real Zotero with a throwaway profile: `dev/scenarios/selftest.js` (offline, on the sample library) and `dev/scenarios/lookup.js` (three real papers, needs the network).
+## Tests and conventions
 
-## Code conventions
+`npm test` runs the offline suites in `scripts/`, including a check that the host API table above matches the public commands. The [development guide](DEVELOPMENT.md#test-in-zotero) covers native scenarios, disposable profiles and upgrade testing.
 
-Follow the existing tab indentation, double quotes and semicolons. Use descriptive names, small functions with a clear purpose, and braces around multi-line control flow. Prefer `const` for bindings that are not reassigned; use `let` when they are. Comments should explain constraints and decisions that are not obvious from the code. Run `npm run check`, `npm run lint` and `npm test` before submitting changes.
+Use tabs, double quotes, semicolons and braces around multi-line control flow. Prefer `const` for bindings that stay fixed and `let` for reassignment. The top-level `var` declarations in privileged scripts are intentional because Zotero loads them into a shared scope.
 
-The [idiomatic.js guide](https://github.com/rwaldron/idiomatic.js) is a reference for consistency and readability. Its older examples use `var` and other historical conventions; keep the modern syntax and existing style used in this project. The top-level `var` declarations in the privileged scripts are intentional: Zotero loads these scripts into a shared scope.
+Choose names that explain what a value represents or what a method does. Keep related steps together, with a short comment where the reason for the grouping or order matters. Use a class when an instance owns a lifetime, such as a tab or a queue. Keep calculations that need no state in plain functions. The [idiomatic.js guide](https://github.com/rwaldron/idiomatic.js) offers more examples of readable JavaScript. Follow the project's modern syntax when older examples differ.

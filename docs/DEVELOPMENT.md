@@ -13,9 +13,12 @@ npm ci --ignore-scripts
 npm run check      # syntax checks
 npm test           # unit tests against a mock of the Zotero API (no Zotero needed)
 npm run lint       # ESLint
+npm run review     # flag functions worth a closer look
 npm run build      # build/citation-graph-<version>.xpi + updates.json (needs `zip`)
 npm run verify     # compare the archive, checksum and update feed (needs `unzip`)
 ```
+
+`npm run review` checks the runtime scripts. It flags functions longer than 60 lines of code, signatures with more than five parameters, nesting deeper than four levels and complexity scores above 20. Warnings invite a review of the function's responsibilities. Only errors fail the command.
 
 To load the checkout directly in a development profile, create `extensions/citation-graph@julianschelb.github.io` inside that profile. The file should contain the absolute path to the checkout with a trailing slash. Set `extensions.autoDisableScopes` to `0` and `extensions.startupScanScopes` to `15` in the same profile. Start Zotero with `-purgecaches`.
 
@@ -39,6 +42,7 @@ node scripts/zotero-test.mjs "$ZOTERO" edgecases --xpi
 node scripts/zotero-test.mjs "$ZOTERO" citations --xpi
 node scripts/zotero-test.mjs "$ZOTERO" navigation --xpi
 node scripts/zotero-test.mjs "$ZOTERO" readiness --xpi
+node scripts/zotero-test.mjs "$ZOTERO" lifecycle --xpi
 node scripts/zotero-test.mjs "$ZOTERO" retention --xpi
 node scripts/zotero-test.mjs "$ZOTERO" structure --xpi
 node scripts/zotero-test.mjs "$ZOTERO" pdf-edges --xpi
@@ -47,43 +51,61 @@ CG_BENCH_SIZE=1500 node scripts/zotero-test.mjs "$ZOTERO" benchmark --xpi
 
 The self-test runs from the checkout. With `--xpi`, a separate driver runs the scenario against the archive in `build/`. The release contains no test code.
 
+For an upgrade test, build the current XPI and put the [0.7.0 installer](https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.7.0/citation-graph-0.7.0.xpi) beside it as `build/citation-graph-0.7.0.xpi`. Run this from the same shell where you set `ZOTERO`.
+
+```sh
+CG_UPGRADE_FROM=0.7.0 node scripts/zotero-test.mjs "$ZOTERO" upgrade --xpi
+```
+
+The first launch opens a collection and a selection with the older plugin. It changes a Desk and checks the file on disk. The second launch replaces the plugin in that temporary profile and checks both restored tabs, the note, card position, link, tag and PDFs. It edits the restored note and verifies the new save. Compare `dev/baseline.json` and `dev/report.json` under the temporary `data/citation-graph/` directory.
+
+Use the `soak` scenario with `--xpi` for the two-hour endurance test. On Zotero 11, `zotero11-tabs` exercises multiple library tabs and windows.
+
 The [0.6.0 review](REVIEW-0.6.0.md) covers the upgrade, simulated user tasks and performance checks. See also the [large library tests](LARGE-COLLECTIONS.md#how-to-check-it), [0.4.0 review](PRODUCTION-REVIEW.md), [production readiness plan](PRODUCTION-READINESS.md) and [test matrix](READINESS-TEST-MATRIX.md).
 
-## Source files
+## Where to start a change
 
-```
-bootstrap.js                Zotero entry point (startup / shutdown / window hooks)
-manifest.json, prefs.js     plugin metadata, default preferences
-src/plugin.js               menus, toolbar, tabs, item pane and host API
-src/libraryReader.js        library double-click handling and attachment selection
-src/graphReader.js          shared PDF panel, annotation saves and reader cleanup
-src/model.js                papers, groups, citation links and related works
-src/citations.js            Citations in the item pane, sorting, navigation and collection menus
-src/preview.js              local citation graphs for a paper or collection
-src/resolver.js             OpenAlex + Semantic Scholar lookups, the cache, matching references to items
-src/desk.js                 saved views, PDF files and page thumbnails
-content/graph.html          the page of a tab
-content/app.js and app.css  toolbar, sidebar, status bar, commands, state
-content/scopepicker.js      overview charts, filters and paper selection
-content/graphview.js        graph and timeline
-content/graphlayouts.js     neighborhoods, bundled wheel and citation pathways
-content/deskview.js         the desk
-content/desknotes.js        editing and formatting Desk notes
-content/navigation.js       paper, note and collection navigation
-content/analysis.js         topic clusters and their names, line of descent, arrangements (pure functions)
-content/viewport.js         pan and zoom
-content/zotero.css          what the plugin adds to Zotero's own window
-content/preferences.*       the settings pane
-locale/en-US/*.ftl          strings of everything in Zotero's window
-dev/                        scenario runner, self-test, sample library (not part of the .xpi)
-scripts/                    build and unit tests
-```
+The [architecture guide](ARCHITECTURE.md) explains how the page calls Zotero and how data survives a tab closing. The tables pair each task with a focused test. Run a test directly with `node scripts/test-desk-cache.mjs`, for example. All test filenames below are relative to `scripts/`.
 
-See [the architecture guide](ARCHITECTURE.md) for how the pieces talk to each other.
+### Inside Zotero
+
+| Task | Start in `src/` | Focused tests |
+|---|---|---|
+| Register controls, open tabs or disable the plugin | `plugin.js` and the window hooks in [bootstrap.js](../bootstrap.js) | `test-bootstrap.mjs`, `test-zotero11.mjs` |
+| Expose a host command | `graphBridge.js` checks messages, `graphHost.js` lists public calls | `test-module-contracts.mjs` |
+| Cancel an old request or refresh after an edit | `graphTabSession.js` owns the tab's requests, `libraryChanges.js` invalidates affected libraries | `test-host-lifecycle.mjs`, `test-overview-host.mjs` |
+| Check collection membership or filter a large library | `scopeMembership.js`, `scopeSearch.js` | `test-model-scale.mjs`, `test-data-scale.mjs` |
+| Assemble a graph or change a relation | `model.js`, `citationIndex.js` for citations, `graphRelations.js` for other layers | `test-model-scale.mjs` |
+| Match catalogue answers or diagnose a lost update | `citationProviders.js` requests matches, `resolver.js` reconciles them, `citationCache.js` serializes writes | `test-provider-batches.mjs`, `test-data-cache.mjs` |
+| Import a missing reference | `referenceImport.js` checks duplicates and the destination | `test-reference-import.mjs` |
+| Show the item pane, citation list or preview | `graphPane.js`, `citations.js`, `preview.js` | `test-citations.mjs`, `test-preview.mjs` |
+| Follow a paper or return to the original graph | `graphNavigation.js` | `test-navigation.mjs`, `test-host-lifecycle.mjs` |
+| Open a PDF or preserve annotations | `libraryReader.js` handles double-clicks, `graphReader.js` owns the panel, `nativeReader.js` adapts Zotero's Reader | `test-library-reader.mjs`, `test-graph-reader.mjs` |
+| Recover a Desk after closing or a failed save | `deskState.js` validates the snapshot, `desk.js` serializes file access | `test-desk-close.mjs`, `test-desk-cache.mjs` |
+
+### Inside a graph tab
+
+| Task | Start in `content/` | Focused tests |
+|---|---|---|
+| Coordinate views or send host requests | `app.js`, `pageTools.js`, `pageBridge.js` | `test-page-contracts.mjs` |
+| Change a command or keep shortcuts out of editors | `pageCommands.js`, `shortcuts.js` | `test-page-contracts.mjs`, `test-desk-notes.mjs` |
+| Restore a view or keep the final edit | `viewState.js` handles saved settings and `flush()`, `deskview.js` finishes the active editor | `test-desk-close.mjs`, `test-page-contracts.mjs` |
+| Filter the overview or change the list in detail | `scopepicker.js`, `paperList.js` | `test-overview.mjs`, `test-ui.mjs` |
+| Navigate between selections | `navigation.js` keeps each tab's history | `test-navigation.mjs` |
+| Change topic names or grouping | `analysis.js` | `test-views-scale.mjs`, `test.mjs` |
+| Position papers and labels | `graphview.js`, `graphlayouts.js`, `timelineLayout.js`, `graphLabels.js` | `test-graph-layouts.mjs`, `test-views-scale.mjs` |
+| Pan, zoom or fit the current view | `viewport.js` applies the bounds supplied by the view | `test-viewport-graph.mjs`, `test-views-scale.mjs` |
+| Diagnose a late PDF page | `deskview.js` checks `showPage()` and `sharpen()` requests, `deskPages.js` queues renders, `src/deskFiles.js` reads files on the host | `test-desk-cache.mjs` |
+| Move, connect or undo changes to cards | `deskview.js`, `deskLayouts.js`, `deskLinks.js`, `deskHistory.js` | `test-views-scale.mjs`, `test-desk-notes.mjs` |
+| Format a note or display an attached Zotero note | `desknotes.js` stores formatting, `deskNoteController.js` manages previews and links | `test-desk-notes.mjs` |
+
+Keep the tab's markup in `content/graph.html` and its styles in `content/app.css` and `content/desknotes.css`. Native window styles belong in `content/zotero.css`. Settings use `content/preferences.xhtml`, `content/preferences.js` and the defaults in `prefs.js`. Native labels live in `locale/en-US/citation-graph.ftl`.
+
+When adding a script, place it before its first consumer in `bootstrap.js` or `content/graph.html`. Update [the package list and prerequisites](../scripts/package-files.mjs) and run `node scripts/test-module-contracts.mjs`. For a new host call, update the [host API table](ARCHITECTURE.md#the-host-api) too.
 
 ## Releasing
 
 1. Update the version in `manifest.json`, `package.json` and `package-lock.json`. Update the download link in [README.md](../README.md) and add a [changelog](../CHANGELOG.md) entry.
 2. Build and verify the XPI. Include the generated `updates.json` in the commit.
-3. Run the [build workflow](../.github/workflows/build.yml) manually for the Windows and Linux tests.
-4. Tag the tested commit `vX.Y.Z` and push the tag. The workflow publishes the XPI, update feed and `SHA256SUMS`. Zotero checks the latest release for updates.
+3. Run the [build workflow](../.github/workflows/build.yml) manually on the candidate branch. Check that the installer passes on Zotero 8 through 11 on Windows and Linux. Run the macOS and upgrade checks locally.
+4. Tag the tested commit `vX.Y.Z` and push the tag. The tag workflow builds once, verifies the downloaded checksums on every platform and repeats the matrix. After all jobs pass, it publishes the tested XPI, update feed and `SHA256SUMS`. Zotero checks the latest release for updates.
