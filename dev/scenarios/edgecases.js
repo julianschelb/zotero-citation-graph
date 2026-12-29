@@ -96,18 +96,23 @@ async function seedEdgeCases(dev, resolver) {
 		item.setCollections(collections.map(c => c.id));
 		item.addTag(`keep-${code}`);
 		if (code === "B") item.addTag("region:north");
-		await item.saveTx();
+		// Commit the generated item and its mock provider identity together. Otherwise
+		// Zotero can notify the graph before the fixture has supplied the OpenAlex ID.
+		await Zotero.DB.executeTransaction(async () => {
+			await item.save();
+			if (refs) seedReferences(item, code, title, year, refs);
+		});
 		papers[code] = item;
-		if (refs) {
-			const s2 = code === "A" || code === "B" ? {
-				id: `s2-${code}`, references: code === "B" ? [{ paperId: "s2-A", doi: doi("A") }] : []
-			} : null;
-			cache.items[resolver.idOf(item)] = {
-				title, doi: doi(code), year, updated: "2025-01-01T00:00:00Z", s2,
-				openalex: { id: oa(code), ids: [oa(code)], doi: doi(code), referenced_works: refs.map(oa), cited_by_count: 7 }
-			};
-		}
 		return item;
+	}
+	function seedReferences(item, code, title, year, refs) {
+		const s2 = code === "A" || code === "B" ? {
+			id: `s2-${code}`, references: code === "B" ? [{ paperId: "s2-A", doi: doi("A") }] : []
+		} : null;
+		cache.items[resolver.idOf(item)] = {
+			title, doi: doi(code), year, updated: "2025-01-01T00:00:00Z", s2,
+			openalex: { id: oa(code), ids: [oa(code)], doi: doi(code), referenced_works: refs.map(oa), cited_by_count: 7 }
+		};
 	}
 	// Deliberately create C before A, and the later-numbered branch before the earlier branch.
 	const C = await add("C", "River ice, revisited", "Chen", 2021, [leaf], ["A", "B", "E"]);
