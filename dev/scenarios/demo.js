@@ -5,9 +5,9 @@ async function scenario(dev) {
 	const { plugin } = dev;
 	plugin.resolver().getJSON = async () => { throw Error("Catalogue lookups are disabled in this demo."); };
 	const size = plugin.pref("demoSize", 0);
-	const name = "Library and Graph Reader";
+	const name = "Edit Plan Generation";
 	const { collection, items, pdfs } = size
-		? await dev.seedSynthetic({ n: size, name: "Graph experiments", seed: 137 })
+		? await dev.seedSynthetic({ n: size, name: "Large collection", seed: 137 })
 		: await dev.seed({ pdfDir: plugin.pref("devPDFs", ""), limit: 32, name });
 	if (items.length !== (size || 32) || (!size && pdfs !== 12)) throw Error("Incomplete demo library");
 	const paper = !size && items.find(item => item.getField("title").startsWith("GECToR"));

@@ -6,12 +6,18 @@ async function scenario(dev) {
 	const { items, collection } = await dev.seedSynthetic({ n, seed });
 	const { plugin, win } = dev;
 	const open = async (scope, limited = false) => {
-		const id = await plugin.openGraph(scope, { detail: !limited });
-		return dev.until(() => {
-			const tab = dev.tab();
+		const id = await plugin.openGraph(scope);
+		const tab = await dev.until(() => {
+			const active = dev.tab();
+			return active?.id === id && active.page?.CitationGraphPage?.app?.view && active;
+		}, 30000, "direct graph");
+		if (limited) {
 			const app = tab.page.CitationGraphPage.app;
-			return tab.id === id && (limited ? app.picker && !app.picker.root.hidden : app.view) && tab;
-		}, 30000, "graph or picker");
+			if (app.picker || app.nodes.length !== Math.min(n, 10000)) throw Error("Not a direct graph");
+			tab.doc.getElementById("tb-overview").click();
+			await dev.until(() => app.picker && !app.picker.root.hidden, 10000, "filters");
+		}
+		return tab;
 	};
 	const scope = { type: "collection", id: collection.id };
 	await dev.step("narrow a large scope", async () => {
@@ -38,7 +44,7 @@ async function scenario(dev) {
 		picker.open.click();
 		const one = await dev.until(() => {
 			const active = dev.tab();
-			return active.id !== tab.id && active.page.CitationGraphPage.app.nodes?.length === 1 && active;
+			return active && active.id !== tab.id && active.page?.CitationGraphPage?.app?.nodes?.length === 1 && active;
 		});
 		if (one.page.CitationGraphPage.app.nodes[0].id !== box.value) throw Error("Wrong subset");
 		win.Zotero_Tabs.close(one.id);
@@ -54,8 +60,10 @@ async function scenario(dev) {
 		const app = tab.page.CitationGraphPage.app;
 		await dev.wait(400);
 		await dev.until(() => tab.doc.querySelector("svg.graph defs image[href]"), 5000, "native article icon");
+		await dev.until(() => !app.view._layoutJob && tab.doc.querySelector(".node .lab use.ti"), 30000, "visible paper icons");
+		const icons = tab.doc.querySelectorAll(".node .lab use.ti");
 		if (tab.doc.querySelectorAll("svg.graph defs image").length !== 1 ||
-			tab.doc.querySelectorAll(".node .lab use.ti").length !== 1500) throw Error("Graph icons are not shared by type");
+			icons.length !== tab.doc.querySelectorAll("svg.graph .node").length) throw Error("Graph icons are not shared by type");
 		let rows = tab.doc.querySelector("#papers");
 		if (rows.childElementCount >= 1500 || app.paperList.length !== 1500) throw Error("row count");
 		for (const key of ["End", "ArrowUp", "Home", "ArrowDown"]) {

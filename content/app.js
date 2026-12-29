@@ -78,7 +78,7 @@
 			}
 			const revision = ++this.revision;
 			try {
-				const data = await host.getGraph(mode);
+				const data = await host.getGraph(mode, this.pendingFocus);
 				if (revision === this.revision) this.setData(JSON.parse(data));
 			}
 			catch (e) {
@@ -88,22 +88,30 @@
 			}
 		},
 
-		/** A preview expands into Graph even if this tab last showed Desk.
-		 * Leave large scopes in the overview until the user chooses Show All. */
+		/** A preview expands into Graph even if this tab last showed Desk. */
 		expandGraph(focus) {
 			if (!this.view) {
 				this.pendingGraph = { focus };
 				this.pendingFocus = null;
+				if (this.picker && !this.picker.root.hidden) {
+					this.pendingFocus = focus;
+					return this.refresh("detail");
+				}
 				return;
 			}
 			this.setView("graph");
 			if (!this.state.layers.citation) this.command("layer", "citation");
 			if (focus && this.hidden.size) this.setHidden([]);
-			if (focus) this.goToPaper(focus);
+			if (focus) this.revealPaper(focus);
 		},
 
 		/** A jump from Zotero may land on an existing overview tab. */
 		async revealPaper(id) {
+			// A ranked graph may omit the paper selected in the library.
+			if (this.view && this.data?.total > this.nodes.length && !this.byID.has(String(id))) {
+				this.pendingFocus = id;
+				return this.refresh("detail");
+			}
 			if (this.view) return this.goToPaper(id);
 			this.pendingGraph = null;
 			// A notifier can supersede this request. Let the winning render
@@ -120,10 +128,10 @@
 			const papers = data.nodes.map(node => [
 				node.id, node.year, node.group, node.resolved, !!node.pdf, node.title, node.abstract, node.first_author
 			]);
-			return JSON.stringify([papers, data.relations, data.groups]);
+			return JSON.stringify([papers, data.relations, data.groups, !!data.citationOnly]);
 		},
 
-		/** A large scope uses the picker. Release objects still held by the previous graph. */
+		/** Release the previous graph while the user filters the full scope. */
 		showOverview(data) {
 			if (this.view) {
 				this.view.unmount();
@@ -205,6 +213,14 @@
 				if (!displayed) return paper;
 				// Searchable tags can change without altering positions or links.
 				delete displayed._hay;
+				// Compact graphs skip these fields. A previous detailed
+				// render must not leave stale attachments or notes behind.
+				if (this.data.citationOnly && "pdf" in displayed) {
+					delete displayed.pdf;
+					delete displayed.notes;
+					delete displayed.abstract;
+					delete displayed.venue;
+				}
 				return Object.assign(displayed, paper);
 			};
 			if (sameLayout) {
@@ -389,15 +405,11 @@
 			this.el.toolbar.innerHTML = `
 				<button class="tb" id="tb-sidebar" title="${strings.sidebar}" aria-label="${strings.sidebar}">${icon("sidebar")}</button>
 				<div class="views" role="group" aria-label="View">${Object.entries(strings.views).map(([k, v]) => `<button data-view="${k}" aria-pressed="false" aria-label="${v}" title="${v}">${icon(k)}<span>${v}</span></button>`).join("")}</div>
-				<select class="density-choice" id="graph-density" aria-label="Large graph behaviour" hidden>
-					<option value="landmarks">Landmarks</option>
-					<option value="communities">Citation communities</option>
-					<option value="lens">Reading lens</option>
-				</select>
-				<button class="tb text" id="tb-overview" title="Filter by collection, publication year or item type" hidden>Overview</button>
+				<button class="tb text" id="tb-overview" aria-label="Overview and Filters" title="Filter by collection, publication year or item type" hidden>${icon("sort")}<span>Overview</span></button>
 				<span class="grow"></span>
 				<button class="tb text" id="tb-reader" title="Show or hide the selected paper’s PDF" aria-label="PDF reader" aria-pressed="${!!this.settings.readerOpen}" ${this.settings.readerAvailable ? "" : "hidden"}>${icon("pane")}<span>PDF</span></button>
 				<button class="tb text only-graph" id="tb-layout" aria-haspopup="menu" aria-label="${strings.layout}">${icon("arrange")}<span>${strings.layout}</span>${icon("caret", "caret")}</button>
+				<button class="tb text only-desk" id="tb-canvas" aria-label="Canvas" aria-pressed="false" title="Temporary canvas for this tab">${icon("desk")}<span>Canvas</span></button>
 				<button class="tb text only-desk" id="tb-arrange" aria-haspopup="menu" aria-label="${strings.arrange}" title="${strings.arrange}">${icon("arrange")}<span>${strings.arrange}</span>${icon("caret", "caret")}</button>
 				<button class="tb text only-desk" id="tb-card-details" aria-haspopup="menu" aria-label="${strings.cardDetails}" title="${strings.cardDetails}">${icon("list")}<span>${strings.cardDetails}</span>${icon("caret", "caret")}</button>
 				<button class="tb only-desk" id="tb-note" title="${strings.addNote}" aria-label="${strings.addNote}">${icon("note")}</button>
@@ -405,8 +417,8 @@
 				<button class="tb only-desk" id="tb-frame" title="${strings.addGroup}" aria-label="${strings.addGroup}">${icon("frame")}</button>
 				<span class="sep only-desk"></span>
 				<button class="tb" id="tb-display" title="${strings.display}" aria-label="${strings.display}" aria-haspopup="menu">${icon("sliders")}${icon("caret", "caret")}</button>
-				<button class="tb text" id="tb-lookup" hidden>${strings.lookup}<span class="badge"></span></button>
-				<button class="tb" id="tb-export" title="Save the visible view or export all items and links, including hidden groups" aria-label="${strings.export}" aria-haspopup="menu">${icon("share")}${icon("caret", "caret")}</button>`;
+				<button class="tb text" id="tb-lookup" aria-label="${strings.lookup}" hidden>${icon("lookup")}<span class="lookup-text">${strings.lookup}</span><span class="badge"></span></button>
+				<button class="tb" id="tb-export" title="Save the visible view or export the items and links in this graph, including hidden groups" aria-label="${strings.export}" aria-haspopup="menu">${icon("share")}${icon("caret", "caret")}</button>`;
 		},
 
 		buildSidebar() {
@@ -443,6 +455,7 @@
 			findElement("#tb-layout").onclick = e => this.menu(e.currentTarget, this.layoutMenu());
 			findElement("#tb-display").onclick = e => this.menu(e.currentTarget, this.displayMenu());
 			findElement("#tb-export").onclick = e => this.menu(e.currentTarget, this.exportMenu());
+			findElement("#tb-canvas").onclick = () => this.command("desk", "canvas");
 			findElement("#tb-arrange").onclick = e => this.menu(e.currentTarget, this.arrangeMenu());
 			findElement("#tb-card-details").onclick = e => this.menu(e.currentTarget, this.cardDetailsMenu());
 			findElement("#tb-lookup").onclick = () => this.command("lookup");
@@ -505,7 +518,7 @@
 		},
 
 		focusStage() {
-			const target = this.el.stage.querySelector("[tabindex]");
+			const target = this.view?.canvas?.root || this.el.stage.querySelector("[tabindex]");
 			if (target) target.focus();
 		},
 
@@ -529,8 +542,11 @@
 		},
 
 		renderToolbarState() {
-			findElement("#tb-overview").hidden = true;
-			findElement("#tb-reader").hidden = !this.settings.readerAvailable || !!this.data.citationOnly;
+			const overview = findElement("#tb-overview");
+			overview.hidden = !this.data.citationOnly && !(this.nodes.length > this.data.overviewThreshold);
+			// The native reader resolves a single attachment on selection,
+			// independently of the thumbnails loaded for smaller graphs.
+			findElement("#tb-reader").hidden = !this.settings.readerAvailable;
 			findElement("#tb-layout").title = `Graph layout: ${strings.layouts[this.state.graph.layout]}`;
 			// Only shown while there is something to look up: items never looked up, or left unanswered
 			const n = this.nodes.filter(x => x.incomplete || (!x.resolved && !x.notFound)).length;
@@ -558,6 +574,8 @@
 			const colourHint = desk ? "The dot beside a paper’s name shows its group."
 				: sizeHint + (this.nodes.some(n => !n.resolved) ? " Hollow dots have no citation data." : "");
 			const relationsHint = strings.layerHints.citation + (desk && !this.state.deskAll ? " The desk shows links for selected papers." : "");
+			const details = this.data.citationOnly
+				? '<div class="hint">Use Overview to open a smaller set with more relations and paper details.</div>' : "";
 			const layers = Object.keys(strings.layers).filter(k => (this.links[k] || []).length || k === "citation" || (k === "manual" && this.state.view === "desk"));
 			const lineSample = k => `<svg class="line" viewBox="0 0 22 10"><path class="link ${k}" d="M1 5h20"/></svg>`;
 			this.el.sections.innerHTML =
@@ -573,10 +591,14 @@
 				sectionHTML("relations", strings.relations,
 					`<div class="rowlist">${layers.map(k => `<label class="r layer" title="${escapeHTML(strings.layerHints[k])}"><input type="checkbox" data-layer="${k}" ${this.state.layers[k] ? "checked" : ""}>${lineSample(k)}
 						<span class="main-text">${strings.layers[k]}</span><span class="n">${(this.links[k] || []).length}</span></label>`).join("")}</div>
-					${desk ? `<label class="r layer" title="Otherwise the lines of the selected items only, so that the pages stay readable"><input type="checkbox" id="desk-all" ${this.state.deskAll ? "checked" : ""}><span class="main-text">Draw them for all items</span></label>` : ""}`, { hint: relationsHint }) +
+					${desk ? `<label class="r layer" title="Otherwise the lines of the selected items only, so that the pages stay readable"><input type="checkbox" id="desk-all" ${this.state.deskAll ? "checked" : ""}><span class="main-text">Draw them for all items</span></label>` : ""}${details}`, { hint: relationsHint }) +
 				sectionHTML("missing", strings.missing, `<div id="missing"></div>`, { count: this.data.missing || "" }) + `</div>`;
 			this.renderPapers();
 			this.renderMissing();
+			this.bindSectionControls();
+		},
+
+		bindSectionControls() {
 			for (const b of this.el.sections.querySelectorAll("[data-toggle]")) {
 				b.onclick = () => {
 					const id = b.dataset.toggle, section = b.closest(".sec");
@@ -650,6 +672,7 @@
 		},
 
 		async loadSuggestions(box, button) {
+			if (!this.data?.missing || this.data.citationOnly) return;
 			button.disabled = true;
 			button.textContent = "Looking up…";
 			try {
@@ -714,7 +737,10 @@
 			else {
 				const pending = this.nodes.filter(x => x.incomplete || (!x.resolved && !x.notFound)).length, unknown = this.nodes.filter(x => x.notFound).length;
 				const lists = this.nodes.filter(x => x.refs > 0).length;
-				html = `${this.nodes.length} items · ${cites} citation links` +
+				const count = this.data.total > this.nodes.length
+					? `Showing ${this.nodes.length.toLocaleString()} of ${this.data.total.toLocaleString()} items · <button class="link" id="status-overview" title="Papers ranked by cached citation counts. Filter the entire collection.">Overview</button>`
+					: `${this.nodes.length} items`;
+				html = `${count} · ${cites} citation links` +
 					(lists && lists < this.nodes.length ? ` · <span title="If a reference list is missing, you can still see which papers cite that item.">reference lists known for ${lists}</span>` : "") +
 					(pending ? ` · ${pending} need a lookup or retry <button class="link" id="status-lookup">Look Up</button>` : "") +
 					(unknown ? ` · <span title="Books, older works and works without a DOI are often not in the catalogues. They stay in the view; link them by hand.">${unknown} not found in the catalogues</span>` : "");
@@ -723,6 +749,8 @@
 			for (const button of msg.querySelectorAll("[data-go]")) {
 				button.onclick = () => this.navigation.menu(button, button.dataset.go);
 			}
+			const overview = findElement("#status-overview");
+			if (overview) overview.onclick = () => this.command("overview");
 			const b = findElement("#status-lookup");
 			if (b) b.onclick = () => this.command("lookup");
 			const pair = findElement("#link-pair");
@@ -837,7 +865,7 @@
 				{ id: "neighbours", label: "Select Connected Items", disabled: !one },
 				...(this.state.view === "graph" && this.state.graph.layout === "pathways" && one
 					? [{ id: "layout:pathways", label: "Use as Focal Paper" }] : []),
-				{ id: "link", label: "Link These Two Items", disabled: ids.length !== 2 },
+				{ id: "link", label: "Link These Two Items", disabled: ids.length !== 2 || !!this.view?.canvas?.active },
 				{ id: "lookup-these", label: one ? "Look Up Its Citations" : `Look Up the Citations of ${ids.length} Items` }
 			];
 			if (this.state.view === "desk" && this.view.paperMenu) items.push(...this.view.paperMenu(ids));
@@ -891,6 +919,8 @@
 
 		/** A link drawn by hand between two items: made in any view, kept with the desk, shown as "My Links". */
 		addLink(fromID, toID, label = "") {
+			// A temporary Canvas stores connections on the board, never on the saved Desk.
+			if (this.view?.canvas?.active) return null;
 			const a = this.byID.get(String(fromID)), b = this.byID.get(String(toID));
 			if (!a || !b || a === b) return null;
 			const links = this.state.desk.links;

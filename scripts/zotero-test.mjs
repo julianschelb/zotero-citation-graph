@@ -47,7 +47,7 @@ const prefs = {
 	"extensions.zotero.citationgraph.devPDFs": pdfs
 };
 // Only the new test profile receives these preferences.
-if (["graph-options", "landmark-motion", "landmark-tour"].includes(name)) {
+if (["landmark-motion", "landmark-tour"].includes(name)) {
 	if (process.env.CG_CAPTURE) prefs["extensions.zotero.citationgraph.devCapture"] = true;
 	if (process.env.CG_DEMO_SIZE === "10000") prefs["extensions.zotero.citationgraph.demoSize"] = 10000;
 }
@@ -57,7 +57,7 @@ if (process.env.CG_TEST_THEME) {
 	prefs["browser.theme.toolbar-theme"] = theme === "light" ? 1 : 0;
 	prefs["layout.css.prefers-color-scheme.content-override"] = theme === "light" ? 1 : 0;
 }
-if (name === "demo" || name === "graph-reader" || name === "library-reader") {
+if (name === "demo" || name === "desk-canvas" || name === "graph-reader" || name === "library-reader") {
 	const size = name === "demo" ? Number(process.env.CG_DEMO_SIZE || 0) : 0;
 	if (!Number.isInteger(size) || (size && (size < 2 || size > 10000))) throw Error("CG_DEMO_SIZE must be 2 to 10000");
 	prefs["extensions.zotero.citationgraph.demoSize"] = size;

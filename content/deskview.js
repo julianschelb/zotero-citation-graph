@@ -67,6 +67,7 @@
 		}
 
 		unmount() {
+			this.canvas?.close({ restoreDesk: false });
 			this.cancelDrag?.();
 			this.finishNote?.();
 			this.pages.destroy();
@@ -139,7 +140,15 @@
 			this.renderNotes({ refresh: true });
 			if (app.state.deskAll) this.renderLinks();
 			this.selection();
-			const saved = desk.transform;
+			this.restoreCamera(first);
+			this.loadVisibleSoon();
+		}
+
+		// Refreshing metadata behind the temporary canvas should leave both
+		// cameras where the reader put them.
+		restoreCamera(first) {
+			if (this.canvas?.active) return;
+			const saved = this.desk.transform;
 			if (first && Array.isArray(saved) && saved.length === 3 && saved.every(Number.isFinite) && saved[2] > 0) {
 				// Preserve a panned overview, while rejecting corrupt scales near zero.
 				this.viewport.min = Math.max(1e-6, Math.min(this.viewport.min, saved[2]));
@@ -149,7 +158,6 @@
 			else if (first || !this.viewport.moved) {
 				this.fit(false);
 			}
-			this.loadVisibleSoon();
 		}
 
 		makeCard(paper) {
@@ -241,6 +249,7 @@
 
 		restyle({ refreshNotes = true } = {}) {
 			const revision = this.generation();
+			if (this.canvas?.active) this.canvas.refreshPapers(revision);
 			if (refreshNotes) this.notes.refreshNoteLinks();
 			this.refreshCaptions();
 			for (const paper of this.nodes) {
@@ -288,7 +297,7 @@
 		/** Only load sheets near the viewport. Invalidate queued requests and
 		 * drop decoded images once a card has moved well out of sight. */
 		loadVisible() {
-			if (!this.root.isConnected) return;
+			if (!this.root.isConnected || this.canvas?.active) return;
 			const far = this.root.classList.contains("veryfar");
 			const r = this.root.getBoundingClientRect(), { x, y, k } = this.viewport.t;
 			const margin = 300;
@@ -859,6 +868,7 @@
 		goToNote(id) {
 			const note = this.desk.notes.find(entry => entry.id === id);
 			if (!note) return false;
+			this.canvas?.close();
 			this.pick({ type: "note", id });
 			const width = note.w || NOTE_WIDTH;
 			const height = this.noteHeight(note);
@@ -998,6 +1008,8 @@
 
 		// ---------------------------------------------------------------- commands
 		command(what, { record = true } = {}) {
+			if (what === "canvas" || what === "pinpage") return this.openCanvas(what);
+			if (this.canvas?.active) return this.canvas.command(what);
 			const r = this.root.getBoundingClientRect();
 			const centre = this.viewport.toWorld(r.width / 2, r.height / 2);
 			if (what === "note") {
@@ -1040,9 +1052,23 @@
 			}
 		}
 
+		openCanvas(command) {
+			this.canvas ||= new window.CGDeskCanvas(this);
+			if (command === "canvas" && this.canvas.active) return this.canvas.close();
+			this.canvas.open();
+			if (command !== "pinpage") return;
+			// A Desk pin must use the Desk page even if the same paper is
+			// open at a different page on the temporary board.
+			const paper = this.canvas.selectedPaper();
+			if (paper?.pdf) this.canvas.addPin(paper, this.pageOf(paper.id) + 1);
+		}
+
 		paperMenu(ids) {
+			const paper = ids.length === 1 && this.app.byID.get(ids[0]);
+			if (this.canvas?.active) return this.canvas.paperMenu(paper);
 			return [
 				{ separator: true },
+				...(paper?.pdf ? [{ id: "desk:pinpage", label: "Pin This Page to Canvas" }] : []),
 				{ id: "desk:frame", label: ids.length > 1 ? "Group These Items" : "Put in a New Group" }
 			];
 		}
@@ -1139,6 +1165,7 @@
 		// ---------------------------------------------------------------- selection, search, hover
 		selection() {
 			if (!this.nodes) return;
+			if (this.canvas?.active) return this.canvas.updateTools();
 			const app = this.app, selected = app.selected, query = app.query;
 			const near = new Set();
 			if (selected.size) {
@@ -1182,14 +1209,17 @@
 		}
 
 		fit(animate) {
+			if (this.canvas?.active) return this.canvas.fit(animate);
 			this.viewport.fit(this.bounds(), { animate, padding: 36, extendMin: true });
 		}
 
 		zoom(factor) {
+			if (this.canvas?.active) return this.canvas.viewport.zoomBy(factor);
 			this.viewport.zoomBy(factor);
 		}
 
 		centre(id) {
+			if (this.canvas?.active) return this.canvas.findPaper(id);
 			const n = this.app.byID.get(id);
 			if (!n || !this.cards.has(id)) return;
 			const p = this.pos(n);
@@ -1197,6 +1227,7 @@
 		}
 
 		resized() {
+			if (this.canvas?.active) return this.canvas.resized();
 			this.noteTools?.place();
 			if (!this.viewport.moved) this.fit(false);
 			this.loadVisibleSoon();
@@ -1221,6 +1252,7 @@
 
 		/** Native editors take precedence before the app forwards a key here. */
 		key(event) {
+			if (this.canvas?.active) return this.canvas.key(event);
 			const modifier = event.metaKey || event.ctrlKey;
 			const key = event.key.toLowerCase();
 			if (modifier && key === "z") {
@@ -1293,6 +1325,7 @@
 
 		/** Where an item is on the screen: for a menu opened from the keyboard. */
 		anchor(id) {
+			if (this.canvas?.active) return this.canvas.anchor(id);
 			const card = this.cards.get(id);
 			if (!card) return null;
 			const r = card.getBoundingClientRect();

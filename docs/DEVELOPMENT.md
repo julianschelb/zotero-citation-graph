@@ -36,6 +36,10 @@ node scripts/zotero-test.mjs "$ZOTERO" graph-reader --xpi
 node scripts/zotero-test.mjs "$ZOTERO" interaction --xpi
 node scripts/zotero-test.mjs "$ZOTERO" sidenav --xpi
 node scripts/zotero-test.mjs "$ZOTERO" overview --xpi
+node scripts/zotero-test.mjs "$ZOTERO" desk-canvas --xpi
+node scripts/zotero-test.mjs "$ZOTERO" small-motion --xpi
+CG_TEST_THEME=light node scripts/zotero-test.mjs "$ZOTERO" landmark-comparison --xpi
+CG_TEST_THEME=dark node scripts/zotero-test.mjs "$ZOTERO" landmark-motion --xpi
 node scripts/zotero-test.mjs "$ZOTERO" scale --xpi
 node scripts/zotero-test.mjs "$ZOTERO" library-scale --xpi
 node scripts/zotero-test.mjs "$ZOTERO" edgecases --xpi
@@ -51,10 +55,18 @@ CG_BENCH_SIZE=1500 node scripts/zotero-test.mjs "$ZOTERO" benchmark --xpi
 
 The self-test runs from the checkout. With `--xpi`, a separate driver runs the scenario against the archive in `build/`. The release contains no test code.
 
-For an upgrade test, build the current XPI and put the [0.7.0 installer](https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.7.0/citation-graph-0.7.0.xpi) beside it as `build/citation-graph-0.7.0.xpi`. Run this from the same shell where you set `ZOTERO`.
+### Compare Constellation builds
+
+Run `landmark-comparison` against each package with the same window and theme settings. The scenario saves `constellation.png` and `positions.json` in the output folder. Compare the two runs with `node scripts/compare-landmarks.mjs <before> <after>`, using the temporary folders printed by the launcher. This checks every paper position, the direction of each citation and the zoom and pan settings. The number of visible labels and arrows can change.
+
+Use `small-motion` to check label and link fades in a small graph and `landmark-motion` to check a crowded graph while the user zooms and pans. The [Landmarks guide](GRAPH-DENSITY.md) explains the threshold and the [baseline measurements](graph-density-baseline.csv).
+
+### Test an upgrade
+
+Build the current XPI and put the [0.8.0 installer](https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.8.0/citation-graph-0.8.0.xpi) beside it as `build/citation-graph-0.8.0.xpi`. Run this from the same shell where you set `ZOTERO`.
 
 ```sh
-CG_UPGRADE_FROM=0.7.0 node scripts/zotero-test.mjs "$ZOTERO" upgrade --xpi
+CG_UPGRADE_FROM=0.8.0 node scripts/zotero-test.mjs "$ZOTERO" upgrade --xpi
 ```
 
 The first launch opens a collection and a selection with the older plugin. It changes a Desk and checks the file on disk. The second launch replaces the plugin in that temporary profile and checks both restored tabs, the note, card position, link, tag and PDFs. It edits the restored note and verifies the new save. Compare `dev/baseline.json` and `dev/report.json` under the temporary `data/citation-graph/` directory.
@@ -67,7 +79,7 @@ The [0.6.0 review](REVIEW-0.6.0.md) covers the upgrade, simulated user tasks and
 
 ## Where to start a change
 
-The [architecture guide](ARCHITECTURE.md) explains how the page calls Zotero and how data survives a tab closing. The tables pair each task with a focused test. Run a test directly with `node scripts/test-desk-cache.mjs`, for example. All test filenames below are relative to `scripts/`.
+The [architecture guide](ARCHITECTURE.md) explains how the page calls Zotero and how data survives a tab closing. The tables pair each task with a focused test. Run a test directly with `node scripts/test-desk-cache.mjs`, for example. Unit test filenames below are relative to `scripts/`. Native scenarios live in `dev/scenarios/`.
 
 ### Inside Zotero
 
@@ -77,7 +89,7 @@ The [architecture guide](ARCHITECTURE.md) explains how the page calls Zotero and
 | Expose a host command | `graphBridge.js` checks messages, `graphHost.js` lists public calls | `test-module-contracts.mjs` |
 | Cancel an old request or refresh after an edit | `graphTabSession.js` owns the tab's requests, `libraryChanges.js` invalidates affected libraries | `test-host-lifecycle.mjs`, `test-overview-host.mjs` |
 | Check collection membership or filter a large library | `scopeMembership.js`, `scopeSearch.js` | `test-model-scale.mjs`, `test-data-scale.mjs` |
-| Assemble a graph or change a relation | `model.js`, `citationIndex.js` for citations, `graphRelations.js` for other layers | `test-model-scale.mjs` |
+| Assemble a graph or change a relation | `model.js`, `citationIndex.js` for citations, `graphRelations.js` for other layers | `test-model-scale.mjs`, `test-native-density-model.mjs` |
 | Match catalogue answers or diagnose a lost update | `citationProviders.js` requests matches, `resolver.js` reconciles them, `citationCache.js` serializes writes | `test-provider-batches.mjs`, `test-data-cache.mjs` |
 | Import a missing reference | `referenceImport.js` checks duplicates and the destination | `test-reference-import.mjs` |
 | Show the item pane, citation list or preview | `graphPane.js`, `citations.js`, `preview.js` | `test-citations.mjs`, `test-preview.mjs` |
@@ -96,9 +108,11 @@ The [architecture guide](ARCHITECTURE.md) explains how the page calls Zotero and
 | Navigate between selections | `navigation.js` keeps each tab's history | `test-navigation.mjs` |
 | Change topic names or grouping | `analysis.js` | `test-views-scale.mjs`, `test.mjs` |
 | Position papers and labels | `graphview.js`, `graphlayouts.js`, `timelineLayout.js`, `graphLabels.js` | `test-graph-layouts.mjs`, `test-views-scale.mjs` |
+| Change which papers or links appear in Landmarks | `graphDensity.js` chooses when to simplify, `graphDetail.js` chooses what to draw, `landmarkMotion.js` handles zoom and fades | `test-graph-detail.mjs` |
 | Pan, zoom or fit the current view | `viewport.js` applies the bounds supplied by the view | `test-viewport-graph.mjs`, `test-views-scale.mjs` |
 | Diagnose a late PDF page | `deskview.js` checks `showPage()` and `sharpen()` requests, `deskPages.js` queues renders, `src/deskFiles.js` reads files on the host | `test-desk-cache.mjs` |
 | Move, connect or undo changes to cards | `deskview.js`, `deskLayouts.js`, `deskLinks.js`, `deskHistory.js` | `test-views-scale.mjs`, `test-desk-notes.mjs` |
+| Place a paper, pin a page or connect cards on [Canvas](CANVAS.md) | `deskcanvas.js` owns the temporary board, `canvaspdf.js` renders pages, `canvasnotes.js` edits notes | `desk-canvas` in Zotero |
 | Format a note or display an attached Zotero note | `desknotes.js` stores formatting, `deskNoteController.js` manages previews and links | `test-desk-notes.mjs` |
 
 Keep the tab's markup in `content/graph.html` and its styles in `content/app.css` and `content/desknotes.css`. Native window styles belong in `content/zotero.css`. Settings use `content/preferences.xhtml`, `content/preferences.js` and the defaults in `prefs.js`. Native labels live in `locale/en-US/citation-graph.ftl`.

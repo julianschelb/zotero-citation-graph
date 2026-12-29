@@ -21,7 +21,7 @@ The preview shows the selected paper with up to five references and five citing 
 | --- | --- |
 | [![Paper citation preview in light mode](screenshot-paper-preview.png)](screenshot-paper-preview.png) | [![Paper citation preview in dark mode](screenshot-paper-preview-dark.png)](screenshot-paper-preview-dark.png) |
 
-Clear the selection in a collection to see its most connected paper below the item count. The preview includes subcollections. If there are more than 2,500 papers or 30,000 citation links, the sidebar directs you to the overview to narrow the list.
+Clear the selection in a collection to see its most connected paper below the item count. The preview includes subcollections. Above 2,500 papers or 30,000 citation links, open the full graph to explore the collection.
 
 | Light | Dark |
 | --- | --- |
@@ -29,7 +29,7 @@ Clear the selection in a collection to see its most connected paper below the it
 
 ## Items
 
-The default list puts the title above the author and year. The number on the right counts citations in this collection. Look for the same Zotero item icons across views. For example, the lectern marks a conference paper.
+The default list puts the title above the author and year. The number on the right counts citations from papers in this tab. Look for the same Zotero item icons across views. For example, the lectern marks a conference paper.
 
 | Light | Dark |
 | --- | --- |
@@ -125,7 +125,9 @@ The blue note shows the text of a Zotero note attached to Liang 2006. Click Zote
 
 ## Large collections
 
-The [overview](LARGE-COLLECTIONS.md) opens automatically above 100 papers. For a smaller collection, choose Display → Overview and Filters. The example uses a generated library of 625 papers.
+Collections open directly. In crowded graphs, [Landmarks](GRAPH-DENSITY.md) reveals more papers and links as you zoom in. [Watch the graph in Zotero](landmarks.webp).
+
+To pick a smaller set, choose Display → Overview and Filters. The example uses a generated library of 625 papers.
 
 | Light | Dark |
 | --- | --- |
@@ -141,7 +143,7 @@ You can combine collection, year and item type filters with a search by title, c
 
 Checked papers stay selected as you change filters or pages. Reset clears the filters. Clear Selection clears the checks. Open Selection and Open Matches each accept up to 500 papers.
 
-Show All opens the full set in the current tab. Above 2,500 papers, or if the graph has too many connections to draw, narrow the list first. Click Overview to return to the filters.
+Show All opens the full set in the current tab. For [very large collections](LARGE-COLLECTIONS.md#when-a-collection-exceeds-10000-papers), choose Return to Graph to go back to the papers shown in the graph.
 
 ## Follow a paper
 

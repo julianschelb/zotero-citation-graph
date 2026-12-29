@@ -234,14 +234,14 @@
 				if (!press.dragged && Math.hypot(dx, dy) < 4) return;
 				press.dragged = true;
 				this.app.hideTip();
-				if (this.layoutName !== "force" || this.density && this.density.mode !== "landmarks") return;
+				if (this.layoutName !== "force") return;
 				this.cancelLayout();
 				paper.x = press.nx + dx / this.viewport.t.k;
 				paper.y = press.ny + dy / this.viewport.t.k;
 				paper.moved = true;
+				if (this.density) return this.density.camera.drag(paper);
 				const k = this.viewport.t.k;
 				group.setAttribute("transform", `translate(${paper.x * k},${paper.y * k}) scale(${this._z})`);
-				if (this.density) return this.density.camera.drag(paper);
 				for (const link of this.incident.get(paper.id)) this.drawLink(link, k, this._z);
 			});
 			group.addEventListener("pointerup", (event) => {
@@ -273,7 +273,7 @@
 				const x = e.clientX, y = e.clientY;
 				this._tip = setTimeout(() => {
 					if (this.hover !== paper || press || this.density?.camera.moving) return;
-					const below = this.density?.mode === "landmarks" ? group.getBoundingClientRect().bottom : y;
+					const below = this.layoutName === "force" ? group.getBoundingClientRect().bottom : y;
 					this.app.showTip(paper, x, Math.max(y, below));
 				}, 450);
 			});
@@ -429,6 +429,7 @@
 			this.cancelZoom();
 			this.viewport.stop();
 			this._k = null;
+			this.labelsReady = false;
 			this.svg.setAttribute("data-layout", this.layoutName);
 			this.structure = null;
 			this.guides.replaceChildren();
@@ -817,7 +818,7 @@
 
 		thinSoon() {
 			clearTimeout(this._thin);
-			this._thin = setTimeout(() => this.thin(), 90);
+			this._thin = setTimeout(() => this.thin(), this.layoutName === "force" ? 115 : 90);
 		}
 
 		// Priority depends on the active selection and hover, but label geometry
@@ -833,7 +834,12 @@
 			const screen = { ...this.viewport.t, width: bounds.width, height: bounds.height, scale: this._z || 1 };
 			const focus = { selected: this.app.selected, hover: this.hover };
 			if (this.structure?.spokes) this.labels.arrangeWheel(order, this.structure, screen, focus);
-			else this.labels.arrange(order, this.nodes, screen, focus);
+			else {
+				focus.fadeMoves = this.layoutName === "force" && this.labelsReady &&
+					!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+				this.labels.arrange(order, this.nodes, screen, focus);
+				this.labelsReady = true;
+			}
 		}
 
 		rank(paper) {
@@ -929,7 +935,6 @@
 		}
 
 		fitPadding(size) {
-			if (this.density && this.density.mode !== "landmarks") return 56;
 			return Math.max(64, Math.min(100, size * 0.13));
 		}
 
@@ -946,7 +951,6 @@
 			}
 			const r = this.svg.getBoundingClientRect();
 			const size = Math.min(r.width, r.height);
-			if (this.density && this.density.mode !== "landmarks") this.density.home = this.bounds();
 			const titles = this.app.state.labels === "title";
 			let padding = this.fitPadding(size);
 			if (this.structure?.arcs) padding = Math.min(titles ? 180 : 145, size * 0.26);
@@ -960,7 +964,6 @@
 		}
 
 		centre(id) {
-			if (this.density && this.density.mode !== "landmarks") return this.density.centre(id);
 			const n = this.app.byID.get(id);
 			if (!n || !Number.isFinite(n.x) || !this.nodes.includes(n)) return;
 			if (!this.viewport.shows({ x0: n.x - 20, x1: n.x + 20, y0: n.y - 20, y1: n.y + 20 }, 60)) this.viewport.centre(n.x, n.y, { minZoom: this.scaled ? 0.6 : 0 });
@@ -1010,7 +1013,7 @@
 			if (this.density) return this.density.anchor(id);
 			const n = this.app.byID.get(id);
 			if (!n || !n._g || !n._g.isConnected) return null;
-			const r = n._g.getBoundingClientRect();
+			const r = n._g._body.getBoundingClientRect();
 			return { x: r.left + r.width / 2, y: r.top + Math.min(r.height, 20) };
 		}
 	}

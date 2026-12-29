@@ -4,12 +4,11 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { loadScript } from "./load-app-script.mjs";
 
-const page = vm.createContext({ performance, setTimeout, clearTimeout, setInterval, clearInterval });
+const page = vm.createContext({});
 page.window = page;
-for (const name of ["lib/d3.min", "analysis", "citationCommunities", "graphDetail", "graphDensity"]) {
-	loadScript(page, "content/" + name + ".js");
-}
-const { landmarks, communities, lens, importance } = page.CGGraphDetail;
+loadScript(page, "content/graphDetail.js");
+loadScript(page, "content/graphDensity.js");
+const { landmarks, labelPriority } = page.CGGraphDetail;
 
 // Use reproducible world coordinates. A citation arrow runs from the
 // referenced paper to the paper citing it, just as in app.buildLinks.
@@ -34,7 +33,7 @@ function fixture(count, citations = []) {
 		incident.get(target.id).push(link);
 		return link;
 	});
-	const ranked = papers.slice().sort((a, b) => importance(b) - importance(a));
+	const ranked = papers.slice().sort((a, b) => labelPriority(b) - labelPriority(a));
 	return { papers, ranked, links, incident, pinned: [] };
 }
 
@@ -62,13 +61,9 @@ function checkProjection(model, result) {
 	assert.equal(new Set(result.points.map(point => point.id)).size, marks.size);
 	for (const point of [...result.points, ...(result.dust || [])]) {
 		assert.ok(Number.isFinite(point.x) && Number.isFinite(point.y) && point.r > 0);
-		const members = point.region?.members || [point.paper];
-		assert.equal(members.length, point.count);
-		for (const paper of members) {
-			assert.equal(model.papers[Number(paper.id)], paper);
-			assert.ok(!owners.has(paper.id), "a paper cannot belong to two displayed groups");
-			owners.set(paper.id, point);
-		}
+		assert.equal(model.papers[Number(point.id)], point.paper);
+		assert.ok(!owners.has(point.id), "a paper cannot appear twice");
+		owners.set(point.id, point);
 	}
 	const expected = new Map();
 	const key = (a, b, kind) => JSON.stringify([a.id, b.id, kind]);
@@ -163,118 +158,88 @@ console.log("ok - landmark positions, radii, spacing, hub selection and clipping
 {
 	const model = network(1440);
 	const frame = camera(model.papers.length);
-	const overview = communities(model, frame);
-	const layout = model.groups;
-	let prior = checkProjection(model, overview);
-	assert.equal(prior.size, model.papers.length);
-	assert.ok(overview.points.some(point => point.region));
-	const count = overview.points.length;
+	const overview = landmarks(model, frame);
+	const identifiers = result => Array.from(result.points, point => point.id);
 
-	// Grow the observation window with the camera to separate grouping
-	// behaviour from clipping. Splits cannot move a paper to another branch.
+	// Enlarge the viewport along with the camera. This tests newly visible
+	// detail without losing papers at the edges of a fixed-size screen.
+	let prior = overview;
 	for (const ratio of [1.5, 2, 4, 8, 16, 32, 64]) {
-		const next = communities(model, { ...frame, ratio, k: frame.fit * ratio,
+		const next = landmarks(model, { ...frame, ratio, k: frame.fit * ratio,
 			x: frame.x * ratio, y: frame.y * ratio, width: frame.width * ratio, height: frame.height * ratio });
 		const current = checkProjection(model, next);
-		assert.equal(model.groups, layout, "zoom must reuse the community layout");
 		assert.equal(current.size, model.papers.length);
+		assert.ok(next.points.length >= prior.points.length);
 		for (const point of next.points) {
-			const members = point.region?.members || [point.paper];
-			assert.ok(members.every(paper => prior.get(paper.id) === prior.get(members[0].id)));
+			assert.ok(point.minScale > 0 && point.minScale <= 1);
+			assert.equal(point.x, frame.x * ratio + point.paper.x * (frame.fit * ratio));
+			assert.equal(point.y, frame.y * ratio + point.paper.y * (frame.fit * ratio));
 		}
-		prior = current;
+		prior = next;
 	}
-	assert.equal(new Set(prior.values()).size, model.papers.length, "deep zoom reaches individual papers");
-	assert.equal(communities(model, frame).points.length, count);
-
-	const last = model.papers.at(-1);
-	model.pinned = [last];
-	const selected = communities(model, frame);
-	assert.ok(selected.points.some(point => point.paper === last));
-	checkProjection(model, selected);
-	const position = layout.positions.get(last.id);
-	const k = 12;
-	const close = communities(model, { ...frame, k, ratio: k / frame.fit, x: frame.x - position.x * k, y: frame.y - position.y * k });
-	const focused = checkProjection(model, close).get(last.id);
-	assert.equal(focused.paper, last);
-	assert.ok(Math.hypot(focused.x - frame.x, focused.y - frame.y) < .001);
+	assert.equal(prior.points.length, model.papers.length, "deep zoom reaches individual papers");
+	assert.deepEqual(identifiers(landmarks(model, frame)), identifiers(overview), "returning home restores the same landmarks");
 }
-{
-	// A block of citations between two groups can contain arrows in both
-	// directions. Non-citation relations must keep their own weights.
-	const model = fixture(5, [[0, 2], [1, 2], [0, 3], [3, 0], [1, 2, "related"], [0, 1]]);
-	const left = { id: "cluster:a", x: 20, y: 80, r: 12, count: 2, region: { members: model.papers.slice(0, 2) } };
-	const right = { id: "cluster:b", x: 200, y: 80, r: 12, count: 2, region: { members: model.papers.slice(2, 4) } };
-	const isolated = { id: "4", x: 60, y: 120, r: 6, count: 1, paper: model.papers[4] };
-	const points = [left, right, isolated];
-	const owners = new Map([["0", left], ["1", left], ["2", right], ["3", right], ["4", isolated]]);
-	const links = page.CGGraphDetail.connections(model, owners, points.length, camera(5));
-	checkProjection(model, { points, links });
-	assert.equal(links.length, 3);
-	assert.equal(links.find(link => link.a === left && link.kind === "citation").count, 3);
-}
-console.log("ok - community membership, directed aggregates, progressive detail, return and focus");
 
 {
-	const model = fixture(8, [[0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [0, 6], [1, 2], [7, 0]]);
-	const frame = camera(8);
-	const view = lens(model, frame);
-	assert.equal(view.focal.paper, model.papers[0]);
+	// Parallel links can share a line only for the same direction and kind.
+	const model = fixture(5, [[0, 1], [1, 0], [0, 1], [0, 1, "related"]]);
+	const view = landmarks(model, camera(5));
 	checkProjection(model, view);
-	assert.equal(view.links.length, 7, "every visible focal citation must survive neighbour pruning");
-	for (const { a, b } of view.links) {
-		assert.ok(a === view.focal || b === view.focal);
-		assert.ok(a.x < b.x, "references on the left, citing papers on the right");
-	}
-	model.pinned = [model.papers[7]];
-	const chosen = lens(model, frame);
-	assert.equal(chosen.focal.paper, model.pinned[0]);
-	assert.equal(chosen.links.length, 1);
+	assert.equal(view.links.length, 3);
+	assert.equal(view.links.find(link => link.a.id === "0" && link.kind === "citation").count, 2);
 }
 
 {
-	const model = fixture(5, [[0, 1], [1, 2], [1, 3, "coauthor"], [4, 1, "related"], [1, 2, "coupling"]]);
+	const model = fixture(5, [[0, 1], [1, 2], [1, 3, "coauthor"], [4, 1, "related"], [1, 2, "coupling"], [0, 4]]);
 	model.pinned = [model.papers[1]];
-	const view = lens(model, camera(5));
-	checkProjection(model, view);
-	assert.equal(view.links.filter(link => link.kind === "citation").length, 2);
-	assert.ok(view.guides.every(guide => guide.text.endsWith("1")), "other enabled layers are not citation counts");
-	const isolated = lens(fixture(1), camera(1));
-	assert.equal(isolated.links.length, 0);
-	assert.equal(isolated.focal.id, "0");
-}
-{
-	// The focal paper has more references than can fit in a narrow pane.
-	// The heading has to disclose how many were left out.
-	const model = fixture(501, Array.from({ length: 500 }, (_, i) => [i + 1, 0]));
-	const view = lens(model, camera(501, 640, 450));
-	checkProjection(model, view);
-	assert.equal(view.focal.id, "0");
-	assert.ok(view.links.length > 0 && view.links.length < 500);
-	assert.ok(view.links.every(link => link.b === view.focal));
-	assert.ok(view.guides[0].text.includes(view.links.length + " of 500"));
-}
-console.log("ok - reading lens shows the right paper and true citation directions and counts");
+	const frame = camera(5);
+	const focus = landmarks(model, frame);
+	checkProjection(model, focus);
+	assert.equal(focus.points[0].minScale, 0, "the selected paper stays visible throughout a zoom");
+	assert.equal(focus.links.length, 5);
+	assert.equal(focus.links.filter(link => link.kind === "citation").length, 2);
+	assert.ok(focus.links.every(({ a, b }) => a.id === "1" || b.id === "1"));
 
-// Record timings, without a machine-specific cutoff. The deterministic
-// performance checks concern output size and reuse of the expensive layout.
+	// Pinning search results promotes their papers without restricting the
+	// rest of the graph to the selected paper's incident links.
+	model.focused = false;
+	assert.ok(landmarks(model, frame).links.some(({ a, b }) => a.id === "0" && b.id === "4"));
+	const isolated = landmarks(fixture(1), camera(1));
+	assert.equal(isolated.links.length, 0);
+	assert.equal(isolated.points[0].id, "0");
+}
+
+{
+	// A narrow pane with a highly cited paper still keeps the direction
+	// and endpoints of every line, including links to background dots.
+	const model = fixture(501, Array.from({ length: 500 }, (_, i) => [i + 1, 0]));
+	model.pinned = [model.papers[0]];
+	const view = landmarks(model, camera(501, 640, 450));
+	checkProjection(model, view);
+	assert.ok(view.links.length > 0 && view.exits.length > 0);
+	assert.equal(view.links.length + view.exits.length, 500);
+	assert.ok([...view.links, ...view.exits].every(link => link.b.paper === model.pinned[0]));
+}
+console.log("ok - progressive zoom, stable positions, search, directed relations and focus");
+
+// Timings are diagnostic. Check the mark and edge budgets on every machine.
 for (const count of [1000, 3000, 10000]) {
 	const model = network(count);
 	const frame = camera(count);
-	const measurements = {};
-	for (const project of [landmarks, communities, lens]) {
-		const start = performance.now();
-		const result = project(model, frame);
-		const initial = performance.now() - start;
-		checkProjection(model, result);
-		assert.ok(result.points.length && result.points.length <= 400, "bounded marks at fit");
-		const warm = performance.now();
-		for (let i = 0; i < 6; i++) {
-			const ratio = 1 + .2 * i;
-			project(model, { ...frame, ratio, k: frame.fit * ratio });
-		}
-		const average = (performance.now() - warm) / 6;
-		measurements[project.name] = { marks: result.points.length, initial: +initial.toFixed(1), frame: +average.toFixed(1) };
+	const start = performance.now();
+	const result = landmarks(model, frame);
+	const initial = performance.now() - start;
+	checkProjection(model, result);
+	assert.ok(result.points.length && result.points.length <= 400, "bounded marks at fit");
+	const warm = performance.now();
+	for (let i = 0; i < 6; i++) {
+		const ratio = 1 + .2 * i;
+		const detail = landmarks(model, { ...frame, ratio, k: frame.fit * ratio });
+		assert.ok(detail.points.length <= 400, "bounded marks while zooming");
+		assert.ok(detail.links.length <= Math.ceil(detail.points.length * 1.4) + 1, "bounded overview edges");
 	}
+	const average = (performance.now() - warm) / 6;
+	const measurements = { marks: result.points.length, initial: +initial.toFixed(1), frame: +average.toFixed(1) };
 	console.log("projection ms", count, "papers,", model.links.length, "edges", JSON.stringify(measurements));
 }

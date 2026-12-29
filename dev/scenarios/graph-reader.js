@@ -20,7 +20,7 @@ async function scenario(dev) {
 	await dev.resize(1440, 900);
 	await dev.selectCollection(collection);
 	const id = await plugin.openGraph({ type: "collection", id: collection.id });
-	const tab = await dev.until(() => dev.tab()?.page.CitationGraphPage.app.view && dev.tab());
+	const tab = await dev.until(() => dev.tab()?.page?.CitationGraphPage?.app?.view && dev.tab());
 	const entry = plugin._tabs.get(id);
 	const toggle = tab.doc.getElementById("tb-reader");
 	const select = (...papers) => dev.call(tab, "select", papers.map(paper => String(paper.id)));
@@ -268,10 +268,15 @@ async function scenario(dev) {
 		const previous = current();
 		await dev.call(tab, "command", "overview");
 		await waitFor("overview without reader", () => entry.limited && !entry.reader && !previous.isConnected);
-		await tab.page.CitationGraphPage.app.refresh("detail");
-		await waitFor("detail without reader", () => !entry.limited && !entry.reader && !entry.pane.hidden);
+		const app = tab.page.CitationGraphPage.app;
+		await waitFor("filters ready", () => app.picker && !app.picker.busy && !app.picker.detail.hidden);
+		app.picker.detail.click();
+		await waitFor("detail without reader", () => app.view && !entry.limited && !entry.reader && !entry.pane.hidden
+			&& !toggle.hidden && toggle.getAttribute("aria-pressed") === "false");
+		win.Zotero_Tabs.select(id);
+		await waitFor("graph visible", () => toggle.getBoundingClientRect().width);
 		toggle.click();
-		await waitFor("reader after overview", () => !!entry.reader);
+		await waitFor("reader after overview", () => ready(b));
 	});
 	await dev.step("save a pending comment and restore the item pane on close", async () => {
 		select(a);

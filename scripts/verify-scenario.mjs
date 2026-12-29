@@ -5,10 +5,15 @@ import { fileURLToPath } from "node:url";
 import { manifest } from "./package-files.mjs";
 
 const expected = {
+	"desk-canvas": [
+		"independent page pins", "turn, jump and pin pages independently", "format, recolour and cancel a note",
+		"paper, note and local image", "move and connect", "resize and redo at canvas zoom",
+		"remove and undo", "keep canvas separate from Desk"
+	],
 	"landmark-tour": ["overview", "paper", "return"],
 	"landmark-motion": ["zoom in", "pan", "zoom out"],
 	"landmark-comparison": ["constellation"],
-	"graph-options": ["native graph", "landmarks", "communities", "lens", "small graph"],
+	"small-motion": ["small graph", "label fade", "link fade", "same layout"],
 	"density-baseline": [1, 4, 50, 100, 150, 250, 350, 500, 700, 999, 1250].map(count => "density " + count),
 	demo: ["sample library", "open collection"],
 	"library-reader": [

@@ -1,0 +1,210 @@
+/* Overlay the Desk so its saved arrangement stays independent of the canvas. */
+.canvas-open .desk { visibility: hidden; }
+.canvas-open .toolbar .only-desk:not(#tb-canvas),
+.canvas-open #link-pair,
+.canvas-open #tb-display,
+.canvas-open #tb-export { display: none !important; }
+.canvas-open #papers .paper { cursor: grab; }
+.scratch {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	outline: none;
+}
+.scratch:focus-visible { box-shadow: none; }
+.scratch.panning { cursor: grabbing; }
+.scratch-head, .scratch-tools {
+	position: absolute;
+	display: flex;
+	align-items: center;
+	gap: 5px;
+}
+.scratch-head {
+	top: 12px;
+	left: 16px;
+	right: 16px;
+	justify-content: space-between;
+	pointer-events: none;
+	font-size: 12px;
+	color: var(--fill-secondary);
+}
+.scratch-head button {
+	pointer-events: auto;
+	white-space: nowrap;
+	background: var(--material-toolbar);
+	border: var(--material-panedivider);
+}
+.scratch-tools {
+	bottom: 14px;
+	left: 50%;
+	max-width: calc(100% - 24px);
+	transform: translateX(-50%);
+	overflow-x: auto;
+	scrollbar-width: thin;
+	white-space: nowrap;
+	padding: 6px;
+	background: var(--material-toolbar);
+	border: var(--material-panedivider);
+	border-radius: 12px;
+	box-shadow: 0 3px 14px #1619281a;
+}
+.scratch-tools button { flex: none; }
+.scratch-pin {
+	display: flex;
+	align-items: center;
+	gap: 1px;
+	margin-right: 4px;
+}
+.scratch-pin input {
+	width: 56px;
+	background: var(--color-background);
+	color: var(--fill-primary);
+	border: var(--material-panedivider);
+	border-radius: 5px;
+	padding: 2px 3px;
+	user-select: text;
+}
+.scratch-pin input:disabled { display: none; }
+.scratch-tools button[data-tool=paper]:enabled { background: var(--accent-blue); color: white; }
+.scratch-hint, .scratch-feedback {
+	position: absolute;
+	left: 50%;
+	transform: translateX(-50%);
+	width: min(94%, 520px);
+	color: var(--fill-secondary);
+	text-align: center;
+	line-height: 1.65;
+	pointer-events: none;
+}
+.scratch-hint { top: 42%; }
+.scratch-feedback:not(:empty) {
+	bottom: 76px;
+	border-radius: 6px;
+	padding: 6px;
+	background: var(--material-toolbar);
+	border: var(--material-panedivider);
+}
+.scratch-card {
+	position: absolute;
+	cursor: grab;
+	display: flex;
+	flex-direction: column;
+	background: var(--material-background);
+	border: 1px solid var(--color-border);
+	box-shadow: 0 2px 6px #131c2a15;
+	border-radius: 10px;
+}
+.scratch-card.moving { cursor: grabbing; z-index: 4; }
+.scratch-card.picked, .scratch-card.target {
+	outline: 2px solid var(--accent-blue);
+	outline-offset: 1px;
+	z-index: 3;
+}
+.scratch-card.target { background: color-mix(in srgb, var(--accent-blue) 10%, var(--material-background)); }
+.scratch-card header, .scratch-card footer {
+	color: var(--fill-secondary);
+	padding: 9px 13px;
+	font-size: 12px;
+	line-height: 16px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	overflow: hidden;
+	flex: none;
+}
+.scratch-card header .ti { width: 15px; height: 15px; margin-right: 6px; vertical-align: middle; }
+.scratch-card .scratch-body {
+	flex: 1;
+	min-height: 0;
+	padding: 0 13px;
+	font-size: 14px;
+	font-weight: 500;
+	overflow: hidden;
+}
+/* Keep the content area flexible while reserving space for page controls.
+   A tall scan or wide figure keeps its proportions during a resize. */
+.scratch-pdf .scratch-body {
+	display: grid;
+	grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+	place-items: center;
+	padding: 0 6px 6px;
+}
+.scratch-pdf canvas, .scratch-card.scratch-image > img {
+	display: block;
+	width: 100%;
+	min-height: 0;
+	height: 100%;
+	object-fit: contain;
+	border-radius: 0 0 6px 6px;
+	pointer-events: none;
+}
+.scratch-card.scratch-image > img { flex: 1; }
+.scratch-card .scratch-pages {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	font-variant-numeric: tabular-nums;
+	padding: 2px 20px 7px 8px;
+	border-top: var(--material-panedivider);
+}
+.scratch-pages input {
+	width: 41px;
+	appearance: textfield;
+	border: var(--material-panedivider);
+	background: var(--material-sidepane);
+	border-radius: 5px;
+	text-align: center;
+	padding: 3px 1px;
+	color: var(--fill-primary);
+	user-select: text;
+}
+.scratch-pages .tb { min-width: 24px; height: 24px; font-size: 21px; }
+.scratch-pages .text { font-size: 12px; color: var(--view-icon); padding-inline: 5px; }
+.scratch-resize {
+	position: absolute;
+	right: -2px;
+	bottom: -2px;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	color: var(--fill-secondary);
+	background: transparent;
+	border: 0;
+	cursor: nwse-resize;
+	opacity: 0;
+	touch-action: none;
+}
+.scratch-resize::after {
+	content: "";
+	position: absolute;
+	inset: 6px;
+	background: linear-gradient(135deg, transparent 41%, currentColor 42% 52%, transparent 53% 66%, currentColor 67% 77%, transparent 78%);
+}
+.scratch-card:is(:hover, .picked, :focus-within) .scratch-resize { opacity: .8; }
+.scratch-card .scratch-resize:is(:hover, :focus-visible) { opacity: 1; color: var(--view-icon); }
+.scratch-card .port {
+	position: absolute;
+	right: -9px;
+	top: calc(50% - 9px);
+	margin: 0;
+	padding: 0;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	background: var(--material-background);
+	border: 2px solid var(--fill-secondary);
+	opacity: 0;
+	cursor: crosshair;
+}
+.scratch-card:is(:hover, .picked, :focus-within) .port { opacity: 1; }
+.scratch-card .port:hover { background: var(--accent-blue); border-color: white; }
+.scratch svg.links g path {
+	fill: none;
+	stroke: var(--fill-secondary);
+	stroke-width: 2.5;
+	cursor: pointer;
+	pointer-events: stroke;
+}
+.scratch svg.links marker { fill: context-stroke; }
+.scratch svg.links g path:is(:hover, .picked, .preview) { stroke: var(--accent-blue); stroke-width: 3.2; }
+.scratch svg.links g .preview { pointer-events: none; stroke-dasharray: 6 3; }

@@ -150,6 +150,7 @@
 				? list.map((paper, i) => this.paperRow(paper, start + i + 1, total)).join("")
 				: `<div class="hint">${this.query ? "No item matches “" + escapeHTML(this.query) + "”." : "No visible items."}</div>`;
 			for (const button of rows.querySelectorAll(".paper")) {
+				if (this.view?.canvas?.active) this.view.canvas.enableDrag(button);
 				if (button.dataset.item === focused) button.focus({ preventScroll: true });
 				button.onclick = event => this.select([button.dataset.item], { centre: true, add: event.metaKey || event.ctrlKey || event.shiftKey });
 				button.ondblclick = () => this.command("open", button.dataset.item);

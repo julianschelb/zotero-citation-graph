@@ -142,7 +142,7 @@
 				: "Filter the list or select papers to open a smaller set in a new tab.";
 			this.summary.textContent = count + " papers." + reason + " " + action;
 			this.detail.hidden = !this.canShowAll;
-			this.detail.textContent = "Show All " + count + " Papers";
+			this.detail.textContent = data.ranked ? "Return to Graph" : "Show All " + count + " Papers";
 			if (first) this.input.focus();
 			// Don't restart a long scan on every import burst. Paint this page,
 			// then catch up once with changes made during the scan.

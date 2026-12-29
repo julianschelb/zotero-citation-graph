@@ -115,7 +115,7 @@ console.log("ok - superseded or closed graph builds stop between attachment batc
 		}
 		const page = await model.searchScope(library, "", { filters: {} });
 		assert.equal(page.matchIDs.length, count <= 500 ? count : 0);
-		if (count) assert.equal(await model.checkIDsInScope(library, ids), count <= 2500);
+		assert.equal(await model.checkIDsInScope(library, ids), count > 0 && count <= model.MAX_GRAPH_PAPERS);
 	}
 }
 console.log("ok - graph access, picker selections and write validation have independent limits");

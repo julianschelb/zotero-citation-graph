@@ -239,6 +239,18 @@ for (const method of ["navigation", "menu"]) {
 
 {
 	const { app, nav } = fixture();
+	app.setView("desk");
+	app.view.canvas = { active: true, close() { this.active = false; } };
+	app.view.command = name => {
+		assert.equal(app.view.canvas.active, false, "Add Linked Desk Note must leave the temporary Canvas");
+		app.action = name;
+	};
+	await nav.followChoice("new-note", app.byID.get("1"));
+	assert.equal(app.action, "note");
+}
+
+{
+	const { app, nav } = fixture();
 	app.host.choice = "NOTE1";
 	app.view.pinZoteroNote = () => { throw Error("Source no longer available"); };
 	app.host.showText = (title, message) => { app.error = message; };

@@ -573,9 +573,17 @@ var CitationGraph = {
 	async collectForLookup(scope, entry = null) {
 		const resolver = CitationGraphResolver;
 		const epoch = resolver._lookupEpoch;
-		const data = await CitationGraphModel.collect(scope);
+		// An import may have enlarged the scope before the tab has refreshed.
+		// Only the explicit Zotero menu command can look up the whole scope.
+		const visible = entry?.itemIDs;
+		if (entry && (entry.limited || !visible)) throw new Error("Open a graph before looking up citations.");
+		const items = visible ? await CitationGraphModel.scopeItems(scope, new Set(Array.from(visible, Number))) : null;
+		const data = await CitationGraphModel.collect(scope, items);
 		resolver.checkLookup(epoch);
 		if (this._shuttingDown || entry?.closed) throw new Error("The view has closed.");
+		if (entry && (entry.limited || data.items.some(item => !entry.itemIDs.has(String(item.id))))) {
+			throw new Error("The graph changed. Start the lookup again.");
+		}
 		return data;
 	},
 
@@ -826,7 +834,7 @@ var CitationGraph = {
 		entry.key = key;
 		entry.focus = focus;
 		entry.graphOnly = graphOnly;
-		// Expanding a preview must still show the overview for oversized graphs.
+		// Explicit destinations should open directly even when reusing an existing tab.
 		if (detail || (focus && !graphOnly)) entry.detail = true;
 		this._tabs.set(tab.id, entry);
 		this.attachHost(entry.iframe, this.makeHost(tab.id, entry));

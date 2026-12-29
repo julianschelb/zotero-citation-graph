@@ -56,7 +56,7 @@
 		open: (app, paperID) => app.openPaper(paperID),
 		export: (app, format) => app.exportAs(format),
 		arrange(app, layout) {
-			if (app.state.view === "desk") app.views.desk?.arrange(layout);
+			if (app.state.view === "desk" && !app.view?.canvas?.active) app.views.desk?.arrange(layout);
 		},
 		desk(app, command) {
 			if (app.state.view === "desk") app.views.desk?.command(command);
@@ -121,8 +121,11 @@
 		openPaper(paperID) {
 			const paper = this.byID.get(String(paperID));
 			if (!paper) return;
-			if (paper.pdf) this.host.openPDF(paper.id, this.view?.pageOf?.(paper.id) ?? null);
-			else this.host.showInLibrary(paper.id);
+			if (!paper.pdf) return this.host.showInLibrary(paper.id);
+			// A canvas may show several independent pages of the same PDF.
+			const board = this.view?.canvas;
+			const page = board?.active ? board.pageOf(paper) : null;
+			this.host.openPDF(paper.id, page ?? this.view?.pageOf?.(paper.id) ?? null);
 		},
 
 

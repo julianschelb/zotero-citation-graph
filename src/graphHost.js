@@ -19,8 +19,8 @@ var CitationGraphHost = {
 		const { entry, plugin } = session;
 		const except = entry.iframe;
 		return {
-			async getGraph(mode) {
-				return JSON.stringify(await session.buildGraph(mode));
+			async getGraph(mode, focus) {
+				return JSON.stringify(await session.buildGraph(mode, focus));
 			},
 			searchScope: (...args) => session.searchScope(...args),
 			openSubset: (ids, focus) => session.openSubset(ids, focus),

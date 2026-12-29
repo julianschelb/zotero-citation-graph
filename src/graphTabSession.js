@@ -11,6 +11,7 @@ var CitationGraphTabSession = class {
 		this.sequence = 0;
 		this.searchRequest = 0;
 		this.suggested = new Set();
+		this.focus = entry.focus;
 		this.lastEdit = 0;
 	}
 
@@ -18,37 +19,62 @@ var CitationGraphTabSession = class {
 		return this.entry.closed || this.plugin._shuttingDown;
 	}
 
-	async buildGraph(mode) {
+	async buildGraph(mode, focus) {
 		if (this.closed) return null;
 		const { entry } = this;
 		const sequence = ++this.sequence;
 		this.suggested.clear();
 
-		// When an import crosses the overview threshold, keep the current
-		// reading mode. Only a deliberate change can interrupt a Desk edit.
+		// Refresh the current view until the user explicitly switches. Keep
+		// navigation targets even when an import supersedes a pending render.
 		if (mode === "detail" || mode === "overview") entry.detail = mode === "detail";
-		const display = entry.detail === undefined ? "auto" : entry.detail ? "detail" : "overview";
+		if (Number.isSafeInteger(Number(focus)) && Number(focus) > 0) this.focus = Number(focus);
+		const preferred = this.focus ? new Set([Number(this.focus)]) : new Set(this.selection || entry.selected?.map(Number));
+		const display = entry.detail === false ? "overview" : "detail";
 		const shouldCancel = () => this.closed || sequence !== this.sequence;
-		const data = await CitationGraphModel.build(entry.scope, { mode: display, shouldCancel });
+		const data = await CitationGraphModel.build(entry.scope, { mode: display, shouldCancel, preferred });
 		if (!data || shouldCancel()) return null;
 
-		// A stale response must never grant the page access to the prior graph.
+		// A PDF can veto closing while its annotations are being saved.
+		// Keep the active graph, its permissions and its controls in that case.
+		if (data.limited && entry.reader) {
+			await this.plugin.setReader(entry, false);
+			if (shouldCancel()) return null;
+			if (entry.reader) {
+				entry.detail = true;
+				return null;
+			}
+		}
+
+		// Only the winning response may change the tab's paper permissions.
 		data.sequence = sequence;
-		entry.overviewIndex = null;
-		if (!data.limited) entry.detail = true;
-		else if (data.reason !== "overview") delete entry.detail;
-		entry.itemIDs = new Set(data.nodes.map(node => node.id));
-		entry.count = data.total ?? data.nodes.length;
-		entry.limited = !!data.limited;
-		entry.libraryID = data.libraryID;
+		this.updateScope(data);
 		if (entry.deck) await this.syncItemPane();
 		return shouldCancel() ? null : data;
+	}
+
+	updateScope(data) {
+		const { entry } = this;
+		entry.overviewIndex = null;
+		if (data.limited) {
+			this.selection ||= entry.selected?.map(Number);
+			data.ranked = entry.ranked || data.total > data.limit;
+		}
+		else {
+			this.selection = this.focus = null;
+			entry.detail = true;
+			entry.ranked = data.total > data.nodes.length;
+		}
+		entry.itemIDs = new Set(data.nodes.map(node => node.id));
+		entry.count = data.limited ? data.total : data.nodes.length;
+		entry.citationOnly = !!data.citationOnly;
+		entry.limited = !!data.limited;
+		entry.libraryID = data.libraryID;
 	}
 
 	async syncItemPane() {
 		const { entry, plugin } = this;
 		// Hide the pane in the overview without changing the saved width or visibility.
-		if (entry.limited && entry.reader) await plugin.setReader(entry, false);
 		if (this.closed) return;
 		for (const element of [entry.pane, entry.splitter, entry.sidenav]) element.hidden = entry.limited;
 
@@ -108,6 +134,7 @@ var CitationGraphTabSession = class {
 
 		// A jump to a paper or a request to expand a preview is a one-time action.
 		const { focus, graphOnly } = entry;
+		if (focus) this.focus = focus;
 		entry.focus = null;
 		entry.graphOnly = false;
 		return {
@@ -146,8 +173,10 @@ var CitationGraphTabSession = class {
 	}
 
 	async suggestions() {
+		if (this.closed || this.entry.limited || this.entry.citationOnly) return "[]";
 		const request = this.sequence;
 		const { items } = await this.plugin.collectForLookup(this.entry.scope, this.entry);
+		if (request !== this.sequence || this.closed) return "[]";
 		const missing = CitationGraphModel.missingWorks(items);
 		const results = await this.plugin.findMissingReferences(items, missing);
 		if (request !== this.sequence || this.closed) return "[]";

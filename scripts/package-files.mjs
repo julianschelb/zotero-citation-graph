@@ -12,8 +12,8 @@ export const prerequisites = {
 	"src/graphReader.js": ["nativeReader"],
 	"src/libraryReader.js": ["nativeReader"],
 	"src/plugin.js": ["graphPane", "graphBridge", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "libraryChanges"],
-	"content/graphview.js": ["timelineLayout", "graphLabels", "citationCommunities", "graphDetail", "landmarkMotion", "graphDensity"],
-	"content/deskview.js": ["deskPages", "deskHistory", "deskLayouts", "deskLinks", "deskNoteController"],
+	"content/graphview.js": ["timelineLayout", "graphLabels", "graphDetail", "landmarkMotion", "graphDensity"],
+	"content/deskview.js": ["deskPages", "deskHistory", "deskLayouts", "deskLinks", "deskNoteController", "canvasnotes", "canvaspdf", "deskcanvas"],
 	"content/app.js": ["pageTools", "pageBridge", "viewState", "paperList", "pageCommands", "shortcuts"]
 };
 
@@ -27,7 +27,7 @@ export const files = [
 	)),
 	...["citations", "desk", "graphReader", "libraryReader", "model", "plugin", "preview", "resolver"].map(name => `src/${name}.js`),
 	...[
-		"analysis.js", "app.css", "app.js", "desknotes.css", "desknotes.js", "deskview.js", "graph.html",
+		"analysis.js", "app.css", "app.js", "canvasnotes.css", "deskcanvas.css", "desknotes.css", "desknotes.js", "deskview.js", "graph.html",
 		"graphlayouts.js", "graphview.js", "navigation.js", "preferences.js", "preferences.xhtml",
 		"scopepicker.js", "viewport.js", "zotero.css", "lib/LICENSE-d3.txt", "lib/d3.min.js",
 		"icons/fetch16.svg", "icons/glyph16.svg", "icons/glyph20.svg", "icons/icon.svg",

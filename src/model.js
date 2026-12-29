@@ -26,6 +26,10 @@ var CitationGraphModel = {
 	// dots and labels the current viewport has room to display.
 	MAX_ITEMS: 2500,
 	MAX_EDGES: 30000,
+	// Also bound the compact graph. Desktop memory includes a host copy,
+	// the serialized response, the page model and the force simulation.
+	MAX_GRAPH_PAPERS: 10000,
+	MAX_GRAPH_CITATIONS: 200000,
 	MAX_PAIR_VISITS: 5000000,
 
 	async collect(scope, items = null) {
@@ -99,7 +103,7 @@ var CitationGraphModel = {
 
 	// Large graphs do not need attachments, tags, full creator lists or notes.
 	// Yield between batches so closing a tab can interrupt a long library scan.
-	async citationPapers(items, shouldCancel) {
+	async citationPapers(items, shouldCancel, preferred) {
 		const snapshot = new Map();
 		let lastYield = Date.now();
 		for (let offset = 0; offset < items.length; offset += 512) {
@@ -107,12 +111,31 @@ var CitationGraphModel = {
 			await Zotero.Items.loadDataTypes(batch, ["itemData", "collections"]);
 			if (shouldCancel?.()) return null;
 			for (const item of batch) snapshot.set(item.id, this.readPaper(item, true));
+			// Discard low-ranked records as we scan, keeping memory bounded
+			// even when a library is many times larger than the graph.
+			if (snapshot.size >= 2 * this.MAX_GRAPH_PAPERS) {
+				this.trimPapers(snapshot, this.MAX_GRAPH_PAPERS, preferred);
+			}
 			if (Date.now() - lastYield < 12) continue;
 			await CitationGraphResolver.sleep(0);
 			if (shouldCancel?.()) return null;
 			lastYield = Date.now();
 		}
+		this.trimPapers(snapshot, this.MAX_GRAPH_PAPERS, preferred);
 		return snapshot;
+	},
+
+	/** Keep selected papers first, then prefer known citation counts. When
+	 * counts tie, favour useful bibliographies and retain Zotero's order.
+	 * Removing entries in place preserves the original graph traversal order. */
+	trimPapers(snapshot, limit, preferred) {
+		if (snapshot.size <= limit) return;
+		const scores = Array.from(snapshot, ([id, paper]) => {
+			const { citations, references } = this.citationSummary(paper.entry);
+			return { id, selected: preferred.has(id), citations, references };
+		});
+		scores.sort((a, b) => b.selected - a.selected || b.citations - a.citations || b.references - a.references);
+		for (let i = limit; i < scores.length; i++) snapshot.delete(scores[i].id);
 	},
 
 	async findPDF(item) {
@@ -210,37 +233,49 @@ var CitationGraphModel = {
 		const collectionID = scope.type === "collection" ? scope.id : null;
 		const libraryID = collectionID ? Zotero.Collections.get(collectionID).libraryID : scope.libraryID;
 		return {
-			limited: true, reason, total, limit: this.MAX_ITEMS, subsetLimit: this.MAX_SUBSET,
+			limited: true, reason, total, limit: this.MAX_GRAPH_PAPERS, subsetLimit: this.MAX_SUBSET,
 			name: await this.scopeName(scope), libraryID, collectionID, scope, nodes: []
 		};
 	},
 
 	// The compact response keeps all directed citations. Pair analysis,
 	// bibliography suggestions and attachment scans belong to smaller scopes.
-	async buildCitations(scope, items, shouldCancel) {
-		const snapshot = await this.citationPapers(items, shouldCancel);
+	async buildCitations(scope, items, shouldCancel, preferred) {
+		const snapshot = await this.citationPapers(items, shouldCancel, preferred);
 		if (!snapshot) return null;
+		const total = items.length;
+		let relations;
+		do {
+			// A subset of a library must resolve ambiguous citations against
+			// the whole library, just like a hand-picked selection.
+			if (snapshot.size < items.length) items = items.filter(item => snapshot.has(item.id));
+			const identityScope = items.length < total ? { type: "items" } : scope;
+			relations = await this.citationLayer(items, identityScope, snapshot, shouldCancel);
+			if (!relations || shouldCancel?.()) return null;
+			// Reduce a pathologically dense set instead of returning partial
+			// links, which would give incorrect local citation counts.
+			if (relations.overflow) this.trimPapers(snapshot, Math.ceil(items.length / 2), preferred);
+		} while (relations.overflow);
+
 		const context = await this.groupScope(scope, items);
-		const relations = await this.citationLayer(items, scope, snapshot, shouldCancel);
-		if (!relations || shouldCancel?.()) return null;
 		const nodes = items.map(item => this.citationNode(item, context.groupOf.get(item.id), snapshot.get(item.id)));
-		return this.graphData(scope, context, nodes, relations, { citationOnly: true });
+		return this.graphData(scope, context, nodes, relations, { citationOnly: true, total });
 	},
 
 	/** Build the graph directly. Only an explicit overview opens the picker. */
-	async build(scope, { mode = "detail", shouldCancel = null } = {}) {
+	async build(scope, { mode = "detail", shouldCancel = null, preferred = new Set() } = {}) {
 		if (shouldCancel?.()) return null;
 		const items = await this.scopeItems(scope);
 		if (shouldCancel?.()) return null;
 		if (mode === "overview" && items.length > 1) return this.limitedScope(scope, items.length, "overview");
-		if (items.length > this.MAX_ITEMS) return this.buildCitations(scope, items, shouldCancel);
+		if (items.length > this.MAX_ITEMS) return this.buildCitations(scope, items, shouldCancel, preferred);
 
 		const context = await this.collect(scope, items);
 		if (shouldCancel?.()) return null;
 		const snapshot = new Map(items.map(item => [item.id, this.readPaper(item)]));
 		const relations = await this.buildRelations(items, scope, snapshot, shouldCancel);
 		if (shouldCancel?.()) return null;
-		if (!relations) return this.buildCitations(scope, items, shouldCancel);
+		if (!relations) return this.buildCitations(scope, items, shouldCancel, preferred);
 
 		const nodes = await this.loadNodes(items, context.groupOf, snapshot, shouldCancel);
 		if (!nodes || shouldCancel?.()) return null;

@@ -8,13 +8,17 @@ Right-click a Zotero collection and choose Show Citation Graph. To compare a few
 
 Choose Look Up Citations to fetch reference lists, or press Escape to work with local data. You can run a lookup later from the toolbar. [What does a lookup send?](#privacy)
 
-If the collection has more than 100 papers, the [overview](SCREENSHOTS.md#large-collections) opens first. Filter by collection, year or item type. Open Matches opens the filtered set in a new tab. To make your own list, check papers across pages and choose Open Selection. Either way, you can open up to 500 papers in a subset. Show All is available when the full set fits the drawing limits.
+The collection opens directly. [Very large collections](LARGE-COLLECTIONS.md#when-a-collection-exceeds-10000-papers) start with up to 10,000 papers. To search the entire collection, choose Display → Overview and Filters.
+
+Narrow the list by collection, year or item type and choose Open Matches. You can also check papers across pages and choose Open Selection. Both commands open up to 500 papers in a new tab. [See the filters in Zotero](SCREENSHOTS.md#large-collections).
 
 ## Read the graph
 
-An arrow from A to B means B cites A. By default, larger dots represent papers cited more often in this collection. A hollow dot means citation data is missing.
+An arrow from A to B means B cites A. By default, larger dots represent papers cited more often by the papers in this tab. A hollow dot means citation data is missing.
 
 Start in Constellation and drag papers into place. The Layout menu also offers Research Neighborhoods, Bundled Citation Wheel and Citation Pathways. [Compare the four layouts](SCREENSHOTS.md#graph-layouts).
+
+When Constellation gets crowded, [Landmarks](GRAPH-DENSITY.md) shows some papers as small dots. Zoom in near a dot to reveal more detail, or click the paper in the Items list. Selecting a paper highlights its connections, including lines that continue beyond the window.
 
 Choose Timeline to see the same papers by publication year. Select a paper to highlight its references in orange and the papers citing it in blue.
 
@@ -30,7 +34,9 @@ The Citations pane lists matches across your library. The provider total also in
 
 ## Read and annotate a PDF
 
-Choose PDF in any view and select a paper. In the library, double-click a paper or a particular PDF attachment to open it beside the list. Click another row once to check its details without changing the open PDF. Double-click to switch papers.
+Choose PDF in Graph, Timeline or Desk and select a paper with a local PDF. In a [large collection](LARGE-COLLECTIONS.md#when-only-citations-are-loaded), Zotero finds the PDF when you select the paper.
+
+In the library, double-click a paper or a particular PDF attachment to open it beside the list. Click another row once to check its details without changing the open PDF. Double-click to switch papers.
 
 Highlights and comments are shared with Zotero’s regular reader. Open in Tab continues at the same page. Click × to close the panel. To change the double-click behavior or try the sample library, see the [reader guide](PDF-READER.md).
 
@@ -42,9 +48,11 @@ Select a paper and press N to write a Desk note. Double-click the text to format
 
 Use [Card Details](SCREENSHOTS.md#card-details) to choose what appears below a PDF. Change the [Items list](SCREENSHOTS.md#items) independently with the list icon beside the sort menu.
 
+To compare specific passages, choose [Canvas](CANVAS.md) on the Desk. Pin pages from different papers, add images or notes and connect them with arrows. The board clears when you close or reload the tab.
+
 ## Export
 
-The PNG shows the current view. The two CSV exports include all papers or links in the open collection or selection, even those hidden by a filter or a disabled layer.
+The PNG shows the current view. The CSV exports include the papers or links loaded for the whole tab, including papers hidden by a filter and links hidden at the current zoom. [Large collections](LARGE-COLLECTIONS.md#when-only-citations-are-loaded) may have fewer bibliographic fields and relation types available.
 
 ## Citation sources
 
@@ -54,7 +62,7 @@ In Settings → Citation Graph, you can turn off Semantic Scholar or add optiona
 
 ## Privacy
 
-A collection or library lookup includes every paper in that scope, even when the list is filtered. To limit a lookup, first select the papers in Zotero and choose Look Up Citations of Selected Items.
+A lookup started in a graph tab covers papers loaded in that tab, including papers hidden by the current filter or zoom. A lookup started from a collection or library menu in Zotero covers the whole collection or library. To limit a lookup, select the papers in Zotero and choose Look Up Citations of Selected Items.
 
 Lookups can send titles and DOIs to OpenAlex and, by default, Semantic Scholar. Showing missing references sends uncached work IDs to OpenAlex. Adding a paper may fetch its full author list. Optional email addresses and API keys go only to the service you entered them for.
 

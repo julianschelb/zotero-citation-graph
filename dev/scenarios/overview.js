@@ -36,9 +36,13 @@ async function exerciseOverview(dev) {
 	const id = await plugin.openGraph(scope);
 	const tab = dev.tab();
 	const app = await dev.until(() => {
-		const page = tab.page.CitationGraphPage.app;
-		return page.picker && !page.picker.busy && page;
-	}, 15000, "overview");
+		const page = tab.page?.CitationGraphPage?.app;
+		return page?.view && page.nodes.length === 625 && page;
+	}, 15000, "direct graph");
+	const overview = tab.doc.getElementById("tb-overview");
+	if (app.picker || app.state.view !== "graph" || !overview?.getBoundingClientRect().width) throw Error("Expected graph with optional filters");
+	overview.click();
+	await dev.until(() => app.picker && !app.picker.busy, 15000, "overview");
 	const ui = app.picker;
 	const el = selector => tab.doc.querySelector(selector);
 	const bar = (key, value) => el('#scope-' + key + ' [data-value="' + value + '"]');
@@ -110,7 +114,7 @@ async function exerciseOverview(dev) {
 		await click(ui.matches);
 		const child = await dev.until(() => {
 			const current = dev.tab();
-			return current.id !== id && current.page.CitationGraphPage.app.view && current;
+			return current && current.id !== id && current.page?.CitationGraphPage?.app?.view && current;
 		}, 15000, "filtered tab");
 		const page = child.page.CitationGraphPage.app;
 		if (page.nodes.length !== group.length || group.some(item => !page.byID.has(String(item.id)))) throw Error("Lost a page");
@@ -158,7 +162,12 @@ async function exerciseOverview(dev) {
 		if (ui.root.hidden) throw Error("Missing overview");
 		win.Zotero_Tabs.close(id);
 		const reopened = await plugin.openGraph(scope);
-		const page = await dev.until(() => dev.tab()?.id === reopened && dev.tab().page.CitationGraphPage.app.picker && dev.tab().page.CitationGraphPage.app);
+		const page = await dev.until(() => {
+			const current = dev.tab();
+			const display = current?.page?.CitationGraphPage?.app;
+			return current?.id === reopened && display?.view && display;
+		}, 15000, "reopened Desk");
+		if (page.state.view !== "desk" || page.nodes.length !== 625) throw Error("Expected Desk with the full collection");
 		if (page.state.desk.transform?.join() !== "123,231,0.8") throw Error("Lost Desk camera " + page.state.desk.transform);
 		if (page.state.desk.notes.at(-1)?.text !== "Preserve the complete Desk") throw Error("Lost saved note");
 	});

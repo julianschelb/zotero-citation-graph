@@ -105,8 +105,11 @@ svg.i16 { width: 16px; height: 16px; }
   #tb-card-details span { display: none; }
   :root[data-view="desk"] .toolbar .sep { display: none; }
 }
+#tb-lookup .i { display: none; }
 @media (max-width: 640px) {
-  .views button span, #tb-layout span, #tb-arrange span { display: none; }
+  #tb-lookup .lookup-text { display: none; }
+  #tb-lookup .i { display: inline; }
+  .views button span, #tb-layout span, #tb-arrange span, #tb-overview span, #tb-reader span, #tb-canvas span { display: none; }
 }
 
 /* ---------- body ---------- */
@@ -467,11 +470,6 @@ svg.graph:focus-visible, .desk:focus-visible { box-shadow: none; outline: 2px so
 }
 
 /* Large Constellations keep the standard paper labels and selection rings. */
-.density-choice {
-  align-self: center; margin-inline-start: 10px; padding: 3px 8px; max-width: 13em;
-  font: inherit; color: var(--fill-primary); background: var(--fill-quinary);
-  border: 1px solid var(--color-border); border-radius: 6px;
-}
 .detail-readout {
   position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
   pointer-events: none; font-size: 12px; color: var(--fill-secondary); width: max-content;
@@ -480,57 +478,32 @@ svg.graph:focus-visible, .desk:focus-visible { box-shadow: none; outline: 2px so
   border: 1px solid var(--color-border);
 }
 .graph[data-detail] .lanes { pointer-events: none; }
-.graph .detail-dots { fill: none; stroke-width: 3px; stroke-linecap: round; opacity: .27; }
+.graph .detail-dots { fill: none; stroke-width: inherit; stroke-linecap: round; opacity: .27; }
 .graph[data-detail] .link { stroke-opacity: .82; }
-.graph .node.community .body {
-  fill: color-mix(in srgb, var(--c) 14%, var(--graph-surface)); stroke: var(--c); stroke-width: 2px;
-}
-.graph .node.community .sel { stroke: var(--c); opacity: .22; stroke-width: 1px; }
-.graph .node.community:is(:hover, :focus) .sel { opacity: 1; }
-.graph .detail-count { text-anchor: middle; font-weight: 600; fill: var(--fill-primary); }
-.graph .region { fill: currentColor; fill-opacity: .045; stroke: currentColor; stroke-opacity: .25; }
-.graph[data-detail] .node.context { opacity: .14; }
-.graph[data-detail] .node.context:hover { opacity: .85; }
-.graph[data-detail] .node.context .lab { display: none; }
-.graph[data-detail] .node.focal .sel { opacity: .75; stroke: var(--c); }
-.graph[data-detail="lens"] .detail-dots { opacity: .12; }
-.graph[data-detail="lens"] .guides text { font-size: 13px; }
-@media (prefers-reduced-motion: no-preference) {
-  .graph:is([data-detail="communities"], [data-detail="lens"]) .node { animation: reveal-paper 175ms ease-out; }
-  @keyframes reveal-paper { from { opacity: 0; } }
-}
-
-/* Landmarks keeps collection hues for recognition. Quiet ink and restrained
-   arrowheads let the selection carry the strongest colour on the canvas. */
-.graph[data-detail="landmarks"] {
-  --landmark-ink: #495d73;
-  --landmark-line: #6a7d90;
-}
-@media (prefers-color-scheme: dark) {
-  .graph[data-detail="landmarks"] { --landmark-ink: #adbdcd; --landmark-line: #a4b3c5; }
-}
-.graph[data-detail="landmarks"] .node circle.body {
-  fill: color-mix(in srgb, var(--c) 55%, var(--landmark-ink));
-  stroke-width: 1.5px;
-  filter: none;
-}
-.graph[data-detail="landmarks"] .node:is(.selected, :hover) circle.body { fill: var(--c); }
-.graph[data-detail="landmarks"] .detail-dots {
-  stroke: var(--landmark-ink);
-  stroke-width: inherit;
-  opacity: .29;
-}
-.graph[data-detail="landmarks"] .link:not(.in, .out, .lit) {
-  stroke: var(--landmark-line);
-  stroke-opacity: .45;
-  stroke-width: 1.05px;
-}
-.graph[data-detail="landmarks"] .link:is(.in, .out, .lit) {
-  stroke-opacity: .95;
-  stroke-width: 1.6px;
-}
-.graph[data-detail="landmarks"] .link.in { stroke: color-mix(in srgb, var(--accent-orange) 62%, var(--landmark-ink)); }
-.graph[data-detail="landmarks"] .link.out { stroke: color-mix(in srgb, var(--accent-blue) 70%, var(--landmark-ink)); }
 .graph[data-detail="landmarks"] :is(.node, .link):not(.dim) { opacity: var(--presence, 1); }
 .graph[data-detail="landmarks"] .node:not(.selected) .lab { opacity: var(--label-visibility, 1); }
 .graph .retiring, .graph .retiring * { pointer-events: none; }
+
+/* Keep ordinary graphs in place during a zoom. A hidden label can finish
+   fading, but the pointer must immediately reach the paper underneath. */
+@media (prefers-reduced-motion: no-preference) {
+  .graph[data-layout="force"]:not([data-detail]) .node { transition: opacity 280ms ease-in-out; }
+  .graph[data-layout="force"]:not([data-detail]) .node circle {
+    transition: fill 280ms ease-in-out, stroke 280ms ease-in-out, opacity 280ms ease-in-out;
+  }
+  .graph[data-layout="force"]:not([data-detail]) .link {
+    transition: opacity 280ms ease-in-out, stroke 280ms ease-in-out,
+      stroke-opacity 280ms ease-in-out, stroke-width 280ms ease-in-out;
+  }
+  .graph[data-layout="force"]:not([data-detail]) .node .lab {
+    display: inline;
+    transition: opacity 280ms ease-in-out, visibility 280ms;
+  }
+  .graph[data-layout="force"]:not([data-detail]) .node:is(.nolabel, .dim) .lab {
+    opacity: 0;
+    visibility: hidden;
+  }
+  .graph[data-layout="force"]:not([data-detail]) .node:is(.nolabel, .dim) .lab * {
+    pointer-events: none;
+  }
+}

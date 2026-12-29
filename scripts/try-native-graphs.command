@@ -1,5 +1,5 @@
 #!/bin/bash
-# Open one generated library with three options in the ordinary Graph tab.
+# Explore Landmarks with a generated collection in a separate Zotero profile.
 set -eu
 cd "$(dirname "$0")/.."
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"

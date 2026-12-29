@@ -103,6 +103,6 @@ citation-graph-section-preview-open = Open full graph
 citation-graph-section-preview-title = Citation Graph
 citation-graph-section-preview-none = No citation links to other papers in this library.
 citation-graph-section-preview-empty = No citation links within this collection.
-citation-graph-section-preview-large = Open the overview to narrow this collection.
+citation-graph-section-preview-large = Open the graph to explore this collection.
 citation-graph-section-preview-sample = { $shown } of { $total } links
 citation-graph-section-connected = Most connected paper · { $title }

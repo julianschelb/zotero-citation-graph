@@ -28,7 +28,7 @@ function workspace() {
 	return { ...data, plugin, win, hostFor };
 }
 
-const graph = async (host, mode) => JSON.parse(await host.getGraph(mode));
+const graph = async (host, mode, focus) => JSON.parse(await host.getGraph(mode, focus));
 const ids = count => Array.from({ length: count }, (_, i) => String(i + 1));
 
 {
@@ -316,3 +316,142 @@ console.log("ok - preview expansion includes all direct neighbours and reuses th
 	assert.ok(!allowed.has(String(unrelated.id)));
 }
 console.log("ok - large local previews open directly and authorize only same-library neighbours");
+
+// Use smaller budgets to exercise a ranked graph, a jump into the omitted
+// tail, and full-scope filters without depending on machine speed.
+{
+	const { plugin, win, Paper, model, hostFor, cache } = workspace();
+	model.MAX_ITEMS = 4;
+	model.MAX_GRAPH_PAPERS = 6;
+	const papers = Array.from({ length: 20 }, (_, i) => new Paper(i + 1));
+	for (const paper of papers) cache(paper, [], { openalex: { id: "W" + paper.id, cited_by_count: paper.id } });
+	const id = await plugin.openGraph(library, { win, focus: "2" });
+	const host = hostFor(id);
+	await host.getSettings();
+	const first = await graph(host);
+	assert.equal(first.total, 20);
+	assert.deepEqual(first.nodes.map(node => node.id), ["2", "16", "17", "18", "19", "20"]);
+	const lookup = await plugin.collectForLookup(library, plugin._tabs.get(id));
+	assert.deepEqual(Array.from(lookup.items, item => item.id), [2, 16, 17, 18, 19, 20]);
+	assert.equal(await host.suggestions(), "[]");
+	assert.equal((await graph(host, "overview")).ranked, true);
+	assert.equal((await host.searchScope("", 0, 100)).matches, 20);
+	assert.equal((await graph(host, "detail", "1")).nodes[0].id, "1");
+	await assert.rejects(host.makeCollection("Private", ["2"]), /no longer in this view/);
+	const entry = plugin._tabs.get(id);
+	entry.selected = ["1"];
+	assert.equal((await graph(host)).nodes[0].id, "1");
+	assert.equal((await graph(host, "detail", "999")).nodes[0].id, "15", "never insert a foreign paper");
+}
+console.log("ok - ranked subset, actual lookup scope, focus, selection and full-scope filters");
+
+{
+	const { model, Paper, cache } = fixture();
+	model.MAX_EDGES = 10;
+	model.MAX_GRAPH_CITATIONS = 20;
+	const papers = Array.from({ length: 10 }, (_, i) => new Paper(i + 1));
+	for (const paper of papers) cache(paper, papers.map(other => "W" + other.id));
+	const graph = await model.build(library);
+	assert.equal(graph.total, 10);
+	assert.equal(graph.nodes.length, 5);
+	assert.equal(graph.relations.citation.length, 20);
+	assert.equal(new Set(graph.relations.citation.map(edge => edge.s + ">" + edge.t)).size, 20);
+}
+console.log("ok - ultra-dense graphs keep all directed citations within the displayed set");
+
+{
+	const { plugin, win, Paper, model, hostFor, zotero } = workspace();
+	model.MAX_ITEMS = 2;
+	new Paper(1);
+	new Paper(2);
+	const third = new Paper(3);
+	const id = await plugin.openGraph(library, { win });
+	const host = hostFor(id);
+	const entry = plugin._tabs.get(id);
+	const displayed = [];
+	const reader = {
+		select: items => displayed.push(items[0].id),
+		canClose: async () => false
+	};
+	zotero.Reader = { openPreview() {} };
+	Object.assign(entry, { selected: ["1"], deck: {}, sidenav: {}, splitter: {}, reader });
+	assert.equal(host.getSettings().readerAvailable, true);
+	assert.equal((await graph(host)).citationOnly, true);
+	assert.equal(await graph(host, "overview"), null, "respect unsaved annotations");
+	assert.equal(entry.limited, false);
+	assert.ok(entry.itemIDs.has("1"));
+	third.deleted = true;
+	assert.ok(!(await graph(host)).citationOnly);
+	assert.equal(entry.reader, reader);
+	assert.deepEqual(displayed, [1, 1]);
+}
+console.log("ok - native reader follows a compact graph back to full detail and can veto closing");
+
+// An import can finish before the tab receives the notifier. Only the
+// existing papers belong to a lookup launched from that still-visible tab.
+{
+	const { plugin, win, Paper, hostFor, zotero } = workspace();
+	new Paper(1);
+	new Paper(2);
+	const id = await plugin.openGraph(library, { win });
+	const entry = plugin._tabs.get(id);
+	const host = hostFor(id);
+	await assert.rejects(host.fetch(true), /Open a graph/);
+	await graph(host);
+	new Paper(3);
+	const getAll = zotero.Items.getAll;
+	zotero.Items.getAll = () => assert.fail("a graph lookup must not load the entire library");
+	const lookup = await plugin.collectForLookup(library, entry);
+	assert.deepEqual(Array.from(lookup.items, item => item.id), [1, 2]);
+	zotero.Items.getAll = getAll;
+	const menu = await plugin.collectForLookup(library);
+	assert.equal(menu.items.length, 3, "the native library action keeps its original scope");
+
+	// The user opens Overview while metadata is loading. Do not send the
+	// previous tab contents to the catalogue after it has closed.
+	const started = Promise.withResolvers(), resume = Promise.withResolvers();
+	zotero.Items.loadDataTypes = () => {
+		started.resolve();
+		return resume.promise;
+	};
+	plugin.fetchItems = () => assert.fail("a stale graph cannot start a lookup");
+	const pending = host.fetch(true);
+	await started.promise;
+	await graph(host, "overview");
+	resume.resolve();
+	await assert.rejects(pending, /graph changed/);
+	await assert.rejects(host.fetch(false), /Open a graph/);
+}
+console.log("ok - an unrefreshed tab cannot look up new imports and stale requests never reach the catalogue");
+
+// A group may exceed the full metadata budget. Its graph ID permissions
+// and actual collection membership must both be checked before writing.
+{
+	const { plugin, win, Paper, collection, model, hostFor, zotero } = workspace();
+	const parent = collection("Research");
+	const child = collection("Recent", parent);
+	const scope = { type: "collection", id: parent.id };
+	parent.isEditable = () => true;
+	zotero.Libraries.get = () => ({ editable: true });
+	const count = model.MAX_ITEMS + 1;
+	for (let i = 1; i <= count; i++) new Paper(i, [child]);
+	const id = await plugin.openGraph(scope, { win });
+	const host = hostFor(id);
+	assert.equal((await graph(host)).citationOnly, true);
+	const newcomer = new Paper(count + 1, [child]);
+	const calls = [];
+	zotero.DB = { executeTransaction: write => write() };
+	zotero.Collection = class {
+		async save() {}
+		async addItems(ids) { calls.push(Array.from(ids)); }
+	};
+	await host.makeCollection("Set", ids(count));
+	assert.deepEqual(calls, [ids(count).map(Number)]);
+	await assert.rejects(host.makeCollection("Unseen", [String(newcomer.id)]), /no longer in this view/);
+	child.items.shift();
+	await assert.rejects(host.makeCollection("Removed", ids(count)), /collection changed/);
+	const lookup = await plugin.collectForLookup(scope, plugin._tabs.get(id));
+	assert.deepEqual(Array.from(lookup.items, item => item.id), ids(count).map(Number).slice(1));
+	assert.equal(calls.length, 1);
+}
+console.log("ok - compact graphs can group visible papers while excluding removed and new papers");

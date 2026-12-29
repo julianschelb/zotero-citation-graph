@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0 - 2026-12-29
+
+- Collections open directly, including those with more than 100 papers. Choose Display → Overview and Filters to open a smaller set in a new tab.
+- Landmarks takes effect automatically when Constellation gets crowded. Zoom in to see more paper labels and arrows. Papers keep their positions, including any you moved by hand.
+- Labels and links fade in and out as you explore a Constellation, even in small graphs. The fades respect your system’s reduced motion setting.
+- Above 2,500 papers, or when a collection has too many relations, the plugin loads shorter records and finds PDFs as you need them.
+- [Very large collections](docs/LARGE-COLLECTIONS.md) open with up to 10,000 papers. Overview and Filters searches the entire collection.
+- Open [Canvas](docs/CANVAS.md) from the Desk to compare PDF pages, add notes and images, and draw connections. Closing or reloading the tab clears the board.
+
 ## 0.8.0 - 2026-12-29
 
 - Look for the new Paper trail icon in Zotero’s plugin list, toolbar and graph tabs.

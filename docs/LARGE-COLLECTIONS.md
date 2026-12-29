@@ -1,31 +1,46 @@
-# Choosing the overview threshold
+# Working with large collections
 
-Citation Graph 0.5.0 opens the overview above 100 papers. The cutoff is a starting point for exploration. A direct jump to a paper or a request for a specific subset still opens the individual papers when possible.
+[User guide](USER-GUIDE.md) · [Landmarks](GRAPH-DENSITY.md) · [Overview screenshots](SCREENSHOTS.md#large-collections)
 
-## What fit in a Zotero window
+Right-click a collection in Zotero and choose Show Citation Graph. You can start exploring right away. There’s no need to choose papers first.
 
-I measured the previous release, 0.4.1, in Zotero 10.0.11 on macOS at 1440 × 900. With the sidebar and the item pane open, the graph had 755 × 790 pixels. The runs used generated papers in one or twelve subcollections and a separate 49-paper sample. The table shows the runs with twelve subcollections. Each graph column counts visible main label boxes fully inside the graph after layout.
+In a crowded Constellation graph, [Landmarks](GRAPH-DENSITY.md) shows some papers as small dots. Zoom in to see more detail. If a paper is in the Items list, you can select it there even when its label is hidden.
 
-| Papers | Constellation | Wheel | Neighborhoods | Pathways | Desk card width |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 100 | 35 | 45 | 61 | 62 | 43 px |
-| 150 | 45 | 68 | 48 | 43 | 32 px |
-| 200 | 38 | 60 | 58 | 30 | 31 px |
-| 300 | 42 | 63 | 49 | 41 | 26 px |
-| 500 | 46 | 70 | 58 | 46 | 20 px |
-| 1,500 | 42 | 70 | 45 | 50 | 12 px |
+## Find a paper or open a smaller set
 
-At 150 papers every graph layout showed fewer than half the labels in both collection structures. Desk captions disappeared by 200 papers in the single collection and by 300 in the twelve-collection case. Timeline also depends on the span of years. Fitting about four decades into the window reduced its nominal 12 px labels to about 5.4 px at 100 papers. Even a small collection can benefit from narrowing the years.
+Choose Display → Overview and Filters to search the entire collection, including papers outside the current graph.
 
-These are screen measurements. They do not measure reading speed, comprehension or what will fit on another display. The overview starts at 101 so that one page of 100 papers still opens directly. **Show All** lets people decide when extra context is worth zooming and panning.
+1. Choose a collection, publication year or item type. You can combine filters with a search for a title, creator, year, DOI or Zotero item key.
+2. Open Matches appears when the filters narrow the list to a smaller set of at most 500 papers. To pick your own set, check up to 500 papers across pages and choose Open Selection. Both commands open a new tab with its own Desk.
+3. In the original tab, choose Show All to return to the collection. If the collection is too large to show in full, the button reads Return to Graph.
+
+For example, the [overview screenshots](SCREENSHOTS.md#large-collections) show how choosing the 2000s and one subcollection narrows 625 papers to 29.
+
+A paper filed in several branches counts once, under the first matching branch alphabetically. Reset clears the filters. Clear Selection removes the checks.
+
+## When only citations are loaded
+
+Above 2,500 papers, Citation Graph loads a shorter record for each paper. It also does this for smaller collections when calculating other relations would require more than 30,000 links or 5 million comparisons of paper pairs.
+
+You can still follow citations, open a local PDF beside the graph, draw your own links and export the papers and links in the tab. Zotero finds the PDF when you select a paper with the reader open.
+
+Right-click a paper to open its attached notes. For full author lists, tags, Desk and Canvas PDF previews and note counts, open a smaller set. The smaller set also lets the plugin check for shared authors, shared references, Zotero Related items and frequently cited works missing from the collection.
+
+## When a collection exceeds 10,000 papers
+
+The graph opens with up to 10,000 papers. It gives priority to the paper you came from in Zotero, or to selected papers when refreshing the tab. It fills the remaining places using overall citation counts already saved from the catalogues. Ties go to papers with longer reference lists, then follow Zotero’s order.
+
+If the set still contains more than 200,000 citations, the plugin reduces the number of papers until it can keep every known citation between them. The same limit applies to a smaller, unusually dense collection. Local citation counts and CSV exports cover the papers loaded in the tab.
+
+If you can’t find a paper in Items, open Overview and Filters. The overview searches the whole collection regardless of how many papers the graph displays.
 
 ## How to check it
 
-The [before and after screenshots](SCREENSHOTS.md#large-collections) show how choosing the 2000s and one collection narrows 625 papers to 29. They were captured in Zotero 11 using a generated library in light and dark mode.
+The [developer guide](DEVELOPMENT.md#test-in-zotero) explains how to run these checks in temporary Zotero profiles.
 
-The [test commands](DEVELOPMENT.md#test-in-zotero) create temporary profiles with sync disabled. Run the following scenarios against the packaged XPI.
+- `overview` checks the filters, counts and selections across pages.
+- `structure` checks nested collections, a long list of sibling collections and papers filed in several branches.
+- `landmark-comparison` records positions and directed citations for 300 papers.
+- `landmark-motion` checks zooming and panning while labels and links change.
 
-- `overview` checks the chart totals, undated items, the intersection of several filters, opening all matches across two pages, switching views, navigation and Desk recovery.
-- `structure` exercises the collection finder with 1,000 sibling collections, 200 levels and a paper belonging to 20 branches.
-- `scale` searches a 10,000-paper collection, changes pages and opens a selection. It also checks the detailed layouts on 1,500 papers.
-- `library-scale` grows the library from 20 to 100,000 items. It reports timings for the first interaction, filtering, changing pages, searching by key and opening the selected paper. Each size runs five times.
+The [baseline measurements](GRAPH-DENSITY.md#why-reduce-the-number-of-arrows) show how the available space affects readability.

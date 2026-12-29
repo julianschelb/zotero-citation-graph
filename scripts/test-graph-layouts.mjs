@@ -39,7 +39,6 @@ class Element {
 
 const document = {
 	documentElement: new Element("html"),
-	getElementById: () => Object.assign(new Element("select"), { value: "landmarks" }),
 	createElement: tag => new Element(tag),
 	createElementNS: (_, tag) => new Element(tag),
 	querySelector: () => new Element()

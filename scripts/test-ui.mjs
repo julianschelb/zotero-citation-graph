@@ -157,6 +157,42 @@ assert.ok(app.matches(app.nodes[0], "status:reading"));
 assert.equal(updates, 2, "a tag edit only refreshes search and appearance");
 console.log("ok - refresh updates search and detects changed relations");
 
+{
+	const full = {
+		nodes: [{ ...node("full"), pdf: { id: "14" }, notes: 2, venue: "Book" }, { ...node("second"), id: "2", key: "P2" }],
+		relations: { citation: [], coauthor: [{ s: "1", t: "2" }] },
+		overviewThreshold: 2
+	};
+	const compact = {
+		nodes: [node("compact"), { ...node("second"), id: "2", key: "P2" }],
+		relations: { citation: [], coauthor: [] },
+		citationOnly: true, overviewThreshold: 2
+	};
+	app.settings.readerAvailable = true;
+	const update = (data, overview) => {
+		app.setData(data);
+		renderToolbarState.call(app);
+		assert.equal(elements.get("#tb-overview").hidden, !overview);
+		assert.equal(elements.get("#tb-reader").hidden, false);
+	};
+	update(full, false);
+	update({ ...full, overviewThreshold: 1 }, true);
+	const selected = app.nodes[0];
+	update(compact, true);
+	assert.equal(app.nodes[0], selected);
+	assert.equal(selected.pdf, undefined);
+	assert.equal(selected.notes, undefined);
+	assert.equal(selected.venue, undefined);
+	assert.equal(app.links.coauthor.length, 0);
+	await app.loadSuggestions(null, null);
+	update({ ...full, nodes: [{ ...node("restored"), pdf: { id: "15" }, notes: 1 }, full.nodes[1]] }, false);
+	assert.equal(app.links.coauthor.length, 1);
+	assert.equal(selected.pdf.id, "15");
+	assert.equal(selected.notes, 1);
+	app.setData(graph("finished", "3"));
+}
+console.log("ok - optional filters and reader survive transitions between compact and full graphs");
+
 const oldPositions = { KEY: [100, 50] };
 app.state = app.restoreState({ colorBy: "status", hidden: ["s:Read", "s-none"], rings: true, graph: { positions: oldPositions } });
 assert.equal(app.state.colorBy, "group");

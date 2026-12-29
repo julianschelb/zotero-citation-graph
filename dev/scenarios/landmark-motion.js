@@ -18,7 +18,7 @@ async function scenario(dev) {
 		view.viewport._raf == null, 20000, "full layout");
 	await tab.doc.fonts.ready;
 	await dev.wait(850);
-	if (view.density.mode !== "landmarks") throw Error("Expected Landmarks");
+	if (view.svg.getAttribute("data-detail") !== "landmarks") throw Error("Expected Landmarks");
 
 	const home = { ...view.viewport.t };
 	const focus = centralLandmark(view);

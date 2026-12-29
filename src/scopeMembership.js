@@ -34,13 +34,15 @@ var CitationGraphScopes = {
 		this._selectionKeys.set(scope, key);
 	},
 
-	descendantItemIDs(collection, out = new Set()) {
+	descendantItemIDs(collection, out = new Set(), requested = null) {
 		const stack = [collection], visited = new Set();
 		while (stack.length) {
 			const current = stack.pop();
 			if (visited.has(current.id)) continue;
 			visited.add(current.id);
-			for (const id of current.getChildItems(true, false)) out.add(id);
+			for (const id of current.getChildItems(true, false)) {
+				if (!requested || requested.has(id)) out.add(id);
+			}
 			const children = current.getChildCollections();
 			for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
 		}
@@ -168,27 +170,37 @@ var CitationGraphScopes = {
 		}
 	},
 
-	async scopeItems(scope) {
+	// A tab can hold just a ranked subset. Intersect its numeric IDs with
+	// current membership before loading item objects or bibliographies.
+	async scopeItems(scope, requested = null) {
 		if (scope.type === "collection") {
 			const collection = Zotero.Collections.get(scope.id);
 			if (!collection || collection.deleted) throw new Error("The collection no longer exists.");
-			return this.regular(await this.itemsByIDs([...this.descendantItemIDs(collection)]));
+			const ids = this.descendantItemIDs(collection, new Set(), requested);
+			return this.regular(await this.itemsByIDs([...ids]));
 		}
-		if (scope.type === "library") {
+		if (scope.type === "library" && !requested) {
 			return this.regular(await Zotero.Items.getAll(scope.libraryID, true, false));
 		}
-		if (scope.type === "items") {
-			const items = this.regular(await this.itemsByIDs([...new Set(scope.itemIDs)]));
+		if (scope.type === "items" || scope.type === "library") {
+			let ids = requested;
+			if (scope.type === "items") {
+				ids = new Set(requested ? scope.itemIDs.filter(id => requested.has(id)) : scope.itemIDs);
+			}
+			const items = this.regular(await this.itemsByIDs([...ids]));
 			return items.filter(item => item.libraryID === scope.libraryID);
 		}
 		throw new Error("Unknown graph scope.");
 	},
 
 	async checkIDsInScope(scope, ids) {
-		if (!Array.isArray(ids) || !ids.length || ids.length > this.MAX_ITEMS) return false;
+		// New subcollections can include any visible paper, even in a
+		// compact graph. The picker enforces its own smaller subset limit.
+		if (!Array.isArray(ids) || !ids.length || ids.length > this.MAX_GRAPH_PAPERS) return false;
 		const requested = new Set(ids.map(Number));
 		if (requested.size !== ids.length) return false;
-		for (const item of await this.scopeItems(scope)) {
+		for (const id of requested) if (!Number.isSafeInteger(id) || id < 1) return false;
+		for (const item of await this.scopeItems(scope, requested)) {
 			requested.delete(item.id);
 			if (!requested.size) return true;
 		}

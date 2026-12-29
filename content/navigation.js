@@ -209,6 +209,7 @@
 			if (!note || !active()) return;
 			this.remember({ paper: null });
 			app.setView("desk");
+			app.view.canvas?.close();
 			await app.view.pinZoteroNote(paper, note, { record: false });
 		}
 
@@ -221,6 +222,9 @@
 			else if (choice === "new-note") {
 				this.remember({ paper: null });
 				app.setView("desk");
+				// This command promises a saved Desk note even when the temporary
+				// board is covering a Desk that is already the active view.
+				app.view.canvas?.close();
 				app.view.command("note", { record: false });
 			}
 			else {

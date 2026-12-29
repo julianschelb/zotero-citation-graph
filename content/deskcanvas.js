@@ -1,0 +1,673 @@
+/* A temporary, blank board. Only keys, page numbers and user-created material
+ * live here. Nothing in this object is part of the Desk's persisted state. */
+(function () {
+	"use strict";
+
+	const paperType = "application/x-citation-graph-paper";
+	const svg = "http://www.w3.org/2000/svg";
+	const cardWidth = 212;
+	const sizes = { note: 148, paper: 146, page: 304, image: 204 };
+
+	// Join the facing sides of two rectangles. Short vertical links should
+	// leave from the bottom edge, even if the cards are slightly misaligned.
+	function connector(a, b) {
+		const ax = a.x + a.w / 2, ay = a.y + a.h / 2;
+		const bx = b.x + b.w / 2, by = b.y + b.h / 2;
+		if (Math.abs(bx - ax) * (a.h + b.h) > Math.abs(by - ay) * (a.w + b.w)) {
+			const sign = Math.sign(bx - ax), x0 = ax + sign * a.w / 2, x1 = bx - sign * (b.w / 2 + 3);
+			const mid = (x0 + x1) / 2;
+			return "M" + x0 + " " + ay + " C" + mid + " " + ay + " " + mid + " " + by + " " + x1 + " " + by;
+		}
+		const sign = Math.sign(by - ay), y0 = ay + sign * a.h / 2, y1 = by - sign * (b.h / 2 + 3);
+		const mid = (y0 + y1) / 2;
+		return "M" + ax + " " + y0 + " C" + ax + " " + mid + " " + bx + " " + mid + " " + bx + " " + y1;
+	}
+
+	class DeskCanvas {
+		constructor(desk) {
+			this.desk = desk;
+			this.app = desk.app;
+			this.cards = [];
+			this.links = [];
+			this.history = [];
+			this.future = [];
+			this.notes = new window.CGCanvasNotes(this);
+			this.pdfViews = new WeakMap();
+			this.nextID = 1;
+			this.active = false;
+		}
+
+		open() {
+			if (this.active) return;
+			this.desk.pick(null);
+			this.desk.cancelDrag?.();
+			this.desk.viewport.stop();
+			this.active = true;
+			this.revision = this.desk.generation();
+			this.desk.root.inert = true;
+			document.documentElement.classList.add("canvas-open");
+			document.querySelector("#tb-canvas").setAttribute("aria-pressed", "true");
+			this.app.drawPaperList();
+			this.createRoot();
+			this.bindViewport();
+			this.bindTools();
+			this.render();
+			this.root.focus({ preventScroll: true });
+		}
+
+		createRoot() {
+			const root = this.root = document.createElement("section");
+			root.className = "scratch";
+			root.tabIndex = 0;
+			root.setAttribute("aria-label", "Temporary canvas");
+			root.innerHTML = [
+				'<div class="world"><svg class="links"><defs><marker id="scratch-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z"/></marker></defs><g></g></svg><div class="pieces"></div></div>',
+				'<div class="scratch-head"><span>Temporary canvas · Clears when you close the tab</span><button class="tb text" data-tool="close">Back to Desk</button></div>',
+				'<div class="scratch-hint">Drag papers from Items or select one and choose Place Paper.<br>Drag a card’s round handle to another card to connect them.</div>',
+				'<div class="scratch-tools" role="toolbar" aria-label="Canvas tools">',
+				'<button class="tb text" data-tool="paper">Place Paper</button>',
+				'<span class="scratch-pin"><button class="tb text" data-tool="page">Pin Page</button>',
+				'<input type="number" step="1" min="1" required aria-label="PDF page number" title="PDF page number"></span>',
+				'<button class="tb text" data-tool="image">Image…</button>',
+				'<input type="file" accept="image/png,image/jpeg" hidden>',
+				'<button class="tb text" data-tool="note">Note</button>',
+				'<button class="tb text" data-tool="remove">Remove</button>',
+				'<button class="tb text" data-tool="undo">Undo</button>',
+				'<button class="tb text" data-tool="redo">Redo</button>',
+				'</div><div class="scratch-feedback" role="status"></div>'
+			].join("");
+			this.desk.stage.append(root);
+			this.world = root.querySelector(".world");
+			this.lines = root.querySelector("g");
+			this.pieces = root.querySelector(".pieces");
+		}
+
+		bindViewport() {
+			const root = this.root;
+			this.viewport = new window.CGViewport(root, t => {
+				this.world.style.transform = "translate(" + t.x + "px," + t.y + "px) scale(" + t.k + ")";
+				this.app.setZoom(t.k);
+				this.notes.place();
+				this.refineSoon();
+			}, { isBackground: e => e.target === root, min: 0.1, max: 4 });
+			if (this.camera) {
+				this.viewport.set(this.camera);
+				this.viewport.moved = true;
+			}
+			else this.viewport.set({ x: 0, y: 0, k: 1 });
+		}
+
+		bindTools() {
+			const root = this.root;
+			const page = root.querySelector(".scratch-pin input");
+			page.onkeydown = e => {
+				if (e.key === "Enter") this.pinPage();
+			};
+			const input = root.querySelector('input[type="file"]');
+			input.onchange = () => {
+				if (input.files.length) this.addImage(input.files[0]);
+				input.value = "";
+			};
+			root.onpointerdown = e => {
+				if (e.target === root) this.pick(null);
+			};
+			root.onclick = event => {
+				switch (event.target.dataset.tool) {
+					case "close": this.close(); break;
+					case "note": this.addNote(); break;
+					case "image": input.click(); break;
+					case "paper": this.addPaper(this.selectedPaper()); break;
+					case "page": this.pinPage(); break;
+					case "undo": this.undo(); break;
+					case "redo": this.undo(true); break;
+					case "remove": this.remove(); break;
+				}
+			};
+			root.ondragover = event => event.preventDefault();
+			root.ondrop = event => {
+				event.preventDefault();
+				const at = this.point(event);
+				const file = event.dataTransfer.files[0];
+				if (file) this.addImage(file, at);
+				else {
+					const paper = this.app.byID.get(event.dataTransfer.getData(paperType));
+					if (paper) this.app.select([paper.id]);
+					this.addPaper(paper, false, at);
+				}
+			};
+			root.onpaste = event => {
+				if (event.clipboardData?.files.length) {
+					event.preventDefault();
+					this.addImage(event.clipboardData.files[0]);
+				}
+			};
+		}
+
+		// The sidebar recycles its rows when scrolling. Attach the drag
+		// payload only while the board is open and the row is mounted.
+		enableDrag(button) {
+			button.draggable = true;
+			button.ondragstart = event => event.dataTransfer.setData(paperType, button.dataset.item);
+		}
+
+		close({ restoreDesk = true } = {}) {
+			if (!this.active) return;
+			this.desk.cancelDrag?.();
+			this.notes.finish();
+			clearTimeout(this.sharpen);
+			this.active = false;
+			this.camera = this.viewport.t;
+			this.viewport.destroy();
+			this.root.remove();
+			this.viewport = this.root = this.world = this.lines = this.pieces = null;
+			this.desk.root.inert = false;
+			document.documentElement.classList.remove("canvas-open");
+			document.querySelector("#tb-canvas").setAttribute("aria-pressed", "false");
+			if (!restoreDesk) return;
+			this.app.drawPaperList();
+			this.desk.selection();
+			this.desk.resized();
+			this.app.setZoom(this.desk.viewport.t.k);
+			this.desk.root.focus({ preventScroll: true });
+		}
+
+		point(event) {
+			const r = this.root.getBoundingClientRect();
+			return this.viewport.toWorld(event ? event.clientX - r.left : r.width / 2, event ? event.clientY - r.top : r.height / 2);
+		}
+
+		selectedPaper() {
+			if (this.app.selected.size === 1) return this.app.byID.get([...this.app.selected][0]);
+		}
+
+		// Prefer the active pin to the first copy of a paper on the board.
+		paperCard(id) {
+			const paper = this.app.byID.get(id);
+			if (!paper) return;
+			const matches = card => card.key === paper.key;
+			return this.cards.find(card => card.id === this.selection && matches(card)) || this.cards.find(matches);
+		}
+
+		findPaper(id) {
+			const card = this.paperCard(id);
+			this.pick(card?.id);
+			if (card) this.viewport.centre(card.x + card.w / 2, card.y + card.h / 2);
+		}
+
+		anchor(id) {
+			const card = this.paperCard(id);
+			if (!card) return null;
+			const rect = this.pieces.querySelector('[data-piece="' + card.id + '"]').getBoundingClientRect();
+			return { x: rect.left + rect.width / 2, y: rect.top + Math.min(rect.height / 2, 60) };
+		}
+
+		paperMenu(paper) {
+			if (!paper) return [];
+			return [
+				{ separator: true },
+				{ id: "desk:canvas-paper", label: "Place Paper on Canvas" },
+				{ id: "desk:canvas-page", label: "Pin This Page to Canvas", disabled: !paper.pdf }
+			];
+		}
+
+		command(action) {
+			if (action === "canvas-paper") this.addPaper(this.selectedPaper());
+			else if (action === "canvas-page") this.addPaper(this.selectedPaper(), true);
+			else if (action === "note") this.addNote();
+			else if (action === "undo") this.undo();
+		}
+
+		// Public page indices are zero-based. Canvas cards store the number
+		// printed in their control, independently of the underlying Desk.
+		pageOf(paper) {
+			const view = this.pdfView();
+			if (view?.card.key === paper.key && view.card.attachment === paper.pdf?.key) return view.card.page - 1;
+			return null;
+		}
+
+		pdfView(id = this.selection) {
+			return this.pdfViews.get(this.pieces.querySelector('[data-piece="' + id + '"]'));
+		}
+
+		refineSoon() {
+			clearTimeout(this.sharpen);
+			this.sharpen = setTimeout(() => {
+				if (!this.active) return;
+				for (const el of this.pieces.querySelectorAll(".scratch-pdf")) this.pdfViews.get(el)?.refine();
+			}, 180);
+		}
+
+		updateTools() {
+			const paper = this.selectedPaper();
+			this.root.querySelector('[data-tool="paper"]').disabled = !paper;
+			const pin = this.root.querySelector('[data-tool="page"]');
+			const page = this.root.querySelector(".scratch-pin input");
+			pin.disabled = page.disabled = !paper?.pdf;
+			const view = this.pdfView();
+			const active = view && view.card.key === paper?.key ? view : null;
+			const number = active?.card.page || (paper?.pdf ? this.desk.pageOf(paper.id) + 1 : "");
+			const source = [paper?.key, active?.card.id, number].join(":");
+			if (page.dataset.source !== source) {
+				page.dataset.source = source;
+				page.value = number;
+			}
+			page.max = paper?.pdf ? active?.count || this.app.state.desk.cards[paper.key]?.n || 99999 : 1;
+			this.root.querySelector('[data-tool="remove"]').disabled = !this.selection;
+			this.root.querySelector('[data-tool="undo"]').disabled = !this.history.length;
+			this.root.querySelector('[data-tool="redo"]').disabled = !this.future.length;
+			this.root.querySelector(".scratch-hint").hidden = !!this.cards.length;
+		}
+
+		message(text) {
+			this.root.querySelector(".scratch-feedback").textContent = text;
+		}
+
+		pick(id) {
+			this.notes.finish();
+			if (this.selection !== id) this.refineSoon();
+			this.keyboardSource = null;
+			this.selection = id;
+			for (const el of this.root.querySelectorAll("[data-piece]")) el.classList.toggle("picked", Number(el.dataset.piece) === id);
+			this.message("");
+			this.updateTools();
+		}
+
+		snapshot() {
+			// Images, formatting ranges and arrows are immutable. Reuse them
+			// across edits without retaining DOM nodes, PDF pages or render jobs.
+			return { cards: this.cards.map(c => ({ ...c })), links: this.links.slice() };
+		}
+
+		checkpoint() {
+			this.history.push(this.snapshot());
+			if (this.history.length > 20) this.history.shift();
+			this.future.length = 0;
+			this.root.querySelector('[data-tool="undo"]').disabled = false;
+			this.root.querySelector('[data-tool="redo"]').disabled = true;
+		}
+
+		undo(redo = false) {
+			this.desk.cancelDrag?.();
+			this.notes.finish();
+			const prior = (redo ? this.future : this.history).pop();
+			if (!prior) return;
+			(redo ? this.history : this.future).push(this.snapshot());
+			// Reading a paper is independent of undoing a layout edit.
+			const pages = new Map(this.cards.filter(c => c.kind === "paper").map(c => [c.id, c.page]));
+			for (const card of prior.cards) {
+				if (pages.has(card.id)) card.page = pages.get(card.id);
+			}
+			this.cards = prior.cards;
+			this.links = prior.links;
+			this.selection = null;
+			this.render();
+		}
+
+		remove() {
+			if (!this.selection) return;
+			this.notes.finish();
+			this.desk.cancelDrag?.();
+			this.checkpoint();
+			const keep = c => c.id !== this.selection;
+			this.cards = this.cards.filter(keep);
+			this.links = this.links.filter(link => keep(link) && link.from !== this.selection && link.to !== this.selection);
+			this.pieces.querySelector('[data-piece="' + this.selection + '"]')?.remove();
+			this.drawLinks();
+			this.pick(null);
+		}
+
+		add(kind, fields, at) {
+			this.notes.finish();
+			if (this.cards.length >= 50) {
+				this.message("This temporary canvas holds up to 50 cards.");
+				return;
+			}
+			const centre = at || this.point();
+			const card = { kind, id: this.nextID++, w: cardWidth, h: sizes[kind], ...fields };
+			card.x = Math.round(centre.x - card.w / 2);
+			card.y = Math.round(centre.y - card.h / 2);
+			if (!at) {
+				const free = (x, y) => !this.cards.some(c => c.x < x + card.w + 20 && x < c.x + c.w + 20 &&
+					c.y < y + card.h + 20 && y < c.y + c.h + 20);
+				// Search adjacent positions first, then extend the board.
+				const offsets = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+				const next = offsets.map(([x, y]) => ({ x: card.x + (card.w + 48) * x, y: card.y + (card.h + 40) * y })).find(p => free(p.x, p.y));
+				if (next) Object.assign(card, next);
+				else card.x = Math.max(...this.cards.map(c => c.x + c.w)) + 48;
+			}
+			this.checkpoint();
+			this.cards.push(card);
+			const el = this.renderCard(card);
+			this.pick(card.id);
+			this.root.focus({ preventScroll: true });
+			if (!at && !this.viewport.shows({ x0: card.x, y0: card.y, x1: card.x + card.w, y1: card.y + card.h }, 72)) this.fit(false);
+			return el;
+		}
+
+		pinPage() {
+			const page = this.root.querySelector(".scratch-pin input");
+			const paper = this.selectedPaper();
+			if (!paper?.pdf) return;
+			if (!page.checkValidity()) {
+				this.message("Choose a whole page number between 1 and " + page.max + ".");
+				return;
+			}
+			this.addPin(paper, page.valueAsNumber);
+		}
+
+		addPin(paper, page) {
+			this.add("page", { key: paper.key, attachment: paper.pdf.key, page });
+		}
+
+		addPaper(paper, pin = false, at) {
+			if (!paper || (pin && !paper.pdf)) return;
+			const fields = { key: paper.key };
+			if (paper.pdf) {
+				fields.attachment = paper.pdf.key;
+				const sourcePage = pin ? this.pageOf(paper) : null;
+				fields.page = (sourcePage ?? this.desk.pageOf(paper.id)) + 1;
+				if (!pin) Object.assign(fields, { w: 276, h: 414 });
+			}
+			this.add(pin ? "page" : "paper", fields, at);
+		}
+
+		addNote() {
+			const el = this.add("note", { text: "" });
+			if (el) this.notes.edit(el, this.cards.at(-1));
+		}
+
+		async addImage(file, at) {
+			const root = this.root;
+			if (!["image/png", "image/jpeg"].includes(file.type) || file.size > 6 * 1024 * 1024) {
+				this.message("Choose a PNG or JPEG up to 6 MB.");
+				return;
+			}
+			try {
+				// Decode as a bitmap, never as markup. Keep one bounded raster
+				// in this tab, without local paths, EXIF or an attachment import.
+				const bitmap = await createImageBitmap(file);
+				try {
+					if (root !== this.root) return;
+					const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
+					const image = document.createElement("canvas");
+					image.width = Math.max(1, Math.round(scale * bitmap.width));
+					image.height = Math.max(1, Math.round(scale * bitmap.height));
+					image.getContext("2d").drawImage(bitmap, 0, 0, image.width, image.height);
+					this.add("image", { title: file.name || "Image", src: image.toDataURL("image/webp", 0.9) }, at);
+				}
+				finally {
+					bitmap.close();
+				}
+			}
+			catch {
+				if (root === this.root) this.message("Could not read the image.");
+			}
+		}
+
+		render() {
+			this.notes.finish();
+			this.pieces.replaceChildren();
+			for (const card of this.cards) this.renderCard(card);
+			this.drawLinks();
+			this.pick(this.selection);
+		}
+
+		// A replacement PDF may have different pagination. Keep its old pin
+		// visible as unavailable until the user deliberately pins a new page.
+		refreshPapers(revision) {
+			if (revision === this.revision) return;
+			this.revision = revision;
+			for (const card of this.cards) {
+				if (!card.key) continue;
+				this.pieces.querySelector('[data-piece="' + card.id + '"]').remove();
+				this.renderCard(card);
+			}
+			this.updateTools();
+		}
+
+		renderCard(card) {
+			const el = document.createElement("article");
+			el.dataset.piece = card.id;
+			el.className = "scratch-card scratch-" + card.kind;
+			el.classList.toggle("picked", this.selection === card.id);
+			el.style.width = card.w + "px";
+			el.style.height = card.h + "px";
+			el.style.transform = "translate(" + card.x + "px," + card.y + "px)";
+			el.innerHTML = '<header></header><button class="port" title="Drag to connect" aria-label="Connect to another card"></button>';
+			const grip = document.createElement("button");
+			grip.className = "scratch-resize";
+			grip.setAttribute("aria-label", "Resize card with the arrow keys");
+			grip.title = "Drag to resize. Use the arrow keys for smaller adjustments.";
+			el.append(grip);
+			this.pieces.append(el);
+			this.resizeHandle(grip, el, card);
+			this.renderContent(el, card);
+			el.onpointerdown = event => this.moveCard(event, el, card);
+			this.bindPort(el.querySelector(".port"), card);
+			return el;
+		}
+
+		renderContent(el, card) {
+			const heading = el.firstElementChild;
+			const paper = this.app.byKey.get(card.key);
+			if (card.kind === "note") {
+				this.notes.render(el, card);
+			}
+			else if (card.kind === "image") {
+				heading.textContent = card.title;
+				const image = document.createElement("img");
+				image.src = card.src;
+				image.alt = card.title;
+				image.draggable = false;
+				el.append(image);
+			}
+			else if (card.kind === "page" && card.attachment !== paper?.pdf?.key) {
+				heading.textContent = "PDF unavailable · p. " + card.page;
+			}
+			else if (paper) {
+				heading.innerHTML = this.app.typeIcon(paper);
+				heading.append(paper.label + (card.kind === "page" ? " · p. " + card.page : ""));
+				el.title = paper.title;
+				el.oncontextmenu = event => {
+					this.pick(card.id);
+					this.app.paperMenu(event, paper.id);
+				};
+				el.ondblclick = event => {
+					if (event.target.closest("button,input")) return;
+					const view = this.pdfViews.get(el);
+					if (view) view.open();
+					else this.app.host.showInLibrary(paper.id).catch(error => {
+						if (el.isConnected) this.message(error.message);
+					});
+				};
+				const body = document.createElement("div");
+				body.className = "scratch-body";
+				el.append(body);
+				if (paper.pdf) this.pdfViews.set(el, new window.CGCanvasPDF(this, card, el, paper));
+				else {
+					body.textContent = paper.title;
+					const venue = document.createElement("footer");
+					venue.textContent = paper.venue || paper.authors.join(", ");
+					el.append(venue);
+				}
+			}
+			else heading.textContent = "Paper unavailable";
+		}
+
+		moveCard(e, el, card) {
+			if (e.button !== 0 || e.target.closest("input,button,[contenteditable=true]")) return;
+			this.pick(card.id);
+			this.root.focus({ preventScroll: true });
+			this.viewport.stop();
+			const source = this.app.byKey.get(card.key);
+			if (source) this.app.select([source.id]);
+			const start = this.point(e);
+			const x = card.x, y = card.y;
+			let moving = false;
+			this.desk.trackDrag(e.pointerId, ev => {
+				const p = this.point(ev);
+				if (!moving) {
+					if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 3) return;
+					this.checkpoint();
+					moving = true;
+					el.classList.add("moving");
+				}
+				card.x = Math.round(x + p.x - start.x);
+				card.y = Math.round(y + p.y - start.y);
+				el.style.transform = "translate(" + card.x + "px," + card.y + "px)";
+				this.drawLinks();
+			}, () => el.classList.remove("moving"));
+		}
+
+		bindPort(port, card) {
+			port.onpointerdown = e => this.startLink(e, card);
+			port.onclick = e => {
+				// Enter or Space on two handles is the keyboard equivalent of dragging.
+				if (e.detail !== 0) return;
+				if (this.keyboardSource) {
+					const from = this.keyboardSource;
+					this.pick(null);
+					this.connect(from, card.id);
+				}
+				else {
+					this.pick(card.id);
+					this.keyboardSource = card.id;
+					this.message("Choose another card’s handle and press Enter to connect. Escape cancels.");
+				}
+			};
+		}
+
+		resizeHandle(grip, el, card) {
+			const resize = (width, height) => {
+				card.w = Math.round(Math.max(el.classList.contains("scratch-pdf") ? 208 : 152, Math.min(1400, width)));
+				card.h = Math.round(Math.max(el.classList.contains("scratch-pdf") ? 188 : 110, Math.min(1800, height)));
+				el.style.width = card.w + "px";
+				el.style.height = card.h + "px";
+				this.drawLinks();
+			};
+			grip.onpointerdown = e => {
+				if (e.button !== 0) return;
+				e.preventDefault();
+				this.pick(card.id);
+				this.root.focus({ preventScroll: true });
+				this.viewport.stop();
+				const start = this.point(e);
+				const { w, h } = card;
+				let moved = false;
+				this.desk.trackDrag(e.pointerId, ev => {
+					const p = this.point(ev);
+					if (!moved) {
+						if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 3) return;
+						this.checkpoint();
+						moved = true;
+					}
+					resize(w + p.x - start.x, h + p.y - start.y);
+				}, () => this.refineSoon());
+			};
+			grip.onkeydown = e => {
+				const direction = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] }[e.key];
+				if (!direction) return;
+				e.preventDefault();
+				e.stopPropagation();
+				this.pick(card.id);
+				if (!e.repeat) this.checkpoint();
+				const step = e.shiftKey ? 40 : 8;
+				resize(card.w + direction[0] * step, card.h + direction[1] * step);
+				this.refineSoon();
+			};
+		}
+
+		drawLinks() {
+			const cards = new Map(this.cards.map(c => [c.id, c]));
+			this.lines.replaceChildren();
+			for (const edge of this.links) {
+				const line = document.createElementNS(svg, "path");
+				line.setAttribute("d", connector(cards.get(edge.from), cards.get(edge.to)));
+				line.setAttribute("marker-end", "url(#scratch-arrow)");
+				line.dataset.piece = edge.id;
+				line.classList.toggle("picked", this.selection === edge.id);
+				line.onpointerdown = e => {
+					e.stopPropagation();
+					this.pick(edge.id);
+					this.root.focus({ preventScroll: true });
+				};
+				this.lines.append(line);
+			}
+		}
+
+		startLink(e, card) {
+			if (e.button !== 0) return;
+			e.preventDefault();
+			this.pick(card.id);
+			this.root.focus({ preventScroll: true });
+			const ghost = document.createElementNS(svg, "path");
+			ghost.setAttribute("marker-end", "url(#scratch-arrow)");
+			ghost.classList.add("preview");
+			this.lines.append(ghost);
+			const hit = ev => document.elementFromPoint(ev.clientX, ev.clientY)?.closest(".scratch-card");
+			let target;
+			this.desk.trackDrag(e.pointerId, ev => {
+				const point = this.point(ev);
+				ghost.setAttribute("d", connector(card, { ...point, w: 0, h: 0 }));
+				target?.classList.remove("target");
+				target = hit(ev);
+				if (target && Number(target.dataset.piece) !== card.id) target.classList.add("target");
+			}, ev => {
+				target?.classList.remove("target");
+				ghost.remove();
+				if (!ev) return;
+				this.connect(card.id, Number(hit(ev)?.dataset.piece));
+			});
+		}
+
+		connect(from, to) {
+			if (!to || to === from || this.links.some(l => l.from === from && l.to === to)) return;
+			this.checkpoint();
+			const id = this.nextID++;
+			this.links.push({ id, from, to });
+			this.drawLinks();
+			this.pick(id);
+		}
+
+		resized() {
+			this.notes.place();
+			if (!this.viewport.moved) this.fit(false);
+			else this.refineSoon();
+		}
+
+		fit(animate) {
+			if (!this.cards.length) return this.viewport.set({ x: 0, y: 0, k: 1 });
+			this.viewport.fit({
+				x0: Math.min(...this.cards.map(c => c.x)),
+				y0: Math.min(...this.cards.map(c => c.y)),
+				x1: Math.max(...this.cards.map(c => c.x + c.w)),
+				y1: Math.max(...this.cards.map(c => c.y + c.h))
+			}, { animate, padding: 78, extendMin: true });
+		}
+
+		turnPage(key) {
+			const view = this.pdfView();
+			if (view?.live) view.go(view.card.page + (key === "pageup" ? -1 : 1));
+		}
+
+		key(e) {
+			const key = e.key.toLowerCase();
+			if ((e.metaKey || e.ctrlKey) && key === "z") this.undo(e.shiftKey);
+			else if (e.ctrlKey && key === "y") this.undo(true);
+			else if (e.metaKey || e.ctrlKey || e.altKey) return false;
+			else if (key === "escape") {
+				if (this.desk.cancelDrag) this.desk.cancelDrag();
+				else this.pick(null);
+			}
+			else if (key === "delete" || key === "backspace") this.remove();
+			else if (key === "n") this.addNote();
+			else if (key === "enter" && this.pdfView()) this.pdfView().open();
+			else if (key === "pageup" || key === "pagedown") this.turnPage(key);
+			// L normally adds a persistent manual link to the Desk.
+			else if (key !== "l") return false;
+			return true;
+		}
+	}
+
+	window.CGDeskCanvas = DeskCanvas;
+})();

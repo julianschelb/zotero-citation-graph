@@ -3,25 +3,27 @@
 .linklabel[contenteditable="true"] { user-select: text; cursor: text; }
 
 #tb-choose-note { min-width: 17px; margin-inline-start: -8px; }
-.note {
+:is(.note, .scratch-card.scratch-note) {
   --tint: #ffda48;
   --surface: #fffae0;
   --ink: #322e22;
   --link: #25578a;
-  position: absolute; display: flex; flex-direction: column; align-items: stretch;
-  min-width: 120px; min-height: var(--note-height); padding: 27px 14px 12px;
   background: color-mix(in srgb, var(--tint) 22%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--tint) 40%, #0001); border-radius: 10px;
   color: var(--ink); cursor: grab; font-size: 15px; line-height: 1.4;
   box-shadow: inset 0 1px #ffffff57, 0 1px 2px #1c283313, 0 5px 13px -4px #1c283325;
 }
-.note[data-colour="sky"] { --tint: #72baff; --surface: #f0f8ff; }
-.note[data-colour="rose"] { --tint: #ff8899; --surface: #fff3f5; }
-.note[data-colour="sage"] { --tint: #76c19a; --surface: #f1fff5; }
-.note[data-colour="iris"] { --tint: #b19cf7; --surface: #faf6ff; }
-.note[data-colour="neutral"] { --tint: #c6cbd3; --surface: #fdfdfd; }
-.note[data-size="small"] { font-size: 13px; }
-.note[data-size="large"] { font-size: 18px; }
+:is(.note, .scratch-card.scratch-note)[data-colour="sky"] { --tint: #72baff; --surface: #f0f8ff; }
+:is(.note, .scratch-card.scratch-note)[data-colour="rose"] { --tint: #ff8899; --surface: #fff3f5; }
+:is(.note, .scratch-card.scratch-note)[data-colour="sage"] { --tint: #76c19a; --surface: #f1fff5; }
+:is(.note, .scratch-card.scratch-note)[data-colour="iris"] { --tint: #b19cf7; --surface: #faf6ff; }
+:is(.note, .scratch-card.scratch-note)[data-colour="neutral"] { --tint: #c6cbd3; --surface: #fdfdfd; }
+:is(.note, .scratch-card.scratch-note)[data-size="small"] { font-size: 13px; }
+:is(.note, .scratch-card.scratch-note)[data-size="large"] { font-size: 18px; }
+.note {
+  position: absolute; display: flex; flex-direction: column; align-items: stretch;
+  min-width: 120px; min-height: var(--note-height); padding: 27px 14px 12px;
+}
 .note.sel, .note:focus-within { z-index: 1; outline: 2px solid var(--accent-blue); outline-offset: 1px; }
 .note:not(.zotero-note)::before {
   content: ""; position: absolute; top: 11px; left: calc(50% - 11px); width: 22px; height: 3px;
@@ -66,7 +68,7 @@
 .note-tools [data-format="strikeThrough"] { text-decoration: line-through; }
 .note-tools [data-format="removeFormat"] { border-inline-start: 1px solid var(--color-border); border-radius: 0 5px 5px 0; }
 @media (prefers-color-scheme: dark) {
-  .note {
+  :is(.note, .scratch-card.scratch-note) {
     --ink: #fafafa; --link: #c7e4ff;
     background: color-mix(in srgb, var(--tint) 18%, #202329);
     border-color: color-mix(in srgb, var(--tint) 25%, #2c323b);

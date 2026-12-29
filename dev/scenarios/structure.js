@@ -45,8 +45,11 @@ async function scenario(dev) {
 	});
 	const count = items.length + 504;
 	const id = await plugin.openGraph({ type: "collection", id: root.id });
-	const tab = await dev.until(() => dev.tab()?.doc.querySelector("#scope-group .scope-bar") && dev.tab(), 30000, "nested overview");
+	const tab = await dev.until(() => dev.tab()?.id === id && dev.tab().page?.CitationGraphPage?.app?.view && dev.tab(), 30000, "nested graph");
 	const app = tab.page.CitationGraphPage.app;
+	if (app.nodes.length !== count) throw Error("Wrong nested scope size");
+	tab.doc.getElementById("tb-overview").click();
+	await dev.until(() => tab.doc.querySelector("#scope-group .scope-bar"), 30000, "nested overview");
 	const picker = app.picker;
 	if (picker.find.hidden || picker.groups.length !== 501) throw Error("Missing branches");
 	await dev.type(tab, "#scope-find", "Shelf 999");
@@ -81,7 +84,7 @@ async function scenario(dev) {
 	});
 	await dev.step("follow citations during imports", async () => {
 		const graph = await plugin.openGraph(plugin.scopeForItems([source, target]));
-		const small = await dev.until(() => dev.tab()?.id === graph && dev.tab().page.CitationGraphPage.app.nodes?.length === 2 && dev.tab());
+		const small = await dev.until(() => dev.tab()?.id === graph && dev.tab().page?.CitationGraphPage?.app?.nodes?.length === 2 && dev.tab());
 		const page = small.page.CitationGraphPage.app;
 		dev.call(small, "select", [String(source.id)]);
 		for (let batch = 0; batch < 5; batch++) {

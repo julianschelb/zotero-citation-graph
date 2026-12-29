@@ -5,7 +5,7 @@
 
 var CitationGraphRelations = {
 	/** Each layer consumes the budget left by the preceding ones. Returning
-	 * null asks the host to offer the overview instead of a partial graph. */
+	 * null selects the compact citation graph when a budget is exhausted. */
 	async buildRelations(items, scope, snapshot, shouldCancel) {
 		const options = { snapshot, shouldCancel };
 		const edges = await CitationGraphResolver.scopeEdges(items, scope, this.MAX_EDGES, options);
@@ -35,17 +35,23 @@ var CitationGraphRelations = {
 		for (const item of items) {
 			const { id, entry } = snapshot.get(item.id);
 			targets.clear();
+			let overflow = false;
 			resolver.visitCitations(index, item, (cited, via) => {
 				const source = snapshot.get(cited);
 				if (!source) return;
 				const prior = targets.get(cited);
 				if (!prior) {
+					if (citation.length >= this.MAX_GRAPH_CITATIONS) {
+						overflow = true;
+						return false;
+					}
 					const edge = { s: source.id, t: id, via: [via] };
 					targets.set(cited, edge);
 					citation.push(edge);
 				}
 				else if (!prior.via.includes(via)) prior.via.push(via);
 			}, entry);
+			if (overflow) return { overflow };
 			if (Date.now() - lastYield < 12) continue;
 			await resolver.sleep(0);
 			if (shouldCancel?.()) return null;

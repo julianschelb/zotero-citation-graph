@@ -70,7 +70,7 @@
 			this.metrics = metrics;
 		}
 
-		arrange(order, papers, screen, { selected, hover }) {
+		arrange(order, papers, screen, { selected, hover, fadeMoves }) {
 			const { x, y, k, scale, width, height } = screen;
 			const occupied = reserveDots(papers, screen);
 			const fits = box => box.x0 >= 3 && box.x1 <= width - 3 && box.y0 >= 3 && box.y1 <= height - 3;
@@ -94,11 +94,32 @@
 					place = candidates.find(free);
 					if (!place && (chosen || paper === hover)) place = candidates.find(([, box]) => fits(box)) || candidates[0];
 				}
+				if (fadeMoves && place && place[0] !== paper._where) this.fadePreviousSide(paper._g);
 				paper._g.classList.toggle("nolabel", !place);
 				if (!place) continue;
 				occupied.add(place[1]);
 				this.placeLabel(paper, place[0], scale, chosen);
 			}
+		}
+
+		// When a collision moves a label to another side, keep a temporary
+		// copy on the original side. Both travel with the same paper.
+		fadePreviousSide(group) {
+			const label = group._label;
+			if (!label.animate || group.classList.contains("nolabel")) return;
+			group._oldLabel?.remove();
+			const old = label.cloneNode(true);
+			old.classList.add("retiring");
+			old.setAttribute("aria-hidden", "true");
+			group.appendChild(old);
+			group._oldLabel = old;
+			const timing = { duration: 280, easing: "ease-in-out" };
+			const fade = old.animate([{ opacity: 1 }, { opacity: 0 }], timing);
+			fade.onfinish = fade.oncancel = () => {
+				old.remove();
+				if (group._oldLabel === old) group._oldLabel = null;
+			};
+			label.animate([{ opacity: 0 }, { opacity: 1 }], timing);
 		}
 
 		// Position the icon and the first line together. The optional second

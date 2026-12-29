@@ -156,9 +156,24 @@ async function measureLibrary(dev) {
 		await close(id);
 		return { open, count, edges: links.length, citations };
 	}
+	async function openLibrary() {
+		const id = await plugin.openGraph(library);
+		const graph = await ready(() => {
+			const t = dev.tab();
+			return t?.id === id && t.page?.CitationGraphPage?.app?.view && t;
+		}, "direct library graph");
+		const app = graph.page.CitationGraphPage.app;
+		if (app.picker || !app.data.citationOnly || app.nodes.length !== Math.min(n, 10000) || app.data.total !== n) {
+			throw Error("Wrong automatic selection at " + n);
+		}
+		if (n > 10000 && !graph.doc.getElementById("status-overview")) throw Error("Missing subset notice");
+		return graph;
+	}
 	async function picker() {
 		const before = clock();
-		const id = await plugin.openGraph(library);
+		const graph = await openLibrary();
+		const id = graph.id;
+		graph.doc.getElementById("tb-overview").click();
 		const tab = await ready(() => {
 			const t = dev.tab();
 			return t?.id === id && t.doc?.querySelectorAll("#scope-results input").length === 100 && t;
@@ -166,7 +181,7 @@ async function measureLibrary(dev) {
 		const ui = tab.page.CitationGraphPage.app.picker;
 		const count = selector => Number(tab.doc.querySelector(selector + " b").textContent.replace(/\D/g, ""));
 		const unfiled = '#scope-group [data-value="direct"]';
-		if (!ui.detail.hidden || count(unfiled) !== n - 20 || count('#scope-year [data-value="unknown"]') !== n) {
+		if (ui.detail.hidden || (n > 10000 && ui.detail.textContent !== "Return to Graph") || count(unfiled) !== n - 20 || count('#scope-year [data-value="unknown"]') !== n) {
 			throw Error("Wrong overview counts at " + n);
 		}
 		const first = ui.results.querySelector("input");
@@ -243,8 +258,10 @@ async function measureLibrary(dev) {
 	}
 
 	// Measure feedback separately so a cancelled search does not warm a timed round.
+	const graphTab = await openLibrary();
+	const id = graphTab.id;
 	const started = clock();
-	const id = await plugin.openGraph(library);
+	graphTab.doc.getElementById("tb-overview").click();
 	const tab = await ready(() => {
 		const active = dev.tab();
 		const status = active?.doc?.querySelector("#scope-status");

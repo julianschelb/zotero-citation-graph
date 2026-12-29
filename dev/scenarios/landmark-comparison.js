@@ -16,7 +16,7 @@ async function scenario(dev) {
 	const entry = plugin._tabs.get(id);
 	if (!entry.pane.collapsed) await dev.call(tab, "command", "pane");
 	await dev.until(() => entry.pane.collapsed && !view._layoutJob && view._zoom == null &&
-		view.viewport._raf == null && view.density?.frame == null && view.density?.motion == null &&
+		view.viewport._raf == null && !view.density?.camera.moving &&
 		view.nodes.length === items.length, 20000, "full layout");
 	await tab.doc.fonts.ready;
 	await dev.wait(850);

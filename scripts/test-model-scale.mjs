@@ -154,10 +154,12 @@ console.log("ok - large library, collection and selection IDs, pagination, cance
 		const graph = await model.build(library);
 		assert.equal(loaded, size, "read each paper once");
 		assert.equal(!!graph.citationOnly, size > model.MAX_ITEMS);
-		assert.equal(graph.nodes.length, size);
+		const visible = Math.min(size, model.MAX_GRAPH_PAPERS);
+		assert.equal(graph.nodes.length, visible);
+		assert.equal(graph.total ?? visible, size);
 		assert.ok(graph.nodes.every((node, i) => node.id === String(i + 1)));
 		assert.deepEqual([...graph.groups], ["Unfiled"]);
-		assert.equal(graph.unresolved, size);
+		assert.equal(graph.unresolved, visible);
 	}
 	assert.equal(counters.attachments, 0);
 	loaded = 0;
