@@ -329,6 +329,13 @@ console.log("ok - Desk PDF refresh, race, fallback, scan size, queue, LRU and te
 	assert.equal(card.page, 2);
 	assert.equal(board.saves, 1, "remember the corrected position only on the live paper");
 	assert.equal(painted.length, 2);
+	await reader.refreshSource();
+	assert.equal(painted.length, 2, "metadata refresh keeps the current bitmap");
+	queue.host.pdfVersion = async () => "replacement";
+	queue.docs.set("replacement", { numPages: 2, destroy() {} });
+	await reader.refreshSource();
+	assert.equal(painted.length, 3, "repaint a linked PDF replaced on disk");
+	assert.equal(reader.sourceVersion, "replacement");
 	queue.destroy();
 	assert.equal(destroyed, true);
 	assert.equal(revoked.size, urls);

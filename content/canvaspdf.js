@@ -109,6 +109,20 @@
 			if (this.ready && this.width !== this.resolution()) this.render(true);
 		}
 
+		// A linked file can change on disk without changing its Zotero key.
+		// Check the version in the same bounded queue as page renders. A newer
+		// page request already checks its source, so it supersedes this check.
+		async refreshSource() {
+			const { pages } = this.board.desk;
+			const request = this.request;
+			const current = () => this.body.isConnected && !pages.closed && request === this.request;
+			const version = await pages.schedule(() => pages.version(this.paper.id), current).catch(() => null);
+			if (!current() || version === (this.sourceVersion ?? null)) return;
+			this.count = 0;
+			this.sourceVersion = null;
+			await this.render();
+		}
+
 		async render(refine = false) {
 			const { card, body, board, paper } = this;
 			const { page, attachment } = card;
@@ -128,6 +142,7 @@
 				const result = await pages.schedule(async () => {
 					const version = await pages.version(paper.id);
 					if (!current()) return null;
+					this.sourceVersion = version;
 					return pages.withDocument(paper.id, version, async doc => {
 						if (!current() || !doc.numPages) return null;
 						if (page > doc.numPages && !this.live) return null;

@@ -104,7 +104,7 @@ function fixture(desk = {}) {
 			body.className = "scratch-body";
 			el.append(body);
 			el.append(new Element("footer"));
-			if (paper.pdf) board.pdfViews.set(el, { card, paper, body });
+			if (paper.pdf) board.pdfViews.set(el, { card, paper, body, refreshSource() { this.checked = true; } });
 		}
 		return el;
 	};
@@ -335,6 +335,7 @@ test("Metadata refresh preserves an active edit, its caret and pending PDF reads
 	assert.equal(element.querySelector(".note-paper").afterbegin, app.typeIcon(paper));
 	assert.equal(elements.get(original.dataset.piece), original);
 	assert.equal(board.pdfViews.get(original), originalPDF);
+	assert.equal(originalPDF.checked, true, "check the file even when the Zotero attachment key is unchanged");
 	assert.equal(board.revision, revision, "metadata changes keep pending PDF reads valid");
 
 	// A replacement attachment does require a fresh paper card. Its original

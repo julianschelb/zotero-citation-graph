@@ -569,6 +569,7 @@
 			this.paperHeading(element, card, paper);
 			if (pdf) {
 				pdf.paper = paper;
+				pdf.refreshSource();
 				const canvas = pdf.body.querySelector("canvas");
 				if (canvas) canvas.setAttribute("aria-label", paper.label + ", page " + card.page + " of " + pdf.count);
 			}
