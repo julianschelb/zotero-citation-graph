@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Library graph · Two layouts</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#111214;color:#f2f3f5;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{width:min(100%,1650px);margin:auto;padding:20px 26px 26px}
+header{display:flex;align-items:baseline;gap:15px;margin-bottom:12px}
+h2{font-size:19px;letter-spacing:-.3px;font-weight:600;margin:0}
+header span{color:#acb2bb;font-size:15px}
+section+section{margin-top:24px}
+svg{width:100%;height:auto;display:block;border-radius:8px;outline:1px solid #444649;background:#202021}
+svg text{user-select:none;pointer-events:none}
+[role=button]{cursor:pointer}
+[role=button]:focus-visible{outline:2px solid #79b4ff}
+[role=button]:hover .target{stroke:#94bdff;stroke-width:1.6}
+p{margin:18px 0 0;color:#afb5bc;line-height:1.5}
+@media(max-width:850px){section{min-width:880px}main{padding:15px}header span{font-size:14px}}
+</style>
+<main>
+<section><header><h2>1 &nbsp; Beside the list</h2><span>Graph between Zotero’s item list and the PDF</span></header><div id="beside"></div></section>
+<section><header><h2>2 &nbsp; Below the list</h2><span>Only the list and graph share the left column. The PDF and item details stay full height.</span></header><div id="below"></div></section>
+<p>Layout sketch · Select a row or dot to compare both arrangements. The PDF stays on the paper you were reading. The headers illustrate the proposed controls.</p>
+</main>
+<script>
+const blue="#5ca9ee", orange="#e39a55", muted="#adb1b7", ink="#e7e8eb", line="#414144", accent="#80baff";
+const papers=[
+ ["Is This a Paraphrase? What Kind? Paraphrase Boundaries and Typology","Vila",2014,blue],
+ ["Paraphrase type identification for plagiarism detection using contexts and word embeddings","Alvi",2021,orange],
+ ["Paraphrase Types for Generation and Detection","Wahle",2023,blue],
+ ["Plagiarism Meets Paraphrasing: Insights for the Next Generation in Automatic Plagiarism Detection","Barrón-Cedeño",2013,blue],
+ ["What Is a Paraphrase?","Bhagat",2013,orange]
+];
+let selected=2;
+function rect(x,y,w,h,fill,r=0,cls=""){return `<rect class="${cls}" x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}"/>`}
+function label(x,y,text,size=14,color=ink,weight=400,anchor="start"){return `<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" fill="${color}" text-anchor="${anchor}">${text}</text>`}
+function rule(x,y,u,v,c=line,width=1){return `<path d="M${x} ${y} L${u} ${v}" fill="none" stroke="${c}" stroke-width="${width}"/>`}
+function dot(x,y,r,c,cls=""){return `<circle class="${cls}" cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`}
+function hit(i,shape){return `<g role="button" aria-label="Select ${papers[i][1]}" aria-pressed="${selected===i}" data-id="${i}" tabindex="0"><title>${papers[i][0]}</title>${shape}</g>`}
+function cut(text,n){return text.length>n?text.slice(0,n-1).trim()+"…":text}
+function wrap(text,limit){
+ const lines=[""];
+ for(const word of text.split(" ")){
+  if((lines.at(-1)+" "+word).length>limit)lines.push(word);
+  else lines[lines.length-1]=(lines.at(-1)+" "+word).trim();
+ }
+ return lines;
+}
+function render(stacked){
+ const W=1540,H=544,P=834,I=1302,R=1504,L=stacked?P:404,G=stacked?0:L+6,Y=stacked?232:42,A=P-G;
+ const name=stacked?"below":"beside";
+ let out=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" aria-label="${name} the list"><defs><marker id="arrow${name}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#818792"/></marker></defs>`;
+ // Library toolbar
+ out+=rect(0,0,I,42,"#2b2b2d")+label(14,26,"＋  ⌄      ✎  ⌄      ▤  ⌄",18,muted);
+ out+=rect(165,6,104,30,"#36485e",5)+rule(179,26,186,14,accent,1.5)+rule(186,14,193,26,accent,1.5)+rule(179,26,193,26,accent,1.5);
+ for(const [x,y] of [[179,26],[186,14],[193,26]])out+=dot(x,y,3,accent);
+ out+=label(201,26,"Graph  ⌄",14,accent,550)+rect(I-280,7,267,28,"#212123",5)+label(I-267,26,"⌕    All Fields & Tags",14,muted)+rule(0,41,I,41);
+ // Single native list
+ out+=rect(0,42,L,32,"#262628")+label(12,63,"●",11,muted)+label(60,63,"Title",13,ink,550)+label(L-111,63,"Creator",13,ink,550)+rule(L-122,47,L-122,69)+rule(0,74,L,74);
+ papers.forEach(([title,author,year,c],i)=>{
+  let y=76+30*i;
+  const row=rect(4,y,L-8,29,selected===i?"#414f64":"#232325",4,"target")+dot(17,y+14,4.7,c)
+   +rect(36,y+6,12,16,"#bbbfc7",1)+rect(37,y+7,10,14,"#303033")+rule(39,y+12,45,y+12,muted)+rule(39,y+16,45,y+16,muted)
+   +label(60,y+19,cut(title,stacked?90:29),13.5)+label(L-111,y+19,cut(author+(i===4?"":" et al."),15),13.5);
+  out+=hit(i,row);
+ });
+ if(stacked)out+=rect(0,Y-6,P,6,"#39393b")+rect(P/2-16,Y-4,32,2,"#818287",1);
+ else out+=rect(L,42,6,H-42,"#39393b")+rect(L+2,H/2,2,32,"#818287",1);
+ // Graph header and the six citations within the sample
+ out+=rect(G,Y,A,H-Y,"#1d2025")+rect(G,Y,A,41,"#2c2e32")+rule(G,Y+41,P,Y+41);
+ out+=label(G+13,Y+26,"Graph",15,ink,600)+label(G+78,Y+26,"Colour ⌄",13.5)+label(G+151,Y+26,"Relations ⌄",13.5);
+ out+=label(P-148,Y+26,"▦  ⌄",15,muted)+label(P-116,Y+26,"Open in Tab",13.5,accent,500)+label(P-23,Y+27,"×",18,muted);
+ const xy=(stacked?[[347,129],[555,125],[145,71],[272,205],[713,67]]:[[153,193],[286,243],[94,82],[113,335],[337,108]]).map(([x,y])=>[x+G,y+Y+41]);
+ for(const [a,b] of [[2,0],[1,0],[1,3],[1,4],[0,3],[3,0]]){
+  const [x,y]=xy[a],[u,v]=xy[b],d=Math.hypot(u-x,v-y),dx=(u-x)/d,dy=(v-y)/d;
+  out+=`<path d="M${x+dx*11} ${y+dy*11} Q${(x+u)/2-dy*19} ${(y+v)/2+dx*19} ${u-dx*17} ${v-dy*17}" fill="none" stroke="${[a,b].includes(selected)?accent:"#737984"}" stroke-width="1.7" marker-end="url(#arrow${name})"/>`;
+ }
+ xy.forEach(([x,y],i)=>{
+  const [,author,year,c]=papers[i];
+  const ring=i===selected?dot(x,y,19,"#30517b")+dot(x,y,16,"#9cc7fc"):"";
+  const caption=label(x,y+33,author+" "+year,14,ink,i===selected?650:460,"middle");
+  out+=hit(i,ring+dot(x,y,13,"#252932")+dot(x,y,i===0?12:10,c,"target")+rect(x-66,y+18,132,22,"transparent")+caption.replace("<text",'<text stroke="#1d2025" stroke-width="4" paint-order="stroke"'));
+ });
+ out+=label(G+13,H-13,"5 papers · 6 citations",12.5,muted)+label(P-110,H-13,"−    100%    ＋",13,muted);
+ // Independent reader
+ out+=rect(P,42,6,H-42,"#39393b")+rect(P+2,H/2,2,32,"#818287",1)+rect(P+6,42,I-P-6,H-42,"#242528");
+ out+=rect(P+6,42,I-P-6,41,"#29292b")+label(P+19,68,"Plagiarism Meets Paraphrasing…",14,ink,550)+label(I-120,68,"Open in Tab",13.5,accent,500)+label(I-25,69,"×",18,muted);
+ out+=rect(P+6,83,I-P-6,35,"#303033")+label(P+20,106,"◫      −    ＋       ‹     1 / 32     ›           ⌕       ✎       T",16,muted);
+ out+=rect(P+26,134,I-P-48,H-134,"#303743",2);
+ const paragraphs=["Plagiarism Meets Paraphrasing:","Insights for the Next Generation","in Automatic Plagiarism Detection"];
+ paragraphs.forEach((s,i)=>out+=label(P+235,185+i*21,s,17,"#e4e6ed",550,"middle"));
+ out+=label(P+235,260,"Barrón-Cedeño et al.    ·    2013",14,"#c9d0dc",400,"middle");
+ out+=label(P+66,310,"Abstract",15,"#d1d8e6",600);
+ for(let i=0;i<13;i++)out+=rect(P+66,328+i*15,[292,324,306,330,319,307,221,0,295,312,328,289,185][i],5,"#697280",2);
+ // Native item pane stays on the selected item
+ out+=rect(I,0,W-I,H,"#282829")+rule(I,0,I,H)+rule(R,0,R,H);
+ const [title,author,year]=papers[selected];
+ const lines=wrap(title,23);
+ lines.forEach((s,i)=>out+=label(I+12,23+17*i,s,13,ink,580));
+ let h=lines.length*17+27;
+ out+=rule(I,h,R,h)+label(I+13,h+25,"ⓘ   Info",14,ink,600)+label(R-23,h+25,"⌃",16,muted);
+ const fields=[["Type","Article"],["Author",author],["Year",year]];
+ fields.forEach(([key,value],i)=>out+=label(I+13,h+58+25*i,key,13,muted)+label(I+72,h+58+25*i,value,13));
+ for(let i=0;i<4;i++)out+=rule(I,h+141+43*i,R,h+141+43*i)+label(I+13,h+167+43*i,["Abstract","Attachments","Tags","Citations"][i],13,ink,550)+label(R-22,h+167+43*i,"⌄",15,muted);
+ ["◫","ⓘ","▤","⌕","▱","◇","⌁","⚬"].forEach((s,i)=>out+=label(R+18,25+35*i,s,18,[muted,accent,accent,"#5cc4a1","#d7b85c","#ed937b",accent,accent][i],400,"middle"));
+ document.getElementById(name).innerHTML=out+"</svg>";
+}
+function draw(){render(false);render(true)}
+function choose(event){
+ const target=event.target.closest("[data-id]");
+ if(!target)return;
+ const panel=target.closest("div");
+ selected=Number(target.dataset.id);
+ draw();
+ if(event.type==="keydown")panel.querySelector('[data-id="'+selected+'"]').focus();
+}
+document.addEventListener("click",choose);
+document.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();choose(event)}});
+draw();
+</script>
+</html>
