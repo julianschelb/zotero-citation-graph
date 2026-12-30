@@ -22,6 +22,11 @@ const expected = {
 		"library graph", "independent paper preview", "views and layouts", "linked selection",
 		"Desk transfer", "collection change", "close and reopen"
 	],
+	"native-colours": [
+		"embedded page has Zotero's colours", "embedded views beside and below the list",
+		"full tab has Zotero's colours", "full-tab views", "theme change repaints the full tab in place",
+		"theme change repaints the embedded page in place", "a hidden tab follows the theme"
+	],
 	"library-reader": [
 		"double-click a paper in the library", "open page two in a tab and sync comments both ways",
 		"share annotations with an independent graph reader", "resize the library without replacing the PDF",
