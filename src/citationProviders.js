@@ -307,14 +307,15 @@ var CitationGraphProviders = {
 		const hasIdentity = paper => paper && (!byDOI || paper.externalIds?.DOI);
 		const keyFor = paper => byDOI ? "DOI:" + this.normDOI(paper.externalIds.DOI) : paper.paperId;
 
-		// Trust list positions for papers lacking an external ID only when
-		// the identifiable answers are all in the requested order.
-		const aligned = response.length === ids.length &&
-			response.every((paper, index) => !hasIdentity(paper) || keyFor(paper) === ids[index]);
+		// Trust list positions for papers lacking an external ID unless a
+		// requested paper turns up at another position. A record under an
+		// identifier nobody requested is skipped without doubting the rest.
+		const misplaced = (paper, index) => hasIdentity(paper) && keyFor(paper) !== ids[index] && ids.includes(keyFor(paper));
+		const aligned = response.length === ids.length && !response.some(misplaced);
 		const answers = new Map();
 		for (const [index, paper] of response.entries()) {
 			if (paper === null) continue;
-			const key = aligned ? ids[index] : hasIdentity(paper) ? keyFor(paper) : null;
+			const key = hasIdentity(paper) ? keyFor(paper) : aligned ? ids[index] : null;
 			if (!key || !ids.includes(key)) continue;
 			const ambiguous = answers.has(key) && answers.get(key)?.id !== paper.paperId;
 			answers.set(key, ambiguous ? null : this._s2Paper(paper));

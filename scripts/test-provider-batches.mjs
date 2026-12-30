@@ -56,6 +56,35 @@ for (const count of [49, 50, 51]) {
 console.log("ok - catalogue batch boundaries, reordered partial answers and unidentified rows");
 
 {
+	const { resolver, papers, respond } = setup(5);
+	const ids = papers.map(p => "DOI:" + p.DOI);
+	const row = (paperId, DOI) => ({ paperId, externalIds: { DOI } });
+	const published = row("published", "10.0000/published");
+
+	// The service files the third preprint under its published DOI. That record
+	// is not accepted, and the two unknown papers are still plain negatives.
+	respond(() => success([row("first", papers[0].DOI), null, published, null, row("fifth", papers[4].DOI)]));
+	const answer = await resolver.s2Batch(ids, resolver.breaker());
+	assert.deepEqual([...answer.found.keys()], [ids[0], ids[4]]);
+	assert.equal(answer.failed.size, 0);
+
+	// A requested paper at another position still leaves every gap undecided.
+	respond(() => success([row("second", papers[1].DOI), null, published, null, row("fifth", papers[4].DOI)]));
+	const moved = await resolver.s2Batch(ids, resolver.breaker());
+	assert.deepEqual([...moved.found.keys()], [ids[1], ids[4]]);
+	assert.deepEqual([...moved.failed], [ids[0], ids[2], ids[3]]);
+
+	respond(({ method }) => method === "GET" ? success({ results: [] }) :
+		success([row("first", papers[0].DOI), null, published, null, row("fifth", papers[4].DOI)]));
+	const summary = await resolver.resolveItems(papers);
+	assert.equal(summary.resolved, 2);
+	assert.equal(summary.incomplete, 0, "an answered lookup leaves nothing to retry");
+	assert.equal(resolver.entry(papers[2]).s2, null);
+	assert.ok(papers.every(paper => !resolver.entry(paper).failed));
+}
+console.log("ok - a record under another DOI neither answers its request nor fails the unknown papers beside it");
+
+{
 	const { resolver, calls, sleeps, respond } = setup(1);
 	const url = resolver.oaURL("/works", { search: "private-title", mailto: "private-mail", api_key: "private-key", filter: "private-doi" });
 	respond(() => ({ status: 404 }));
