@@ -85,10 +85,16 @@ var CitationGraphHost = {
 		const { entry, plugin } = session;
 		const { iframe } = entry;
 		const save = async (name, data) => !!await plugin.saveFile(iframe.ownerDocument.defaultView, name, data);
+		// The page fills the file, so it does not also choose what kind of file it is.
+		const named = (name, extensions) => {
+			name = String(name || "citation-graph");
+			const extension = name.split(".").pop().toLowerCase();
+			return extensions.includes(extension) ? name : `${name}.${extensions[0]}`;
+		};
 		return {
 			menu: (items, x, y) => plugin.showMenu(iframe, items, x, y),
-			exportImage: name => save(String(name || "citation-graph.png"), plugin.snapshot(iframe)),
-			exportText: (name, text) => save(String(name || "citation-graph.csv"), String(text)),
+			exportImage: name => save(named(name, ["png"]), plugin.snapshot(iframe)),
+			exportText: (name, text) => save(named(name, ["csv", "json"]), String(text)),
 			openSettings() {
 				plugin.openPreferences();
 			},

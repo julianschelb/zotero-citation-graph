@@ -163,6 +163,22 @@ const scenarios = {
 		assert.equal(reopened.recoveryWarning().retry, true, "the draft waits for a retry");
 	},
 
+	async "the page cannot choose what kind of file it exports"() {
+		const { plugin } = createHost();
+		const saved = [];
+		plugin.saveFile = async (win, name) => saved.push(name);
+		plugin.snapshot = () => new Uint8Array();
+		const host = plugin.makeHost("tab", { scope: library, iframe: { ownerDocument: { defaultView: {} } } });
+		for (const name of ["Methods-papers.csv", "citation-graph-recovery.json", "Links.CSV", "run.command", "page.html", ""]) {
+			await host.exportText(name, "text");
+		}
+		for (const name of ["Methods-graph.png", "Methods-graph.svg", undefined]) await host.exportImage(name);
+		assert.deepEqual(saved, [
+			"Methods-papers.csv", "citation-graph-recovery.json", "Links.CSV", "run.command.csv", "page.html.csv", "citation-graph.csv",
+			"Methods-graph.png", "Methods-graph.svg.png", "citation-graph.png"
+		]);
+	},
+
 	async "a later selection cancels navigation before switching libraries"() {
 		const { plugin, model, Paper } = createHost();
 		new Paper(1);
