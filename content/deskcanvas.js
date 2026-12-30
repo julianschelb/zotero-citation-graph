@@ -851,7 +851,17 @@
 			if (view?.live) view.go(view.card.page + (key === "pageup" ? -1 : 1));
 		}
 
+		// Tab can leave the focus on a card other than the selected one. A key
+		// that acts on one card then means the card that holds the focus.
+		followFocus(target) {
+			const id = Number(target.closest?.(".scratch-card")?.dataset.piece);
+			if (id && id !== this.selection) this.pick(id);
+		}
+
 		key(e) {
+			// A key pressed in the sidebar or the page toolbar belongs to that
+			// control. With nothing focused, the Desk still answers.
+			if (e.target !== document.body && !this.root.contains(e.target)) return false;
 			const key = e.key.toLowerCase();
 			if ((e.metaKey || e.ctrlKey) && key === "z") this.undo(e.shiftKey);
 			else if (e.ctrlKey && key === "y") this.undo(true);
@@ -860,10 +870,16 @@
 				this.desk.cancelDrag?.();
 				this.pick(null);
 			}
-			else if (key === "delete" || key === "backspace") this.remove();
+			else if (key === "delete" || key === "backspace") {
+				this.followFocus(e.target);
+				this.remove();
+			}
 			else if (key === "n") this.addNote();
 			else if (key === "enter" && this.pdfView()) this.pdfView().open();
-			else if (key === "pageup" || key === "pagedown") this.turnPage(key);
+			else if (key === "pageup" || key === "pagedown") {
+				this.followFocus(e.target);
+				this.turnPage(key);
+			}
 			else return false;
 			return true;
 		}
