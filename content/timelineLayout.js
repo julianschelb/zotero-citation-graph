@@ -96,5 +96,147 @@
 		return { lanes, axisBottom, undatedTop, box, centers: columns.centers, gaps: columns.gaps };
 	}
 
-	window.CGTimelineLayout = { arrange };
+	// ---------------------------------------------------------------- library pane
+	// In the library the Timeline scrolls sideways only. Rows keep Zotero's
+	// height, so the rows that fit under the axis decide the arrangement.
+	const CELL_START = 6;
+	const LABEL_GAP = 6;
+	const CELL_END = 14;
+	const mostCited = (a, b) => b.local - a.local || a.label.localeCompare(b.label);
+
+	function yearSpans(papers) {
+		const byYear = new Map();
+		for (const paper of papers) {
+			const year = paper.year || null;
+			if (!byYear.has(year)) byYear.set(year, []);
+			byYear.get(year).push(paper);
+		}
+		// Papers without a year form the last group.
+		const years = [...byYear.keys()].sort((a, b) => (a ?? Infinity) - (b ?? Infinity));
+		return years.map((year, index) => ({ index, year, label: year ? String(year) : "No year", papers: byYear.get(year) }));
+	}
+
+	/** One lane per group: a heading row, then as many rows as its fullest year needs. */
+	function groupLanes(spans, groups) {
+		const needed = new Map();
+		for (const span of spans) {
+			const counts = new Map();
+			for (const paper of span.papers) counts.set(paper.g, (counts.get(paper.g) || 0) + 1);
+			for (const [group, count] of counts) needed.set(group, Math.max(needed.get(group) || 0, count));
+		}
+		const lanes = [];
+		let row = 0;
+		for (const group of groups) {
+			const rows = needed.get(group.key);
+			if (!rows) continue;
+			lanes.push({ group, row, rows });
+			row += rows + 1;
+			needed.delete(group.key);
+		}
+		// A paper of an unknown group has no lane. Packed rows still show it.
+		return { lanes, rows: needed.size ? Infinity : row };
+	}
+
+	function fillLanes(span, lanes) {
+		const sorted = [];
+		for (const lane of lanes) {
+			const members = span.papers.filter(paper => paper.g === lane.group.key).sort(mostCited);
+			members.forEach((paper, index) => {
+				paper._column = 0;
+				paper._row = lane.row + 1 + index;
+			});
+			sorted.push(...members);
+		}
+		span.papers = sorted;
+		return 1;
+	}
+
+	/** Fill the rows from top to bottom, one column after the other. Groups stay together. */
+	function fillRows(span, order, rows) {
+		const place = paper => order.get(paper.g) ?? order.size;
+		span.papers.sort((a, b) => place(a) - place(b) || mostCited(a, b));
+		span.papers.forEach((paper, index) => {
+			paper._column = Math.floor(index / rows);
+			paper._row = index % rows;
+		});
+		return Math.ceil(span.papers.length / rows);
+	}
+
+	// A year wider than the pane would need more than one pane of scrolling
+	// by itself. It shows its number of papers instead.
+	function sizeSpan(span, columns, { width, dot, minColumn }) {
+		const widest = span.papers.reduce((most, paper) => Math.max(most, paper._labelWidth), 0);
+		span.columnWidth = Math.max(minColumn, CELL_START + 2 * dot + LABEL_GAP + widest + CELL_END);
+		span.columns = columns;
+		span.width = columns * span.columnWidth;
+		span.collapsed = span.width > width;
+		if (!span.collapsed) return;
+		span.columns = 1;
+		span.columnWidth = span.width = minColumn;
+	}
+
+	/** Years follow each other without the empty years in between, as in the tab. */
+	function positionSpans(spans, paneWidth) {
+		const natural = spans.reduce((sum, span) => sum + span.width, 0) +
+			GAP_WIDTH * spans.filter((span, index) => span.year - spans[index - 1]?.year > 1).length;
+		// Few years share the spare width. Their papers keep their size.
+		const spare = Math.max(0, paneWidth - natural);
+		const share = Math.floor(spare / Math.max(1, spans.length));
+		const gaps = [];
+		let x = 0;
+		for (const [index, span] of spans.entries()) {
+			const omitted = span.year - spans[index - 1]?.year - 1;
+			if (omitted > 0) {
+				gaps.push({ x, years: omitted });
+				x += GAP_WIDTH;
+			}
+			span.x = x;
+			span.width += index === spans.length - 1 ? spare - share * index : share;
+			x += span.width;
+		}
+		return { gaps, width: Math.max(x, paneWidth) };
+	}
+
+	/** The columns in reading order, for drawing a part of them and for the arrow keys. */
+	function placePapers(spans, { top, rowHeight, dot }) {
+		const columns = [];
+		for (const span of spans) {
+			span.first = columns.length;
+			for (let column = 0; column < span.columns; column++) {
+				columns.push({ span, x: span.x + column * span.columnWidth, width: span.collapsed ? span.width : span.columnWidth, papers: [] });
+			}
+			for (const paper of span.papers) {
+				paper._span = span;
+				// A paper in a counted year has no place of its own.
+				const cell = span.collapsed ? null : columns[span.first + paper._column];
+				cell?.papers.push(paper);
+				paper.x = cell ? cell.x + CELL_START + dot : span.x + span.width / 2;
+				paper.y = top + ((cell ? paper._row : 0) + 0.5) * rowHeight;
+			}
+		}
+		return columns;
+	}
+
+	/**
+	 * @param {Object[]} papers - with their measured label width
+	 * @param {Object[]} groups - in the order of the lanes
+	 * @param {Object} pane - width and height (the rows under the axis) of the pane, top of the first row,
+	 *   rowHeight, dot (the room for a dot, as a radius) and minColumn (the narrowest year)
+	 */
+	function arrangePanel(papers, groups, pane) {
+		const spans = yearSpans(papers);
+		const rows = Math.max(0, Math.floor(pane.height / pane.rowHeight));
+		const { lanes, rows: laneRows } = groupLanes(spans, groups);
+		const inLanes = laneRows <= rows;
+		const order = new Map(groups.map((group, index) => [group.key, index]));
+		for (const span of spans) {
+			sizeSpan(span, inLanes ? fillLanes(span, lanes) : fillRows(span, order, rows), pane);
+		}
+		const { gaps, width } = positionSpans(spans, pane.width);
+		const columns = placePapers(spans, pane);
+		const mode = !spans.length ? "empty" : inLanes ? "lanes" : "packed";
+		return { mode, rows, width, spans, gaps, columns, lanes: inLanes ? lanes : [], labelX: pane.dot + LABEL_GAP };
+	}
+
+	window.CGTimelineLayout = { arrange, arrangePanel };
 })();
