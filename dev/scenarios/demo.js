@@ -107,20 +107,26 @@ async function scenario(dev) {
 	dev.ok("open collection");
 }
 
-// Keep both PDFs and an editable question on the Desk for a first visit.
+// Keep both PDFs and an editable question on a canvas for a first visit. It is in the
+// panel's Canvas tab. The demo ends on the Citation Graph tab beside it.
 async function showLibrary(dev, collection, items, paper, comment) {
 	const { app, frame, library, panel } = await dev.openLibraryPane(collection, paper);
 	const other = items.find(item => item.getField("title").startsWith("Encode, Tag, Realize"));
 	const annotation = () => library.reader.native?._internalReader?._state.annotations.some(a => a.comment === comment);
 	await dev.until(annotation, 10000, "sample highlight");
-	await dev.click(frame, '.views [data-view="desk"]');
-	const canvas = app.view.canvas;
-	const point = (x, y) => dev.into(frame, { x, y });
-	const left = app.byID.get(String(other.id));
-	const right = app.byID.get(String(paper.id));
+	const board = await dev.plugin.boards.create(collection.libraryID, "Method comparison");
+	const page = await dev.paneCanvas(panel, board);
+	// As after Add to Canvas in Zotero's item menu: the board may show these two papers.
+	dev.plugin.allowPapers(page.entry, [other, paper]);
+	await page.app.refresh("detail");
+	await dev.until(() => page.app.nodes.length === 2, 15000, "papers of the demo canvas");
+	const canvas = page.app.view.canvas;
+	const point = (x, y) => dev.into(page.frame, { x, y });
+	const left = page.app.byID.get(String(other.id));
+	const right = page.app.byID.get(String(paper.id));
 	canvas.addPaper(left, false, point(0, 0));
 	canvas.addPaper(right, false, point(350, 0));
-	canvas.add("note", dev.into(frame, {
+	canvas.add("note", dev.into(page.frame, {
 		text: "Which edits can both models make in one pass?", w: 340, paperKeys: [left.key, right.key]
 	}), point(175, 340));
 	const [first, second, note] = canvas.cards;
@@ -128,10 +134,12 @@ async function showLibrary(dev, collection, items, paper, comment) {
 	canvas.connect(second.id, note.id);
 	canvas.pick(null);
 	canvas.fit(false);
-	await dev.until(() => frame.doc.querySelectorAll(".scratch-paper canvas").length === 2, 12000, "Desk previews");
+	await dev.until(() => page.frame.doc.querySelectorAll(".scratch-paper canvas").length === 2, 12000, "canvas previews");
 	await dev.wait(450);
 	await dev.shot("demo-desk", { scale: 1.5 });
 	panel.layout.root.querySelector(".cg-below").click();
+	panel.layout.tabs.buttons.graph.click();
+	await dev.until(() => panel.layout.tab === "graph" && !panel.entry.suspended, 8000, "Citation Graph tab of the demo");
 	await dev.click(frame, '.views [data-view="timeline"]');
 	await dev.wait(550);
 	await dev.shot("demo-timeline", { scale: 1.5 });
