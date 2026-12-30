@@ -1,26 +1,25 @@
-/* Zotero supplies the font and density. Keep the controls close to its native colours
-   and use the same group palette on the canvas, in the sidebar and on the desk. */
+/* Zotero supplies the font, the density and its colours. The host reads the colours named in
+   NATIVE_COLOURS (pageTools.js) from its window and the page sets them on the root element.
+   The copies below are Zotero's own values, for the moment before they arrive. Use the same
+   group palette on the canvas, in the sidebar and on the desk. */
 :root {
   --accent-blue: #4072e5; --accent-blue10: rgba(64, 114, 229, .1); --accent-blue30: rgba(64, 114, 229, .3);
   --accent-green: #39bf68; --accent-orange: #ff794c; --accent-red: #db2c3a; --accent-yellow: #faa700; --accent-white: #fff;
-  --fill-primary: rgba(0, 0, 0, .85); --fill-secondary: #616877; --fill-tertiary: rgba(0, 0, 0, .25);
+  --fill-primary: rgba(0, 0, 0, .85); --fill-secondary: rgba(0, 0, 0, .55); --fill-tertiary: rgba(0, 0, 0, .25);
   --fill-quarternary: rgba(0, 0, 0, .1); --fill-quinary: rgba(0, 0, 0, .05);
-  --color-background: #fff; --color-border: rgba(0, 0, 0, .15); --color-panedivider: #dfe2e7;
-  --color-sidepane: #f6f7fa; --color-toolbar: #fcfcfd; --color-button: #fff; --color-menu: #f6f6f6;
+  --color-background: #fff; --color-border: rgba(0, 0, 0, .15); --color-panedivider: #dadada;
+  --color-sidepane: #f2f2f2; --color-toolbar: #f9f9f9; --color-button: #fff; --color-menu: #f6f6f6;
   --color-quarternary-on-sidepane: #d9d9d9;
   --material-background: var(--color-background); --material-sidepane: var(--color-sidepane); --material-toolbar: var(--color-toolbar);
   --material-panedivider: 1px solid var(--color-panedivider); --material-border-quarternary: 1px solid var(--fill-quarternary);
-  --color-focus-border: #4072e5;
+  /* Selection and keyboard focus follow the system on macOS and Linux. */
+  --color-accent: var(--accent-blue); --color-focus-border: var(--color-accent); --focus-ring: 2px;
+  --color-search-background: var(--color-background); --color-search-border: var(--fill-quinary);
   --view-icon: #3871d8;
   --tag-blue: #368bcb; --tag-gray: #aaa; --tag-green: #379d77; --tag-indigo: #576dd9; --tag-magenta: #e56eee; --tag-orange: #da8642;
   --tag-plum: #a6507b; --tag-purple: #8d73c7; --tag-red: #d76069; --tag-teal: #1397a3; --tag-yellow: #d7a11e;
-  --graph-surface: #f9fafb;
-  --graph-background: radial-gradient(circle at 50% 40%, #fff, #f6f8fb);
   --graph-line-opacity: .8;
   --bundle-opacity: .42;
-  --desk: #f8f9f8;
-  --desk-dot: rgba(102, 120, 132, .19);
-  --desk-background: linear-gradient(135deg, #fcfdfc, #edf2f2);
   --row: 27px; --font-size: 13px;
   color-scheme: light dark;
 }
@@ -28,24 +27,21 @@
   :root {
     --accent-blue10: rgba(64, 114, 229, .3); --accent-blue30: rgba(64, 114, 229, .45);
     --accent-green: rgba(57, 191, 104, .85); --accent-orange: rgba(255, 121, 76, .85); --accent-red: rgba(219, 44, 58, .9); --accent-yellow: rgba(250, 167, 0, .8);
-    --fill-primary: rgba(255, 255, 255, .9); --fill-secondary: #b1b8c5; --fill-tertiary: rgba(255, 255, 255, .3);
+    --fill-primary: rgba(255, 255, 255, .898); --fill-secondary: rgba(255, 255, 255, .55); --fill-tertiary: rgba(255, 255, 255, .3);
     --fill-quarternary: rgba(255, 255, 255, .12); --fill-quinary: rgba(255, 255, 255, .06);
-    --color-background: #1e1e1e; --color-border: rgba(255, 255, 255, .18); --color-panedivider: #3a3d42;
-    --color-sidepane: #26282c; --color-toolbar: #292a2e; --color-button: #404040; --color-menu: #282828;
+    --color-background: #1e1e1e; --color-border: rgba(255, 255, 255, .18); --color-panedivider: #404040;
+    --color-sidepane: #303030; --color-toolbar: #272727; --color-button: #404040; --color-menu: #282828;
     --color-quarternary-on-sidepane: #494949;
     --view-icon: #8eb6ff;
     --tag-blue: #64b1ef; --tag-gray: #aaa; --tag-green: #50c997; --tag-magenta: rgba(229, 110, 238, .85);
     --tag-orange: #eea066; --tag-purple: #b89aef; --tag-red: #f38288; --tag-yellow: #e6b959; --tag-teal: #52bcca;
-    --graph-surface: #202329;
-    --graph-background: radial-gradient(circle at 50% 40%, #292d34, #1c1e23);
     --graph-line-opacity: .75;
     --bundle-opacity: .52;
-    --desk: #202526;
-    --desk-dot: rgba(196, 214, 214, .14);
-    --desk-background: linear-gradient(135deg, #252b2c, #191e20);
   }
 }
 [data-density="compact"] { --row: 22px; }
+/* Zotero draws the system's translucent focus ring three pixels wide on macOS. */
+[data-platform="mac"] { --focus-ring: 3px; }
 
 * { box-sizing: border-box; }
 html, body { height: 100%; }
@@ -61,7 +57,7 @@ button, input, textarea { font: inherit; color: inherit; }
 svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
 svg.i16 { width: 16px; height: 16px; }
 :focus { outline: none; }
-:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--color-focus-border); }
+:focus-visible { outline: none; box-shadow: 0 0 0 var(--focus-ring) var(--color-focus-border); }
 
 /* ---------- toolbar ---------- */
 .toolbar {
@@ -74,8 +70,9 @@ svg.i16 { width: 16px; height: 16px; }
   border: 0; border-radius: 5px; background: transparent; color: var(--fill-secondary); }
 .tb:hover:not(:disabled) { background: var(--fill-quinary); }
 .tb:active:not(:disabled), .tb[aria-pressed="true"], .tb.open { background: var(--fill-quarternary); }
-.tb:disabled { opacity: .45; }
 .tb.text { padding: 0 8px; color: var(--fill-primary); }
+/* As in Zotero's toolbars, a disabled button loses its colour and keeps its place. */
+.tb:disabled, .tb.text:disabled { color: var(--fill-tertiary); }
 .tb .caret { width: 8px; height: 8px; stroke-width: 1.6; margin-inline-start: -1px; opacity: .7; }
 .tb .badge { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent-blue); color: var(--accent-white); font-size: 11px; line-height: 16px; text-align: center; }
 .toolbar .grow { flex: 1; min-width: 4px; }
@@ -88,9 +85,10 @@ svg.i16 { width: 16px; height: 16px; }
 }
 .views .i { width: 16px; height: 16px; stroke-width: 1.55; }
 .views button:hover { color: var(--fill-primary); }
-.views button[aria-pressed="true"] { font-weight: 600; background: var(--color-button); color: var(--fill-primary); box-shadow: 0 0 0 .5px var(--fill-quarternary), 0 1px 2px rgba(0, 0, 0, .12); }
+/* The selected view has a shadow of its own, so the ring is an outline for all three. */
+.views button:focus-visible { outline: var(--focus-ring) solid var(--color-focus-border); box-shadow: none; }
+.views button[aria-pressed="true"] { font-weight: 600; background: var(--color-button); color: var(--fill-primary); box-shadow: 0 0 0 .5px var(--fill-quarternary), 0 .5px 1px rgba(0, 0, 0, .1); }
 .views button[aria-pressed="true"] .i { color: var(--view-icon); }
-.views button:focus-visible { outline: 2px solid var(--color-focus-border); }
 .only-graph { display: none; }
 :root[data-view="graph"] .only-graph { display: inline-flex; }
 @media (max-width: 760px) {
@@ -108,20 +106,18 @@ svg.i16 { width: 16px; height: 16px; }
 /* ---------- body ---------- */
 .main { flex: 1; min-height: 0; display: flex; }
 .sidebar { flex: none; width: 288px; display: flex; flex-direction: column; min-height: 0; background: var(--material-sidepane); border-inline-end: var(--material-panedivider); }
+/* Graph and Timeline have the plain background of Zotero's item list. The Desk adds a dot grid. */
 .stage { flex: 1; min-width: 0; position: relative; overflow: hidden; background: var(--material-background); }
-:root[data-view="graph"] .stage { background: var(--graph-surface) var(--graph-background); }
-:root[data-view="timeline"] .stage { background: color-mix(in srgb, var(--material-background) 96%, var(--accent-blue)); }
 :root[data-view="desk"] .stage {
-  background-color: var(--desk);
-  background-image: radial-gradient(circle, var(--desk-dot) 1px, transparent 1.15px), var(--desk-background);
-  background-size: 24px 24px, 100% 100%;
+  background-image: radial-gradient(circle, var(--fill-quarternary) 1px, transparent 1.15px);
+  background-size: 24px 24px;
 }
 
-/* sidebar: search field and sections like the ones of the item pane */
+/* sidebar: the search field of Zotero's toolbar and sections like the ones of the item pane */
 .search { position: relative; margin: 12px 12px 5px; flex: none; }
-.search input { width: 100%; height: max(30px, 1.65em); padding: 0 26px 0 28px; font-size: calc(var(--font-size) - .5px); border-radius: 7px; border: var(--material-border-quarternary); background: var(--material-background); color: var(--fill-primary); -moz-user-select: text; user-select: text; }
-.search input::placeholder { color: var(--fill-secondary); opacity: .8; }
-.search input:focus { box-shadow: 0 0 0 2px var(--color-focus-border); border-color: transparent; }
+.search input { width: 100%; height: max(28px, 1.65em); padding: 0 26px 0 28px; font-size: calc(var(--font-size) - .5px); border-radius: 5px; border: 1px solid var(--color-search-border); background: var(--color-search-background); color: var(--fill-primary); -moz-user-select: text; user-select: text; }
+.search input::placeholder, .scope-picker input[type="search"]::placeholder { color: var(--fill-tertiary); opacity: 1; }
+.search input:focus { box-shadow: 0 0 0 var(--focus-ring) var(--color-focus-border); }
 .search > svg.i { position: absolute; left: 7px; top: calc(50% - 8px); width: 16px; height: 16px; color: var(--fill-secondary); pointer-events: none; }
 .search .clear { position: absolute; right: 4px; top: calc(50% - 11px); width: 22px; height: 22px; min-width: 0; padding: 0; }
 /* the paper list takes the room that is left and scrolls by itself; the keys below it stay in sight */
@@ -158,7 +154,7 @@ svg.i16 { width: 16px; height: 16px; }
 .r { display: flex; align-items: center; gap: 6px; min-height: var(--row); padding: 0 6px; border-radius: 5px; border: 0; background: transparent; text-align: start; width: 100%; color: var(--fill-primary); }
 .r:hover { background: var(--fill-quinary); }
 .r[aria-selected="true"] { background: var(--color-quarternary-on-sidepane); }
-.sidebar:focus-within .r[aria-selected="true"] { background: var(--accent-blue); color: var(--accent-white); }
+.sidebar:focus-within .r[aria-selected="true"] { background: var(--color-accent); color: var(--accent-white); }
 .sidebar:focus-within .r[aria-selected="true"] .sub, .sidebar:focus-within .r[aria-selected="true"] .n { color: rgba(255, 255, 255, .8); }
 .r .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--c, var(--fill-tertiary)); }
 .r .dot.hollow { background: transparent; box-shadow: inset 0 0 0 2px var(--c); opacity: .8; }
@@ -177,7 +173,7 @@ img.ti { flex: none; width: 15px; height: 15px; }
 .r.off .main-text { color: var(--fill-tertiary); text-decoration: line-through; }
 .r.off .dot { opacity: .3; }
 .r .line { flex: none; width: 22px; height: 10px; }
-.r input[type="checkbox"] { margin: 0; flex: none; accent-color: var(--accent-blue); }
+.r input[type="checkbox"] { margin: 0; flex: none; accent-color: var(--color-accent); }
 .r.two { align-items: flex-start; padding-block: 4px; }
 .r.two .main-text { white-space: normal; }
 .r.two .ttl { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 500; }
@@ -185,9 +181,9 @@ img.ti { flex: none; width: 15px; height: 15px; }
 .btn { height: 24px; padding: 0 10px; border-radius: 5px; border: 0; background: var(--color-button); box-shadow: 0 0 0 .5px var(--fill-tertiary), 0 .5px 1px rgba(0, 0, 0, .15); color: var(--fill-primary); }
 /* The button's own shadow takes the place of the page's focus ring, so it gets an outline.
    The gap keeps the ring apart from a button that is itself blue. */
-.btn:focus-visible { outline: 2px solid var(--color-focus-border); outline-offset: 1px; }
+.btn:focus-visible { outline: var(--focus-ring) solid var(--color-focus-border); outline-offset: 1px; }
 .btn:active { background: var(--fill-quinary); }
-.btn:disabled { opacity: .5; }
+.btn:disabled { color: var(--fill-tertiary); }
 .btn.small { height: 20px; padding: 0 7px; font-size: 12px; }
 
 /* ---------- status bar ---------- */
@@ -220,7 +216,7 @@ img.ti { flex: none; width: 15px; height: 15px; }
 
 /* ---------- empty states ---------- */
 .notice { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100% - 32px)); max-height: calc(100% - 24px); overflow: auto; padding: 18px 22px; text-align: center; color: var(--fill-secondary); z-index: 5;
-  background: var(--material-background); border: var(--material-border-quarternary); border-radius: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, .12); }
+  background: var(--material-background); border: var(--material-border-quarternary); border-radius: 10px; }
 .notice h2 { margin: 0 0 6px; font-size: 15px; font-weight: 600; color: var(--fill-primary); }
 .notice p { margin: 0 0 12px; line-height: 1.45; }
 .notice-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
@@ -228,7 +224,7 @@ img.ti { flex: none; width: 15px; height: 15px; }
 .notice .btn.primary { background: var(--accent-blue); color: var(--accent-white); box-shadow: none; }
 
 /* ---------- tooltip of a paper ---------- */
-.tip { position: absolute; z-index: 20; max-width: 340px; padding: 7px 10px; border-radius: 6px; background: var(--color-menu); border: .5px solid var(--color-border); box-shadow: 0 4px 16px rgba(0, 0, 0, .18); pointer-events: none; }
+.tip { position: absolute; z-index: 20; max-width: 340px; padding: 7px 10px; border-radius: 6px; background: var(--color-menu); border: .5px solid var(--color-border); box-shadow: 0 2px 8px rgba(0, 0, 0, .12); pointer-events: none; }
 .tip .t { font-weight: 600; line-height: 1.3; }
 .tip .a, .tip .m { color: var(--fill-secondary); margin-top: 2px; }
 .tip .ab { margin-top: 6px; padding-top: 6px; border-top: var(--material-border-quarternary); color: var(--fill-secondary); line-height: 1.35; }
@@ -268,9 +264,7 @@ svg.graph.dense .link.dim { visibility: hidden; }
 .link.lit { opacity: 1; stroke-opacity: 1; stroke-width: 2px; }
 .node { cursor: pointer; }
 .node circle.body { fill: var(--c); stroke: var(--material-background); stroke-width: 1.5px; }
-:where(svg.graph:not(.timeline)) .node circle.body { stroke: var(--graph-surface); stroke-width: 2px; }
-/* Avoid a separate SVG filter surface per paper in large collections. */
-svg.graph:not(.timeline, .dense) .node circle.body { filter: drop-shadow(0 1px 2px rgba(30, 48, 80, .2)); }
+:where(svg.graph:not(.timeline)) .node circle.body { stroke-width: 2px; }
 .node.unresolved circle.body { fill-opacity: .3; stroke: var(--c); stroke-dasharray: 2.5 2; }
 .node circle.sel { fill: none; stroke: var(--accent-blue); stroke-width: 2.5px; opacity: 0; }
 .node.selected circle.sel { opacity: 1; }
@@ -278,7 +272,7 @@ svg.graph:not(.timeline, .dense) .node circle.body { filter: drop-shadow(0 1px 2
 .node .lab.right text { text-anchor: start; }
 .node .lab.left text { text-anchor: end; }
 .node .lab text.sub { fill: var(--fill-secondary); font-size: 11px; }
-:where(svg.graph:not(.timeline)) .node .lab text { stroke: var(--graph-surface); stroke-width: 4px; }
+:where(svg.graph:not(.timeline)) .node .lab text { stroke-width: 4px; }
 .node .lab text.main { font-weight: 550; }
 .graph[data-layout="wheel"] .node .lab text.main { font-size: 11px; }
 .timeline .node .lab text { text-anchor: start; }
@@ -295,7 +289,7 @@ svg.graph:not(.timeline, .dense) .node circle.body { filter: drop-shadow(0 1px 2
 
 /* graph: the title under the label only for the selected paper; keyboard focus on the canvas */
 .node:not(.selected) .lab text.sub { display: none; }
-svg.graph:focus-visible { box-shadow: none; outline: 2px solid var(--color-focus-border); outline-offset: -2px; }
+svg.graph:focus-visible { box-shadow: none; outline: var(--focus-ring) solid var(--color-focus-border); outline-offset: calc(-1 * var(--focus-ring)); }
 
 /* Recovery controls stay available even if the graph needs to be narrowed. */
 .layout-progress { position: absolute; right: 12px; bottom: 12px; padding: 5px 9px; border-radius: 6px; background: var(--material-background); color: var(--fill-secondary); font-size: 12px; pointer-events: none; }
@@ -334,7 +328,7 @@ svg.graph:focus-visible { box-shadow: none; outline: 2px solid var(--color-focus
 #scope-active button { height: auto; min-height: 26px; overflow-wrap: anywhere; }
 #scope-type i::before { background: var(--tag-purple); }
 .scope-papers { flex: 1; padding-inline: var(--scope-edge); }
-.scope-picker input[type="search"] { padding: 8px 10px; color: inherit; background: var(--material-background); border: 1px solid var(--color-border); border-radius: 7px; }
+.scope-picker input[type="search"] { padding: 8px 10px; color: inherit; background: var(--color-search-background); border: 1px solid var(--color-search-border); border-radius: 5px; }
 #scope-find { width: 100%; margin-bottom: 10px; }
 #scope-year .scope-bars { display: flex; overflow-x: auto; gap: 3px; padding: 3px; scrollbar-width: thin; }
 #scope-year .scope-bar { flex: 1; max-width: 100px; min-width: max-content; flex-direction: column-reverse; gap: 4px; padding: 4px; font-size: .93em; }
@@ -348,7 +342,7 @@ svg.graph:focus-visible { box-shadow: none; outline: 2px solid var(--color-focus
 #scope-results label:is(:hover, :focus-within), #scope-results label:has(:checked) { background: var(--accent-blue10); }
 #scope-results strong { display: block; font-weight: 500; }
 #scope-results small { font-size: .92em; color: var(--fill-secondary); }
-#scope-results input { flex: none; accent-color: var(--accent-blue); }
+#scope-results input { flex: none; accent-color: var(--color-accent); }
 #scope-clear { margin-inline-end: auto; }
 #scope-open:enabled, #scope-matches:enabled { color: white; background: var(--accent-blue); }
 @media (max-width: 720px) {
@@ -401,7 +395,8 @@ svg.graph:focus-visible { box-shadow: none; outline: 2px solid var(--color-focus
 .library-mode .toolbar :is(#tb-sidebar, #tb-reader, #tb-overview, #tb-export, #tb-lookup),
 .library-mode[data-view="desk"] #tb-relations { display: none; }
 .library-mode .views button { padding: 0 7px; gap: 4px; }
-.library-mode .toolbar .tb { padding: 0 4px; gap: 3px; color: var(--fill-secondary); }
+.library-mode .toolbar .tb { padding: 0 4px; gap: 3px; }
+.library-mode .toolbar .tb:enabled { color: var(--fill-secondary); }
 .library-mode .toolbar .tb .i:not(.caret) { width: 18px; height: 18px; }
 .library-mode .statusbar { padding: 0 6px; gap: 3px; min-height: 26px; }
 .library-mode .statusbar:has(.msg button) { flex-wrap: nowrap; padding-block: 0; }

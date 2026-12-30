@@ -23,7 +23,7 @@
 	background: var(--material-toolbar);
 	border: var(--material-panedivider);
 	border-radius: 12px;
-	box-shadow: 0 3px 14px #1619281a;
+	box-shadow: 0 1px 4px rgba(0, 0, 0, .1);
 }
 .scratch-tools button { flex: none; }
 .scratch-pin {
@@ -68,7 +68,7 @@
 	flex-direction: column;
 	background: var(--material-background);
 	border: 1px solid var(--color-border);
-	box-shadow: 0 2px 6px #131c2a15;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, .06);
 	border-radius: 10px;
 }
 .scratch-card.moving { cursor: grabbing; z-index: 4; }
@@ -136,7 +136,8 @@
 	user-select: text;
 }
 .scratch-pages .tb { min-width: 24px; height: 24px; font-size: 21px; }
-.scratch-pages .text { font-size: 12px; color: var(--view-icon); padding-inline: 5px; }
+.scratch-pages .text { font-size: 12px; padding-inline: 5px; }
+.scratch-pages .text:enabled { color: var(--view-icon); }
 .scratch-resize {
 	position: absolute;
 	right: -2px;
@@ -208,7 +209,7 @@
 .scratch-frame :is(.port, .scratch-resize), .scratch-label :is(.port, .scratch-resize) { pointer-events: auto; }
 .scratch svg.links text {
 	fill: var(--fill-primary);
-	stroke: var(--desk);
+	stroke: var(--material-background);
 	stroke-width: 4px;
 	paint-order: stroke;
 	text-anchor: middle;
