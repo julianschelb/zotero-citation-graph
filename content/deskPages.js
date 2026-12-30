@@ -12,11 +12,11 @@
 			this.urls = new Map();      // file version + page -> thumbnail
 			this.docs = new Map();      // file version -> open PDF
 			this.opening = new Map();   // share an in-flight PDF read between jobs
-			this.loading = new Set();   // pdf.js loading tasks still starting a worker
+			this.loading = new Set();   // pdf.js loading tasks still opening their PDF
 			this.inUse = new Map();
 			this.drawn = new WeakMap(); // open PDF -> the page drawn last
 			this.pictures = new Map();  // file version + page + width -> drawn page
-			this.closing = 0;           // PDFs still taking their leave of the worker
+			this.closingDocuments = 0;  // PDFs still taking their leave of the worker
 			this.queue = [];
 			this.running = 0;
 			this.closed = false;
@@ -38,7 +38,7 @@
 		}
 
 		async closeDocument(doc) {
-			this.closing++;
+			this.closingDocuments++;
 			// A tab may be closed while pdf.js is already tearing down its worker.
 			try {
 				await doc.destroy();
@@ -46,7 +46,7 @@
 			catch {
 				// Worker already closed.
 			}
-			this.closing--;
+			this.closingDocuments--;
 			this.stopWorker();
 		}
 
@@ -72,7 +72,7 @@
 		// A PDF asks the worker to forget it and waits for the answer. Stopping
 		// the worker first would leave its fonts and listeners on the page.
 		stopWorker() {
-			if (!this.closed || this.closing) return;
+			if (!this.closed || this.closingDocuments) return;
 			this.worker?.destroy();
 			this.worker = null;
 		}

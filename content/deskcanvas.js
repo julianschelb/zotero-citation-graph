@@ -351,6 +351,7 @@
 			this.save({ cardsChanged: true });
 		}
 
+		// The page view of each mounted PDF card, by card ID.
 		mountedPages() {
 			const views = new Map();
 			for (const el of this.pieces.children) {
