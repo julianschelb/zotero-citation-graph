@@ -3,14 +3,15 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 
 const errors = [], delegated = [], opened = [];
-const imports = [], notifications = [];
+const notifications = [];
 const prefs = {};
 const storage = { getEnabledForLibrary: () => true, SYNC_STATE_TO_DOWNLOAD: 1, SYNC_STATE_FORCE_DOWNLOAD: 3 };
 const context = vm.createContext({
 	Zotero: {
 		Prefs: { get: key => prefs[key] },
 		Sync: { Storage: { Local: storage } },
-		Reader: { triggerAnnotationsImportCheck(id) { imports.push(id); } },
+		// The reader itself asks Zotero to import annotations made elsewhere.
+		Reader: { triggerAnnotationsImportCheck() { assert.fail("imported before the reader opened"); } },
 		Notifier: { trigger(...args) { notifications.push(args); } },
 		logError(error) { errors.push(error); }
 	}
@@ -107,7 +108,6 @@ for (const ref of fallback) {
 	await new Promise(setImmediate);
 }
 assert.deepEqual(delegated, fallback);
-assert.deepEqual(imports, [2]);
 // The reader emits the open notification only after it has loaded.
 assert.deepEqual(notifications, []);
 
@@ -147,19 +147,9 @@ prefs["fileHandler.pdf"] = "system";
 finish(pdf);
 await new Promise(setImmediate);
 assert.deepEqual(delegated, [...fallback, slow]);
-assert.deepEqual(imports, [2, 2]);
 delete prefs["fileHandler.pdf"];
 
-// Changing the current request while Zotero imports PDF annotations must
-// not mount the original reader when the import eventually completes.
-let finishImport;
-context.Zotero.Reader.triggerAnnotationsImportCheck = () => new Promise(resolve => { finishImport = resolve; });
-click(paper);
-await new Promise(setImmediate);
-assert.equal(click({ isRegularItem: () => false }), false);
-finishImport();
-await new Promise(setImmediate);
-assert.equal(opened.length, 2);
+// Removing the handler while a lookup is pending must not open a reader.
 library.reader = null;
 click(slow);
 library.destroy();

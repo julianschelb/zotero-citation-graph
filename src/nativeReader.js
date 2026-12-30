@@ -24,6 +24,9 @@ var CitationGraphPDFPolicy = {
 
 var CitationGraphNativeReader = class {
 	async mount(attachment) {
+		// Finish the check before the reader loads its annotation list.
+		await this.importOutsideAnnotations(attachment);
+		if (this.closed) return;
 		const browser = await this.createBrowser();
 		if (this.closed) return;
 		const reader = this.native = await Zotero.Reader.openPreview(attachment.id, browser);
@@ -47,6 +50,17 @@ var CitationGraphNativeReader = class {
 		this.ready = true;
 		for (const change of this.duringOpen || []) await this.notify(...change);
 		this.duringOpen = null;
+	}
+
+	// Unlike a reader tab, openPreview does not import annotations made
+	// outside Zotero. A file that cannot be imported can still be read.
+	async importOutsideAnnotations(attachment) {
+		try {
+			await Zotero.Reader.triggerAnnotationsImportCheck?.(attachment.id);
+		}
+		catch (error) {
+			Zotero.logError(error);
+		}
 	}
 
 	async createBrowser() {

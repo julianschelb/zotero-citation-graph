@@ -369,6 +369,55 @@ assert.deepEqual(errors, []);
 	Zotero.Items = { exists: () => true };
 }
 
+// Unlike a reader tab, the embedded preview does not import annotations made
+// outside Zotero. The check must finish before the annotation list loads, in
+// a graph tab as well as beside the library.
+{
+	const { reader, frames, tick } = pane();
+	const order = [];
+	const { openPreview } = Zotero.Reader;
+	let finishImport;
+	Zotero.Reader.triggerAnnotationsImportCheck = id => new Promise(resolve => {
+		order.push("import " + id);
+		finishImport = resolve;
+	});
+	Zotero.Reader.openPreview = id => {
+		order.push("open " + id);
+		return openPreview(id);
+	};
+	reader.select([a]);
+	const loading = tick();
+	await new Promise(setImmediate);
+	assert.deepEqual(order, ["import 11"]);
+	assert.equal(frames.length, 0);
+	assert.match(reader.message.textContent, /Loading PDF/);
+	finishImport();
+	await loading;
+	assert.deepEqual(order, ["import 11", "open 11"]);
+	assert.equal(reader.displayed, a.id);
+
+	// A file that cannot be imported can still be read.
+	Zotero.Reader.triggerAnnotationsImportCheck = async () => { throw Error("Encrypted"); };
+	reader.select([b]);
+	await tick();
+	assert.equal(errors.pop().message, "Encrypted");
+	assert.equal(reader.displayed, b.id);
+
+	// Closing the pane during the check leaves no document behind.
+	Zotero.Reader.triggerAnnotationsImportCheck = () => new Promise(resolve => { finishImport = resolve; });
+	reader.select([a]);
+	const pending = tick();
+	await new Promise(setImmediate);
+	reader.destroy();
+	finishImport();
+	await pending;
+	await scope.CitationGraphReader.flush();
+	assert.equal(frames.length, 2);
+	assert.equal(order.length, 3);
+	delete Zotero.Reader.triggerAnnotationsImportCheck;
+	Zotero.Reader.openPreview = openPreview;
+}
+
 // A graph preview should never allow edits to an obsolete copy of a PDF.
 {
 	const { reader, tick } = pane();

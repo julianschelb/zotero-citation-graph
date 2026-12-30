@@ -75,11 +75,6 @@ var CitationGraphLibraryReader = class {
 		let pdf = null;
 		try {
 			pdf = await this.localPDF(item);
-			// Unlike a reader tab, openPreview does not import annotations made
-			// outside Zotero. Finish the check before loading the annotation list.
-			if (pdf && current() && !pdf.deleted && this.enabled()) {
-				await Zotero.Reader.triggerAnnotationsImportCheck?.(pdf.id);
-			}
 		}
 		catch (error) {
 			Zotero.logError(error);
