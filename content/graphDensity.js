@@ -54,11 +54,6 @@
 
 		prepare() {
 			const view = this.view;
-			view.incident = new Map(view.nodes.map(node => [node.id, []]));
-			for (const link of view.links) {
-				view.incident.get(link.s).push(link);
-				view.incident.get(link.t).push(link);
-			}
 			for (const node of view.nodes) {
 				node._r = view.radius(node);
 				node._importance = window.CGGraphDetail.labelPriority(node);
@@ -68,7 +63,6 @@
 				links: view.links, incident: view.incident
 			};
 			this.resetLayers();
-			view.focusLinks = null;
 		}
 
 		clearPoints() {

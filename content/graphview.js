@@ -139,6 +139,7 @@
 
 		prepareDrawing() {
 			this.cancelZoom();
+			this.indexLinks();
 			if (this.needsDetail()) {
 				this.density ||= new window.CGGraphDensity(this);
 				this.density.prepare();
@@ -197,13 +198,20 @@
 			for (const element of previous.values()) element.remove();
 		}
 
-		rebuildPaths() {
-			this.gLinks.replaceChildren();
+		/** The links at each visible paper, for either renderer. A new
+		 * drawing also ends the incremental highlight in selection(). */
+		indexLinks() {
 			this.incident = new Map(this.nodes.map(node => [node.id, []]));
 			this.focusLinks = null;
 			for (const link of this.links) {
 				this.incident.get(link.s).push(link);
 				this.incident.get(link.t).push(link);
+			}
+		}
+
+		rebuildPaths() {
+			this.gLinks.replaceChildren();
+			for (const link of this.links) {
 				link._p = el("path", { class: `link ${link.kind}` }, this.gLinks);
 				link._p._emphasis = "";
 				if (link.kind === "citation") link._p.setAttribute("marker-end", "url(#arrow)");
