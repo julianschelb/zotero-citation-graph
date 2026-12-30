@@ -146,6 +146,46 @@ assert.ok(shown(counts).includes("31 citations overall"));
 assert.equal((counts.match(/<span class="wide">/g) || []).length, 3, "the two counts are local, and the total may go");
 assert.ok(shown(counts.replace(/<span class="wide">.*?<\/span>/g, "")).endsWith("PaperReferences (2)Cited by (7)"));
 assert.doesNotMatch(counts, /status-menu|Set Status|Status:/);
+// The panel has no toolbar button for a lookup. Its status line offers one while
+// nothing is selected, and counts what a lookup would ask for.
+{
+	const line = () => ({ children: [], append(...nodes) { this.children.push(...nodes); }, prepend(...nodes) { this.children.unshift(...nodes); } });
+	const kept = { nodes: app.nodes, data: app.data, selected: app.selected, settings: app.settings, hidden: app.hidden, command: app.command };
+	document.createElement = () => ({});
+	app.nodes = [{ resolved: true }, { resolved: false }, { resolved: false, notFound: true }, { resolved: true, incomplete: true }];
+	Object.assign(app, { data: { total: 4 }, selected: new Set(), settings: { embedded: true }, hidden: new Set() });
+	assert.equal(app.pendingLookups(), 2, "unanswered and incomplete papers, not those that no catalogue knows");
+	let message = line();
+	app.renderLibraryStatus(message);
+	assert.equal(message.textContent, "4 items");
+	const [text, link] = message.children;
+	assert.equal(text, "\u00a0· 2 need a lookup ");
+	assert.deepEqual([link.id, link.className, link.textContent], ["status-lookup", "link", "Look Up"]);
+	assert.match(link.title, /2 items in OpenAlex and Semantic Scholar/);
+	const commands = [];
+	app.command = name => commands.push(name);
+	link.onclick();
+	assert.deepEqual(commands, ["lookup"]);
+
+	// Not beside a selection, not on a canvas and not when every paper has its answer.
+	app.byID = new Map([["1", { label: "Paper", g: "g" }]]);
+	app.selected = new Set(["1"]);
+	message = line();
+	app.renderLibraryStatus(message);
+	assert.deepEqual([message.textContent, message.children.length], ["4 items · Paper", 0]);
+	Object.assign(app, { selected: new Set(), settings: { embedded: true, board: { id: "B" } } });
+	message = line();
+	app.renderLibraryStatus(message);
+	assert.equal(message.children.length, 0);
+	app.settings = { embedded: true };
+	app.nodes = [{ resolved: true }, { resolved: false, notFound: true }];
+	message = line();
+	app.renderLibraryStatus(message);
+	assert.deepEqual([message.textContent, message.children.length], ["2 of 4 items", 0]);
+	Object.assign(app, kept);
+	delete document.createElement;
+	console.log("ok - the panel offers a lookup in its status line while papers need one");
+}
 app.derive = app.renderSidebar = app.renderStatus = app.renderToolbarState = () => {};
 let updates = 0, restyles = 0;
 app.view = { setData() { updates++; }, restyle() { restyles++; } };

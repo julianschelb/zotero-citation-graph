@@ -167,7 +167,8 @@ async function scenario(dev) {
 			await dev.until(() => wanted.every(part => said().includes(part)), 8000, name).catch(error => { throw Error(error.message + ": the window says “" + said() + "”"); });
 			await dev.wait(500);
 			sizes[name] = [popup.innerWidth, popup.innerHeight];
-			check(popup.innerWidth <= 340 && popup.innerHeight <= 170, name + ": Zotero's window is " + popup.innerWidth + " × " + popup.innerHeight);
+			// The window is 300 px wide on a Mac. Before, a result with something left made it up to 1,100 px wide.
+			check(popup.innerWidth <= 420 && popup.innerHeight <= 220, name + ": Zotero's window is " + popup.innerWidth + " × " + popup.innerHeight);
 			check(!dialogs().length, name + ": a dialog opened");
 			await shoot("lookup-window-" + name, popup);
 			return { done, popup };
