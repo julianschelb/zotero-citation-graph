@@ -3,7 +3,7 @@
  * Papers get onto a board only through an action on the Zotero side, so the page
  * can never name a paper that it was not given.
  */
-/* global CitationGraphBoards, CitationGraphModel, Services, Zotero */
+/* global CitationGraphBoards, CitationGraphEditors, CitationGraphModel, Services, Zotero */
 "use strict";
 
 var CitationGraphCanvases = {
@@ -216,11 +216,34 @@ var CitationGraphCanvases = {
 		if (board) await this.addToBoard(board, papers.filter(paper => paper.libraryID === libraryID), win);
 	},
 
+	/** Hands papers of the library to the page of a board. A page that is loading
+	 * or that rests takes them once it shows its canvas and is the one that edits. */
+	dropOnBoard(entry, ids, x, y) {
+		const drop = Number.isFinite(x) && Number.isFinite(y) ? { ids, x, y } : { ids };
+		(entry.pendingDrops ||= []).push(drop);
+		this.deliverDrops(entry);
+	},
+
+	deliverDrops(entry) {
+		if (!entry.pendingDrops?.length || !entry.canvasShown || entry.suspended || entry.closed) return;
+		for (const drop of entry.pendingDrops.splice(0)) this.post(entry.iframe, { cg: "libraryDrop", ...drop });
+	},
+
+	/** The page of a board shows its canvas, also after it was loaded again. */
+	canvasReady(entry) {
+		if (!entry.board) return;
+		entry.canvasShown = true;
+		this.deliverDrops(entry);
+	},
+
 	/** The menu command: put the selected papers on a board and show it. */
 	async addToBoard(board, items, win) {
 		const view = win.ZoteroPane.libraryView || win.ZoteroPane;
 		const pane = this._libraryPanes.get(view);
-		let entry = this.canvasEntries(board).find(open => open.win === win);
+		// The page in front takes the papers, then the page that edits the board.
+		const open = this.canvasEntries(board).filter(page => page.win === win);
+		const shown = CitationGraphEditors.selectedPage(this, win);
+		let entry = open.find(page => page === shown) || open.find(page => CitationGraphEditors.edits(page)) || open[0];
 		// As from the list of canvases: the panel opens for it where the list allows one.
 		if (!entry && pane && !pane.table) pane.open();
 		if (!entry && pane?.libraryID === board.libraryID) entry = await pane.showBoard(board);
@@ -229,10 +252,11 @@ var CitationGraphCanvases = {
 			entry = this._tabs.get(tabID);
 		}
 		else if (entry.tabID) win.Zotero_Tabs.select(entry.tabID);
+		// The pane may show its graph, or another library tab may be in front.
+		else if (entry.libraryPane) entry = await entry.libraryPane.showBoard(board) || entry;
 		if (!entry) return;
 		const ids = this.allowPapers(entry, items);
 		if (!ids.length) return;
-		if (entry.iframe._cgReady) this.post(entry.iframe, { cg: "libraryDrop", ids });
-		else entry.pendingDrop = ids;
+		this.dropOnBoard(entry, ids);
 	}
 };

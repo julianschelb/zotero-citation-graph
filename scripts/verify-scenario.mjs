@@ -127,8 +127,12 @@ const expected = {
 	"upgrade-seed": ["seed both tabs", "board, tags and attachments"],
 	upgrade: ["restore both tabs", "board, tags and attachments"],
 	"upgrade-back": ["tabs of the earlier version", "work of the earlier version"],
+	"shared-editing": [
+		"a tab that opened behind the library", "Graph in the pane and in its tab, in turn", "Timeline in both",
+		"a canvas, and papers that Zotero hands to it"
+	],
 	"zotero10-toolbar": ["library toolbar opens the selected collection"],
-	"zotero11-tabs": ["toolbar in each library tab", "graph and item selection in another window"],
+	"zotero11-tabs": ["toolbar in each library tab", "graph and item selection in another window", "one graph edited in two library tabs and two windows"],
 	lookup: ["lookup", "graph"]
 };
 

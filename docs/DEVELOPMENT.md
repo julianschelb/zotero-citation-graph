@@ -72,6 +72,8 @@ Run `native-colours` once with `CG_TEST_THEME=light` and once with `dark`. It co
 
 Run `desk-canvas` to place papers, pin two pages, format a note, add a local image, connect cards and resize them on a canvas tab. The scenario reads the board’s file independently, opens a graph tab beside it that must save to another file, then closes and reopens the board to check the cards, connections, zoom and pan. Run `desk-scopes` for two boards that keep separate cards for the same paper. Run `readiness` for edits made immediately before closing a canvas tab and `lifecycle` for changes made while disabling the plugin with a graph tab and a canvas tab open.
 
+Run `shared-editing` to edit one graph, one Timeline and one canvas in the library pane and in a tab in turn, with a tab that opened behind the library and with papers that Zotero hands to the canvas. It fails when a page reports a failed save, shows an old view or leaves a conflict copy. On Zotero 11, `zotero11-tabs` does the same with two library tabs and two windows.
+
 In scenarios, `dev.openCanvas(items, name)` makes a board, opens it in a tab and lets it show the given papers. `dev.paneCanvas(panel, board)` shows a board in the Canvas tab of the library pane.
 
 The page keeps the board in `state.desk.canvas` with a version number, cards and links. Links refer to card IDs because a single paper can appear several times. A paper card points to a Zotero item by key. Each pinned page also identifies its attachment. For attached notes, save the source keys and fetch the preview from Zotero when rendering. Keep the camera in `state.desk.transform`.
@@ -132,7 +134,7 @@ The [architecture guide](ARCHITECTURE.md) explains how the page calls Zotero and
 |---|---|---|
 | Register controls, open tabs or disable the plugin | `plugin.js` and the window hooks in [bootstrap.js](../bootstrap.js) | `test-bootstrap.mjs`, `test-lifecycle-order.mjs`, `test-zotero11.mjs` |
 | Bring graph and canvas tabs back after a restart | `plugin.js` remembers the open graphs, `canvasTabs.js` the open canvases in a list of their own | `test-tab-session.mjs`, `canvas-boards` in Zotero |
-| Show the panel in the library, its two tabs or its layout | `libraryPane.js` owns the graph page and the canvas page, `libraryLayout.js` the header, tabs and dividers, `libraryTabs.js` which page may save | `test-library-pane.mjs`, `library-pane` in Zotero |
+| Show the panel in the library, its two tabs or its layout | `libraryPane.js` owns the graph page and the canvas page, `libraryLayout.js` the header, tabs and dividers, `editors.js` which page of a saved file may save | `test-library-pane.mjs`, `test-editors.mjs`, `library-pane` and `shared-editing` in Zotero |
 | List, create, rename or delete a canvas, or read a Desk of an earlier version | `boards.js` stores the boards, `canvasTabs.js` opens them and runs the chooser’s commands, `canvasList.js` draws the list below the collection tree | `test-boards.mjs`, `canvas-boards` and `upgrade` in Zotero |
 | Take a colour from Zotero | `nativeColours.js` reads the window, `content/app.css` holds the fallbacks | `test-native-colours.mjs`, `test-colour-contrast.mjs`, `native-colours` in Zotero |
 | Expose a host command | `graphBridge.js` checks messages, `graphHost.js` lists public calls | `test-module-contracts.mjs`, `test-bridge.mjs` |

@@ -22,7 +22,7 @@ var hostScripts = [
 	"citationCache", "citationProviders", "citationIndex", "resolver",
 	"scopeMembership", "scopeSearch", "graphRelations", "model",
 	"deskState", "deskFiles", "desk", "boards", "citations", "preview",
-	"nativeReader", "graphReader", "libraryLayout", "libraryReader", "libraryColours", "libraryTabs", "libraryPane",
+	"nativeReader", "graphReader", "libraryLayout", "libraryReader", "libraryColours", "editors", "libraryPane",
 	"graphPane", "graphBridge", "nativeColours", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "canvasTabs", "canvasList", "libraryChanges", "plugin"
 ];
 

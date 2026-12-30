@@ -7,7 +7,10 @@ import { fixture } from "./model-fixture.mjs";
 const { model, resolver, zotero, Paper, collection } = fixture();
 const context = vm.createContext({
 	Zotero: zotero, CitationGraphModel: model, CitationGraphResolver: resolver,
-	CitationGraphDesk: { async flush() {} }, setTimeout, clearTimeout
+	CitationGraphDesk: { async flush() {} }, setTimeout, clearTimeout,
+	// What the file of a saved view holds, for a page that has to decide whether it is behind.
+	IOUtils: { readUTF8: async () => "the work of another page" },
+	Services: { focus: { activeWindow: null } }
 });
 loadScript(context, "src/plugin.js");
 const plugin = context.CitationGraph;
@@ -141,14 +144,28 @@ assert.equal(filtered.key, entry.key);
 assert.deepEqual(filtered.groups, ["Alpha", "Beta"]);
 assert.deepEqual(filtered.nodes.map(node => node.id), ["2", "3"]);
 
-// A hidden page can still send a final snapshot after the active editor saves.
+// One page edits a file at a time. The pane has its file to itself at first.
 const saves = [];
 const save = json => saves.push(JSON.parse(json).note);
-entry.session.desk = { revision: 1, currentRevision: 1, save };
+const editors = context.CitationGraphEditors;
+zotero.getMainWindow = () => win;
+const desk = (load = async () => null) => ({
+	file: "/data/citation-graph/desks/1-CMETHODS.json", revision: 1, currentRevision: 1, save, load,
+	isUpToDate: current => current === "what this page read"
+});
+entry.session.desk = desk();
+await host.getState();
+assert.deepEqual([editors.edits(entry), entry.suspended], [true, false], "the only page of a file edits it");
 entry.iframe.contentWindow.addEventListener("citation-graph-flush", () => snapshot(entry, "draft", 1), { once: true });
 await pane.openTab();
 const full = plugin._tabs.get("full");
 const fullHost = startPage(full);
+assert.equal(editors.edits(entry), true, "the pane keeps its turn until the tab has asked for the file");
+// The tab is in front when it reads the file, so it takes the turn. A page
+// that rests can still send a snapshot after that. The host drops it.
+full.session.desk = desk(() => "updated");
+assert.equal(fullHost.getState(), "updated");
+assert.deepEqual([editors.edits(full), full.suspended, entry.suspended], [true, false, true]);
 snapshot(entry, "late pagehide", 2);
 assert.deepEqual(saves, ["draft"]);
 assert.equal(full.initialView, "timeline");
@@ -161,10 +178,11 @@ await assert.rejects(fullHost.openSubset(["1"]), /selection changed/);
 
 // Reuse a full tab for a different filter of the same size. Reload its saved
 // Desk only when the other editor changed it and reject old unload snapshots.
-full.session.desk = { revision: 1, currentRevision: 1, save, load: () => "updated" };
 win.Zotero_Tabs.select(view.tabID);
 await new Promise(setImmediate);
 assert.equal(pane.entry, entry);
+assert.deepEqual([editors.edits(entry), entry.suspended, full.suspended, reloads], [true, false, true, 0],
+	"the pane takes the turn back and keeps its page, because the file holds nothing new");
 snapshot(entry, "edit", 3);
 full.session.desk.currentRevision++;
 table.rows = [first, second];
@@ -209,7 +227,7 @@ table.collectionTreeRows.push(row(collection("Other", null, 2)));
 pane.refresh();
 assert.equal(pane.entry, null);
 assert.equal(listeners.size, 0);
-console.log("ok - native selections, filtered graph tabs and suspended Desk snapshots");
+console.log("ok - native selections, filtered graph tabs and the snapshots of a resting page");
 
 // ---------------------------------------------------------------- the Canvas tab
 // One board of the library stays open while the list changes. It shows the papers
@@ -248,7 +266,7 @@ console.log("ok - native selections, filtered graph tabs and suspended Desk snap
 	assert.equal(layout.frames.canvas, canvas.iframe);
 	assert.deepEqual([layout.boardName, layout.sizes.boards[1]], ["Literature review", review.id]);
 	assert.equal(pane.activeEntry, canvas);
-	assert.equal(context.CitationGraphLibraryTabs.selectedPage(plugin, win), canvas, "only the page that is shown edits and saves");
+	assert.equal(editors.selectedPage(plugin, win), canvas, "the page that is shown takes the turn to edit");
 	const canvasHost = startPage(canvas);
 	const settings = canvasHost.getSettings();
 	assert.deepEqual([Array.from(settings.views), settings.board.name, settings.embedded], [["desk"], "Literature review", true]);
@@ -362,7 +380,7 @@ console.log("ok - native selections, filtered graph tabs and suspended Desk snap
 	const kept = pane.canvas;
 	await pane.showTab("graph");
 	assert.deepEqual([pane.activeEntry, pane.canvas], [pane.entry, kept]);
-	assert.equal(context.CitationGraphLibraryTabs.selectedPage(plugin, win), pane.entry);
+	assert.equal(editors.selectedPage(plugin, win), pane.entry);
 	pane.close();
 	assert.deepEqual([pane.entry, pane.canvas, kept.closed], [null, null, true]);
 	console.log("ok - the Canvas tab keeps one board of the library, takes papers from Zotero and follows renames and deletions");

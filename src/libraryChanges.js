@@ -1,7 +1,7 @@
 /* One observer per plugin instance. Invalidate affected search pages at
  * notification time, then rebuild the visible graphs once the burst settles.
  */
-/* global CitationGraphResolver, CitationGraphLibraryTabs, Zotero */
+/* global CitationGraphResolver, CitationGraphEditors, Zotero */
 "use strict";
 
 var CitationGraphLibraryChanges = class {
@@ -106,7 +106,7 @@ var CitationGraphLibraryChanges = class {
 		if (plugin._shuttingDown) return;
 		if (type === "tab") {
 			if (event === "select") {
-				for (const win of plugin._windows) CitationGraphLibraryTabs.changed(plugin, win);
+				for (const win of plugin._windows) CitationGraphEditors.changed(plugin, win);
 			}
 			return;
 		}

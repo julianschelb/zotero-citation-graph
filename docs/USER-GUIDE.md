@@ -89,7 +89,7 @@ Citation Graph renders PDFs locally and never uploads them. Zotero manages PDF a
 
 If a save fails, choose Retry or Save a Copy before quitting Zotero. If you already closed the tab, reopen it in the same session to recover the pending edit.
 
-To restore a file, quit Zotero and back up `citation-graph/boards` first. Each canvas is one `.json` file there. The `.json.bak` file beside it holds the previous good save. Conflicting edits from another window are saved separately in a `.conflict-*.json` file, and a canvas you deleted is kept as a `.deleted-*.json` file. Copy the version you want over the matching `.json` file, keep its original name and restart Zotero.
+To restore a file, quit Zotero and back up `citation-graph/boards` first. Each canvas is one `.json` file there. The `.json.bak` file beside it holds the previous good save. Should the file change while a page edits it, that page’s edits are saved separately in a `.conflict-*.json` file, and a canvas you deleted is kept as a `.deleted-*.json` file. Copy the version you want over the matching `.json` file, keep its original name and restart Zotero.
 
 Graph positions and the Desks of versions before 0.10 are in `citation-graph/desks`. A Desk from an earlier version appears in the list of canvases under the name of its collection. Its original file stays as it was, so an earlier version still opens it.
 

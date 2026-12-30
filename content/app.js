@@ -314,8 +314,9 @@
 				else this.view.setData();
 				if (handoff) this.view.selection();
 			}
-			if (this.settings.embedded) host.libraryReady(this.state.view);
-			else if (handoff || (first && this.selected.size)) host.select([...this.selected]);
+			// A canvas tells the host that it can take papers now, in the pane and in a tab.
+			if (this.settings.embedded || this.settings.board) host.libraryReady(this.state.view);
+			if (!this.settings.embedded && (handoff || (first && this.selected.size))) host.select([...this.selected]);
 			if (handoff && this.selected.size === 1) this.view.centre(this.selected.values().next().value);
 		},
 

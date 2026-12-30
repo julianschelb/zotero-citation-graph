@@ -8,7 +8,7 @@
 
 /* global Zotero, Services, IOUtils, PathUtils, Localization, CitationGraphResolver, CitationGraphModel, CitationGraphDesk */
 /* global CitationGraphSection, CitationGraphPreview, CitationGraphReader, CitationGraphLibraryReader */
-/* global CitationGraphLibraryLayout, CitationGraphLibraryPane, CitationGraphLibraryColours, CitationGraphLibraryTabs */
+/* global CitationGraphLibraryLayout, CitationGraphLibraryPane, CitationGraphLibraryColours, CitationGraphEditors */
 /* global CitationGraphBridge, CitationGraphPane, CitationGraphNavigation, CitationGraphReferenceImport, CitationGraphLibraryChanges */
 /* global CitationGraphNativeColours, CitationGraphBoards, CitationGraphCanvases, CitationGraphCanvasList */
 
@@ -193,6 +193,7 @@ var CitationGraph = {
 
 		this.unregisterControls(release);
 		for (const win of this._windows) release(() => this.onMainWindowUnload(win));
+		release(() => CitationGraphEditors.reset());
 		release(() => this.libraryColours.unregister());
 		CitationGraphBoards.onChange = null;
 		delete Zotero.CitationGraph;
@@ -229,6 +230,7 @@ var CitationGraph = {
 		const doc = win.document;
 		try {
 			win.addEventListener("pagehide", this);
+			win.addEventListener("activate", this);
 			this.nativeColours.watch(this, win);
 			win.MozXULElement.insertFTLIfNeeded("citation-graph.ftl");
 			// The look of everything we add to Zotero's own window: the tab's item pane, the section, the icons
@@ -261,11 +263,12 @@ var CitationGraph = {
 	handleEvent(event) {
 		const win = event.currentTarget;
 		if (event.type === "pagehide" && event.target === win.document) this._closingWindows.add(win);
+		// The page in front of the window that is used now takes the turn to edit its file.
+		if (event.type === "activate" && event.target === win) CitationGraphEditors.changed(this, win);
 	},
 
 	onMainWindowUnload(win) {
 		this._closingWindows.add(win);
-		CitationGraphLibraryTabs.active.delete(win);
 		for (const [view, library] of this._libraryPanes) {
 			if (library.win === win) this.stopWatchingLibrary(view);
 		}
@@ -283,6 +286,7 @@ var CitationGraph = {
 		try {
 			const doc = win.document;
 			win.removeEventListener("pagehide", this);
+			win.removeEventListener("activate", this);
 			this.nativeColours.unwatch(win);
 			const hooks = win.Zotero_Tabs?.tabHooks;
 			if (hooks?.restoreState) delete hooks.restoreState[this.TAB_TYPE];
@@ -931,7 +935,7 @@ var CitationGraph = {
 		const host = this.makeHost(tab.id, entry);
 		this.attachHost(entry.iframe, host, entry.session);
 		// Zotero can announce a selected tab before it has returned its ID.
-		if (select) CitationGraphLibraryTabs.changed(this, win);
+		if (select) CitationGraphEditors.changed(this, win);
 		this.rememberTabs();
 		return tab.id;
 	},

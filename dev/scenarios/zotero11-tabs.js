@@ -1,5 +1,5 @@
 /* Test Zotero 11's separate library tabs in a throwaway data directory. */
-/* global Zotero, CitationGraph */
+/* global Zotero, CitationGraph, CitationGraphEditors, IOUtils, PathUtils */
 /* exported scenario */
 
 async function scenario(dev) {
@@ -80,6 +80,84 @@ async function scenario(dev) {
 		finally {
 			secondWindow.close();
 		}
+	});
+	await dev.step("one graph edited in two library tabs and two windows", async () => {
+		const plugin = dev.plugin;
+		const appOf = entry => dev.frame(entry.iframe).page?.CitationGraphPage?.app;
+		const ready = pane => pane.entry && appOf(pane.entry)?.view && appOf(pane.entry).state && appOf(pane.entry);
+		const layer = (pane, name) => appOf(pane.entry).state.layers[name];
+		const wait = (condition, label) => dev.until(condition, 10000, label);
+		const toggle = async (pane, name, label) => {
+			const app = await wait(() => ready(pane), label + ": page");
+			const next = !app.state.layers[name];
+			app.command("layer", name);
+			await wait(() => appOf(pane.entry).edit === appOf(pane.entry).saved, label + " stored");
+			return next;
+		};
+		const quiet = async where => {
+			const pages = [...plugin._libraryPanes.values()].map(pane => pane.entry).filter(Boolean);
+			for (const page of pages) {
+				const alert = dev.frame(page.iframe).doc?.getElementById("save-alert");
+				if (alert && !alert.hidden) throw Error(where + ": " + alert.textContent.trim().replace(/\s+/g, " "));
+			}
+			const folder = PathUtils.join(Zotero.DataDirectory.dir, "citation-graph", "desks");
+			const copies = (await IOUtils.getChildren(folder)).filter(path => path.includes(".conflict-"));
+			if (copies.length) throw Error(where + ": conflict copy " + copies.map(path => PathUtils.filename(path)).join());
+		};
+
+		// Two library tabs of one window show the same collection.
+		win.Zotero_Tabs.select(first.tabID);
+		const paneA = plugin._libraryPanes.get(first);
+		await wait(() => ready(paneA), "graph in the first library tab");
+		const secondID = win.Zotero_Tabs.addLibraryTab({ select: true });
+		const second = await dev.until(() => {
+			const view = win.ZoteroPane.getLibraryView(secondID);
+			return view && view.loaded && buttonFor(view) ? view : null;
+		}, 15000, "another library tab");
+		await second.collectionsView.selectCollection(collection.id);
+		const paneB = await press(second, collection.id);
+		const inB = await toggle(paneB, "coauthor", "edit in the second library tab");
+		win.Zotero_Tabs.select(first.tabID);
+		await wait(() => ready(paneA) && layer(paneA, "coauthor") === inB, "the first library tab shows the edit of the second");
+		const inA = await toggle(paneA, "coupling", "edit in the first library tab");
+		win.Zotero_Tabs.select(secondID);
+		await wait(() => ready(paneB) && layer(paneB, "coupling") === inA, "the second library tab shows the edit of the first");
+		await quiet("two library tabs");
+
+		// A second window shows it too. The window in use edits, and the other one follows.
+		const other = Zotero.openMainWindow();
+		const inFront = CitationGraphEditors.inFront;
+		let front = other;
+		CitationGraphEditors.inFront = shown => shown === front;
+		try {
+			const view = await dev.until(() => {
+				const libraryView = other.ZoteroPane?.libraryView;
+				return libraryView?.loaded && buttonFor(libraryView) ? libraryView : null;
+			}, 20000, "library view of the second window");
+			await other.ZoteroPane.waitForLibraryView(view.tabID);
+			await view.collectionsView.selectCollection(collection.id);
+			buttonFor(view).dispatchEvent(new other.Event("command"));
+			const paneC = await openPane(view, collection.id);
+			other.dispatchEvent(new other.Event("activate"));
+			await wait(() => ready(paneC) && CitationGraphEditors.edits(paneC.entry) && !paneC.entry.suspended, "the second window takes the turn");
+			if (!paneB.entry.suspended) throw Error("Two windows edit one file");
+			const inC = await toggle(paneC, "related", "edit in the second window");
+			await wait(() => ready(paneB) && layer(paneB, "related") === inC, "the first window shows the edit of the second without coming to the front");
+			if (CitationGraphEditors.edits(paneB.entry)) throw Error("The window that follows took the turn");
+			front = win;
+			win.dispatchEvent(new win.Event("activate"));
+			await wait(() => ready(paneB) && CitationGraphEditors.edits(paneB.entry) && !paneB.entry.suspended, "the first window takes the turn back");
+			const back = await toggle(paneB, "manual", "edit in the first window");
+			await wait(() => ready(paneC) && layer(paneC, "manual") === back, "the second window shows the edit of the first");
+			if (layer(paneC, "related") !== inC || layer(paneB, "related") !== inC) throw Error("An edit was lost between the windows");
+			await dev.wait(900);
+			await quiet("two windows");
+		}
+		finally {
+			CitationGraphEditors.inFront = inFront;
+			other.close();
+		}
+		win.Zotero_Tabs.close(secondID);
 	});
 	if (CitationGraph.pref("devQuit", false)) dev.quit();
 }

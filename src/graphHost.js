@@ -57,7 +57,7 @@ var CitationGraphHost = {
 				if (entry.libraryPane) return entry.libraryPane.selectRows(entry, selected);
 				return plugin.showSelection(entry, selected);
 			},
-			libraryReady: view => entry.libraryPane?.ready(entry, view),
+			libraryReady: view => entry.libraryPane ? entry.libraryPane.ready(entry, view) : plugin.canvasReady(entry),
 			libraryColours: json => entry.libraryPane?.colours(entry, json),
 			navigation: (itemID, section) => plugin.navigation(entry, itemID, section),
 			navigate: (sourceID, kind, targetID, preferLocal) => plugin.navigate(entry, sourceID, kind, targetID, preferLocal),

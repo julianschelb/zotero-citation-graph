@@ -1,7 +1,7 @@
 /* One session owns the tab's active graph request, overview query, item
  * permissions and saved view. The graph page can only call graphHost's API.
  */
-/* global CitationGraphModel, CitationGraphDesk, CitationGraphBoards, CitationGraphResolver, CitationGraphNativeColours, Zotero */
+/* global CitationGraphModel, CitationGraphDesk, CitationGraphBoards, CitationGraphEditors, CitationGraphResolver, CitationGraphNativeColours, Zotero */
 "use strict";
 
 var CitationGraphTabSession = class {
@@ -177,13 +177,11 @@ var CitationGraphTabSession = class {
 	}
 
 	loadState() {
-		if (this.reloading) {
-			this.reloading = false;
-			this.entry.suspended = false;
-		}
 		const { board, scope } = this.entry;
 		this.desk ||= board ? CitationGraphBoards.session(board) : CitationGraphDesk.session(CitationGraphModel.scopeKey(scope));
 		this.lastEdit = 0;
+		// A page whose file is open elsewhere rests until it comes to the front.
+		CitationGraphEditors.opened(this.plugin, this.entry);
 		return this.desk.load();
 	}
 
@@ -201,6 +199,7 @@ var CitationGraphTabSession = class {
 		if (this.entry.suspended || edit < this.lastEdit) return;
 		if (Number.isSafeInteger(edit)) this.lastEdit = edit;
 		await this.desk.save(json, closing);
+		if (!closing) CitationGraphEditors.saved(this.plugin, this.entry);
 	}
 
 	async suggestions() {
