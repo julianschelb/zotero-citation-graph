@@ -30,12 +30,38 @@ async function scenario(dev) {
 	await dev.shot("large-library", { scale: 1 });
 	dev.ok("virtual selection");
 
+	// Graph and Timeline share the page of the list. The canvas is the panel's other
+	// tab, with a page that knows only the papers that Zotero's list hands to it.
+	const board = await plugin.boards.create(collection.libraryID, "Large library");
+	const far = [1, 1500, 2999].map(index => items[index]);
+	const expectView = (name, position) => {
+		if (panel.entry.activeView !== name || panel.layout.effectiveLayout !== position) throw Error(name + " " + position);
+	};
 	for (const position of ["beside", "below"]) {
 		panel.layout.setLayout(position);
-		for (const name of ["timeline", "desk", "graph"]) {
-			await dev.click(frame, '.views [data-view="' + name + '"]');
-			if (panel.entry.activeView !== name || panel.layout.effectiveLayout !== position) throw Error(name + " " + position);
+		await dev.click(frame, '.views [data-view="timeline"]');
+		expectView("timeline", position);
+
+		const canvas = await dev.paneCanvas(panel, board);
+		if (panel.layout.tab !== "canvas" || panel.activeEntry !== panel.canvas || panel.canvas.activeView !== "desk"
+			|| panel.layout.effectiveLayout !== position) throw Error("canvas " + position);
+		const cards = canvas.app.view.canvas.cards;
+		if (!cards.length) {
+			// Add Paper takes the rows that are selected in the virtualized list, wherever they are.
+			await table.selectItems(far.map(item => item.id));
+			canvas.frame.doc.querySelector('[data-tool="paper"]').click();
+			await dev.until(() => canvas.app.view.canvas.cards.length === far.length, 8000, "cards for rows outside the first screen");
 		}
+		const keys = canvas.app.view.canvas.cards.map(card => card.key).sort().join();
+		if (keys !== far.map(item => item.key).sort().join() || canvas.app.nodes.length !== far.length) throw Error("Wrong papers on the canvas");
+
+		// Coming back, the page of 3,000 papers is the same one and still on Timeline.
+		panel.layout.tabs.buttons.graph.click();
+		await dev.until(() => panel.layout.tab === "graph" && !panel.entry.suspended, 8000, "graph tab after the canvas");
+		if (dev.frame(panel.entry.iframe).page.CitationGraphPage.app !== app || app.lastSequence !== revision) throw Error("The canvas rebuilt a large graph");
+		expectView("timeline", position);
+		await dev.click(frame, '.views [data-view="graph"]');
+		expectView("graph", position);
 	}
 	await table.setFilter("search", "Bayesian");
 	await table.setFilter("search", "Music");
