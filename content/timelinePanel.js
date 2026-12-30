@@ -294,7 +294,7 @@
 
 		/**
 		 * The lines of the selected papers, or of the one under the pointer. All lines at once
-		 * would cross the labels of every row. Both ends need a dot, and one of them is near the pane.
+		 * would fill every gap between the rows. Both ends need a dot, and one of them is near the pane.
 		 */
 		drawLinks() {
 			const view = this.view, links = new Set();
@@ -314,7 +314,8 @@
 					view.createPath(link);
 					this.paths.add(link);
 				}
-				view.drawLink(link, 1, 1);
+				const reach = link.target._r + (link.kind === "citation" ? 4 : 1);
+				link._p.setAttribute("d", window.CGTimelineLayout.panelLine(link.source, link.target, this.plan, reach));
 			}
 			view.highlightLinks(links, view.focus);
 		}

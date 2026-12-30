@@ -10,7 +10,7 @@ import vm from "node:vm";
 const layoutPage = vm.createContext({});
 layoutPage.window = layoutPage;
 loadScript(layoutPage, "content/timelineLayout.js");
-const { arrange, arrangePanel } = layoutPage.CGTimelineLayout;
+const { arrange, arrangePanel, panelLine } = layoutPage.CGTimelineLayout;
 
 const ROW = 27, DOT = 8, LABEL = 80;
 // One column: 6 before the dot, the dot, 6 before the label, the label, 14 after it.
@@ -165,6 +165,60 @@ function reachable(papers, plan) {
 	arrange(again, groups, 594);
 	assert.deepEqual(again.map(item => [item.x, item.y]), papers.map(item => [item.x, item.y]));
 	console.log("ok - the Timeline of a tab is arranged as before");
+}
+
+{
+	// A line between two papers runs in the gaps of the rows and before the columns.
+	const check = (papers, plan) => {
+		const placed = cells(plan);
+		// Where the line of another paper may not pass: a dot with its label, as high as its text.
+		const boxes = placed.map(item => ({ item, x0: item.x - item._r, x1: item.x + plan.labelX + LABEL, y0: item.y - 9, y1: item.y + 9 }));
+		let lines = 0;
+		for (const from of placed) {
+			for (const to of placed) {
+				if (from === to) continue;
+				const path = panelLine(from, to, plan, to._r + 4);
+				const points = path.match(/-?[\d.]+,-?[\d.]+/g).map(point => point.split(",").map(Number));
+				assert.ok(points.every(point => point.every(Number.isFinite)), path);
+				assert.deepEqual(points[0], [from.x, from.y + Math.sign(points[0][1] - from.y) * (from._r + 1)], "it starts at its dot");
+				assert.deepEqual(points.at(-1), [to.x - to._r - 4, to.y], "and ends before the other one, coming from the left");
+				assert.ok(points.at(-2)[0] < points.at(-1)[0] && points.at(-2)[1] === to.y, "so the arrow points along the row");
+				for (let i = 1; i < points.length; i++) {
+					const [ax, ay] = points[i - 1], [bx, by] = points[i];
+					const x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), y0 = Math.min(ay, by), y1 = Math.max(ay, by);
+					assert.ok(y0 >= ROW && y1 <= ROW + plan.rows * ROW && x0 >= 0, "inside the rows of the pane: " + path);
+					for (const box of boxes) {
+						// The two papers of the line are touched at their dots only.
+						const own = box.item === from || box.item === to;
+						const left = own ? box.item.x + box.item._r + 0.5 : box.x0;
+						const crossed = x1 > left && x0 < box.x1 && y1 > box.y0 && y0 < box.y1;
+						assert.ok(!crossed, `the line from ${from.id} to ${to.id} crosses ${box.item.id}: ${path}`);
+					}
+				}
+				lines++;
+			}
+		}
+		return lines;
+	};
+	const make = () => [paper(2017, "A"), paper(2019, "A", 3), paper(2019, "B"), paper(2019, "C"), paper(2020, "A", 5), paper(2020, "A"), paper(2020, "B"),
+		paper(2020, "C"), paper(2021, "C"), paper(2021, "B"), paper(2023, "A"), paper(null, "B")];
+	const fit = make(), lanes = arrangePanel(fit, groups, pane(1400, 9));
+	assert.equal(lanes.mode, "lanes");
+	const tight = make(), packed = arrangePanel(tight, groups, pane(1400, 3));
+	assert.equal(packed.mode, "packed");
+	assert.ok(packed.spans.some(span => span.columns > 1), "a year with two columns");
+	const count = check(fit, lanes) + check(tight, packed);
+	// The last row has no gap under it that is sure to show.
+	const last = tight.filter(item => item._row === packed.rows - 1);
+	assert.ok(last.length > 1);
+	assert.ok(panelLine(last[0], last[1], packed, 9).includes(`,${last[0].y - ROW / 2} `), "a line from the last row takes the gap over it");
+	const first = tight.filter(item => item._row === 0);
+	for (const to of [first[1], last[0]]) {
+		assert.ok(panelLine(first[0], to, packed, 9).includes(`,${first[0].y + ROW / 2} `), "and from another row the gap under it");
+	}
+	const upward = panelLine(tight.find(item => item._row === 1), first[0], packed, 9);
+	assert.ok(upward.includes(`,${first[0].y + 1.5 * ROW} `), "also to a paper further up, so two rows never share a gap: " + upward);
+	console.log(`ok - ${count} lines between papers cross no label and no other dot`);
 }
 
 // ---------------------------------------------------------------- the page in a pane

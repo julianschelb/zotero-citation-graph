@@ -155,7 +155,7 @@ The [architecture guide](ARCHITECTURE.md) explains how the page calls Zotero and
 | Navigate between selections | `navigation.js` keeps each tab's history | `test-navigation.mjs` |
 | Change topic names or grouping | `analysis.js` | `test-views-scale.mjs`, `test.mjs` |
 | Position papers and labels | `graphview.js`, `graphlayouts.js`, `timelineLayout.js`, `graphLabels.js` | `test-graph-layouts.mjs`, `test-views-scale.mjs` |
-| Change Timeline in the library pane | `timelineLayout.js` chooses lanes, packed rows or counts, `timelinePanel.js` scrolls and draws what is in view, `timelineYearList.js` lists a counted year | `test-timeline-panel.mjs`, `timeline-panel` in Zotero |
+| Change Timeline in the library pane | `timelineLayout.js` chooses lanes, packed rows or counts and routes a line between the rows, `timelinePanel.js` scrolls and draws what is in view, `timelineYearList.js` lists a counted year | `test-timeline-panel.mjs`, `timeline-panel` in Zotero |
 | Change which views a page has, or the canvas chooser | `boardView.js`, with the host’s `views` and `board` settings | `test-library-pane.mjs`, `test-navigation.mjs`, `canvas-boards` in Zotero |
 | Change which papers or links appear in Landmarks | `graphDensity.js` chooses when to simplify, `graphDetail.js` chooses what to draw, `landmarkMotion.js` handles zoom and fades | `test-graph-detail.mjs` |
 | Pan, zoom or fit the current view | `viewport.js` applies the bounds supplied by the view | `test-viewport-graph.mjs`, `test-views-scale.mjs` |

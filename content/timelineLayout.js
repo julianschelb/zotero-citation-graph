@@ -102,6 +102,9 @@
 	const CELL_START = 6;
 	const LABEL_GAP = 6;
 	const CELL_END = 14;
+	// A line turns towards its paper this far before the column.
+	const LINE_LEAD = 5;
+	const CORNER = 4;
 	const mostCited = (a, b) => b.local - a.local || a.label.localeCompare(b.label);
 
 	function yearSpans(papers) {
@@ -235,8 +238,44 @@
 		const { gaps, width } = positionSpans(spans, pane.width);
 		const columns = placePapers(spans, pane);
 		const mode = !spans.length ? "empty" : inLanes ? "lanes" : "packed";
-		return { mode, rows, width, spans, gaps, columns, lanes: inLanes ? lanes : [], labelX: pane.dot + LABEL_GAP };
+		return {
+			mode, rows, width, spans, gaps, columns, lanes: inLanes ? lanes : [], labelX: pane.dot + LABEL_GAP,
+			rowHeight: pane.rowHeight, lead: CELL_START + pane.dot + LINE_LEAD
+		};
 	}
 
-	window.CGTimelineLayout = { arrange, arrangePanel };
+	/**
+	 * The line between two papers of the pane, as an SVG path. A straight line would cross
+	 * the labels of the rows between them. This one leaves its paper through the gap under
+	 * the row, follows the gap, and reaches the other paper from the free strip before its
+	 * column. Each row has its own gap, so lines from two rows meet at that strip only.
+	 * @param {Object} plan - from arrangePanel()
+	 * @param {number} reach - how far before the centre of the second paper the line ends
+	 */
+	function panelLine(from, to, plan, reach) {
+		// The last row has no gap under it that is sure to show.
+		const side = from._row > 0 && from._row === plan.rows - 1 ? -1 : 1;
+		const gap = from.y + side * plan.rowHeight / 2;
+		const strip = Math.max(1.5, to.x - plan.lead);
+		return rounded([
+			[from.x, from.y + side * (from._r + 1)], [from.x, gap], [strip, gap], [strip, to.y], [to.x - reach, to.y]
+		]);
+	}
+
+	function rounded(points) {
+		let path = "M" + points[0];
+		for (let i = 1; i < points.length - 1; i++) {
+			const [x, y] = points[i];
+			const before = Math.hypot(x - points[i - 1][0], y - points[i - 1][1]);
+			const after = Math.hypot(points[i + 1][0] - x, points[i + 1][1] - y);
+			const radius = Math.min(CORNER, before / 2, after / 2);
+			if (!radius) continue;
+			const start = [x + (points[i - 1][0] - x) / before * radius, y + (points[i - 1][1] - y) / before * radius];
+			const end = [x + (points[i + 1][0] - x) / after * radius, y + (points[i + 1][1] - y) / after * radius];
+			path += ` L${start} Q${x},${y} ${end}`;
+		}
+		return path + " L" + points.at(-1);
+	}
+
+	window.CGTimelineLayout = { arrange, arrangePanel, panelLine };
 })();
