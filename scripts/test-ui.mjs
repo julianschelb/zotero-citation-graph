@@ -563,3 +563,24 @@ console.log("ok - the paper list is one tab stop that follows focus and selectio
 	assert.equal(app.suggestions.length, 0, "an added work leaves the list");
 }
 console.log("ok - suggested works open their menu with Enter or the Menu key");
+
+// A paper chosen in Zotero while the tab shows its overview opens the graph on that paper.
+{
+	const page = loadPage();
+	const { app } = page;
+	const calls = answerHost(page, { getGraph: "null" });
+	app.started = true;
+	app.state = app.defaults();
+	app.el = {};
+	app.picker = { root: { hidden: false } };
+	page.receiveMessage({ data: { cg: "select", ids: ["5"], centre: true } });
+	await settled();
+	assert.deepEqual(calls.map(call => [call.method, ...call.args]), [["getGraph", "detail", "5"]]);
+	calls.length = 0;
+	app.picker.root.hidden = true;
+	page.receiveMessage({ data: { cg: "select", ids: ["6"], centre: true } });
+	await settled();
+	assert.equal(calls.length, 0);
+	assert.equal(app.pendingFocus, "6", "without a view the next render shows the paper");
+}
+console.log("ok - a paper chosen in Zotero leaves the overview for the graph");

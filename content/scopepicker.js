@@ -112,12 +112,12 @@
 			};
 		}
 
-		async openSubset(ids, focus = false) {
+		async openSubset(ids) {
 			if (this.opening) return;
 			this.opening = true;
 			this.update();
 			try {
-				await this.app.host.openSubset(ids, focus);
+				await this.app.host.openSubset(ids);
 			}
 			catch (error) {
 				this.status.textContent = error.message;
@@ -131,17 +131,13 @@
 		show(data) {
 			const first = this.root.hidden;
 			this.root.hidden = false;
-			this.canShowAll = data.reason === "overview";
 			this.limit = Math.min(data.subsetLimit, data.total - 1);
 			this.title.textContent = data.name;
 			const count = data.total.toLocaleString();
-			const reason = data.reason === "items" ? " The full view supports up to " + data.limit.toLocaleString() + "."
-				: data.reason === "edges" ? " Too many connections to draw together." : "";
-			const action = data.total > data.subsetLimit || !this.canShowAll
+			const action = data.total > data.subsetLimit
 				? "Filter or select up to " + this.limit + " papers to open in a new tab."
 				: "Filter the list or select papers to open a smaller set in a new tab.";
-			this.summary.textContent = count + " papers." + reason + " " + action;
-			this.detail.hidden = !this.canShowAll;
+			this.summary.textContent = count + " papers. " + action;
 			this.detail.textContent = data.ranked ? "Return to Graph" : "Show All " + count + " Papers";
 			if (first) this.input.focus();
 			// Don't restart a long scan on every import burst. Paint this page,

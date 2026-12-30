@@ -132,10 +132,7 @@
 			// A notifier can supersede this request. Let the winning render
 			// consume the destination, even if the original response is stale.
 			this.pendingFocus = id;
-			if (!this.picker || this.picker.root.hidden) return;
-			if (this.picker.canShowAll) return this.refresh("detail");
-			this.pendingFocus = null;
-			return this.picker.openSubset([id], true);
+			if (this.picker && !this.picker.root.hidden) return this.refresh("detail");
 		},
 
 		/** Fields whose changes require rebuilding links or the view layout. */
