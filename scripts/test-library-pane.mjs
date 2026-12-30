@@ -102,6 +102,19 @@ assert.deepEqual((await graph(host)).nodes.map(node => node.id), ["1", "2", "3"]
 host.libraryReady("timeline");
 assert.deepEqual(messages.pop(), { cg: "librarySelection", ids: ["1"], heard: 0 });
 
+// While Zotero changes the collection, its tree can name the next one before the
+// list holds its items. The panel shows the papers of the list, so it goes by the list.
+{
+	const tree = view.getCollectionTreeRows;
+	view.getCollectionTreeRows = () => [row(alpha)];
+	const scope = table => ({ ...pane.scopeForTree(table) });
+	assert.deepEqual(scope({ collectionTreeRows: [row(beta)] }), { type: "collection", id: beta.id });
+	assert.deepEqual(scope({ collectionTreeRow: row(root) }), { type: "collection", id: root.id }, "the one row of an earlier Zotero");
+	assert.deepEqual(scope({ collectionTreeRows: [{ ref: { libraryID: 1 }, isCollection: () => false }] }), { type: "library", libraryID: 1 });
+	assert.deepEqual(scope({ collectionTreeRows: [] }), { type: "collection", id: alpha.id }, "a list that names no row yet leaves it to the tree");
+	view.getCollectionTreeRows = tree;
+}
+
 // Selecting the parent again must leave its child selected. Neither selection
 // feedback nor changing the native sort order should trigger a graph rebuild.
 await host.select(["1"]);

@@ -202,12 +202,15 @@ var CitationGraphLibraryPane = class {
 		this.timer = setTimeout(() => this.refresh(), 90);
 	}
 
+	// The scope is that of the list the panel shows. While Zotero changes the
+	// collection, its tree can name the next one before the list holds its items.
 	// A multi-collection result has no single parent. Use the library as
 	// its grouping root, but never combine papers from different libraries.
 	scopeForTree(table = this.table) {
 		const rows = table.collectionTreeRows || [table.collectionTreeRow].filter(Boolean);
 		if (table.viewMode === "duplicates" || rows.some(row => row.isTrash?.() || row.isDuplicates?.())) return null;
-		if (rows.length <= 1) return this.plugin.scopeForSelection(this.win, this.view);
+		if (!rows.length) return this.plugin.scopeForSelection(this.win, this.view);
+		if (rows.length === 1) return this.plugin.scopeForRows(rows);
 		const libraries = new Set(rows.map(row => row.ref?.libraryID));
 		const [libraryID] = libraries;
 		return libraryID && libraries.size === 1 ? { type: "library", libraryID } : null;
@@ -412,6 +415,7 @@ var CitationGraphLibraryPane = class {
 	/** Another editor saved this page's file. Load it again in place. */
 	reload(entry) {
 		if (entry === this.canvas) this.mountCanvas({ ...entry.board }, entry);
-		else if (entry === this.entry) this.mountGraph(entry.scope, entry.key, entry.resultIDs, entry.activeView);
+		// A page that is loaded again before it was ready passes on the view it was to show.
+		else if (entry === this.entry) this.mountGraph(entry.scope, entry.key, entry.resultIDs, entry.activeView || entry.initialView);
 	}
 };
