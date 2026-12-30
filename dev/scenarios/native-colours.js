@@ -22,7 +22,8 @@ async function scenario(dev) {
 		probe.remove();
 		return colour;
 	};
-	const settle = () => dev.wait(450);
+	// Zotero's fields can change colour with a transition, and the host reads them once more after it.
+	const settle = () => dev.wait(800);
 
 	// The launcher applies CG_TEST_THEME with these two preferences: 0 is dark, 1 is light.
 	const themePrefs = ["browser.theme.toolbar-theme", "layout.css.prefers-color-scheme.content-override"];

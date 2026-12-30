@@ -37,6 +37,12 @@ function zoteroWindow({ dark = false, values = {}, field = null, outline = "" } 
 		switchTheme(nowDark) {
 			win.theme.matches = nowDark;
 			for (const listener of [...win.theme.listeners]) listener();
+		},
+		// The host reads the colours once more after Zotero's own fields have settled.
+		timers: [],
+		setTimeout(task, delay) { win.timers.push({ task, delay }); },
+		settle() {
+			for (const { task } of win.timers.splice(0)) task();
 		}
 	};
 	return win;
@@ -128,6 +134,11 @@ console.log("ok - the host resolves thirteen plain colours and leaves out what i
 	assert.equal(win.theme.listeners.size, 1, "one listener for each window");
 	win.switchTheme(true);
 	assert.deepEqual(posted.map(([name]) => name), ["tab", "library"]);
+	// A field that was still changing colour at the event is read again afterwards.
+	assert.deepEqual(win.timers.map(timer => timer.delay), [350]);
+	win.settle();
+	assert.deepEqual(posted.map(([name]) => name), ["tab", "library", "tab", "library"]);
+	posted.length = 2;
 	const [, message] = posted[0];
 	assert.deepEqual(Object.keys(message), ["cg", "scheme", "colours"]);
 	assert.equal(message.cg, "colours");

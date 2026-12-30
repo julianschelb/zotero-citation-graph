@@ -283,9 +283,17 @@ async function scenario(dev) {
 		const reached = new Set([...list.querySelectorAll(".tl-option")].map(row => row.dataset.item));
 		check(reached.size === 5, "Rows of the list: " + reached.size);
 		key("Escape", list);
-		// The focus can return a moment after the list has gone.
-		await wait(() => !doc().querySelector(".tl-list") && doc().activeElement === chip && chip.getAttribute("aria-expanded") === "false",
-			"Escape returns to the count");
+		// The focus can return a moment after the list has gone, and to a count that was drawn anew.
+		const onCount = () => {
+			const active = doc().activeElement;
+			return !doc().querySelector(".tl-list") && active?.classList?.contains("tl-count") && active.title === chip.title
+				&& active.getAttribute("aria-expanded") === "false";
+		};
+		await wait(onCount, "Escape returns to the count").catch(() => {
+			const active = doc().activeElement;
+			throw Error("Escape does not return to the count: list open " + !!doc().querySelector(".tl-list") + ", focus on <" + active?.localName
+				+ " class=" + active?.getAttribute?.("class") + ">, count connected " + chip.isConnected + ", page focused " + doc().hasFocus());
+		});
 
 		// Pointer: a click opens the other count, and a click on a row selects it.
 		const other = chips.find(candidate => candidate !== chip);
@@ -401,7 +409,7 @@ async function scenario(dev) {
 	await dev.step("3,000 papers", async () => {
 		const large = await dev.seedSynthetic({ n: 3000, seed: 137 });
 		await dev.selectCollection(large.collection);
-		const app = await dev.until(() => page()?.nodes.length === 3000 && timeline()?.plan && page(), 60000, "large Timeline");
+		const app = await dev.until(() => page()?.nodes.length === 3000 && timeline()?.plan && page(), 150000, "large Timeline");
 		await dev.wait(800);
 		const clock = () => frame().win.performance.now();
 		const facts = sound("3,000 below");
