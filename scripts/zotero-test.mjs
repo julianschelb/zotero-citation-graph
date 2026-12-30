@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Run one offline scenario. Always allocate new sibling profile/data directories.
+// Set CG_TEST_KEEP=1 to keep the profile and the library of a run that passed.
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, renameSync, copyFileSync, existsSync, realpathSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, readdirSync, renameSync, rmSync, copyFileSync, existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -148,12 +149,42 @@ async function launch(version, phase, installer) {
 	return read("dev/report.json");
 }
 
-if (name === "upgrade") {
-	await launch(previous, "upgrade-seed", "citation-graph-" + previous + ".xpi");
-	const folder = join(data, "citation-graph");
-	renameSync(join(folder, "dev/report.json"), join(folder, "dev/baseline.json"));
-	renameSync(join(folder, "status.json"), join(folder, "baseline-status.json"));
-	const upgraded = await launch(manifest.version, name, filename);
-	if (upgraded.upgrade.from !== previous) throw Error("Restored the wrong baseline");
+// A run that passed needs neither its Zotero profile nor its library again, about thirty
+// megabytes. What the plugin wrote stays where the development guide says to look: the
+// report, the status and the screenshots. Remove only entries of the two folders that
+// this process created.
+function discardLibrary() {
+	const results = join(data, "citation-graph");
+	try {
+		for (const folder of [run, data]) {
+			for (const entry of readdirSync(folder)) {
+				const path = join(folder, entry);
+				if (path !== data && path !== results) rmSync(path, { recursive: true, force: true, maxRetries: 5 });
+			}
+		}
+		return "Removed the test profile and library. Kept the report and screenshots in " + results;
+	}
+	catch (error) {
+		// Windows can still hold a file of the closing Zotero. The result of the run stands.
+		return "Kept part of the test profile and library in " + run + ": " + error.message;
+	}
 }
-else await launch(manifest.version, name, filename);
+
+const everything = "Kept the test profile, library, report and screenshots in " + run;
+try {
+	if (name === "upgrade") {
+		await launch(previous, "upgrade-seed", "citation-graph-" + previous + ".xpi");
+		const folder = join(data, "citation-graph");
+		renameSync(join(folder, "dev/report.json"), join(folder, "dev/baseline.json"));
+		renameSync(join(folder, "status.json"), join(folder, "baseline-status.json"));
+		const upgraded = await launch(manifest.version, name, filename);
+		if (upgraded.upgrade.from !== previous) throw Error("Restored the wrong baseline");
+	}
+	else await launch(manifest.version, name, filename);
+}
+catch (error) {
+	if (!interactive) console.log(everything);
+	throw error;
+}
+// The interactive demo is still open and uses the profile.
+if (!interactive) console.log(process.env.CG_TEST_KEEP === "1" ? everything : discardLibrary());
