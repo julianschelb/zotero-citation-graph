@@ -110,8 +110,8 @@ const expected = {
 	],
 	navigation: [
 		"paper destinations", "graph navigation and history", "timeline navigation and history",
-		"desk navigation and history", "follow citing papers in all alternative graph layouts",
-		"reveal a hidden paper", "paper to Desk note and back", "open Zotero note and reuse the originating tab",
+		"canvas navigation and history", "follow citing papers in all alternative graph layouts",
+		"reveal a hidden paper", "paper to canvas note and back", "open Zotero note and reuse the originating tab",
 		"open Zotero collection and reuse the originating tab", "reference outside the current graph"
 	],
 	readiness: [...[0, 250, 499, 501, 900].map(ms => `close after ${ms} ms`), "reopen desk"],
