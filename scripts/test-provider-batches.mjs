@@ -159,6 +159,86 @@ console.log("ok - offline viewing, per-service privacy, retained good data and r
 }
 console.log("ok - edits during lookup and plugin shutdown cannot publish stale results");
 
+// A long lookup is stored in slices. Each catalogue knows every paper by its DOI.
+function catalogues(env, { beforeRequest = () => {}, semantic = null } = {}) {
+	env.respond(({ method, url, options }) => {
+		beforeRequest(env.calls.length);
+		if (method === "GET") {
+			const dois = url.searchParams.get("filter").slice(4).split("|");
+			return success({ results: dois.map(doi => ({ doi, id: "W" + doi })) });
+		}
+		return semantic || success(JSON.parse(options.body).ids.map(id =>
+			({ paperId: "S" + id, externalIds: { DOI: id.slice(4) } })));
+	});
+}
+const stored = ({ resolver, papers }) => papers.filter(paper => resolver.entry(paper)).length;
+
+{
+	const env = setup(450);
+	const { resolver, papers, calls, io } = env;
+	const writes = [], progress = [];
+	io.writeJSON = async (path, data) => { writes.push(Object.keys(data.items).length); };
+	catalogues(env);
+	const summary = await resolver.resolveItems(papers, { progress: (fraction, text) => progress.push({ fraction, text }) });
+	assert.deepEqual({ ...summary, throttled: [...summary.throttled] }, { attempted: 450, resolved: 450, incomplete: 0, throttled: [] });
+	assert.deepEqual(writes, [200, 400, 450], "one write per slice");
+	assert.equal(calls.length, 5 + 4 + 5 + 4 + 2 + 1, "full batches inside each slice");
+	const fractions = progress.map(step => step.fraction);
+	assert.deepEqual(fractions, fractions.toSorted((a, b) => a - b), "progress never runs backwards");
+	assert.equal(new Set(fractions).size, 7, "two steps per slice and the end");
+	assert.equal(fractions[0], 0.25 * 200 / 450);
+	assert.equal(fractions.at(-1), 1);
+	assert.match(progress[0].text, /^OpenAlex: 40 of 200 DOIs looked up · papers 1–200 of 450$/);
+	assert.match(progress.at(-2).text, /papers 401–450 of 450$/);
+	assert.equal(progress.at(-1).text, "450 of 450 items found");
+
+	// A lookup that fits one slice reports as it always did.
+	const short = [];
+	await resolver.resolveItems(papers.slice(0, 40), { force: true, progress: (fraction, text) => short.push([fraction, text]) });
+	assert.deepEqual(short[0], [0.25, "OpenAlex: 40 of 40 DOIs looked up"]);
+	assert.equal(writes.length, 4);
+}
+console.log("ok - a long lookup is written once per slice and reports its overall progress");
+
+{
+	// Zotero quits during the last slice.
+	const env = setup(450);
+	catalogues(env, { beforeRequest: count => { if (count === 20) env.resolver.cancelLookups(); } });
+	await assert.rejects(env.resolver.resolveItems(env.papers), /disabled/);
+	assert.equal(stored(env), 400);
+	assert.equal(env.resolver.entry(env.papers[399]).s2.id, "SDOI:10.0000/400");
+	assert.equal(env.resolver.entry(env.papers[400]), null);
+
+	// The next lookup asks only for what is missing.
+	env.calls.length = 0;
+	catalogues(env);
+	assert.equal((await env.resolver.resolveItems(env.papers)).attempted, 50);
+	assert.equal(env.calls.length, 3);
+	assert.equal(stored(env), 450);
+}
+{
+	const env = setup(450);
+	let writes = 0;
+	env.io.writeJSON = async () => { if (++writes === 2) throw new Error("disk full"); };
+	catalogues(env);
+	await assert.rejects(env.resolver.resolveItems(env.papers), /disk full/);
+	assert.equal(stored(env), 200);
+	assert.equal(env.calls.length, 18, "nothing is requested after a failed write");
+}
+console.log("ok - a cancelled or failed lookup keeps the slices it stored");
+
+{
+	const env = setup(450);
+	catalogues(env, { semantic: { status: 429, getResponseHeader: () => "3600" } });
+	const summary = await env.resolver.resolveItems(env.papers);
+	assert.deepEqual([...summary.throttled], ["Semantic Scholar"]);
+	assert.equal(summary.resolved, 450);
+	assert.equal(summary.incomplete, 450);
+	assert.equal(env.calls.filter(call => call.method === "POST").length, 1, "a throttled service is not asked again by a later slice");
+	assert.ok(env.papers.every(paper => env.resolver.entry(paper).failed.s2 && env.resolver.needsFetch(paper)));
+}
+console.log("ok - a service that gave up stays out for the remaining slices");
+
 // F06. A slower lookup of A+B misses B. A later one of B+C already resolved it.
 {
 	const { resolver, model, papers: [a, b, c], respond, zotero } = setup(3);

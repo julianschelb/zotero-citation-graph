@@ -173,10 +173,10 @@ var CitationGraphProviders = {
 
 	/** Resolve exact identifiers first. Spend title searches on unresolved
 	 * papers before enriching DOI matches with alternate editions. */
-	async resolveOpenAlex(items, identities, report) {
+	async resolveOpenAlex(items, identities, report, service = this.breaker()) {
 		const lookup = {
 			epoch: this._lookupEpoch, identities, report,
-			works: new Map(), failed: new Set(), service: this.breaker()
+			works: new Map(), failed: new Set(), service
 		};
 		await this.searchOpenAlexDOIs(items, lookup);
 
@@ -400,11 +400,10 @@ var CitationGraphProviders = {
 	},
 
 	/** @returns {{ papers: Map, failed: Set, throttled: boolean }} as resolveOpenAlex() */
-	async resolveSemanticScholar(items, identities, report) {
+	async resolveSemanticScholar(items, identities, report, service = this.breaker()) {
 		const epoch = this._lookupEpoch;
 		const papers = new Map();
 		const failed = new Set();
-		const service = this.breaker();
 
 		// Exact DOI results do not need an additional title query.
 		const withDOI = items.filter(item => identities.get(item.id).doi);

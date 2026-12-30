@@ -23,6 +23,7 @@ var CitationGraphResolver = {
 	CACHE_VERSION: 1,
 	MAX_INDEX_REFERENCES: 500000,        // beyond this, index identities and compute immediate neighbours on demand
 	NOT_FOUND_RETRY_DAYS: 30,            // an ordinary lookup leaves a paper no catalogue knows alone for this long
+	LOOKUP_SLICE: 200,                   // papers looked up between two writes of the cache file
 
 	_cache: null,
 	cacheReadError: "",
@@ -268,38 +269,58 @@ var CitationGraphResolver = {
 	 */
 	async resolveItems(items, { force = false, progress = null } = {}) {
 		const epoch = this._lookupEpoch;
-		const sequence = ++this._lookupSequence;
 		const cache = await this.load();
 		this.checkLookup(epoch);
 		this.checkCache(cache);
 
-		// Capture exactly what each catalogue will see. Recheck it at commit time.
 		const pending = items.filter(item => item.isRegularItem() && !item.deleted && (force || this.needsFetch(item)));
-		if (!pending.length) return { attempted: 0, resolved: 0, incomplete: 0, throttled: [] };
-		const identities = new Map(pending.map(item => [item.id, this.meta(item)]));
-		const answers = await this.fetchProviderAnswers(pending, identities, progress, epoch);
+		const result = { attempted: pending.length, resolved: 0, incomplete: 0, throttled: [] };
+		if (!pending.length) return result;
+
+		// Store each slice before asking for the next one. A long lookup that is
+		// cancelled or fails keeps the answers it has. A service that gave up
+		// stays out for the remaining slices.
+		const total = pending.length;
+		const lookup = { cache, epoch, services: { openAlex: this.breaker(), semantic: this.breaker() } };
+		for (let done = 0; done < total; done += this.LOOKUP_SLICE) {
+			const slice = pending.slice(done, done + this.LOOKUP_SLICE);
+			const range = total > slice.length ? ` · papers ${done + 1}–${done + slice.length} of ${total}` : "";
+			lookup.report = (share, message) => progress?.((done + share * slice.length) / total, message + range);
+			const stored = await this.resolveSlice(slice, lookup);
+			result.resolved += stored.resolved;
+			result.incomplete += stored.incomplete;
+			result.throttled = stored.throttled;        // the shared breakers remember earlier slices
+		}
+		progress?.(1, `${result.resolved} of ${total} items found`);
+		return result;
+	},
+
+	async resolveSlice(items, { cache, epoch, services, report }) {
+		// Capture exactly what each catalogue will see. Recheck it at commit time.
+		const sequence = ++this._lookupSequence;
+		const identities = new Map(items.map(item => [item.id, this.meta(item)]));
+		const answers = await this.fetchProviderAnswers(items, identities, { epoch, services, report });
 		this.checkLookup(epoch);
 
 		// Only the read, merge and write need to wait for other tabs.
 		const result = await this.storage.enqueue(async () => {
 			this.checkCache(cache);
 			const updates = new Map();
-			const summary = this.reconcileAnswers(pending, { sequence, identities, ...answers }, updates);
+			const summary = this.reconcileAnswers(items, { sequence, identities, ...answers }, updates);
 			await this.commitAnswers(cache, updates);
 			return summary;
 		});
 		this.checkLookup(epoch);
-		progress?.(1, `${result.resolved} of ${pending.length} items found`);
 		return result;
 	},
 
-	async fetchProviderAnswers(items, identities, progress, epoch) {
+	async fetchProviderAnswers(items, identities, { epoch, services, report }) {
 		const useSemanticScholar = !!this.pref("useSemanticScholar", true);
-		const report = fraction => message => progress?.(fraction, message);
-		const openAlex = await this.resolveOpenAlex(items, identities, report(useSemanticScholar ? 0.25 : 0.5));
+		const during = share => message => report(share, message);
+		const openAlex = await this.resolveOpenAlex(items, identities, during(useSemanticScholar ? 0.25 : 0.5), services.openAlex);
 		this.checkLookup(epoch);
 		const semantic = useSemanticScholar
-			? await this.resolveSemanticScholar(items, identities, report(0.75))
+			? await this.resolveSemanticScholar(items, identities, during(0.75), services.semantic)
 			: null;
 		return { openAlex, semantic };
 	},
