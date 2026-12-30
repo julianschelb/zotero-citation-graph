@@ -524,6 +524,23 @@ const inPane = (view, id) => {
 	assert.ok(tab.viewport instanceof context.CGViewport);
 	assert.deepEqual({ ...tab.viewport.t }, { x: 900, y: 450, k: 1.3 });
 	assert.equal(tab.gNodes.children.length, 32, "and draws every paper");
+
+	// Zoom to Fit in a tab shows every lane while the labels stay legible at that size.
+	// A Timeline that is much longer than the tab starts at the top at full size.
+	const box = tab.bounds(), wide = box.x1 - box.x0, high = box.y1 - box.y0;
+	const fitted = (width, height) => {
+		Object.assign(bounds, { width, height });
+		tab.fit(false);
+		return { ...tab.viewport.t };
+	};
+	assert.deepEqual(fitted(wide + 200, high + 100), { x: 100, y: 0, k: 1 }, "room for all of it");
+	const low = Math.round(high * 0.9), some = fitted(wide + 200, low);
+	assert.equal(some.k, (low - 8) / high, "a little too low: every lane, a little smaller");
+	assert.ok(some.y === 0 && some.k * box.y1 <= low - 8 + 1e-9 && some.k < 0.9, "the last lane ends above the edge");
+	assert.equal(fitted(wide + 200, Math.ceil(high * 0.7) + 8).k, Math.ceil(high * 0.7) / high, "down to 70%");
+	assert.deepEqual(fitted(wide + 200, Math.round(high * 0.5)), { x: 100, y: 0, k: 1 }, "far too low: full size from the top");
+	const narrow = fitted(Math.round(wide * 0.8), high + 100);
+	assert.ok(Math.abs(narrow.k - Math.round(wide * 0.8) / wide) < 1e-9 && narrow.x === 0, "a narrow tab still fits the years");
 	console.log("ok - Home, End, pages and the wheel stay within the years, and the tab keeps its camera");
 }
 

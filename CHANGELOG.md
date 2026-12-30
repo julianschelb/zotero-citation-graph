@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.2 - not yet released
+
+- Zoom to Fit in a Timeline tab shows every lane, as long as the labels stay readable at that size. A much longer Timeline still starts at the top at full size.
+
 ## 0.10.1 - 2026-12-30
 
 - In the panel’s Timeline, every arrow ends on a straight piece along its row, with a larger head whose tip stays clear of the paper. Each year keeps a strip free for these lines before its papers, and its heading stands over them.

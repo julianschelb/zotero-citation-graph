@@ -13,6 +13,8 @@
 	const { ICON_SIZE, ICON_SPACE, short } = window.CGGraphLabels;
 	// A corrupt position should not drag an otherwise valid layout off the screen.
 	const coordinate = value => Number.isFinite(value) && Math.abs(value) <= 1e7;
+	// Zoom to Fit shows the whole Timeline of a tab down to this scale, with this much room under it.
+	const TIMELINE_LEGIBLE = 0.7, TIMELINE_MARGIN = 8;
 	const el = (name, attrs = {}, parent = null) => {
 		const element = document.createElementNS(NS, name);
 		for (const [attribute, value] of Object.entries(attrs)) element.setAttribute(attribute, value);
@@ -1017,11 +1019,11 @@
 			// The library Timeline keeps its rows and labels at Zotero's size.
 			if (this.panel) return;
 			if (this.scaled) {
-				// Fit modest timelines into a stacked pane. Long timelines still
-				// start at the top so the year labels remain legible.
+				// Show every lane if the labels stay legible at that size. A longer
+				// Timeline starts at the top at full size, so that its years can be read.
 				const r = this.svg.getBoundingClientRect(), b = this.bounds();
-				const heightScale = this.app.settings?.embedded ? Math.max(0.5, r.height / (b.y1 - b.y0)) : 1;
-				const k = Math.min(1, heightScale, r.width / (b.x1 - b.x0));
+				const whole = (r.height - TIMELINE_MARGIN) / (b.y1 - b.y0);
+				const k = Math.min(1, whole >= TIMELINE_LEGIBLE ? whole : 1, r.width / (b.x1 - b.x0));
 				const t = { x: (r.width - k * (b.x1 - b.x0)) / 2, y: 0, k };
 				this.viewport.moved = false;
 				if (animate) this.viewport.animate(t);

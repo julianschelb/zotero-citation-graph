@@ -399,13 +399,25 @@ async function scenario(dev) {
 		check(full.doc.getElementById("zoom-in").getClientRects().length, "The tab lost its zoom");
 		check(full.doc.querySelectorAll(".lane").length === 7, "Lanes in the tab: " + full.doc.querySelectorAll(".lane").length);
 		check(full.doc.querySelectorAll(".node").length === items.length, "The tab draws every paper");
-		// Pan and zoom the tab, and let it save.
+		// Zoom to Fit shows every lane while the labels stay legible at that size.
+		// A Timeline that is much longer than the tab starts at the top at full size.
 		const svg = full.doc.querySelector("svg.graph");
+		full.doc.getElementById("zoom-fit").click();
+		await dev.wait(600);
+		const stage = svg.getBoundingClientRect(), box = app.view.bounds(), fitted = app.view.viewport.t.k;
+		const whole = (stage.height - 8) / (box.y1 - box.y0);
+		const lanes = [...full.doc.querySelectorAll(".lane")].map(lane => lane.getBoundingClientRect());
+		if (whole >= 0.7) {
+			check(fitted <= Math.min(1, whole) + 1e-6 && lanes.every(lane => lane.top >= stage.top - 1 && lane.bottom <= stage.bottom + 1),
+				"Zoom to Fit cut a lane at " + fitted.toFixed(2) + ", although all fit at " + whole.toFixed(2));
+		}
+		else check(fitted >= 0.7, "Zoom to Fit made the Timeline illegible: " + fitted.toFixed(2));
+		// Pan and zoom the tab, and let it save.
 		svg.dispatchEvent(new full.win.WheelEvent("wheel", { deltaX: 80, deltaY: 30, bubbles: true, cancelable: true }));
 		svg.dispatchEvent(new full.win.WheelEvent("wheel", { deltaY: -20, ctrlKey: true, clientX: 300, clientY: 200, bubbles: true, cancelable: true }));
 		await dev.wait(1300);
 		const saved = JSON.stringify(app.state.timeline.transform);
-		check(/^\[-?\d+,-?\d+,[\d.]+\]$/.test(saved) && app.view.viewport.t.k !== 1, "The tab did not save its camera: " + saved);
+		check(/^\[-?\d+,-?\d+,[\d.]+\]$/.test(saved) && app.view.viewport.t.k !== fitted, "The tab did not save its camera: " + saved);
 		await dev.shot("timeline-tab", { scale: 1 });
 
 		// Back in the library the pane scrolls, changes size and view. None of it reaches the camera.
@@ -428,7 +440,7 @@ async function scenario(dev) {
 		win.Zotero_Tabs.close(full.id);
 		win.Zotero_Tabs.select(library);
 		await wait(() => timeline()?.plan, "pane after closing the tab");
-		return { camera: saved };
+		return { camera: saved, fitted: Number(fitted.toFixed(3)) };
 	});
 
 	await dev.step("3,000 papers", async () => {
