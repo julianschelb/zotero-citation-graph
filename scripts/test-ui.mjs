@@ -495,3 +495,33 @@ console.log("ok - the sidebar opens on the first request in a narrow window");
 	assert.equal(dom.list.scrollTop, 0, "a new order starts at its first item");
 }
 console.log("ok - rebuilding the sidebar keeps both scroll positions and the focused control");
+
+// The paper list is a single tab stop. Tab leaves it; the arrow keys move within it.
+{
+	const page = loadPage();
+	const { app, document } = page;
+	app.state = app.defaults();
+	const paper = { id: "1", title: "A paper", authors: [], resolved: true };
+	assert.match(app.paperRow(paper, 1, 1), /tabindex="-1"/);
+	const row = id => ({
+		dataset: { item: id }, tabIndex: -1, selected: "false",
+		getAttribute() { return this.selected; },
+		setAttribute(name, value) { this.selected = value; },
+		scrollIntoView() {}
+	});
+	const rows = [row("1"), row("2"), row("3")];
+	const stops = () => rows.map(entry => entry.tabIndex);
+	app.el = { sections: {
+		querySelectorAll: () => rows,
+		querySelector: () => rows.find(entry => entry.selected === "true")
+	} };
+	app.paintList();
+	assert.deepEqual(stops(), [0, -1, -1], "Tab enters at the first row");
+	app.selected = new Set(["2", "3"]);
+	app.paintList();
+	assert.deepEqual(stops(), [-1, 0, -1], "or at the selected paper");
+	document.activeElement = rows[2];
+	app.paintList();
+	assert.deepEqual(stops(), [-1, -1, 0], "and stays with the row that has focus");
+}
+console.log("ok - the paper list is one tab stop that follows focus and selection");

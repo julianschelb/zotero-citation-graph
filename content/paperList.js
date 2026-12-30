@@ -3,6 +3,21 @@
 	"use strict";
 
 	const { findElement, strings, escapeHTML } = window.CGPageTools;
+
+	// The list is a single tab stop, and the arrow keys move within it. The stop is
+	// the row with focus, else the first selected row, else the first row.
+	function markTabStop(rows) {
+		const list = [...rows];
+		const stop = list.find(row => row === document.activeElement)
+			|| list.find(row => row.getAttribute("aria-selected") === "true") || list[0];
+		for (const row of list) {
+			const tabIndex = row === stop ? 0 : -1;
+			if (row.tabIndex !== tabIndex) row.tabIndex = tabIndex;
+		}
+	}
+	// One shared listener: registering it again when a list is redrawn adds nothing.
+	const followFocus = event => markTabStop(event.currentTarget.querySelectorAll(".paper"));
+
 	window.CGPaperList = {
 		sorted(list) {
 			const by = {
@@ -80,6 +95,7 @@
 			this.rowStart = -1;
 			this.rowHeight = this.paperList.length > 250 ? height : 0;
 			scroller.onscroll = this.rowHeight ? () => this.renderRows() : null;
+			rows.addEventListener("focusin", followFocus);
 			this.renderRows(Math.floor(top));
 			scroller.scrollTop = top * height;
 		},
@@ -89,7 +105,7 @@
 			const subtitle = secondary ? `<span class="sub">${escapeHTML(secondary)}</span>` : "";
 			const authors = paper.authors.join("; ");
 			const tooltip = [paper.title, [authors, paper.year].filter(Boolean).join(" ")].filter(Boolean).join("\n");
-			return `<button class="r paper" role="option" aria-setsize="${total}" aria-posinset="${position}"
+			return `<button class="r paper" role="option" tabindex="-1" aria-setsize="${total}" aria-posinset="${position}"
 				data-item="${paper.id}" aria-selected="${this.selected.has(paper.id)}" title="${escapeHTML(tooltip)}">
 				<span class="dot${paper.resolved ? "" : " hollow"}" style="--c:${paper.c}"></span>${this.typeIcon(paper)}
 				<span class="main-text"><span class="primary">${escapeHTML(primary)}</span>${subtitle}</span>
@@ -129,7 +145,8 @@
 			rows.innerHTML = list.length
 				? list.map((paper, i) => this.paperRow(paper, start + i + 1, total)).join("")
 				: `<div class="hint">${this.query ? "No item matches “" + escapeHTML(this.query) + "”." : "No visible items."}</div>`;
-			for (const button of rows.querySelectorAll(".paper")) {
+			const buttons = rows.querySelectorAll(".paper");
+			for (const button of buttons) {
 				if (this.view?.canvas?.active) this.view.canvas.enableDrag(button);
 				if (button.dataset.item === focused) button.focus({ preventScroll: true });
 				button.onclick = event => this.select([button.dataset.item], { centre: true, add: event.metaKey || event.ctrlKey || event.shiftKey });
@@ -152,6 +169,7 @@
 					}
 				};
 			}
+			markTabStop(buttons);
 		},
 
 		/** Reuse the same native artwork in HTML rows, paper cards and SVG labels. */
@@ -198,12 +216,14 @@
 				const index = this.paperList.findIndex(n => this.selected.has(n.id));
 				if (index >= 0 && (index < this.rowStart || index >= this.rowStart + findElement("#papers").childElementCount)) this.renderRows(index);
 			}
-			for (const b of this.el.sections.querySelectorAll(".paper")) {
+			const rows = this.el.sections.querySelectorAll(".paper");
+			for (const b of rows) {
 				const selected = String(this.selected.has(b.dataset.item));
 				if (b.getAttribute("aria-selected") !== selected) b.setAttribute("aria-selected", selected);
 			}
 			const first = this.el.sections.querySelector(".paper[aria-selected='true']");
 			if (first && document.activeElement !== first) first.scrollIntoView({ block: "nearest" });
+			markTabStop(rows);
 		},
 
 		filterChanged() {

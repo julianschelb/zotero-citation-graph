@@ -615,7 +615,7 @@
 			const lineSample = k => `<svg class="line" viewBox="0 0 22 10"><path class="link ${k}" d="M1 5h20"/></svg>`;
 			this.el.sections.innerHTML =
 				sectionHTML("papers", strings.papers,
-					`<div class="rowlist" id="papers" role="listbox" aria-label="${strings.papers}"></div>`, {
+					`<div class="rowlist" id="papers" role="listbox" aria-multiselectable="true" aria-label="${strings.papers}"></div>`, {
 						count: `<span id="paper-count">${total}</span>`,
 						extra: `<button class="tb text" id="sort" title="${escapeHTML(sortHint)}" aria-haspopup="menu"><span>${escapeHTML(sortLabel)}</span>${icon("caret", "caret")}</button>
 					<button class="tb" id="item-display" title="Item List Display" aria-label="Item List Display" aria-haspopup="menu">${icon("list", "i16")}</button>`
