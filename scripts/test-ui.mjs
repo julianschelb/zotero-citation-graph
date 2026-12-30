@@ -337,6 +337,8 @@ console.log("ok - expand straight into Graph from a saved Desk, overview or open
 		mount() {
 			if (++mounts < 3) throw Error("no canvas");
 		}
+
+		unmount() {}
 	};
 	app.build = () => {
 		app.el = { sidebar: { hidden: false }, toolbar: { querySelectorAll: () => [] }, stage: { replaceChildren() {} } };
@@ -360,6 +362,9 @@ console.log("ok - expand straight into Graph from a saved Desk, overview or open
 	assert.equal(elements.get("#boot").hidden, true);
 	assert.ok(app.view);
 	assert.equal(calls.filter(call => call.method === "getGraph").length, 3);
+	app.save = () => {};
+	app.setView("constructor");
+	assert.equal(app.state.view, "graph", "only a view the page offers can be opened");
 }
 {
 	const page = loadPage();

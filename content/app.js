@@ -552,7 +552,7 @@
 		},
 
 		setView(name, { first = false } = {}) {
-			if (!strings.views[name]) name = "graph";
+			if (!Object.hasOwn(strings.views, name)) name = "graph";
 			if (!first && name === this.state.view && this.view) return;
 			if (this.view) this.view.unmount();
 			this.state.view = name;
