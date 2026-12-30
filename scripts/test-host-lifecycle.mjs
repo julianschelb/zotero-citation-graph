@@ -440,6 +440,31 @@ const scenarios = {
 		const itemEvents = [...quiet, ...visible].filter(([, type]) => type === "item");
 		assert.deepEqual(forwarded, itemEvents.map(([event, , ids]) => [event, ...ids].join(" ")));
 
+		// Zotero saves an attachment each time its PDF is read. Views take from an
+		// attachment whose it is, whether it is there and its file, nothing else.
+		const pdf = {
+			id: 40, libraryID: 1, parentID: 1, deleted: false, attachmentContentType: "application/pdf",
+			attachmentLinkMode: 0, attachmentPath: "storage:paper.pdf", isAnnotation: () => false, isAttachment: () => true
+		};
+		items.set(pdf.id, pdf);
+		assert.equal(refreshesAfter("modify", "item", [pdf.id]), 1, "an attachment seen for the first time");
+		pdf.attachmentLastRead = 1798632000;
+		assert.equal(refreshesAfter("modify", "item", [pdf.id]), 0, "read again");
+		assert.equal(refreshesAfter("modify", "item", [pdf.id, highlight]), 0, "read and annotated");
+		assert.equal(refreshesAfter("modify", "item", [pdf.id, 1]), 1, "read while its paper changed");
+		for (const [field, value] of [["parentID", 2], ["deleted", true], ["attachmentPath", "storage:other.pdf"], ["attachmentLinkMode", 2]]) {
+			pdf[field] = value;
+			assert.equal(refreshesAfter("modify", "item", [pdf.id]), 1, field + " changed");
+			assert.equal(refreshesAfter("modify", "item", [pdf.id]), 0, field + " settled");
+		}
+		assert.equal(refreshesAfter("add", "item", [pdf.id]), 1, "a new attachment always counts");
+		// The plugin's own reader says which file it is about to report as read.
+		const other = { ...pdf, id: 41 };
+		items.set(other.id, other);
+		plugin.attachmentRead(other);
+		assert.equal(refreshesAfter("modify", "item", [other.id]), 0, "marked as read by the pane");
+		forwarded.length = 0;
+
 		// A quiet notification neither cancels nor postpones a refresh that is already due.
 		refreshes = 0;
 		notify("modify", "item", [1]);

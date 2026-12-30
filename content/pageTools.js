@@ -76,6 +76,7 @@
 		"L    Link two selected items",
 		"Escape    Clear the selection",
 		"+  −  0    Zoom in, zoom out or fit the view",
+		"Home / End, Page Up / Page Down    Move through the years of Timeline in the library",
 		"",
 		"On a Canvas",
 		"Page Down / Page Up    Turn pages on the selected card",

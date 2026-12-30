@@ -8,6 +8,7 @@ var CitationGraphLibraryChanges = class {
 	constructor(plugin) {
 		this.plugin = plugin;
 		this.affected = new Set();
+		this.attachments = new Map();      // attachment ID -> what the views take from it
 		// Zotero and tests may invoke the callback without a receiver.
 		this.notify = this.notify.bind(this);
 	}
@@ -35,19 +36,48 @@ var CitationGraphLibraryChanges = class {
 		return libraries;
 	}
 
+	// What a view takes from an attachment: whose it is, whether it is there, and its file.
+	attachmentState(item) {
+		return [item.parentID, !!item.deleted, item.attachmentContentType, item.attachmentLinkMode, item.attachmentPath].join("\n");
+	}
+
+	/** Called before the plugin tells Zotero that a PDF was read. Zotero answers by
+	 * saving a time on the attachment, which no view shows. */
+	rememberAttachment(item) {
+		try {
+			this.attachments.delete(item.id);
+			this.attachments.set(item.id, this.attachmentState(item));
+			if (this.attachments.size > 2000) this.attachments.delete(this.attachments.keys().next().value);
+		}
+		catch (error) {
+			Zotero.logError(error);
+		}
+	}
+
+	// Whether an attachment looks to the views as it did at its last notification.
+	unchangedAttachment(item) {
+		if (!item.isAttachment?.()) return false;
+		const same = this.attachments.get(item.id) === this.attachmentState(item);
+		this.rememberAttachment(item);
+		return same;
+	}
+
 	/** Whether a notification can change a paper, its counts, its PDF or its place
-	 * in a collection. The Reader saves an annotation with every edit, and Zotero
-	 * announces each PDF it has indexed: neither can. A redraw does count, because
-	 * it is all Zotero sends once a download has put a PDF on disk. A deleted item
-	 * is no longer there to ask, so deletions always count. */
+	 * in a collection. The Reader saves an annotation with every edit, Zotero stores
+	 * when a PDF was last read, and it announces each PDF it has indexed: none of
+	 * these can. A redraw does count, because it is all Zotero sends once a download
+	 * has put a PDF on disk. A deleted item is no longer there to ask, so deletions
+	 * always count. */
 	changesViews(event, type, ids) {
 		if (event === "index" || event === "refresh") return false;
 		if (type !== "item" || !["add", "modify"].includes(event) || !ids?.length) return true;
 		try {
-			return !ids.every(id => {
+			// Look at every item, so that each attachment is remembered as it is now.
+			const quiet = ids.map(id => {
 				const item = Zotero.Items.get(id);
-				return !!item && item.isAnnotation();
+				return !!item && (item.isAnnotation() || (event === "modify" && this.unchangedAttachment(item)));
 			});
+			return quiet.includes(false);
 		}
 		catch {
 			// A group library can still be loading, and its item may be a paper.

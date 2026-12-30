@@ -87,8 +87,17 @@ var CitationGraphDev = {
 	},
 
 	// ------------------------------------------------------------------ report
+	// A detail read from the page belongs to another compartment and cannot be
+	// written with the report. The run would then never end. Keep a plain copy.
 	ok(name, detail) {
-		this.report.steps.push({ name, ok: true, detail });
+		let plain = null;
+		try {
+			plain = detail === undefined ? undefined : JSON.parse(JSON.stringify(detail));
+		}
+		catch (error) {
+			plain = "detail could not be copied: " + error.message;
+		}
+		this.report.steps.push({ name, ok: true, detail: plain });
 	},
 
 	fail(name, error) {

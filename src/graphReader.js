@@ -240,6 +240,7 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 			this.stopReadTimer();
 			if (this.closed || this.native?.itemID !== attachment.id) return;
 			this.openedFile = attachment.id;
+			Zotero.CitationGraph?.attachmentRead(attachment);
 			Zotero.Notifier.trigger("open", "file", attachment.id);
 		};
 		if (explicit) return mark();

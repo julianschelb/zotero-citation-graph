@@ -798,6 +798,8 @@ assert.deepEqual(errors, []);
 	reader.library = true;
 	const events = [];
 	Zotero.Notifier = { trigger: (...args) => events.push(args) };
+	// The host hears which file is about to be reported, before Zotero saves it.
+	Zotero.CitationGraph = { attachmentRead: file => events.push(["about to mark", file.id]) };
 	const { READ_DELAY, FOLLOW_DELAY, OPEN_DELAY } = scope.CitationGraphReader;
 	assert.ok(FOLLOW_DELAY >= 200 && FOLLOW_DELAY > OPEN_DELAY && READ_DELAY >= 3000);
 	reader.select([a]);
@@ -818,12 +820,14 @@ assert.deepEqual(errors, []);
 
 	// Staying on a paper marks it once. Scrolling or clicking does so at once.
 	await tick();
+	assert.deepEqual(events.splice(0, 1), [["about to mark", 12]]);
 	assert.deepEqual(events, [["open", "file", 12]]);
 	assert.equal(frames[1].listeners.has("wheel"), false);
 	reader.select([a]);
 	await tick();
 	assert.deepEqual(events.splice(0), [["open", "file", 12], ["close", "file", 12]]);
 	frames[2].listeners.get("wheel")();
+	assert.deepEqual(events.splice(0, 1), [["about to mark", 11]]);
 	assert.deepEqual(events, [["open", "file", 11]]);
 	assert.equal(tasks.size, 0);
 	reader.select([a]);
@@ -839,6 +843,7 @@ assert.deepEqual(errors, []);
 	await scope.CitationGraphReader.flush();
 	assert.deepEqual(events, [["open", "file", 11], ["close", "file", 11]]);
 	delete Zotero.Notifier;
+	delete Zotero.CitationGraph;
 }
 
 // A paper without a PDF on this computer leaves the last readable one in

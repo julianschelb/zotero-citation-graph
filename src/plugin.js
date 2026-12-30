@@ -552,8 +552,14 @@ var CitationGraph = {
 		});
 	},
 
+	/** The pane's reader is about to tell Zotero that this PDF was read. Zotero then
+	 * saves the attachment, and no graph changes for that. */
+	attachmentRead(attachment) {
+		this._changes?.rememberAttachment(attachment);
+	},
+
 	registerNotifier() {
-		const observer = new CitationGraphLibraryChanges(this);
+		const observer = this._changes = new CitationGraphLibraryChanges(this);
 		const changes = ["item", "collection-item", "item-tag", "collection", "tab"];
 		this._notifierID = Zotero.Notifier.registerObserver(observer, changes, "citationgraph");
 	},
