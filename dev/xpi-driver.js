@@ -26,18 +26,26 @@ function startup({ rootURI }) {
 			const dev = scope.CitationGraphDev;
 			const seed = dev.seed;
 			dev.seed = options => seed.call(dev, { path: fixture, ...options });
+			const status = PathUtils.join(plugin.resolver().dir, "status.json");
+			const startedAt = async () => (await IOUtils.readJSON(status).catch(() => null))?.started;
 			dev.restartPlugin = async () => {
 				const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
 				const addon = await AddonManager.getAddonByID(plugin.pluginID);
+				const before = await startedAt();
 				await addon.disable();
 				await dev.until(() => !Zotero.CitationGraph, 8000, "plugin shutdown");
 				// Re-enable as soon as the instance is detached, even when the
 				// last Desk write is still being flushed.
 				await addon.enable();
 				await dev.until(() => Zotero.CitationGraph?.version === version, 8000, "plugin restart");
+				// The plugin records its start at the end of startup. A scenario that ends
+				// before that leaves a report older than the status it is checked against.
+				await dev.until(async () => {
+					const started = await startedAt();
+					return started && started !== before;
+				}, 8000, "status of the restarted plugin");
 				return Zotero.CitationGraph;
 			};
-			const status = PathUtils.join(plugin.resolver().dir, "status.json");
 			await dev.until(() => IOUtils.exists(status), 10000, "startup registration");
 			await dev.run(plugin, scenario);
 		}

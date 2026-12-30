@@ -283,7 +283,9 @@ async function scenario(dev) {
 		const reached = new Set([...list.querySelectorAll(".tl-option")].map(row => row.dataset.item));
 		check(reached.size === 5, "Rows of the list: " + reached.size);
 		key("Escape", list);
-		check(!doc().querySelector(".tl-list") && doc().activeElement === chip && chip.getAttribute("aria-expanded") === "false", "Escape returns to the count");
+		// The focus can return a moment after the list has gone.
+		await wait(() => !doc().querySelector(".tl-list") && doc().activeElement === chip && chip.getAttribute("aria-expanded") === "false",
+			"Escape returns to the count");
 
 		// Pointer: a click opens the other count, and a click on a row selects it.
 		const other = chips.find(candidate => candidate !== chip);

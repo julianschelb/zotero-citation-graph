@@ -91,8 +91,16 @@ async function scenario(dev) {
 		check(native.scheme === (dark.matches ? "dark" : "light") && names.length === 13, "Unexpected colour list");
 		const drift = {};
 		const stylesheet = copies(page);
+		const sent = names.filter(name => name in native.colours);
+		check(sent.length >= 10, where + ": Zotero resolved only " + sent.join(", "));
 		for (const name of names) {
 			const value = doc.documentElement.style.getPropertyValue(name);
+			// A colour that this platform leaves transparent is not sent. The page keeps its own copy.
+			// The search field of Windows is one.
+			if (!sent.includes(name)) {
+				check(!value, where + ": " + name + " is set without a value from Zotero");
+				continue;
+			}
 			check(/^rgba?\([\d., ]+\)$/.test(value), where + ": " + name + " is not a plain colour: " + value);
 			check(value === native.colours[name], where + ": " + name + " is " + value + ", Zotero has " + native.colours[name]);
 			if (stylesheet[name] !== value) drift[name] = [stylesheet[name], value];
@@ -113,8 +121,10 @@ async function scenario(dev) {
 			same(computed(part("#sidebar"), "backgroundColor"), expected.sidepane, "sidebar");
 			same(computed(part("#sidebar"), "borderInlineEndColor"), expected.divider, "sidebar divider");
 			const field = expected.searchField;
-			if (field) {
+			if (field && sent.includes("--color-search-background")) {
 				same(computed(part("#search"), "backgroundColor"), computed(field, "backgroundColor"), "search field");
+			}
+			if (field && sent.includes("--color-search-border") && computed(field, "borderTopStyle") !== "none") {
 				same(computed(part("#search"), "borderTopColor"), computed(field, "borderTopColor"), "search field border");
 			}
 		}
