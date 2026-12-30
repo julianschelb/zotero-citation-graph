@@ -62,9 +62,9 @@ The self-test runs from the checkout. With `--xpi`, a separate driver runs the s
 
 Run `CG_TEST_THEME=dark node scripts/zotero-test.mjs "$ZOTERO" demo --interactive` for a disposable library with 32 papers, 12 generated reading sheets, a highlight and a Desk with two papers. Use `CG_DEMO_TAB=1` for the older demo that starts in a separate graph tab.
 
-Switch between Graph, Timeline and Desk. Use the two icons beside Open in Tab to place the view beside the list or below it. Drag the divider or focus it and use the arrow keys. The reader stays open while you select papers. Double-click to change the PDF. Drag selected rows to Desk or choose Add Paper.
+Switch between Graph, Timeline and Desk. Use the two icons beside the new-tab icon to place the view beside the list or below it. Drag the divider or focus it and use the arrow keys. The reader stays open while you select papers. Double-click to change the PDF. Drag selected rows to Desk or choose Add Paper.
 
-The demo enables the Graph colour column. In another profile, right-click Zotero’s column headings to enable it. Colours appear while the pane is open. The toolbar button toggles the pane. Open in Tab expands the current view with the current results. The library pane closes for Trash, Duplicate Items or selections across different libraries.
+The demo enables the Graph colour column. In another profile, right-click Zotero’s column headings to enable it. Colours appear while the pane is open. The toolbar button toggles the pane. The new-tab icon expands the current view with the current results. The library pane closes for Trash, Duplicate Items or selections across different libraries.
 
 Run `library-pane` to test both layouts, the PDF, native filtering, selection, Desk edits and tab changes. With `--xpi` it also restarts the plugin. Run `library-load` for 3,000 synthetic papers without a PDF, including fast changes of search text and selection outside the first screen.
 

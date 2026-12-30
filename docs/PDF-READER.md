@@ -6,9 +6,15 @@ Double-click a paper in Zotero’s item list to open its primary PDF beside the 
 
 ![Zotero library with a paper selected, its PDF in the middle and Info on the right.](screenshot-library.png)
 
-Single-clicking another row lets you check its details without changing the open PDF. Double-click a second paper to switch the reader to it. Drag the divider to adjust the width. If the list area is too narrow for both, the reader moves below it.
+While the reader is open it follows the paper you select. Move down the list with the arrow keys and the PDF changes once you stop on a row. Keyboard focus stays in the list. Coming back to a paper returns to the page where you left it, until you quit Zotero. Selecting a row never opens a reader that you have closed.
 
-Choose Open in Tab to continue at the current page in a full Zotero reader tab. Click × to give the list its full width again. Pressing Enter on a selected item still uses Zotero’s usual action.
+The PDF stays as it is when you clear the selection, select several items or select a note. A paper without a PDF on this computer also leaves it in place. One line above the page then names the selected paper and says why the document did not change. Nothing is downloaded and no other window opens.
+
+To hold one document while you look at other papers, click the pin in the PDF header (Keep This PDF). Selection then leaves the reader alone. Double-clicking a paper still opens it and releases the pin.
+
+A paper you only pass on the way does not count as read. Zotero records a PDF as read after it has been in the pane for three seconds, or as soon as you scroll or click in it.
+
+Drag the divider to adjust the width. If the list area is too narrow for both, the reader moves below it. The icon beside × opens the PDF at the current page in a full Zotero reader tab. Click × to give the list its full width again. Pressing Enter on a selected item still uses Zotero’s usual action.
 
 This behavior is on by default for local PDFs when you use Zotero’s built-in reader in tabs. If you prefer a separate reader window or an external PDF app, Zotero keeps your choice. Notes, other file types and files that need downloading keep their usual Zotero actions. You can turn the side reader off in Settings → Citation Graph by clearing “Open PDFs beside the library list on double-click”.
 
@@ -16,7 +22,7 @@ This behavior is on by default for local PDFs when you use Zotero’s built-in r
 
 ## Graph, Timeline and Desk
 
-Click PDF in Graph, Timeline or Desk and select a paper. Its PDF opens between the graph and Zotero’s item pane. The PDF stays open when you clear the selection or select several papers. It changes when you select another paper. Drag either divider to adjust the layout. Click × to close just the PDF.
+Click PDF in Graph, Timeline or Desk and select a paper. Its PDF opens between the graph and Zotero’s item pane. The PDF stays open when you clear the selection or select several papers. It changes when you select another paper that has a PDF on this computer. For a paper without one, the last PDF stays and a line above it says why. The pin in the header keeps one PDF while you select other papers. Drag either divider to adjust the layout. Click × to close just the PDF.
 
 ![A graph with the selected paper open in Zotero's PDF reader.](screenshot-reader.png)
 
@@ -29,8 +35,8 @@ node scripts/zotero-test.mjs /Applications/Zotero.app/Contents/MacOS/zotero demo
 ```
 
 1. The demo opens in the library with Omelianchuk 2020 beside the list. Edit the sample highlight’s comment or highlight another sentence. You can also underline text, place a note, add a text box, select an area or draw on the page.
-2. Double-click Malmi 2019, then double-click Omelianchuk again. Open the reader sidebar and choose Annotations to find your comment. The adjacent graph tab shows the same paper and its annotations.
-3. Go to page two and choose Open in Tab. Edit the comment there and switch back to the graph. Both views use the same Zotero annotations.
+2. Select Malmi 2019, then select Omelianchuk again. Open the reader sidebar and choose Annotations to find your comment. The adjacent graph tab shows the same paper and its annotations.
+3. Go to page two and click the new-tab icon in the PDF header. Edit the comment there and switch back to the graph. Both views use the same Zotero annotations.
 4. Click Info, Attachments or Citations on the far right. The item pane follows the selected paper even if it has no PDF. Collapse and reopen the pane while reading to check that you stay on the same page.
 5. Narrow the graph window. The item pane collapses and its icons stay visible. Click an icon to open the pane again. In small windows the graph and PDF stack to its left.
 
@@ -42,9 +48,9 @@ node scripts/zotero-test.mjs /Applications/Zotero.app/Contents/MacOS/zotero demo
 
 In graph tabs, the reader follows the paper you selected last on its own and uses the same primary PDF as Desk. A comment you type just before closing the tab is saved. The file must be available locally. Zotero controls editing permissions. With a read-only library, you can still read and search the PDF.
 
-In graph tabs the PDF closes when you open Overview or make the Zotero window narrower than 700 pixels. Opening and closing it leaves your item pane width, visibility and pinned section alone. The PDF’s own sidebar lists annotations, thumbnails and the outline. Use Open in Tab for the regular reader’s context pane and note editor.
+In graph tabs the PDF closes when you open Overview or make the Zotero window narrower than 700 pixels. Opening and closing it leaves your item pane width, visibility and pinned section alone. The PDF’s own sidebar lists annotations, thumbnails and the outline. Open the PDF in a tab for the regular reader’s context pane and note editor.
 
-The panel uses Zotero’s own PDF reader. If an update to Zotero prevents the panel from starting, choose Open in Tab to read a local PDF. If Zotero reports an annotation save error, keep the document open and copy your latest comment before closing Zotero.
+The panel uses Zotero’s own PDF reader. If an update to Zotero prevents the panel from starting, open the PDF in a tab to read it. If Zotero reports an annotation save error, keep the document open and copy your latest comment before closing Zotero.
 
 ## Tests
 
@@ -60,4 +66,4 @@ node scripts/zotero-test.mjs /Applications/Zotero.app/Contents/MacOS/zotero grap
 
 Both reader tests install the local build in a disposable profile. They cover library double-clicks, specific PDF attachments, the keyboard shortcut and preference, note placement, highlights, saving comments, opening the same page in another tab, edits and deletions, fast selections, missing files, narrow windows and cleanup. Screenshots and the report go in the printed directory under `data/citation-graph/dev/`.
 
-The eight library checks include editing the same highlight in the library, a graph and a separate reader tab. Zotero 11 also gets a second library tab to check that each tab has its own reader. The nine graph checks include adding a note with the annotation tool, switching papers during an edit and opening the item pane in a narrow window.
+The nine library checks include editing the same highlight in the library, a graph and a separate reader tab, and following the selection: one load for several rows, no read mark for a paper that was passed, the remembered page, the kept PDF and a paper without a file. Zotero 11 also gets a second library tab to check that each tab has its own reader. The nine graph checks include adding a note with the annotation tool, switching papers during an edit and opening the item pane in a narrow window.

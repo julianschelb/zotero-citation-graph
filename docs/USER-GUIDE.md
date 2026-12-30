@@ -36,9 +36,9 @@ The Citations pane lists matches across your library. The provider total also in
 
 Choose PDF in Graph, Timeline or Desk and select a paper with a local PDF. The PDF stays open until you select another paper. In a [large collection](LARGE-COLLECTIONS.md#when-only-citations-are-loaded), Zotero finds the PDF when you select the paper.
 
-In the library, double-click a paper or a particular PDF attachment to open it beside the list. Click another row once to check its details without changing the open PDF. Double-click to switch papers.
+In the library, double-click a paper or a particular PDF attachment to open it beside the list. The reader then follows the paper you select. A paper without a PDF on this computer leaves the last PDF in place and says why. Click the pin in the PDF header to keep one document while you select other papers.
 
-Highlights and comments are shared with Zotero’s regular reader. Open in Tab continues at the same page. Click × to close the panel. To change the double-click behavior or try the sample library, see the [reader guide](PDF-READER.md).
+Highlights and comments are shared with Zotero’s regular reader. The new-tab icon continues at the same page in a Zotero reader tab. Click × to close the panel. To change the double-click behavior or try the sample library, see the [reader guide](PDF-READER.md).
 
 ## Arrange a Desk
 
