@@ -23,6 +23,12 @@ The preview shows the selected paper with up to five references and five citing 
 
 If there are more than five papers on either side, click the remaining count on that side to open the full graph. Clear the selection or select several items to return to Zotero’s item count.
 
+In the experimental library panel, clearing the selection leaves the main graph and PDF open. Only the small graph in the right sidebar disappears.
+
+| Light | Dark |
+| --- | --- |
+| [![Library with no selected paper in light mode](screenshot-collection-preview.png)](screenshot-collection-preview.png) | [![Library with no selected paper in dark mode](screenshot-collection-preview-dark.png)](screenshot-collection-preview-dark.png) |
+
 ## Items
 
 The default list puts the title above the author and year. The number on the right counts citations from papers in this tab. Look for the same Zotero item icons across views. For example, the lectern marks a conference paper.
