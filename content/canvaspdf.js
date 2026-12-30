@@ -110,6 +110,23 @@
 			if (this.ready && this.width !== this.resolution()) this.render(true);
 		}
 
+		// Undo draws every card again. A page that is still the right one moves
+		// over from the card's previous element and needs no second render.
+		adopt(previous) {
+			const canvas = previous?.ready && previous.body.querySelector("canvas");
+			if (!canvas || previous.paper !== this.paper || previous.card.page !== this.card.page
+				|| previous.card.attachment !== this.card.attachment) return;
+			// Supersede the render that the new card has just requested.
+			this.request++;
+			this.count = previous.count;
+			this.width = previous.width;
+			this.sourceVersion = previous.sourceVersion;
+			this.body.replaceChildren(canvas);
+			this.ready = true;
+			this.update?.();
+			if (this.resolution() !== this.width) this.board.refineSoon();
+		}
+
 		// A linked file can change on disk without changing its Zotero key.
 		// Check the version in the same bounded queue as page renders. A newer
 		// page request already checks its source, so it supersedes this check.

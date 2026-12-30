@@ -339,12 +339,25 @@
 			for (const card of prior.cards) {
 				if (pages.has(card.id)) card.page = pages.get(card.id);
 			}
+			// Every card is drawn again from the earlier state. A page that is
+			// already decoded moves to the new element of its card.
+			const decoded = this.mountedPages();
 			this.cards = prior.cards;
 			this.links = prior.links;
 			this.desk.zoteroNotes.clear();
 			this.selection = null;
 			this.render();
+			for (const [id, view] of this.mountedPages()) view.adopt(decoded.get(id));
 			this.save({ cardsChanged: true });
+		}
+
+		mountedPages() {
+			const views = new Map();
+			for (const el of this.pieces.children) {
+				const view = this.pdfViews.get(el);
+				if (view) views.set(view.card.id, view);
+			}
+			return views;
 		}
 
 		remove() {

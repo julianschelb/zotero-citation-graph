@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Mount the real Desk board on a small DOM: keys, drags, arrows and undo run
-// through the production handlers. PDF pages are replaced by a recorder.
+// through the production handlers. Only the decoding of a PDF page is replaced.
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
@@ -31,7 +31,7 @@ class Element {
 	dataset = {};
 	style = { setProperty() {} };
 	listeners = {};
-	textContent = "";
+	text = "";
 	parentElement = null;
 	classList = {
 		names: new Set(),
@@ -47,10 +47,14 @@ class Element {
 	get isConnected() { return this.parentElement ? this.parentElement.isConnected : this.connected === true; }
 	get isContentEditable() { return this.contentEditable === "true"; }
 	get innerText() { return this.textContent; }
+	get textContent() { return this.text + this.children.map(child => child.textContent).join(""); }
+	set textContent(text) {
+		this.replaceChildren();
+		this.text = String(text);
+	}
 	// Enough for the flat markup of a card and its page controls.
 	set innerHTML(html) {
 		this.replaceChildren();
-		this.textContent = "";
 		for (const [, tag, names] of html.matchAll(/<(\w+)(?: class="([^"]*)")?[^>]*>/g)) {
 			const child = new Element(tag);
 			child.className = names || "";
@@ -60,7 +64,7 @@ class Element {
 
 	append(...nodes) {
 		for (const node of nodes) {
-			if (typeof node === "string") this.textContent += node;
+			if (typeof node === "string") this.text += node;
 			else this.insert(node, this.children.length);
 		}
 	}
@@ -82,6 +86,7 @@ class Element {
 	}
 	replaceChildren(...nodes) {
 		for (const child of [...this.children]) child.remove();
+		this.text = "";
 		this.append(...nodes);
 	}
 	contains(node) {
@@ -126,6 +131,7 @@ class Element {
 	focus() { this.ownerDocument.activeElement = this; }
 	click() { this.onclick?.({ detail: 0, target: this, currentTarget: this }); }
 	getBoundingClientRect() { return { left: 0, top: 0, width: 900, height: 700 }; }
+	getContext() { return { drawImage: source => { this.copied = source; } }; }
 }
 
 function fixture(canvas = { version: 1, cards: [], links: [] }) {
@@ -154,18 +160,15 @@ function fixture(canvas = { version: 1, cards: [], links: [] }) {
 	context.window = context;
 	for (const name of ["viewport", "desknotes", "deskview"]) loadScript(context, `content/${name}.js`);
 	context.CGDeskNotes.toolbar = () => ({ place() {}, close() {}, key() {} });
-	// Record which cards build a page view and which pages they are asked for.
-	const pdfViews = [];
-	context.CGCanvasPDF = class {
-		constructor(board, card, el) {
-			Object.assign(this, { board, card, live: card.kind === "paper", turned: [] });
-			el.classList.add("scratch-pdf");
-			pdfViews.push(card.id);
+	// Every PDF has three pages. Record each page that is decoded.
+	const renders = [];
+	Object.assign(context.CGDeskPages.prototype, {
+		doc: async () => ({ numPages: 3 }),
+		async render(pdf, page, width) {
+			renders.push(page);
+			return Object.assign(document.createElement("canvas"), { width, height: 700 });
 		}
-		go(page) { this.turned.push(page); }
-		refine() {}
-		open() {}
-	};
+	});
 
 	const papers = ["A", "B", "C"].map((key, index) => ({
 		id: String(index + 1), key, label: "Paper " + key, title: "Title " + key, type: "book",
@@ -176,7 +179,7 @@ function fixture(canvas = { version: 1, cards: [], links: [] }) {
 		byID: new Map(papers.map(paper => [paper.id, paper])),
 		byKey: new Map(papers.map(paper => [paper.key, paper])),
 		selected: new Set(), hidden: new Set(), query: "",
-		host: {}, navigation: { remember() {}, update() {} },
+		host: { pdfVersion: async id => "file-" + id }, navigation: { remember() {}, update() {} },
 		typeIcon: () => "", matches: () => true,
 		select(ids) { this.selected = new Set(ids); },
 		save() { this.saves++; }, setZoom() {}, drawPaperList() {}
@@ -210,7 +213,12 @@ function fixture(canvas = { version: 1, cards: [], links: [] }) {
 	const runTimers = () => {
 		for (const callback of timers.splice(0)) callback();
 	};
-	return { app, view, board, papers, document, row, pdfViews, element, press, runTimers, saved: () => app.state.desk.canvas };
+	// Wait until the page queue has decoded what the cards asked for.
+	const settle = async () => {
+		do await new Promise(resolve => setImmediate(resolve));
+		while (view.pages.running || view.pages.queue.length);
+	};
+	return { app, view, board, papers, document, row, renders, element, press, runTimers, settle };
 }
 
 // Compare elements by identity. A deep comparison would walk the whole tree.
@@ -218,12 +226,13 @@ const same = (elements, expected) => elements.length === expected.length && elem
 const paperCard = (id, key, x) => ({ id, kind: "paper", key, attachment: "PDF" + key, page: 1, x, y: 0, w: 276, h: 414 });
 const noteCard = (id, x, text) => ({ id, kind: "note", text, paperKeys: [], x, y: 0, w: 212, h: 148 });
 
-test("Desk keys stay with the focused control and act on the focused card", () => {
-	const { board, document, row, element, press } = fixture({
+test("Desk keys stay with the focused control and act on the focused card", async () => {
+	const { board, document, row, element, press, settle } = fixture({
 		version: 1, links: [],
 		cards: [paperCard(1, "A", 0), paperCard(2, "B", 400), noteCard(3, 800, "Keep")]
 	});
 	const [first, second, note] = board.cards;
+	await settle();
 	board.pick(first.id);
 	for (const key of ["Backspace", "Delete", "n", "PageDown", "Escape"]) {
 		assert.equal(press(key, row), false, key + " in the sidebar is not a Desk key");
@@ -237,8 +246,7 @@ test("Desk keys stay with the focused control and act on the focused card", () =
 	const handle = element(second).querySelector(".port");
 	assert.equal(press("PageDown", handle), true);
 	assert.equal(board.selection, second.id);
-	assert.deepEqual(board.pdfView(second.id).turned, [2]);
-	assert.deepEqual(board.pdfView(first.id).turned, []);
+	assert.deepEqual([first.page, second.page], [1, 2], "turn the page of the focused card");
 	board.pick(first.id);
 	assert.equal(press("Backspace", element(note).querySelector(".note-text")), true);
 	assert.deepEqual(board.cards.map(card => card.id), [first.id, second.id], "remove the focused note, not the selection");
@@ -297,4 +305,53 @@ test("A drag or resize moves the arrows of that card and leaves the others as th
 	assert.notEqual(arrow.d, moved);
 	assert.ok(same(board.lines.children, drawn));
 	assert.equal(board.history.length, 2);
+});
+
+test("Undo and redo draw the cards again and keep the pages already decoded", async () => {
+	const { board, view, element, renders, settle } = fixture({
+		version: 1, links: [{ id: 4, from: 1, to: 2 }],
+		cards: [paperCard(1, "A", 0), paperCard(2, "B", 400), noteCard(3, 800, "Keep")]
+	});
+	const sheet = card => element(card).querySelector("canvas");
+	await settle();
+	board.pdfView(2).go(2);
+	await settle();
+	assert.deepEqual(renders, [1, 1, 2]);
+	const decoded = [sheet(board.cards[0]), sheet(board.cards[1])];
+
+	let drag, finish;
+	view.trackDrag = (_, move, up) => { drag = move; finish = up; };
+	const moved = element(board.cards[0]);
+	moved.onpointerdown({ button: 0, target: moved, clientX: 0, clientY: 0 });
+	drag({ clientX: 50, clientY: 40 });
+	finish({});
+	for (const redo of [false, true]) {
+		board.undo(redo);
+		const [paper, reader] = board.cards;
+		assert.equal(paper.x > 0, redo);
+		assert.equal(reader.page, 2, "the reading position is not part of the step");
+		assert.ok(!moved.isConnected && element(paper) !== moved);
+		assert.equal(sheet(paper), decoded[0], "a decoded page moves to the card drawn again");
+		assert.equal(sheet(reader), decoded[1]);
+		assert.equal(element(reader).querySelector(".scratch-body").textContent, "");
+		await settle();
+		assert.deepEqual(renders, [1, 1, 2], "no page is decoded a second time");
+		assert.deepEqual([board.pdfView(reader.id).count, board.pdfView(reader.id).ready], [3, true]);
+	}
+
+	// The page controls of the card drawn again work on the saved card.
+	board.pdfView(2).go(3);
+	await settle();
+	assert.equal(board.cards[1].page, 3);
+	assert.notEqual(sheet(board.cards[1]), decoded[1]);
+
+	// A card that comes back after its removal has no page to take over. It
+	// asks the page queue, which still keeps a small copy of that page.
+	board.pick(1);
+	board.remove();
+	board.undo();
+	assert.equal(sheet(board.cards[0]), null);
+	await settle();
+	assert.equal(sheet(board.cards[0]).copied, decoded[0]);
+	assert.deepEqual(renders, [1, 1, 2, 3]);
 });
