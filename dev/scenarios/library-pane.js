@@ -22,6 +22,30 @@ async function scenario(dev) {
 		check(!frame.doc.getElementById("sidebar")?.clientWidth, "Duplicate list");
 		dev.ok("library graph", { size: app.nodes.length, count: panel.entry.resultIDs.size });
 
+		// The collection graph and PDF stay open when the paper sidebar clears.
+		const pane = view.itemPane || view.getElement?.("zotero-item-pane") || win.document.getElementById("zotero-item-pane");
+		table.selection.clearSelection();
+		await wait(() => !app.selected.size && pane.mode === "message", "Cleared library selection");
+		await dev.wait(350);
+		check(!pane.querySelector(".cg-collection-preview"), "Unexpected graph under the native item count");
+		check(page() === app && app.nodes.length === items.length && library.reader === reader, "Clearing replaced the workspace");
+		await dev.shot("library-empty-selection", { scale: 1 });
+
+		await table.selectItem(paper.id);
+		const details = await wait(() => {
+			const current = pane.querySelector("item-details");
+			return selected(paper) && current?.item?.id === paper.id && current;
+		}, "Restored paper selection");
+		await details.scrollToPane(plugin._previewPaneID, "instant");
+		const section = await wait(() => {
+			const preview = details.getEnabledPane(plugin._previewPaneID);
+			const focus = preview?.querySelector(".cg-mini-node.focus");
+			return focus?.dataset.item === String(paper.id) && focus.getBoundingClientRect().width && preview;
+		}, "Paper preview beside the collection graph");
+		await dev.shot("paper-preview", { element: section });
+		await dev.shot("library-selected-paper", { scale: 1 });
+		dev.ok("independent paper preview");
+
 		// Neither divider may move the Reader or replace the original item tree.
 		for (const layout of ["beside", "below"]) {
 			panel.layout.root.querySelector(".cg-" + layout).click();

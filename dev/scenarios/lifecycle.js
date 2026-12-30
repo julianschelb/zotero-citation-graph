@@ -30,7 +30,7 @@ async function scenario(dev) {
 	await dev.step("disable clears live resources", () => {
 		if (browser.isConnected || library.reader) throw Error("Reader remained attached after disable");
 		if (plugin._tabs.size || plugin._sections.size || plugin._graphReturns.size || plugin._windows.size ||
-			plugin._collectionPreviews.size || plugin._libraryReaders.size || plugin._previewPaneID) throw Error("Leaked plugin resources");
+			plugin._libraryPanes.size || plugin._libraryReaders.size || plugin._previewPaneID) throw Error("Leaked plugin resources");
 	});
 	await dev.step("re-enable restores final edit", async () => {
 		const entry = await dev.until(() => [...restarted._tabs.values()].find(tab => tab.scope.id === collection.id), 15000, "restored tab");

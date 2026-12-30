@@ -21,11 +21,7 @@ The preview shows the selected paper with up to five references and five citing 
 | --- | --- |
 | [![Paper citation preview in light mode](screenshot-paper-preview.png)](screenshot-paper-preview.png) | [![Paper citation preview in dark mode](screenshot-paper-preview-dark.png)](screenshot-paper-preview-dark.png) |
 
-Clear the selection in a collection to see its most connected paper below the item count. The preview includes subcollections. Above 2,500 papers or 30,000 citation links, open the full graph to explore the collection.
-
-| Light | Dark |
-| --- | --- |
-| [![Collection citation preview in light mode](screenshot-collection-preview.png)](screenshot-collection-preview.png) | [![Collection citation preview in dark mode](screenshot-collection-preview-dark.png)](screenshot-collection-preview-dark.png) |
+If there are more than five papers on either side, click the remaining count on that side to open the full graph. Clear the selection or select several items to return to Zotero’s item count.
 
 ## Items
 

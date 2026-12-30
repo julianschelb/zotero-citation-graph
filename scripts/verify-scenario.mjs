@@ -18,7 +18,10 @@ const expected = {
 	"density-baseline": [1, 4, 50, 100, 150, 250, 350, 500, 700, 999, 1250].map(count => "density " + count),
 	demo: ["sample library", "open collection"],
 	"library-load": ["large library", "virtual selection", "views and search"],
-	"library-pane": ["library graph", "views and layouts", "linked selection", "Desk transfer", "collection change", "close and reopen"],
+	"library-pane": [
+		"library graph", "independent paper preview", "views and layouts", "linked selection",
+		"Desk transfer", "collection change", "close and reopen"
+	],
 	"library-reader": [
 		"double-click a paper in the library", "open page two in a tab and sync comments both ways",
 		"share annotations with an independent graph reader", "resize the library without replacing the PDF",
@@ -34,7 +37,7 @@ const expected = {
 	citations: [
 		"headings, icons and totals", "sort all groups without another lookup", "file in nested collection and library",
 		"open a PDF in a separate tab", "open metadata in a separate tab", "follow citation in the current tab",
-		"keep the active collection tab", "collection preview and full graph", "offline"
+		"keep the active collection tab", "native counts without a paper preview", "restore the selected paper graph", "offline"
 	],
 	overview: [
 		"overview totals without a graph", "decade, year, collection and type",

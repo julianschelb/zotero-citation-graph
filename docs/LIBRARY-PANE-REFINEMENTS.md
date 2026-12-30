@@ -86,12 +86,25 @@ An explicit open still honours Zotero’s reader preferences. Deleting the displ
 
 Use Zotero’s actual background, toolbar, text, border, selection and focus colours in both themes. Remove the tinted gradients in the embedded views. Keep Graph’s collection colours, reduce decorative shadows, and leave a subtle dot grid on Canvas. Keep the native PDF content and annotation colours intact. Honour Zotero’s text size, density and reduced-motion preferences. No changes to the saved Canvas format or paper positions.
 
+### 7. Show the sidebar graph for a single paper
+
+Leave the right sidebar’s native message and item count alone when the selection is empty or contains multiple items. Keep the main library panel available. Selecting a paper brings back its Citation Graph section.
+
+Show the paper title above the author, year and item icon. Connect references on the left and citing papers on the right with thicker lines that meet each dot horizontally. Sample up to five papers per side. Show a separate “and N more” link on each side that has additional papers. Each link opens the full graph for the selected paper.
+
 ## What the review found
 
 - The library currently reserves six pixels for each divider and draws a border on both sides. Zotero’s own divider is one CSS pixel. Its installed icon set includes a 16-pixel new-tab icon. The visible rule can be narrower while the pointer target stays easy to grab.
 - The current native test explicitly requires the reader to stay on the old PDF when a new row is selected. This requirement changes. The reader needs its own selection listener because the graph suppresses some events to prevent selection loops.
 - In a layout simulation using the 32 sample papers, seven groups, 94-pixel labels and a seven-pixel dot radius, the current Timeline occupied 468 pixels of height in a 594 × 426 pane. The same layout in a 650 × 162 pane still used 468 pixels. Forcing it into the shorter pane by scaling alone would make a 13-pixel label about two pixels tall. These are layout estimates using fixed text metrics.
 - Calculate how many full-size rows fit under the year axis. Allow each year to widen as needed. Keep its heading visible as the year scrolls by. In dense results, render the visible columns and a small margin on either side to keep scrolling responsive.
+
+## Integrate the 0.9.2 review first
+
+1. Merge the released main branch into the isolated library panel branch. The tag v0.9.2 and main point to the same commit, 884e7e0. Keep the experiment local.
+2. Keep the review’s fixes for returning to an item, restoring tabs, saving annotations, loading scanned pages, validating graph requests and avoiding unnecessary refreshes. Apply those safeguards to the embedded views as well as full tabs.
+3. Preserve the native list, both layouts, the PDF and the selected-paper preview. The release’s cancellation check for a collection preview has no work to cancel here. Leave the automatic collection preview removed.
+4. Check the combined package with the release’s stricter lint and test suites. In disposable Zotero profiles, verify empty and multiple selection, returning to the same paper, both panel layouts, PDF annotation saves, scanned documents on Canvas and plugin restart. Capture the sidebar in both themes.
 
 ## Implementation order
 
@@ -104,6 +117,7 @@ Use Zotero’s actual background, toolbar, text, border, selection and focus col
 
 ## Acceptance checks
 
+- Select one paper, clear the selection, select several papers and reselect one. Verify the small graph appears only for one paper and that each side’s count includes just the papers omitted on that side.
 - Verify exactly two panel tabs. Select Timeline, open Canvas, edit a note and return. Confirm that Timeline and the edited canvas each retain their state, including after opening either in a full tab.
 - Create two canvases. Open one from the tree and the other from the panel chooser. Add papers from two collections to one canvas, rename it and restart Zotero. Check that the other canvas is unchanged and previous Desk boards still open.
 - Inspect Graph, Timeline and Canvas beside and below the list, with and without a PDF, in light and dark themes. Verify resizing, icon labels, tab expansion, keyboard navigation and right sidebar actions.

@@ -14,7 +14,6 @@ pref("extensions.zotero.citationgraph.devQuit", false);      // developers only:
 pref("extensions.zotero.citationgraph.selectionDesks", "[]"); // original desk IDs for restored selections
 pref("extensions.zotero.citationgraph.openTabs", "[]");      // the views that were open, to bring them back
 pref("extensions.zotero.citationgraph.sectionSort", "oldest");
-pref("extensions.zotero.citationgraph.collectionPreview", true);
 pref("extensions.zotero.citationgraph.libraryReader", true);
 pref("extensions.zotero.citationgraph.libraryLayout", "");
 pref("extensions.zotero.citationgraph.paneOpen", true);

@@ -57,9 +57,9 @@ Menus are built by the plugin as native `<menupopup>`s from a plain description,
 
 ### Sidebar previews
 
-The native Citation Graph and Citations sections share a pending neighbour lookup for the same item. `src/preview.js` draws a fixed SVG with HTML buttons for up to five references and five citing papers, sampled across publication years. Expanding reads all direct links again and opens the corresponding selection in Graph.
+The native Citation Graph and Citations sections share a pending neighbour lookup for the selected paper. Zotero controls when the item pane is visible. With no selection or several rows selected, the library shows Zotero’s own message. The plugin leaves that pane untouched and skips the collection lookup.
 
-Collections without a selected paper use Zotero’s message pane. Each library view observes its own item count and adds a collapsible preview beside it when that element is available. The preview uses the collection’s citation edges to find the paper with the highest combined incoming and outgoing count. It skips PDF loading, the force simulation and the other relation layers. Oversized collections get a link to the overview. Changes of selection invalidate pending work, and closing the library view disconnects its observer.
+`src/preview.js` samples up to five papers on each side across publication years. The SVG paths and the HTML buttons share a coordinate system so the lines stay attached to their dots as the sidebar resizes. Each side reports its own remaining count. The count buttons, centre paper and Open full graph action open the selected paper with all its direct neighbours.
 
 ### PDF reader
 

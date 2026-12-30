@@ -178,14 +178,25 @@ async function scenario(dev) {
 			win.Zotero_Tabs.select(id);
 			assert(entry.selected[0] === String(source.id), "Source selection changed");
 		});
-		const checkPreviewIcons = container => {
+		const checkPreview = container => {
 			const nodes = container.querySelectorAll(".cg-mini-node");
 			assert(nodes.length, "Empty preview");
+			const plot = container.querySelector(".cg-mini-plot").getBoundingClientRect();
+			const path = container.querySelector(".cg-mini-plot path");
+			assert(parseFloat(win.getComputedStyle(path).strokeWidth) >= 2, "Thin preview connector");
 			for (const node of nodes) {
 				const item = Zotero.Items.get(Number(node.dataset.item));
 				const icon = node.querySelector(".icon-item-type");
 				assert(icon?.dataset.itemType === item.itemType, "Unexpected icon for " + item.itemType);
 				const bounds = node.getBoundingClientRect();
+				assert(bounds.left >= plot.left - 1 && bounds.right <= plot.right + 1 &&
+					bounds.top >= plot.top - 1 && bounds.bottom <= plot.bottom + 1, "Button outside preview");
+				const title = node.querySelector(".cg-mini-title");
+				assert(title?.textContent === item.getField("title") && node.title.includes(title.textContent),
+					"Missing title or tooltip for " + item.id);
+				const label = title.getBoundingClientRect();
+				assert(label.width && label.height && label.left >= bounds.left - 1 && label.right <= bounds.right + 1 &&
+					label.top >= bounds.top - 1 && label.bottom <= bounds.bottom + 1, "Title outside preview button");
 				const rect = icon.getBoundingClientRect();
 				assert(rect.width && rect.height && win.getComputedStyle(icon).backgroundImage !== "none", "Invisible preview icon");
 				assert(rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1 &&
@@ -207,7 +218,14 @@ async function scenario(dev) {
 			assert(buttons.length && buttons.length <= 10, "Missing or unbounded graph preview");
 			assert(buttons.every(button => neighbours.has(button.dataset.item)), "Preview includes another paper’s citations");
 			assert(body.scrollWidth <= body.clientWidth + 1, "Graph preview overflows the pane");
-			checkPreviewIcons(body);
+			for (const [side, papers] of [["references", cites], ["citing", citedBy]]) {
+				const visible = body.querySelectorAll(".cg-mini-node." + side).length;
+				const more = body.querySelector(".cg-mini-more." + side);
+				assert(visible === Math.min(5, papers.length), "Incorrect sample on " + side);
+				assert(papers.length > visible ? more?.textContent.replace(/\D/g, "") === String(papers.length - visible) : !more,
+					"Incorrect hidden count on " + side);
+			}
+			checkPreview(body);
 			return { body, buttons, neighbours };
 		};
 		await dev.step("follow citation in the current tab", async () => {
@@ -227,12 +245,23 @@ async function scenario(dev) {
 			assert(win.Zotero_Tabs.selectedID === id, "Preview left the collection tab");
 			select(source);
 			const preview = await previewFor(String(source.id));
+			const resized = preview.body.querySelector(".cg-mini").cloneNode(true);
+			preview.body.append(resized);
+			try {
+				for (const [width, fontSize] of [[260, 16], [480, 12]]) {
+					resized.style.cssText = `position:absolute; visibility:hidden; width:${width}px; font-size:${fontSize}px`;
+					checkPreview(resized);
+				}
+			}
+			finally {
+				resized.remove();
+			}
 			const expected = new Set([String(source.id), ...preview.neighbours]);
 			assert([...expected].some(itemID => !entry.itemIDs.has(itemID)), "Expected a citation outside the collection");
 			await dev.shot("citation-preview");
 			const open = preview.body.querySelector(".cg-mini-open");
 			assert(open?.getBoundingClientRect().width, "Missing full graph button");
-			dev.mouse(open);
+			dev.mouse(preview.body.querySelector(".cg-mini-more") || open);
 			const expanded = await dev.until(() => {
 				const frame = dev.tab();
 				if (!frame || frame.id === id || frame.id !== win.Zotero_Tabs.selectedID) return false;
@@ -269,32 +298,53 @@ async function scenario(dev) {
 			const active = pane.getCollectionTreeRows?.()[0]?.ref || pane.getSelectedCollection();
 			assert(active.id === folder.id, "Changed collection");
 		});
-		await dev.step("collection preview and full graph", async () => {
-			await dev.selectCollection(collection);
-			const view = win.ZoteroPane.libraryView || win.ZoteroPane;
-			view.itemsView.selection.clearSelection();
-			const preview = await dev.until(() => {
-				const section = plugin._collectionPreviews.get(view);
-				return section?.scope?.id === collection.id &&
-					section.root.querySelector(".cg-mini-plot")?.getBoundingClientRect().width && section;
-			}, 6000, "collection graph in library");
-			const message = preview.pane.getCurrentPane("message").querySelector("#zotero-item-pane-message-box");
-			assert(message.getBoundingClientRect().height && message.childElementCount, "Lost the native item count");
-			assert(preview.body.scrollWidth <= preview.body.clientWidth + 1, "Collection graph overflows the pane");
-			checkPreviewIcons(preview.body);
-			const root = preview.root;
-			root.open = false;
-			await dev.until(() => !preview.body.childElementCount, 2000, "collapse collection graph");
-			root.open = true;
-			await dev.until(() => root.querySelector(".cg-mini-open"), 5000, "reopen collection graph");
-			await dev.shot("collection-preview");
-			// A native item count refresh can arrive between painting and clicking.
-			const expand = root.querySelector(".cg-mini-open");
-			assert(expand?.getBoundingClientRect().width, "Missing collection graph button");
-			preview.schedule();
-			dev.mouse(expand);
-			await dev.until(() => win.Zotero_Tabs.selectedID === id &&
-				tab.page.CitationGraphPage.app.state.view === "graph", 6000, "full collection graph");
+		// Keep the native count and, where supported, the batch editor.
+		// A previously selected paper may still have its hidden details mounted.
+		const view = win.ZoteroPane.libraryView || win.ZoteroPane;
+		const table = view.itemsView;
+		const pane = view.itemPane || view.getElement?.("zotero-item-pane") || win.document.getElementById("zotero-item-pane");
+		const visible = node => {
+			const bounds = node?.getBoundingClientRect();
+			return bounds?.width && bounds.height && win.getComputedStyle(node).visibility === "visible";
+		};
+		const checkNativeCount = async selected => {
+			const count = selected || table.objectRowCount;
+			await dev.until(() => {
+				if (table.getSelectedItems(true).length !== selected) return false;
+				const message = selected && pane.mode === "batch-edit-prompt"
+					? pane.querySelector("#batch-edit-prompt-message")
+					: pane.querySelector("#zotero-item-pane-message-box > description");
+				if (!visible(message) || !message.textContent.trim()) return false;
+				const args = message.getAttribute("data-l10n-args");
+				return !args || JSON.parse(args).count === count;
+			}, 6000, "native item count for " + selected + " selected");
+			// Wait past the old delayed preview render before checking for stale UI.
+			await dev.wait(350);
+			assert(!pane.querySelector(".cg-collection-preview"), "Unexpected collection preview");
+			assert(![...pane.querySelectorAll(".cg-mini")].some(visible), "Paper graph visible without a single selection");
+		};
+		await dev.step("native counts without a paper preview", async () => {
+			table.selection.clearSelection();
+			await checkNativeCount(0);
+			await dev.shot("citation-no-selection");
+			await table.selectItems([source.id, pdf.id]);
+			await checkNativeCount(2);
+			await dev.shot("citation-multiple-selection");
+		});
+		await dev.step("restore the selected paper graph", async () => {
+			await table.selectItem(source.id);
+			const details = await dev.until(() => {
+				const current = pane.querySelector("item-details");
+				return current?.item?.id === source.id && visible(current) && current;
+			}, 6000, "single paper in the library sidebar");
+			await details.scrollToPane(plugin._previewPaneID, "instant");
+			const section = await dev.until(() => {
+				const preview = details.querySelector(".citation-graph-preview");
+				const focus = preview?.querySelector(".cg-mini-node.focus");
+				return preview?._cgItemID === source.id && focus?.dataset.item === String(source.id) && visible(focus) && preview;
+			}, 8000, "selected paper citation graph");
+			checkPreview(section);
+			await dev.shot("citation-selected-paper");
 		});
 	}
 	finally {

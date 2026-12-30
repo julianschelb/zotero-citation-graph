@@ -130,16 +130,17 @@ var CitationGraphDev = {
 		await this.wait(600);
 	},
 
-	/** PNG of the main window (chrome and in-process content; open menus are not part of it). */
-	async shot(name, { scale = 2 } = {}) {
+	/** Capture the main window or a visible section of it, in window coordinates. */
+	async shot(name, { scale = 2, element = null } = {}) {
 		let win = this.win;
 		let canvas = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
-		let w = win.innerWidth, h = win.innerHeight;
+		const { x = 0, y = 0, width: w = win.innerWidth, height: h = win.innerHeight } =
+			element?.getBoundingClientRect() || {};
 		canvas.width = Math.round(w * scale);
 		canvas.height = Math.round(h * scale);
 		let ctx = canvas.getContext("2d");
 		ctx.scale(scale, scale);
-		ctx.drawWindow(win, 0, 0, w, h, "rgb(255,255,255)", ctx.DRAWWINDOW_DRAW_VIEW | ctx.DRAWWINDOW_USE_WIDGET_LAYERS);
+		ctx.drawWindow(win, x, y, w, h, "rgb(255,255,255)", ctx.DRAWWINDOW_DRAW_VIEW | ctx.DRAWWINDOW_USE_WIDGET_LAYERS);
 		let bytes = atob(canvas.toDataURL("image/png").split(",")[1]);
 		let arr = new Uint8Array(bytes.length);
 		for (let i = 0; i < bytes.length; i++) arr[i] = bytes.charCodeAt(i);

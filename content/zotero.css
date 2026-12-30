@@ -127,19 +127,11 @@
 
 /* The native item pane supplies density, type and theme. The preview has no
    force simulation, scrolling layer or independent zoom state. */
-.cg-collection-preview {
-	width: min(390px, 100%); max-width: 100%; min-width: 0;
-	margin: 16px 0 0; text-align: start; color: var(--fill-primary); font-size: 13px;
-}
-.cg-collection-preview[hidden] { display: none; }
-.cg-collection-preview > summary {
-	padding: 8px 14px; cursor: pointer; font-weight: 600; border-top: 1px solid var(--fill-quarternary);
-}
 .cg-mini {
 	--ref: #168579; --citing: #8462c2; --paper: #3478cc;
 	box-sizing: border-box; display: flex; flex-direction: column; min-width: 0;
 	padding: 4px 10px 6px; gap: 7px; color: var(--fill-primary);
-	text-align: start; overflow: hidden;
+	text-align: start; overflow: hidden; container-type: inline-size;
 }
 @media (prefers-color-scheme: dark) {
 	.cg-mini { --ref: #5fcdbb; --citing: #b69af7; --paper: #78afff; }
@@ -150,18 +142,20 @@
 	color: var(--fill-secondary); font-size: .94em; line-height: 1.4;
 	display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
-.cg-mini-head, .cg-mini-footer {
+.cg-mini-head, .cg-mini-footer, .cg-mini-overflow {
 	display: flex; align-items: center; justify-content: space-between;
 	font-size: .93em; color: var(--fill-secondary); column-gap: 4px; flex-wrap: wrap;
 }
+.cg-mini-head, .cg-mini-overflow { direction: ltr; }
 .cg-mini-head > span { display: flex; align-items: center; gap: 5px; font-weight: 550; }
 .cg-mini-head > span::before, .cg-mini-node::before {
 	content: ""; background: var(--tone); width: 7px; height: 7px; flex: none; border-radius: 50%;
 }
 .cg-mini-head .citing { flex-direction: row-reverse; }
-.cg-mini-plot { position: relative; direction: ltr; }
-.cg-mini-plot svg { width: 100%; height: 100%; position: absolute; inset: 0; pointer-events: none; }
-.cg-mini-plot path { fill: none; vector-effect: non-scaling-stroke; stroke: var(--tone); stroke-width: 1.25; opacity: .53; }
+.cg-mini-plot { position: relative; direction: ltr; height: calc(var(--rows) * 5em); }
+/* Apply opacity once so overlapping parts of a branch stay the same colour. */
+.cg-mini-plot svg { width: 100%; height: 100%; position: absolute; inset: 0; pointer-events: none; opacity: .65; }
+.cg-mini-plot path { fill: none; vector-effect: non-scaling-stroke; stroke: var(--tone); stroke-width: 2; }
 .cg-mini button {
 	appearance: none; min-width: 0; border: 0; background: none;
 	color: inherit; margin: 0; padding: 0; font: inherit; border-radius: 5px;
@@ -170,26 +164,43 @@
 .cg-mini button:focus-visible { outline: 2px solid var(--color-focus-border); }
 .cg-mini button.cg-mini-node {
 	position: absolute; transform: translateY(-50%); display: flex; align-items: center;
-	/* Zotero caps ordinary buttons at a single line. Both lines here are clickable. */
-	gap: 5px; box-sizing: border-box; width: calc(31% + 4px); height: 34px; max-height: none; font-size: .89em;
+	/* Centre the dots on the 31% and 69% endpoints, irrespective of label length. */
+	gap: 5px; box-sizing: border-box; width: calc(31% + 4px); height: 5.3em; max-height: none; font-size: .89em;
+	justify-content: flex-start;
 }
 .cg-mini-node.references { left: 0; flex-direction: row-reverse; text-align: right; }
 .cg-mini-node.citing { right: 0; text-align: left; }
 .cg-mini-node::before { width: 8px; height: 8px; }
 .cg-mini-node:hover::before, .cg-mini-node:focus-visible::before { box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone) 20%, transparent); }
-.cg-mini-label { display: flex; flex-direction: column; white-space: nowrap; min-width: 0; line-height: 1.18; }
-.cg-mini-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.cg-mini-meta { display: flex; align-items: center; gap: 3px; }
+.cg-mini-label { display: flex; flex-direction: column; min-width: 0; line-height: 1.18; gap: 2px; }
+.cg-mini-title {
+	display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+	white-space: normal; overflow-wrap: anywhere; overflow: hidden;
+}
+.cg-mini-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; order: -1; flex-basis: 100%; }
+.cg-mini-meta {
+	display: flex; flex-wrap: wrap; align-items: center; gap: 1px 3px; white-space: nowrap;
+	color: var(--fill-secondary); font-size: .94em; font-weight: normal;
+}
 .cg-mini-meta .icon { width: 14px; height: 14px; flex: none; }
 .cg-mini-node.references .cg-mini-meta { justify-content: flex-end; }
 .cg-mini-node.focus .cg-mini-meta { justify-content: center; }
-.cg-mini-year { color: var(--fill-secondary); font-variant-numeric: tabular-nums; font-size: .94em; }
+.cg-mini-year { font-variant-numeric: tabular-nums; }
 .cg-mini button.focus {
-	--tone: var(--paper); left: 35.5%; width: 29%; height: auto; text-align: center;
-	flex-direction: column; transform: translateY(-9px); font-weight: 600; gap: 6px;
+	--tone: var(--paper); left: 37.5%; width: 25%; height: auto; text-align: center;
+	flex-direction: column; transform: translateY(-.8em); font-weight: 600; gap: .45em;
 }
-.cg-mini-node.focus::before { width: 18px; height: 18px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--tone) 17%, transparent); }
+.cg-mini-node.focus::before { width: 1.6em; height: 1.6em; box-shadow: 0 0 0 4px color-mix(in srgb, var(--tone) 17%, transparent); }
 .cg-mini-node.focus .cg-mini-label { width: 100%; }
+/* In wider panes, put the author and year together under each neighbour. */
+@container (width >= 27em) {
+	.cg-mini-plot { height: calc(var(--rows) * 4em); }
+	.cg-mini button.cg-mini-node:not(.focus) { height: 4.1em; }
+	.cg-mini-node:not(.focus) .cg-mini-meta { flex-wrap: nowrap; }
+	.cg-mini-node:not(.focus) .cg-mini-name { order: 0; flex-basis: auto; }
+}
+.cg-mini-overflow .cg-mini-more { color: var(--accent-blue); padding: 2px 4px; }
+.cg-mini-more.citing { margin-left: auto; }
 .cg-mini-footer button.cg-mini-open {
 	display: flex; gap: 6px; align-items: center; margin-inline-start: auto; padding: 3px 4px;
 	color: var(--accent-blue);

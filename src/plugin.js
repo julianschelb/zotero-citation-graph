@@ -7,7 +7,7 @@
  */
 
 /* global Zotero, Services, IOUtils, PathUtils, Localization, CitationGraphResolver, CitationGraphModel, CitationGraphDesk */
-/* global CitationGraphSection, CitationGraphPreview, CitationGraphCollectionPreview, CitationGraphReader, CitationGraphLibraryReader */
+/* global CitationGraphSection, CitationGraphPreview, CitationGraphReader, CitationGraphLibraryReader */
 /* global CitationGraphLibraryLayout, CitationGraphLibraryPane, CitationGraphLibraryColours, CitationGraphLibraryTabs */
 /* global CitationGraphBridge, CitationGraphPane, CitationGraphNavigation, CitationGraphReferenceImport, CitationGraphLibraryChanges */
 
@@ -34,7 +34,6 @@ var CitationGraph = {
 	_sections: new Map(),                 // live item-pane bodies and their native refresh callbacks
 	_paneID: null,
 	_previewPaneID: null,
-	_collectionPreviews: new Map(),
 	_libraryReaders: new Map(),
 	_libraryPanes: new Map(),
 	libraryColours: CitationGraphLibraryColours,
@@ -230,7 +229,6 @@ var CitationGraph = {
 			}
 			else {
 				this.addToolbarButton(win);
-				this.watchCollection(win, win.ZoteroPane);
 				this.watchLibrary(win, win.ZoteroPane);
 			}
 			// Let Zotero continue restoring other tabs if a plugin tab survived session cleanup.
@@ -248,9 +246,6 @@ var CitationGraph = {
 		CitationGraphLibraryTabs.active.delete(win);
 		for (const [view, library] of this._libraryPanes) {
 			if (library.win === win) this.stopWatchingLibrary(view);
-		}
-		for (const [view, preview] of this._collectionPreviews) {
-			if (preview.win === win) this.stopWatchingCollection(view);
 		}
 		for (const [view, { entry }] of this._graphReturns) {
 			if (entry.win === win) this.clearGraphReturn(view);
@@ -287,13 +282,11 @@ var CitationGraph = {
 	onLibraryViewLoad(win, libraryView) {
 		if (this._shuttingDown || !libraryView || libraryView.loaded === false) return;
 		this.addToolbarButton(win, libraryView);
-		this.watchCollection(win, libraryView);
 		this.watchLibrary(win, libraryView);
 	},
 
 	onLibraryViewUnload(win, libraryView) {
 		this.stopWatchingLibrary(libraryView);
-		this.stopWatchingCollection(libraryView);
 		this.clearGraphReturn(libraryView);
 		const toolbar = libraryView && libraryView.getElement("zotero-items-toolbar");
 		const button = toolbar && toolbar.querySelector(`.${this.BUTTON_ID}`);
@@ -447,17 +440,6 @@ var CitationGraph = {
 		this._libraryPanes.delete(view);
 		this._libraryReaders.get(view)?.destroy();
 		this._libraryReaders.delete(view);
-	},
-
-	watchCollection(win, view) {
-		if (!view || this._collectionPreviews.has(view) || !win.MutationObserver) return;
-		const preview = new CitationGraphCollectionPreview(this, win, view);
-		if (preview.mount()) this._collectionPreviews.set(view, preview);
-	},
-
-	stopWatchingCollection(view) {
-		this._collectionPreviews.get(view)?.destroy();
-		this._collectionPreviews.delete(view);
 	},
 
 	registerSection(preview = false) {
@@ -934,9 +916,6 @@ var CitationGraph = {
 	refreshViews(except = null, libraries = null) {
 		if (this._shuttingDown) return;
 		this._neighbourRequests = new WeakMap();
-		for (const preview of this._collectionPreviews.values()) {
-			if (!libraries || !preview.libraryID || libraries.has(preview.libraryID)) preview.schedule();
-		}
 		this.refreshItemSections(libraries);
 		for (const pane of this._libraryPanes.values()) pane.refreshLibrary(except, libraries);
 		for (const frame of this.frames(libraries)) {
