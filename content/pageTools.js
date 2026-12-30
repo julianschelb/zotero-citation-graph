@@ -50,7 +50,9 @@
 		"Cmd/Ctrl+Z    Undo. Hold Shift to redo."
 	].join("\n");
 
-	const strings = {            // every string of the page in one place
+	// Labels of the views, options and sidebar sections. The keys of views, layouts,
+	// colourBy, itemDisplays and sorts are also the values kept in a saved view.
+	const strings = {
 		views: { graph: "Graph", timeline: "Timeline", desk: "Desk" },
 		layout: "Layout",
 		layouts: {

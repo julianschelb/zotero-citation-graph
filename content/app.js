@@ -14,6 +14,8 @@
 	const { findElement, escapeHTML, isMenuKey, PALETTE, icon, strings } = window.CGPageTools;
 	const bridge = new window.CGPageBridge();
 	const host = bridge.host;
+	// Never looked up, or left unanswered by a catalogue that can be asked again.
+	const needsLookup = paper => paper.incomplete || (!paper.resolved && !paper.notFound);
 	const App = {
 		...window.CGViewState,
 		...window.CGPaperList,
@@ -557,8 +559,8 @@
 			// independently of the thumbnails loaded for smaller graphs.
 			findElement("#tb-reader").hidden = !this.settings.readerAvailable;
 			findElement("#tb-layout").title = `Graph layout: ${strings.layouts[this.state.graph.layout]}`;
-			// Only shown while there is something to look up: items never looked up, or left unanswered
-			const n = this.nodes.filter(x => x.incomplete || (!x.resolved && !x.notFound)).length;
+			// Only shown while there is something to look up.
+			const n = this.nodes.filter(needsLookup).length;
 			findElement("#tb-lookup").hidden = !n;
 			findElement("#tb-lookup .badge").textContent = n;
 			findElement("#tb-lookup").title = `${n} of the ${this.nodes.length} items need a lookup or retry`;
@@ -785,7 +787,7 @@
 				html = `<b>${this.matchCount}</b> of ${this.nodes.length} items match “${escapeHTML(query)}”`;
 			}
 			else {
-				const pending = this.nodes.filter(x => x.incomplete || (!x.resolved && !x.notFound)).length, unknown = this.nodes.filter(x => x.notFound).length;
+				const pending = this.nodes.filter(needsLookup).length, unknown = this.nodes.filter(x => x.notFound).length;
 				const lists = this.nodes.filter(x => x.refs > 0).length;
 				const count = this.data.total > this.nodes.length
 					? `Showing ${this.nodes.length.toLocaleString()} of ${this.data.total.toLocaleString()} items · <button class="link" id="status-overview" title="Papers ranked by cached citation counts. Filter the entire collection.">Overview</button>`
