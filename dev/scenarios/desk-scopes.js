@@ -1,62 +1,59 @@
-/* global Zotero */
 /* exported scenario */
-// Two collections can contain the same paper and have different saved work.
+// Two canvases of one library can show the same paper and have different saved work.
 async function scenario(dev) {
-	const { items, collection } = await dev.seed({ limit: 6 });
-	const second = new Zotero.Collection();
-	second.libraryID = collection.libraryID;
-	second.name = "Second reading list";
-	await second.saveTx();
+	const { items } = await dev.seed({ limit: 6 });
 	const paper = items[0];
-	paper.addToCollection(second.id);
-	await paper.saveTx();
 
 	const examples = [
-		{ scope: collection, text: "Check the first result" },
-		{ scope: second, text: "Discuss at the reading group" }
+		{ name: "First reading", text: "Check the first result" },
+		{ name: "Reading group", text: "Discuss at the reading group" }
 	];
-	for (const { scope, text } of examples) {
-		const tab = await openDesk(dev, scope);
-		const app = tab.page.CitationGraphPage.app;
-		if (app.view.canvas.cards.length) throw Error("A new collection inherited another Desk");
+	for (const example of examples) {
+		const tab = await dev.openCanvas([paper], example.name);
+		example.board = tab.board;
+		if (tab.app.view.canvas.cards.length) throw Error("A new canvas inherited the cards of another");
 		const id = String(paper.id);
 		dev.call(tab, "select", [id]);
-		app.view.canvas.addPaper(app.byID.get(id));
-		await typeThroughRefresh(dev, tab, paper, text);
-		await closeDesk(dev, tab);
+		tab.app.view.canvas.addPaper(tab.app.byID.get(id));
+		await typeThroughRefresh(dev, tab, paper, example.text);
+		await closeCanvases(dev, tab);
 	}
-	dev.ok("edit the same paper on two Desks");
+	if (examples[0].board.id === examples[1].board.id) throw Error("Two canvases share one board");
+	dev.ok("edit the same paper on two canvases");
 
-	for (const { scope, text } of examples) {
-		const tab = await openDesk(dev, scope);
-		const { cards } = tab.page.CitationGraphPage.app.view.canvas;
-		if (cards.length !== 2 || cards[0].key !== paper.key || cards[1].text !== text) {
-			throw Error("Wrong cards on " + scope.name);
+	// Both canvases are open at once, each in its own tab with its own cards.
+	const open = [];
+	for (const example of examples) {
+		open.push(await openCanvas(dev, example.board));
+		if (dev.plugin._tabs.size !== open.length) throw Error(example.name + " replaced the tab of another canvas");
+		// Opening the second canvas leaves the cards of the first as they were.
+		for (const [index, tab] of open.entries()) {
+			const { name, text } = examples[index];
+			const { cards } = tab.page.CitationGraphPage.app.view.canvas;
+			if (cards.length !== 2 || cards[0].key !== paper.key || cards[1].text !== text) throw Error("Wrong cards on " + name);
 		}
-		await closeDesk(dev, tab);
 	}
-	dev.ok("restore each collection independently");
+	await closeCanvases(dev, ...open);
+	dev.ok("restore each canvas independently");
 }
 
-async function openDesk(dev, collection) {
-	const id = await dev.plugin.openGraph({ type: "collection", id: collection.id });
-	const tab = await dev.until(() => {
+async function openCanvas(dev, board) {
+	const id = await dev.plugin.openCanvas(board);
+	return dev.until(() => {
 		const active = dev.tab();
-		return active?.id === id && active.page?.CitationGraphPage?.app?.view && active;
-	}, 12000, "collection tab");
-	await dev.call(tab, "command", "view", "desk");
-	return tab;
+		return active?.id === id && active.page?.CitationGraphPage?.app?.view?.canvas && active;
+	}, 12000, "canvas tab");
 }
 
-async function closeDesk(dev, tab) {
-	dev.win.Zotero_Tabs.close(tab.id);
+async function closeCanvases(dev, ...tabs) {
+	for (const tab of tabs) dev.win.Zotero_Tabs.close(tab.id);
 	await dev.until(() => !dev.plugin._tabs.size);
 }
 
 // Trigger a real library notification with the editor still focused. The
 // original DOM node must accept more typing and save it on immediate close.
 async function typeThroughRefresh(dev, tab, paper, text) {
-	const app = tab.page.CitationGraphPage.app;
+	const { app } = tab;
 	await dev.call(tab, "command", "desk", "note");
 	const editor = tab.doc.querySelector('[contenteditable="true"]');
 	const type = body => {
