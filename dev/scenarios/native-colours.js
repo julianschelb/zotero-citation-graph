@@ -1,6 +1,6 @@
-/* Compare the colours of the page with Zotero's own in a disposable profile, beside
- * the item list and in a full tab, and change the theme under both open pages.
- * Run it once with CG_TEST_THEME=light and once with CG_TEST_THEME=dark. */
+/* Compare the colours of the graph page and of the canvas page with Zotero's own in a
+ * disposable profile, beside the item list and in full tabs, and change the theme under
+ * the open pages. Run it once with CG_TEST_THEME=light and once with CG_TEST_THEME=dark. */
 /* global Services */
 /* exported scenario */
 async function scenario(dev) {
@@ -36,6 +36,20 @@ async function scenario(dev) {
 	const find = id => view === win.ZoteroPane ? win.document.getElementById(id) : view.getElement(id);
 	const embedded = () => dev.frame(panel.entry.iframe);
 	const appOf = page => page.page?.CitationGraphPage?.app;
+	// The panel shows one of its two pages: the graph of the list or the canvas. The other
+	// rests until its tab is chosen again, and is loaded anew if a full tab saved its file.
+	const panelPage = async (name) => {
+		panel.layout.tabs.buttons[name].click();
+		return wait(() => {
+			const entry = panel.layout.tab === name && panel.activeEntry;
+			const page = entry && dev.frame(entry.iframe);
+			return entry?.activeView && !entry.suspended && appOf(page)?.view && page;
+		}, "the " + name + " page of the panel");
+	};
+	const fullTab = (id, label) => wait(() => {
+		const page = dev.frame(plugin._tabs.get(id).iframe, id);
+		return win.Zotero_Tabs.selectedID === id && appOf(page)?.view && !plugin._tabs.get(id).suspended && page;
+	}, label);
 
 	// Zotero's own elements beside the page, read again after every theme change.
 	const zotero = () => ({
@@ -82,7 +96,7 @@ async function scenario(dev) {
 		same(computed(part("#toolbar"), "backgroundColor"), expected.toolbar, "toolbar");
 		same(computed(part("#toolbar"), "borderBottomColor"), expected.divider, "toolbar divider");
 		same(computed(part("#statusbar"), "borderTopColor"), expected.divider, "status bar divider");
-		// Only the Desk draws on its background: one grid of dots and no gradient across the view.
+		// Only the canvas draws on its background: one grid of dots and no gradient across the view.
 		const image = computed(part("#stage"), "backgroundImage");
 		const dots = image.startsWith("radial-gradient(") && image.split("gradient(").length === 2;
 		check(doc.documentElement.dataset.view === "desk" ? dots : image === "none", where + ": unexpected background image " + image);
@@ -130,39 +144,54 @@ async function scenario(dev) {
 		report[startDark ? "dark" : "light"] = compare(frame, "embedded Graph");
 		dev.ok("embedded page has Zotero's colours", { ...report });
 
-		// A Desk with something on it: two papers, a note and a connection.
-		await dev.click(frame, '.views [data-view="desk"]');
-		const board = appOf(frame).view.canvas;
-		board.addLibraryPapers(dev.into(frame, [String(paper.id), String(other.id)]));
+		// The Canvas tab of the panel, with something on its board: two papers that
+		// are dropped from Zotero's list, a note and a connection.
+		const saved = await plugin.boards.create(paper.libraryID, "Edit inventories");
+		const canvas = await dev.paneCanvas(panel, saved);
+		const board = canvas.app.view.canvas;
+		const transfer = new win.DataTransfer();
+		transfer.setData("zotero/item", paper.id + "," + other.id);
+		canvas.frame.doc.querySelector(".scratch").dispatchEvent(new win.DragEvent("drop", {
+			dataTransfer: transfer, clientX: 180, clientY: 180,
+			bubbles: true, cancelable: true, view: canvas.frame.win
+		}));
+		await wait(() => board.cards.length === 2, "papers dropped on the canvas");
 		board.addNote();
-		const editor = await wait(() => frame.doc.querySelector('.scratch [contenteditable="true"]'), "note editor");
+		const editor = await wait(() => canvas.frame.doc.querySelector('.scratch [contenteditable="true"]'), "note editor");
 		editor.textContent = "Both tag the source sentence. Compare the edit inventories.";
-		editor.dispatchEvent(new frame.win.Event("input", { bubbles: true }));
+		editor.dispatchEvent(new canvas.frame.win.Event("input", { bubbles: true }));
 		board.notes.finish();
 		board.connect(board.cards[0].id, board.cards[2].id);
 		board.pick(null);
 		board.fit(false);
-		for (const layout of ["beside", "below"]) {
-			panel.layout.setLayout(layout);
-			for (const name of ["graph", "timeline", "desk"]) {
+		// Graph and Timeline are views of one page, the canvas is the page of the other tab.
+		const embeddedViews = async (suffix, inspect) => {
+			await panelPage("graph");
+			for (const name of ["graph", "timeline"]) {
 				await dev.click(frame, '.views [data-view="' + name + '"]');
 				await settle();
-				compare(frame, "embedded " + name + " " + layout);
-				await dev.shot("embedded-" + name + "-" + layout, { scale: 1 });
+				inspect?.(frame, "embedded " + name + " " + suffix);
+				await dev.shot("embedded-" + name + "-" + suffix, { scale: 1 });
 			}
+			await panelPage("canvas");
+			await settle();
+			inspect?.(canvas.frame, "embedded canvas " + suffix);
+			await dev.shot("embedded-desk-" + suffix, { scale: 1 });
+		};
+		for (const layout of ["beside", "below"]) {
+			panel.layout.setLayout(layout);
+			await embeddedViews(layout, compare);
 		}
 		// Without the PDF the pane is wide enough for its full toolbar.
 		const reader = library.reader;
 		library.close();
 		await wait(() => !reader.root.isConnected, "closing the PDF");
-		for (const name of ["graph", "timeline", "desk"]) {
-			await dev.click(frame, '.views [data-view="' + name + '"]');
-			await settle();
-			await dev.shot("embedded-" + name + "-wide", { scale: 1 });
-		}
+		await embeddedViews("wide");
 		check(appOf(embedded()) === appOf(frame), "Changing layouts replaced the embedded page");
+		check(appOf(dev.frame(panel.canvas.iframe)) === canvas.app && board.cards.length === 3, "Changing layouts replaced the embedded canvas");
 		dev.ok("embedded views beside and below the list");
 
+		await panelPage("graph");
 		await dev.click(frame, '.views [data-view="graph"]');
 		await view.itemsView.selectItem(paper.id);
 		await wait(() => appOf(frame).selected.has(String(paper.id)), "paper selected beside the list");
@@ -180,13 +209,24 @@ async function scenario(dev) {
 			"Sidebar divider differs from the item pane beside it");
 		dev.ok("full tab has Zotero's colours");
 
-		for (const name of ["graph", "timeline", "desk"]) {
+		for (const name of ["graph", "timeline"]) {
 			dev.call(tab, "command", "view", name);
 			await wait(() => full.state.view === name && full.view, name + " in the full tab");
 			await settle();
 			compare(tab, "full-tab " + name);
 			await dev.shot("tab-" + name, { scale: 1 });
 		}
+		// The canvas has a full tab of its own, with the board that the panel shows.
+		const canvasID = await plugin.openCanvas(saved, { win });
+		check(canvasID !== tab.id && plugin._tabs.size === 2, "The canvas did not open in a tab of its own");
+		const canvasTab = await fullTab(canvasID, "canvas in a full tab");
+		await wait(() => appOf(canvasTab).view.canvas?.cards.length === 3, "cards in the canvas tab");
+		await settle();
+		compare(canvasTab, "full-tab canvas");
+		await dev.shot("tab-desk", { scale: 1 });
+		win.Zotero_Tabs.select(tab.id);
+		await fullTab(tab.id, "graph tab after the canvas tab");
+		check(appOf(tab) === full, "Visiting the canvas tab replaced the page of the graph tab");
 		// Without a selection every line is drawn at rest, which is what the contrast test measures.
 		dev.call(tab, "select", []);
 		for (const name of ["timeline", "graph"]) {
@@ -214,34 +254,40 @@ async function scenario(dev) {
 		await dev.shot("switched-tab-graph", { scale: 1 });
 		dev.ok("theme change repaints the full tab in place", { ...report });
 
-		// The page beside the list was hidden while the theme changed.
+		// Both pages beside the list were hidden while the theme changed.
 		win.Zotero_Tabs.select(libraryTab);
-		const beside = await wait(() => {
+		let beside = await wait(() => {
 			const page = embedded();
 			return appOf(page)?.view && !panel.entry.suspended && page;
 		}, "library pane after the full tab");
 		await repainted(beside, !startDark);
-		await dev.click(beside, '.views [data-view="desk"]');
+		const besideCanvas = await panelPage("canvas");
+		await repainted(besideCanvas, !startDark);
+		await wait(() => appOf(besideCanvas).view.canvas?.cards.length === 3, "cards of the embedded canvas");
 		await settle();
-		compare(beside, "embedded Desk after the change");
+		compare(besideCanvas, "embedded canvas after the change");
 		await dev.shot("switched-embedded-desk", { scale: 1 });
-		appOf(beside).view.canvas.pick(appOf(beside).view.canvas.cards[0].id);
+		appOf(besideCanvas).view.canvas.pick(appOf(besideCanvas).view.canvas.cards[0].id);
 		await settle();
-		before = remember(beside);
+		before = remember(besideCanvas);
 		await setTheme(startDark);
+		await repainted(besideCanvas, startDark);
+		unchanged(before, "embedded canvas");
+		compare(besideCanvas, "embedded canvas after changing back");
+		// The graph page rested behind the canvas during that change.
+		beside = await panelPage("graph");
 		await repainted(beside, startDark);
-		unchanged(before, "embedded Desk");
-		compare(beside, "embedded Desk after changing back");
+		await settle();
+		compare(beside, "embedded " + appOf(beside).state.view + " after changing back");
 		dev.ok("theme change repaints the embedded page in place");
 
-		win.Zotero_Tabs.select(tab.id);
-		const again = await wait(() => {
-			const page = dev.tab();
-			return appOf(page)?.view && !plugin._tabs.get(page.id).suspended && page;
-		}, "full tab after the library");
-		await repainted(again, startDark);
-		await settle();
-		compare(again, "full tab after changing back");
+		for (const [id, where] of [[tab.id, "full tab"], [canvasTab.id, "canvas tab"]]) {
+			win.Zotero_Tabs.select(id);
+			const again = await fullTab(id, where + " after the library");
+			await repainted(again, startDark);
+			await settle();
+			compare(again, where + " after changing back");
+		}
 		dev.ok("a hidden tab follows the theme");
 	}
 	catch (error) {
