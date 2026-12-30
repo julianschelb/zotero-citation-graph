@@ -61,7 +61,7 @@
 			wheel: "Bundled Citation Wheel",
 			pathways: "Citation Pathways"
 		},
-		sidebar: "Show or Hide the Sidebar", pane: "Show or Hide the Item Pane",
+		sidebar: "Show or Hide the Sidebar",
 		display: "Display", lookup: "Look Up Citations", export: "Export",
 		filter: "Filter Items", papers: "Items", relations: "Relations",
 		colourBy: { group: "Collections", topic: "Topics" },

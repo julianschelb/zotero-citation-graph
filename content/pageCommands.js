@@ -17,10 +17,7 @@
 		view: (app, view) => app.setView(view),
 		layout: (app, layout) => app.setGraphLayout(layout),
 		sidebar: app => app.toggleSidebar(),
-		async pane(app) {
-			app.settings.paneOpen = await app.host.togglePane();
-			app.renderToolbarState();
-		},
+		pane: app => app.host.togglePane(),
 		sort(app, order) {
 			// Rebuild the ranking without discarding the current selection.
 			app.state.sort = order;
