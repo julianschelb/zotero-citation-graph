@@ -94,18 +94,21 @@ var CitationGraphDev = {
 	/** Waits until fn() is truthy (polling), returns its value; throws after the timeout. */
 	async until(fn, timeout = 15000, what = "condition") {
 		let end = Date.now() + timeout;
+		// A page that is still loading makes fn() throw. Only an error of the
+		// last attempt explains why the condition never held.
+		let thrown = null;
 		while (Date.now() < end) {
-			let value;
 			try {
-				value = await fn();
+				let value = await fn();
+				if (value) return value;
+				thrown = null;
 			}
 			catch (e) {
-				value = null;
+				thrown = e;
 			}
-			if (value) return value;
 			await this.wait(150);
 		}
-		throw new Error(`timed out waiting for ${what}`);
+		throw new Error(`timed out waiting for ${what}` + (thrown ? `: ${thrown.message || thrown}` : ""));
 	},
 
 	// Zotero 9 queues tab-close notifications during a write, but removes
