@@ -359,3 +359,32 @@ console.log("ok - half-library hubs and dense scopes are checked before expandin
 	}
 }
 console.log("ok - hidden primary records and ambiguous titles cannot redirect a scoped citation");
+
+// A restored tab can open while its group library is still loading.
+{
+	const { model, resolver, zotero, Paper, cache } = fixture();
+	const a = new Paper(1), b = new Paper(2);
+	cache(a, []);
+	cache(b, ["W1"]);
+	const key = model.scopeKey(selection(1, 2));
+	const { get, getByLibraryAndKey } = zotero.Items;
+	const unloaded = () => { throw new zotero.Exception.UnloadedDataException("Item 1 not yet loaded"); };
+	zotero.Items.get = unloaded;
+	zotero.Items.getByLibraryAndKey = unloaded;
+	const pair = selection(1, 2);
+	assert.equal(model.scopeKey(pair), key, "a selection keeps its desk before its items are loaded");
+	assert.deepEqual(pairs((await model.build(pair)).relations.citation), ["1>2"]);
+	assert.deepEqual(Array.from((await model.neighbours(b)).cites, it => it.id), [1]);
+
+	// Any other failure is reported instead of being read around.
+	const locked = () => { throw new Error("database is locked"); };
+	zotero.Items.get = locked;
+	await assert.rejects(model.build(pair), /database is locked/);
+	zotero.Items.get = get;
+	zotero.Items.getByLibraryAndKey = locked;
+	resolver._libraryIndex.clear();
+	await assert.rejects(model.neighbours(b), /database is locked/);
+	zotero.Items.getByLibraryAndKey = getByLibraryAndKey;
+	assert.equal((await model.neighbours(b)).cites.length, 1);
+}
+console.log("ok - items of a library that is still loading are read asynchronously, other errors surface");

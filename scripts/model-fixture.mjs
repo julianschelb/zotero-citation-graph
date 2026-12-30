@@ -8,8 +8,11 @@ export const checkout = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const library = { type: "library", libraryID: 1 };
 
 function mockZotero(items, byKey, collections) {
+	const get = ids => Array.isArray(ids) ? ids.map(id => items.get(id)) : items.get(ids);
 	return {
 		DataDirectory: { dir: "/mock" },
+		// Zotero raises this for an item of a library whose data is still loading.
+		Exception: { UnloadedDataException: class extends Error {} },
 		Prefs: { get: () => undefined },
 		Date: { strToDate: date => ({ year: parseInt(date) || null }) },
 		CreatorTypes: { getPrimaryIDForType: () => 1 },
@@ -20,8 +23,14 @@ function mockZotero(items, byKey, collections) {
 			getByLibrary: lib => [...collections.values()].filter(c => c.libraryID === lib && !c.parentID)
 		},
 		Items: {
-			get: ids => Array.isArray(ids) ? ids.map(id => items.get(id)) : items.get(ids),
+			get,
+			getAsync: async ids => get(ids),
+			getLibraryAndKeyFromID(id) {
+				const item = items.get(id);
+				return item ? { libraryID: item.libraryID, key: item.key } : false;
+			},
 			getByLibraryAndKey: (lib, key) => byKey.get(lib + "/" + key),
+			getByLibraryAndKeyAsync: async (lib, key) => byKey.get(lib + "/" + key),
 			getAll: async lib => [...items.values()].filter(item => item.libraryID === lib),
 			async loadDataTypes() {}
 		},
@@ -103,8 +112,11 @@ export function fixture(root = checkout) {
 		async getBestAttachment() { counters.attachments++; return null; }
 	}
 
-	function cache(paper, refs, extra = {}) {
+	// With s2 the record also holds the bibliography as Semantic Scholar
+	// reports it, which is what a lookup stores by default.
+	function cache(paper, refs, extra = {}, { s2 = false } = {}) {
 		const entry = { openalex: { id: "W" + paper.id, referenced_works: refs }, ...extra };
+		if (s2) entry.s2 = { id: "S" + paper.id, references: refs.map(id => ({ paperId: "S" + id.slice(1) })) };
 		resolver._cache.items[resolver.idOf(paper)] = entry;
 		resolver._stamp++;
 		return entry;

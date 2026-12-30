@@ -3,12 +3,12 @@
 import assert from "node:assert/strict";
 import { fixture, library, manualClock } from "./model-fixture.mjs";
 
-{
+for (const s2 of [false, true]) {
 	const { model, resolver, cache, Paper } = fixture();
 	const size = 1500;
 	for (let id = 1; id <= size; id++) {
 		const paper = new Paper(id);
-		cache(paper, id === 1 ? [] : ["W" + (id - 1)], resolver.meta(paper));
+		cache(paper, id === 1 ? [] : ["W" + (id - 1)], resolver.meta(paper), { s2 });
 	}
 	let reads = 0;
 	const readMetadata = resolver.meta.bind(resolver);
@@ -16,9 +16,10 @@ import { fixture, library, manualClock } from "./model-fixture.mjs";
 	const graph = await model.build(library);
 	assert.equal(graph.nodes.length, size);
 	assert.equal(graph.relations.citation.length, size - 1);
+	assert.deepEqual([...graph.relations.citation[0].via], s2 ? ["openalex", "semanticscholar"] : ["openalex"]);
 	assert.equal(reads, size, "read the full identity of each paper once per graph");
 }
-console.log("ok - identity-bearing caches reuse metadata across every graph phase");
+console.log("ok - identity-bearing caches reuse metadata across every graph phase, with one catalogue or both");
 
 {
 	const { model, resolver, zotero, cache, Paper } = fixture();
