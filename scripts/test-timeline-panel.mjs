@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-// The arrangements of the library pane's Timeline at each boundary.
+// The Timeline of the library pane: its arrangements at each boundary, then the
+// real page in a sized, in-memory DOM for scrolling, selection and the tab's camera.
 import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
+import { setTimeout as wait } from "node:timers/promises";
 import vm from "node:vm";
 
 // ---------------------------------------------------------------- arrangements
@@ -163,4 +165,423 @@ function reachable(papers, plan) {
 	arrange(again, groups, 594);
 	assert.deepEqual(again.map(item => [item.x, item.y]), papers.map(item => [item.x, item.y]));
 	console.log("ok - the Timeline of a tab is arranged as before");
+}
+
+// ---------------------------------------------------------------- the page in a pane
+const bounds = { left: 0, top: 0, width: 320, height: 162 };
+class Element {
+	children = [];
+	dataset = {};
+	attributes = {};
+	listeners = {};
+	style = { setProperty(name, value) { this[name] = value; }, removeProperty(name) { delete this[name]; } };
+	scrollTop = 0;
+	classes = new Set();
+	classList = {
+		toggle: (name, enabled) => enabled ? this.classes.add(name) : this.classes.delete(name),
+		add: name => this.classes.add(name),
+		remove: name => this.classes.delete(name),
+		contains: name => this.classes.has(name)
+	};
+
+	constructor(tag) { this.tag = tag; }
+	get firstChild() { return this.children[0]; }
+	get isConnected() { return !!this.parent; }
+	get clientWidth() { return bounds.width; }
+	get clientHeight() { return bounds.height; }
+	// A real pane cannot scroll past its last year, or at all while every year fits.
+	get scrollLeft() { return this.left || 0; }
+	set scrollLeft(value) {
+		const end = Math.max(0, (parseFloat(this.children[0]?.style.width) || 0) - bounds.width);
+		const left = Math.max(0, Math.min(end, value));
+		if (left === this.scrollLeft) return;
+		this.left = left;
+		this.listeners.scroll?.({});
+	}
+	scrollTo({ left }) { this.scrollLeft = left; }
+	appendChild(child) { this.insertBefore(child); }
+	insertBefore(child, next) {
+		child.remove();
+		this.children.splice(next ? this.children.indexOf(next) : this.children.length, 0, child);
+		child.parent = this;
+	}
+	replaceChildren() {
+		for (const child of this.children) child.parent = null;
+		this.children = [];
+	}
+	remove() {
+		const index = this.parent ? this.parent.children.indexOf(this) : -1;
+		if (index >= 0) this.parent.children.splice(index, 1);
+		this.parent = null;
+	}
+	contains(other) {
+		for (let element = other; element; element = element.parent) if (element === this) return true;
+		return false;
+	}
+	closest(selector) {
+		for (let element = this; element; element = element.parent) if ("." + element.className === selector) return element;
+		return null;
+	}
+	focus() { document.activeElement = this; }
+	setAttribute(key, value) {
+		this.attributes[key] = String(value);
+		if (key === "data-item") this.dataset.item = value;
+	}
+	getAttribute(key) { return this.attributes[key]; }
+	removeAttribute(key) { delete this.attributes[key]; }
+	getContext() { return { measureText: text => ({ width: text.length * 7 }) }; }
+	getComputedTextLength() { return this.textContent.length * 7; }
+	getBoundingClientRect() { return { ...bounds, right: bounds.width, bottom: bounds.height }; }
+	querySelectorAll() { return []; }
+	addEventListener(name, callback) { this.listeners[name] = callback; }
+	removeEventListener(name) { delete this.listeners[name]; }
+	setPointerCapture() {}
+}
+
+const document = {
+	documentElement: new Element("html"),
+	body: new Element("body"),
+	createElement: tag => new Element(tag),
+	createElementNS: (_, tag) => new Element(tag),
+	querySelector: () => new Element()
+};
+document.activeElement = document.body;
+const messages = [];
+const metrics = { "--row": "27px", "--font-size": "13px" };
+const context = vm.createContext({
+	document, setTimeout, clearTimeout, setInterval, clearInterval, performance,
+	addEventListener() {}, postMessage: message => messages.push(message),
+	cancelAnimationFrame: clearTimeout, requestAnimationFrame: handler => setTimeout(handler, 5),
+	getComputedStyle: () => ({ fontFamily: "sans-serif", getPropertyValue: name => metrics[name] || "" })
+});
+// The tests call resized() where the page hears from its observers.
+context.ResizeObserver = context.MutationObserver = class { observe() {} disconnect() {} };
+context.window = context;
+for (const file of ["lib/d3.min.js", "analysis.js", "viewport.js", "graphlayouts.js", "graphview.js", "navigation.js", "app.js"]) {
+	loadScript(context, "content/" + file);
+}
+const app = context.CitationGraphPage.app;
+const bridge = new context.CGPageBridge();
+app.el = { stage: new Element("main"), toolbar: new Element("header"), sidebar: new Element("aside") };
+let saves = 0;
+for (const method of ["renderSidebar", "renderStatus", "paintList", "loadIcons", "hideTip", "setZoom"]) app[method] = () => {};
+app.save = () => saves++;
+const calls = method => messages.filter(message => message.method === method);
+const selectRows = ids => bridge.handleCommand(app, { cg: "librarySelection", ids });
+const press = (key, more = {}) => app.key({ key, target: {}, preventDefault() {}, ...more });
+const frames = () => wait(30);
+
+// Sixteen years as in the sample collection, seven groups, at most five papers a year.
+const sample = { 1995: 1, 2003: 1, 2006: 1, 2013: 2, 2014: 1, 2015: 1, 2016: 1, 2017: 1, 2018: 1, 2019: 4, 2020: 5, 2021: 3, 2022: 3, 2023: 5, 2024: 1, 2025: 1 };
+function collection(years, groupCount = 7) {
+	const nodes = [];
+	for (const [year, count] of Object.entries(years)) {
+		for (let i = 0; i < count; i++) {
+			const id = String(nodes.length + 1);
+			nodes.push({ id, key: "KEY" + id, title: "Paper " + id, first_author: "Author " + id, authors: ["Author " + id],
+				group: "G" + nodes.length % groupCount, year: Number(year) || null, resolved: true, type: "journalArticle" });
+		}
+	}
+	return { groups: Array.from({ length: groupCount }, (_, i) => "G" + i), nodes, relations: { citation: [{ s: "1", t: "2" }, { s: "2", t: nodes.at(-1).id }] } };
+}
+function open(data, { width, height, selected = [], embedded = true }) {
+	Object.assign(bounds, { width, height });
+	app.view?.unmount();
+	app.view = null;
+	app.views = {};
+	app.settings = embedded ? { embedded: true } : {};
+	app.state = app.restoreState({ view: "timeline", timeline: { transform: [900, 450, 1.3] } });
+	app.pendingLibrarySelection = embedded ? selected : null;
+	app.setData(structuredClone(data), { first: true });
+	return app.view;
+}
+const camera = () => JSON.stringify(app.state.timeline.transform);
+const drawn = view => view.gNodes.children.map(node => node.dataset.item);
+const inPane = (view, id) => {
+	const item = app.byID.get(id), left = view.panel.scroller.scrollLeft;
+	return item.x - 14 >= left && item.x + item._labelWidth <= left + bounds.width;
+};
+
+{
+	// Beside the list the pane is tall: lanes. Below it, at the same width, packed rows.
+	const data = collection(sample);
+	let view = open(data, { width: 594, height: 700 });
+	const { panel } = view;
+	assert.ok(panel && view.viewport === panel.camera, "the pane has no free camera");
+	assert.equal(view.svg.attributes["data-arrangement"], "lanes");
+	assert.equal(panel.plan.lanes.length, 7);
+	assert.equal(panel.axis.children.filter(child => child.className === "tl-lane").length, 7, "a heading per lane");
+	assert.deepEqual(panel.axis.children.filter(child => child.className === "tl-year").map(year => year.children[0].textContent), Object.keys(sample));
+	assert.equal(panel.axis.children.filter(child => child.className === "tl-gap").length, 3, "gaps between distant years as in the tab");
+	assert.equal(view.svg.parent.parent, panel.scroller, "the drawing scrolls inside the pane");
+	assert.ok(app.nodes.every(item => item._r <= 8 && item.y + item._r + 5.5 <= 700), "dots and their rings fit Zotero's rows");
+	assert.match(view.metrics.font, /^400 13px/, "labels are measured at Zotero's text size");
+	assert.equal(calls("libraryReady").at(-1).args[0], "timeline");
+
+	view = open(data, { width: 594, height: 162 });
+	assert.equal(view.svg.attributes["data-arrangement"], "packed");
+	assert.equal(view.panel.plan.rows, 5, "the axis takes one row of the pane");
+	assert.equal(view.panel.axis.children.filter(child => child.className === "tl-lane").length, 0);
+	assert.equal(view.gLanes.children.length, 0);
+	assert.ok(view.panel.plan.width > 594, "more years than fit: the pane scrolls");
+	assert.ok(app.nodes.every(item => item.y + 13.5 <= 162), "no row below the pane");
+
+	// Lines would cross the labels of every row. Only a selected or hovered paper shows its own.
+	assert.equal(view.gLinks.children.length, 0, "no lines without a selection");
+	selectRows(["2"]);
+	assert.deepEqual(view.gLinks.children.map(line => line.attributes.class), ["link citation in", "link citation out"]);
+	assert.ok(!app.byID.get("32")._g, "a line may lead to a paper outside the drawn columns");
+	selectRows([]);
+	view.setHover(app.byID.get("1"));
+	assert.deepEqual(view.gLinks.children.map(line => line.attributes.class), ["link citation out"], "the paper under the pointer");
+	view.setHover(null);
+	assert.equal(view.gLinks.children.length, 0);
+
+	// Density and text size reach the page through its root element.
+	metrics["--row"] = "22px";
+	view.resized();
+	assert.equal(view.panel.plan.rows, 6, "compact rows");
+	assert.ok(app.nodes.every(item => item._r <= 5.5));
+	metrics["--row"] = "27px";
+	metrics["--font-size"] = "16px";
+	view.resized();
+	assert.match(view.metrics.font, /^400 16px/);
+	metrics["--font-size"] = "13px";
+	view.resized();
+	console.log("ok - lanes in a tall pane, packed rows in a low one, at Zotero's row height and text size");
+}
+
+{
+	// The saved camera belongs to the Timeline of a tab. The pane neither reads nor writes it.
+	const data = collection(sample);
+	const view = open(data, { width: 594, height: 162 }), panel = view.panel, before = camera();
+	const layouts = view.layouts, edits = app.edit, end = panel.plan.width - 594;
+	assert.equal(panel.scroller.scrollLeft, 0, "a saved pan of 900 pixels does not move the pane");
+	saves = 0;
+
+	press("End");
+	assert.equal(panel.scroller.scrollLeft, end, "End shows the last year");
+	press("PageDown");
+	assert.equal(panel.scroller.scrollLeft, end, "nothing beyond the last column");
+	press("PageUp");
+	assert.equal(panel.scroller.scrollLeft, end - 594, "a page is one pane wide");
+	press("Home");
+	press("PageUp");
+	assert.equal(panel.scroller.scrollLeft, 0, "nothing before the first column");
+
+	// A wheel has no vertical target, so it moves through the years. It never zooms.
+	let prevented = 0;
+	const wheel = event => panel.scroller.listeners.wheel({ deltaX: 0, deltaY: 0, deltaMode: 0, preventDefault() { prevented++; }, ...event });
+	wheel({ deltaY: 120 });
+	assert.equal(panel.scroller.scrollLeft, 120);
+	wheel({ deltaY: 3, deltaMode: 1 });
+	assert.equal(panel.scroller.scrollLeft, 240, "a mouse wheel reports lines");
+	wheel({ deltaY: -100000 });
+	assert.equal(panel.scroller.scrollLeft, 0);
+	wheel({ deltaX: 50, deltaY: 4 });
+	assert.equal(prevented, 3, "a sideways gesture scrolls natively");
+	wheel({ deltaY: 300, ctrlKey: true });
+	assert.deepEqual([prevented, panel.scroller.scrollLeft], [4, 0], "no wheel zoom");
+	view.zoom(1.25);
+	view.fit(true);
+	assert.deepEqual({ ...view.viewport.t }, { x: 0, y: 0, k: 1 });
+
+	// Rows selected in Zotero's list: no new arrangement, no echo, no save.
+	for (let i = 0; i < 100; i++) selectRows([String(i % 32 + 1)]);
+	selectRows(["1", "3", "999"]);
+	assert.deepEqual([...app.selected], ["1", "3"]);
+	assert.equal(view.layouts, layouts, "selecting in the list arranges nothing");
+	assert.deepEqual([calls("select").length, saves], [0, 0]);
+
+	// Resizing, leaving and closing leave the tab's camera as it was saved.
+	press("End");
+	Object.assign(bounds, { width: 700, height: 240 });
+	view.resized();
+	app.frameLibraryView();
+	assert.equal(app.state.libraryFrames?.timeline, undefined, "the pane's size is not the frame of the tab's camera");
+	app.flush();
+	assert.equal(app.edit, edits, "closing has no camera to save");
+	app.setView("graph");
+	app.setView("timeline");
+	const returned = app.view.panel;
+	assert.ok(returned !== panel && returned.scroller.scrollLeft > 0, "coming back from Graph");
+	assert.equal(returned.scroller.scrollLeft, returned.plan.width - 700, "the Timeline is where it was left, at its end");
+	app.view.unmount();
+	assert.equal(camera(), before);
+
+	// The tab still has its free camera, at the saved position.
+	const tab = open(data, { width: 1100, height: 750, embedded: false });
+	assert.equal(tab.panel, null);
+	assert.ok(tab.viewport instanceof context.CGViewport);
+	assert.deepEqual({ ...tab.viewport.t }, { x: 900, y: 450, k: 1.3 });
+	assert.equal(tab.gNodes.children.length, 32, "and draws every paper");
+	console.log("ok - Home, End, pages and the wheel stay within the years, and the tab keeps its camera");
+}
+
+{
+	// A new size keeps the year at the left edge. At the end, the last year stays.
+	const data = collection(sample);
+	const view = open(data, { width: 594, height: 162 }), panel = view.panel;
+	const last = String(data.nodes.length), middle = "17";
+	panel.scrollTo(app.byID.get(middle)._span.x + 30);
+	const year = panel.place().year;
+	Object.assign(bounds, { width: 420, height: 300 });
+	view.resized();
+	assert.equal(panel.place().year, year, "the same year after the pane changed size");
+	press("End");
+	Object.assign(bounds, { width: 380, height: 135 });
+	view.resized();
+	assert.equal(panel.scroller.scrollLeft, panel.plan.width - 380, "still at the end");
+	press("Home");
+	Object.assign(bounds, { width: 594, height: 162 });
+	view.resized();
+	assert.equal(panel.scroller.scrollLeft, 0, "still at the start");
+
+	// Opening the Timeline shows the paper that is selected in the list.
+	const opened = open(data, { width: 594, height: 162, selected: [last] });
+	assert.ok(inPane(opened, last));
+	assert.equal(opened.panel.scroller.scrollLeft, opened.panel.plan.width - 594);
+	console.log("ok - a new size keeps the year, and opening shows the selected paper");
+}
+
+{
+	// Arrow keys walk the columns. Every paper can be reached without a pointer.
+	const data = collection(sample);
+	const view = open(data, { width: 594, height: 162 }), panel = view.panel;
+	document.activeElement = view.svg;
+	const reached = new Set();
+	press("ArrowDown");
+	assert.deepEqual([...app.selected], [panel.plan.columns[0].papers[0].id], "the first paper in view");
+	for (const column of panel.plan.columns) {
+		for (const item of column.papers) {
+			reached.add([...app.selected][0]);
+			assert.equal([...app.selected][0], item.id);
+			press("ArrowDown");
+		}
+		press("ArrowDown");
+		assert.equal([...app.selected][0], column.papers.at(-1).id, "the last row is the end of a column");
+		for (let row = column.papers.length; row > 1; row--) press("ArrowUp");
+		press("ArrowRight");
+	}
+	assert.equal(reached.size, 32);
+	await frames();
+	assert.ok(inPane(view, [...app.selected][0]), "the pane follows the keyboard");
+	press("ArrowLeft", { shiftKey: true });
+	assert.equal(app.selected.size, 2, "Shift extends the selection");
+	document.activeElement = app.el.toolbar;
+	press("Home");
+	assert.ok(panel.scroller.scrollLeft > 0, "keys of another control are not the Timeline's");
+	console.log("ok - the arrow keys reach every paper");
+}
+
+{
+	// 3,000 papers in a large pane: only the columns in and around it have elements.
+	const years = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [1985 + i, 75]));
+	const data = collection(years, 12);
+	let best = Infinity, view;
+	for (let run = 0; run < 3; run++) {
+		const start = performance.now();
+		view = open(data, { width: 1400, height: 800 });
+		best = Math.min(best, performance.now() - start);
+	}
+	const panel = view.panel;
+	assert.equal(panel.plan.mode, "packed");
+	assert.ok(best < 300, `first layout of 3,000 papers in ${best.toFixed(1)} ms`);
+	const visible = () => app.nodes.filter(item => item.x >= panel.scroller.scrollLeft && item.x <= panel.scroller.scrollLeft + 1400);
+	const first = drawn(view);
+	assert.ok(first.length < 1200 && first.length >= visible().length, `${first.length} of 3,000 papers drawn`);
+	assert.ok(visible().every(item => item._g), "every paper in the pane is drawn");
+
+	// Scrolling a short way reuses the drawing. Further on, other papers take its place.
+	const layouts = view.layouts, seen = new Set(first);
+	panel.scroller.scrollLeft = 200;
+	await frames();
+	assert.deepEqual(drawn(view), first);
+	for (let left = 700; left < panel.plan.width; left += 700) {
+		panel.scroller.scrollLeft = left;
+		await frames();
+		assert.ok(visible().every(item => item._g), "drawn at " + left);
+		assert.ok(view.gNodes.children.length < 1200);
+		for (const id of drawn(view)) seen.add(id);
+	}
+	assert.equal(seen.size, 3000, "scrolling reaches every paper");
+	assert.equal(app.nodes.filter(item => item._g).length, view.gNodes.children.length, "papers that left the pane have no element");
+	assert.equal(view.gLinks.children.length, 0, "and nothing is selected, so there are no lines");
+	selectRows(["1500"]);
+	assert.equal(view.layouts, layouts, "scrolling and selecting arrange nothing");
+	console.log(`ok - 3,000 papers: first layout in ${best.toFixed(1)} ms with ${first.length} papers drawn`);
+}
+
+{
+	// In a small pane a full year is a count. Its list selects papers, also by keyboard.
+	const data = collection({ 2019: 2, 2020: 40, 2021: 3, none: 30 }, 4);
+	const view = open(data, { width: 320, height: 162 }), panel = view.panel;
+	assert.deepEqual(Array.from(panel.plan.spans, span => [span.label, span.collapsed]), [["2019", false], ["2020", true], ["2021", false], ["No year", true]]);
+	const [busy, loose] = [...panel.chips.values()];
+	assert.deepEqual([busy.children[0].textContent, loose.children[0].textContent], ["40", "30"]);
+	assert.deepEqual([busy.tabIndex, loose.tabIndex], [0, -1], "the counts are one stop for the Tab key");
+	assert.equal(view.gNodes.children.length, 5, "papers of a counted year have no dot");
+	assert.equal(busy.attributes["aria-label"], "2020: 40 papers");
+
+	// The arrow keys stop at a count on their way through the years.
+	document.activeElement = view.svg;
+	press("ArrowRight");
+	assert.deepEqual([...app.selected], ["1"]);
+	press("ArrowRight");
+	assert.equal(document.activeElement, busy, "the count takes the focus");
+	assert.deepEqual([...app.selected], ["1"], "and leaves the selection");
+	busy.listeners.click();
+	const list = panel.list;
+	assert.ok(list && busy.attributes["aria-expanded"] === "true");
+	assert.equal(document.activeElement, list.root);
+	assert.equal(list.root.attributes["aria-label"], "2020: 40 papers");
+	assert.ok(list.rows.children.length > 0 && list.rows.children.length < 40, "only the rows in view exist");
+	const key = name => list.key({ key: name, preventDefault() {}, stopPropagation() {} });
+	key("ArrowDown");
+	const top = list.papers[0].id;
+	assert.deepEqual([...app.selected], [top], "the first row selects its paper");
+	assert.deepEqual([...calls("select").at(-1).args[0]], [top], "in Zotero's list too");
+	assert.ok(busy.classes.has("selected"), "the count shows that it holds the selection");
+	assert.equal(busy.attributes["aria-label"], "2020: 40 papers, 1 selected");
+	assert.equal(list.rows.children[0].attributes["aria-selected"], "true");
+	key("End");
+	assert.deepEqual([...app.selected], [list.papers.at(-1).id]);
+	assert.equal(list.rows.children.at(-1).attributes["aria-posinset"], "40");
+	assert.equal(new Set(list.papers).size, 40, "every paper of the year is in its list");
+	key("Escape");
+	assert.equal(panel.list, null);
+	assert.deepEqual([document.activeElement, busy.attributes["aria-expanded"]], [busy, "false"], "Escape returns to the count");
+
+	// From the count, the walk goes on to the next year and to the papers without one.
+	press("ArrowRight");
+	assert.equal(document.activeElement, view.svg);
+	assert.equal(app.byID.get([...app.selected][0]).year, 2021);
+	press("ArrowRight");
+	assert.equal(document.activeElement, loose);
+	assert.deepEqual([busy.tabIndex, loose.tabIndex], [0, -1]);
+	loose.listeners.click();
+	assert.equal(panel.list.papers.length, 30);
+	panel.scroller.scrollLeft = 0;
+	assert.equal(panel.list, null, "scrolling the years closes the list");
+
+	// A selection from Zotero's list inside a counted year shows on its count.
+	selectRows([String(data.nodes.length)]);
+	assert.ok(loose.classes.has("selected") && !busy.classes.has("selected"));
+	view.unmount();
+	console.log("ok - a counted year lists its papers and shows the selection");
+}
+
+{
+	// Nothing to show: the notice, no axis and nothing to scroll.
+	const view = open({ groups: [], nodes: [], relations: {} }, { width: 320, height: 162 });
+	assert.equal(view.panel.plan.mode, "empty");
+	assert.ok(view.panel.scroller.classes.has("empty") && !view.notice.hidden);
+	assert.equal(view.panel.axis.children.length, 0);
+	press("End");
+	assert.equal(view.panel.scroller.scrollLeft, 0);
+	const one = open(collection({ 2021: 1 }, 1), { width: 640, height: 162 });
+	assert.deepEqual([one.panel.plan.width, one.gNodes.children.length], [640, 1]);
+	assert.equal(app.nodes[0]._g._body.attributes.r, "4.75", "one paper is not stretched to the pane");
+	one.unmount();
+	console.log("ok - an empty result and a single paper");
 }

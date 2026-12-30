@@ -18,8 +18,13 @@ class Element {
 	};
 
 	animations = [];
+	// The library Timeline scrolls its years in an element of the pane's size.
+	scrollLeft = 0;
 
 	constructor(tag) { this.tag = tag; }
+	get clientWidth() { return this.getBoundingClientRect().width; }
+	get clientHeight() { return this.getBoundingClientRect().height; }
+	scrollTo({ left }) { this.scrollLeft = left; }
 	get firstChild() { return this.children[0]; }
 	append(child) { this.appendChild(child); }
 	removeAttribute(key) { delete this.attributes[key]; }
@@ -67,8 +72,10 @@ const context = vm.createContext({
 	document, setTimeout, clearTimeout, setInterval, clearInterval, performance,
 	addEventListener(name, listener) { if (name === "message") receiveReply = listener; },
 	postMessage() {}, cancelAnimationFrame: clearTimeout, requestAnimationFrame: handler => setTimeout(handler, 15),
-	getComputedStyle: () => ({ fontFamily: "sans-serif" })
+	getComputedStyle: () => ({ fontFamily: "sans-serif", getPropertyValue: () => "" })
 });
+// The library Timeline watches the size of its pane and Zotero's density.
+context.ResizeObserver = context.MutationObserver = class { observe() {} disconnect() {} };
 context.window = context;
 for (const file of ["lib/d3.min.js", "analysis.js", "viewport.js", "graphlayouts.js", "graphview.js", "navigation.js", "app.js"]) {
 	loadScript(context, "content/" + file);

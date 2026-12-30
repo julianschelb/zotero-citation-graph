@@ -106,7 +106,8 @@
 		frameLibraryView() {
 			if (!this.settings.embedded && !this.settings.initialView) return;
 			const viewport = this.view?.viewport;
-			if (!viewport) return;
+			// The Timeline of the pane scrolls. Its size says nothing about the tab's camera.
+			if (!viewport || this.view.panel) return;
 			const { width, height } = this.el.stage.getBoundingClientRect();
 			if (!width || !height) return;
 			const key = this.view.layoutName || this.state.view;

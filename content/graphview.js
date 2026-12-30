@@ -62,7 +62,10 @@
 			this.progress.className = "layout-progress";
 			this.progress.hidden = true;
 			stage.appendChild(this.progress);
-			this.viewport = new CGViewport(this.svg, t => this.transformed(t), { isBackground: e => !e.target.closest(".node") });
+			// In the library the Timeline is a panel that scrolls through the years.
+			this.panel = mode === "timeline" && this.app.settings?.embedded ? new window.CGTimelinePanel(this) : null;
+			this.viewport = this.panel?.camera
+				|| new CGViewport(this.svg, t => this.transformed(t), { isBackground: e => !e.target.closest(".node") });
 			this.svg.addEventListener("click", (e) => {
 				if (e.target.closest(".node") || this.viewport.panned) return;
 				if (this.app.selected.size) this.app.select([]);
@@ -77,6 +80,8 @@
 			this.remember();
 			this.density?.destroy();
 			this.density = null;
+			this.panel?.destroy();
+			this.panel = null;
 			this.viewport.destroy();
 			clearTimeout(this._remember);
 			clearTimeout(this._thin);
@@ -101,6 +106,8 @@
 
 		/** Force and timeline keep their original state keys for existing libraries. */
 		camera() {
+			// The library Timeline scrolls. The tab's saved camera is not its to read or change.
+			if (this.panel) return [{}, "transform"];
 			const state = this.app.state[this.mode];
 			if (this.mode === "timeline" || this.layoutName === "force") return [state, "transform"];
 			// Ignore a damaged optional camera map without losing an edited Desk.
@@ -155,6 +162,7 @@
 		prepareDrawing() {
 			this.cancelZoom();
 			this.indexLinks();
+			if (this.panel) return this.panel.reset();
 			if (this.needsDetail()) {
 				this.density ||= new window.CGGraphDensity(this);
 				this.density.prepare();
@@ -226,11 +234,13 @@
 
 		rebuildPaths() {
 			this.gLinks.replaceChildren();
-			for (const link of this.links) {
-				link._p = el("path", { class: `link ${link.kind}` }, this.gLinks);
-				link._p._emphasis = "";
-				if (link.kind === "citation") link._p.setAttribute("marker-end", "url(#arrow)");
-			}
+			for (const link of this.links) this.createPath(link);
+		}
+
+		createPath(link) {
+			link._p = el("path", { class: `link ${link.kind}` }, this.gLinks);
+			link._p._emphasis = "";
+			if (link.kind === "citation") link._p.setAttribute("marker-end", "url(#arrow)");
 		}
 
 		/** Create the SVG elements for one paper and attach its interaction handlers. */
@@ -369,7 +379,7 @@
 		// ---------------------------------------------------------------- look
 		radius(n) {
 			const radius = this.app.state.sizeBy === "local" ? 5 + 2.6 * Math.sqrt(n.local) : 4.5 + 2.8 * Math.log10(1 + Math.max(0, n.cited || 0));
-			return Math.min(24, radius);
+			return this.panel ? this.panel.dotRadius(radius) : Math.min(24, radius);
 		}
 
 		labelOf(n) {
@@ -412,37 +422,46 @@
 
 		style(papers = this.nodes) {
 			// Measure offscreen to avoid forcing an SVG layout for each paper.
-			const font = this.scaled ? "500 12px" : this.layoutName === "wheel" ? "550 11px" : "550 12px";
+			const font = this.panel?.font || (this.scaled ? "500 12px" : this.layoutName === "wheel" ? "550 11px" : "550 12px");
 			this.metrics.font = font + " " + getComputedStyle(this.svg).fontFamily;
-			const labelFont = this.metrics.font;
 			let sizesChanged = false;
 			for (const paper of papers) {
-				const group = paper._g, r = this.radius(paper);
-				if (paper._r !== r) sizesChanged = true;
-				paper._r = r;
-				paper._importance = window.CGGraphDetail.labelPriority(paper);
-				group.style.setProperty("--c", paper.c);
-				group.classList.toggle("unresolved", !paper.resolved);
-				group._body.setAttribute("r", r);
-				group._selection.setAttribute("r", r + 4.2);
-				const text = this.labelOf(paper);
-				if (text !== paper._label || paper._labelFont !== labelFont) {
-					paper._label = text;
-					paper._labelFont = labelFont;
-					paper._textWidth = Math.ceil(this.metrics.measureText(text).width);
-				}
-				paper._wheelWidth = undefined;
-				const width = paper._textWidth + (paper.type ? ICON_SPACE : 0);
-				if (paper._labelWidth !== width) sizesChanged = true;
-				paper._labelWidth = width;
-				const lab = group._label;
-				this.labelIcon(lab, paper.type);
-				if (this.scaled) this.labels.placeIcon(paper, "right");
-				if (lab.children[0].textContent !== text) lab.children[0].textContent = text;
-				paper._subtitle = this.mode === "graph" && this.app.state.labels !== "title" ? short(paper.title, 44) : "";
-				if (lab.children[1].textContent !== paper._subtitle) lab.children[1].textContent = paper._subtitle;
+				if (this.measurePaper(paper)) sizesChanged = true;
+				// The library Timeline draws only the papers near its pane.
+				if (paper._g) this.dress(paper);
 			}
 			return sizesChanged;
+		}
+
+		/** The size of the dot and of the label. Returns whether either changed. */
+		measurePaper(paper) {
+			const r = this.radius(paper), labelFont = this.metrics.font;
+			const text = this.labelOf(paper);
+			if (text !== paper._label || paper._labelFont !== labelFont) {
+				paper._label = text;
+				paper._labelFont = labelFont;
+				paper._textWidth = Math.ceil(this.metrics.measureText(text).width);
+			}
+			const width = paper._textWidth + (paper.type ? ICON_SPACE : 0);
+			const changed = paper._r !== r || paper._labelWidth !== width;
+			paper._r = r;
+			paper._labelWidth = width;
+			paper._wheelWidth = undefined;
+			paper._importance = window.CGGraphDetail.labelPriority(paper);
+			paper._subtitle = this.mode === "graph" && this.app.state.labels !== "title" ? short(paper.title, 44) : "";
+			return changed;
+		}
+
+		dress(paper) {
+			const group = paper._g, lab = group._label;
+			group.style.setProperty("--c", paper.c);
+			group.classList.toggle("unresolved", !paper.resolved);
+			group._body.setAttribute("r", paper._r);
+			group._selection.setAttribute("r", paper._r + 4.2);
+			this.labelIcon(lab, paper.type);
+			if (this.scaled) this.labels.placeIcon(paper, "right");
+			if (lab.children[0].textContent !== paper._label) lab.children[0].textContent = paper._label;
+			if (lab.children[1].textContent !== paper._subtitle) lab.children[1].textContent = paper._subtitle;
 		}
 
 		restyle() {
@@ -720,6 +739,7 @@
 
 		layoutTimeline() {
 			this.layouts++;
+			if (this.panel) return this.panel.layout();
 			const width = this.stage.getBoundingClientRect().width;
 			const layout = window.CGTimelineLayout.arrange(this.nodes, this.app.groups, width);
 			this.box = layout.box;
@@ -766,6 +786,7 @@
 		draw() {
 			this.cancelZoom();
 			if (this.density) return this.density.draw();
+			if (this.panel) return this.panel.draw();
 			const zoom = this.scaled ? 1 : this.viewport.t.k;
 			// Zoomed far out there is not enough room for full-size dots: they shrink to half, the labels do not
 			const dotScale = this.scaled ? 1 : window.CGGraphDetail.dotScale(zoom);
@@ -913,6 +934,7 @@
 			this.near = near;
 			this.focusLinks = focus.size ? focusLinks : null;
 			if (this.density) return this.density.draw(animate);
+			if (this.panel) return this.panel.highlight(nodes);
 			this.highlightPapers(nodes, focus.size > 0);
 			this.highlightLinks(links, focus);
 			this.thinSoon();
@@ -988,6 +1010,8 @@
 		}
 
 		fit(animate) {
+			// The library Timeline keeps its rows and labels at Zotero's size.
+			if (this.panel) return;
 			if (this.scaled) {
 				// Fit modest timelines into a stacked pane. Long timelines still
 				// start at the top so the year labels remain legible.
@@ -1004,16 +1028,18 @@
 		}
 
 		zoom(factor) {
-			this.viewport.zoomBy(factor);
+			if (!this.panel) this.viewport.zoomBy(factor);
 		}
 
 		centre(id) {
+			if (this.panel) return this.panel.reveal(id);
 			const n = this.app.byID.get(id);
 			if (!n || !Number.isFinite(n.x) || !this.nodes.includes(n)) return;
 			if (!this.viewport.shows({ x0: n.x - 20, x1: n.x + 20, y0: n.y - 20, y1: n.y + 20 }, 60)) this.viewport.centre(n.x, n.y, { minZoom: this.scaled ? 0.6 : 0 });
 		}
 
 		resized() {
+			if (this.panel) return this.panel.resized();
 			if (["timeline", "neighborhoods", "pathways"].includes(this.layoutName) && !this.viewport.moved) this.layout();
 			else if (!this.viewport.moved) this.fit(false);
 			else if (this.density) this.density.transform(this.viewport.t);
@@ -1022,6 +1048,7 @@
 
 		/** Arrow keys walk from paper to paper: to the nearest one in that direction. */
 		key(event) {
+			if (this.panel) return this.panel.key(event);
 			if (event.key === "Escape" && this.showingLookup) {
 				this.dismissLookup();
 				return true;

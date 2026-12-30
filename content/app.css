@@ -414,6 +414,61 @@ svg.graph:focus-visible { box-shadow: none; outline: var(--focus-ring) solid var
 .library-mode .statusbar .msg:has(button) { flex-basis: auto; order: 0; white-space: nowrap; }
 .library-mode .tip { max-width: min(340px, calc(100vw - 20px)); max-height: 75vh; overflow: hidden; }
 
+
+/* ---------- timeline in the library pane ---------- */
+/* The years scroll sideways under the axis. Rows and text keep Zotero's sizes, and nothing zooms. */
+.library-mode[data-view="timeline"] .statusbar :is(#zoom-out, #zoom-level, #zoom-in, #zoom-fit) { display: none; }
+.timeline-panel { position: absolute; inset: 0; overflow: auto hidden; overscroll-behavior: none; scrollbar-width: thin; }
+.timeline-panel:has(svg.graph:focus-visible) { outline: 2px solid var(--color-focus-border); outline-offset: -2px; }
+svg.graph.panel:focus-visible { outline: none; }
+.tl-track { position: relative; height: 100%; min-width: 100%; }
+.tl-track::before { content: ""; position: absolute; inset: 0 0 auto; height: var(--row); border-bottom: 1px solid var(--fill-quarternary); }
+.timeline-panel.empty .tl-track::before { display: none; }
+.tl-axis { position: absolute; inset: 0; pointer-events: none; }
+.tl-year { position: absolute; top: 0; bottom: 0; border-inline-start: 1px solid var(--fill-quinary); }
+.tl-year:first-child { border-inline-start-color: transparent; }
+.tl-label {
+  position: sticky; left: 0; display: block; width: max-content; height: var(--row); padding: 0 8px; line-height: var(--row);
+  color: var(--fill-secondary); font-size: calc(var(--font-size) - 1px); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.tl-gap { position: absolute; top: 0; width: 18px; line-height: var(--row); text-align: center; color: var(--fill-tertiary); pointer-events: auto; }
+.tl-lane { position: absolute; left: 0; right: 0; height: var(--row); }
+.tl-lane span {
+  position: sticky; left: 8px; display: block; width: max-content; line-height: var(--row); pointer-events: auto;
+  font-size: calc(var(--font-size) - 1px); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tl-lane span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-inline-end: 6px; border-radius: 50%; background: var(--lane-color); }
+.timeline.panel .band { fill: color-mix(in srgb, var(--lane-color) 7%, transparent); }
+.timeline.panel .node .lab text { font-size: var(--font-size); }
+.timeline.panel .node .lab text.main { font-weight: 400; }
+/* Rows cannot collide, so a paper outside the selection keeps a label that can still be read. */
+.timeline.panel .node.dim { opacity: 1; }
+.timeline.panel .node.dim circle.body { opacity: .4; }
+.timeline.panel .node.dim .lab { display: inline; opacity: .62; }
+/* A year that would be wider than the pane shows how many papers it has. */
+.tl-count {
+  position: absolute; inset: calc(var(--row) + 3px) auto 3px 3px; width: calc(100% - 6px); max-width: 84px; padding: 3px 2px;
+  display: flex; flex-direction: column; align-items: center; gap: 3px; border: 0; border-radius: 5px;
+  background: transparent; color: var(--fill-primary); font-variant-numeric: tabular-nums; pointer-events: auto;
+}
+.tl-count:hover { background: var(--fill-quinary); }
+.tl-count[aria-expanded="true"] { background: var(--fill-quarternary); }
+.tl-count b { font-weight: 600; }
+.tl-count i { flex: 1; min-height: 0; width: 55%; display: flex; align-items: flex-end; }
+.tl-count i::before { content: ""; width: 100%; height: max(2px, var(--share)); border-radius: 2px; background: var(--fill-quarternary); }
+.tl-count.selected { box-shadow: inset 0 0 0 2px var(--accent-blue); }
+.tl-count.selected i::before { background: var(--accent-blue); }
+.tl-count:focus-visible { box-shadow: 0 0 0 2px var(--color-focus-border); }
+.tl-list {
+  position: absolute; z-index: 6; overflow: hidden auto; scrollbar-width: thin; border-radius: 6px;
+  background: var(--color-menu); border: .5px solid var(--color-border); box-shadow: 0 4px 16px rgba(0, 0, 0, .18);
+}
+.tl-list:focus-visible { box-shadow: 0 0 0 2px var(--color-focus-border), 0 4px 16px rgba(0, 0, 0, .18); }
+.tl-list-rows { position: relative; }
+.tl-option { position: absolute; left: 0; height: var(--row); min-height: 0; border-radius: 0; }
+.tl-list:focus .tl-option[aria-selected="true"] { background: var(--accent-blue); color: var(--accent-white); }
+.tl-list:focus .tl-option[aria-selected="true"] .sub { color: rgba(255, 255, 255, .8); }
+
 @media (min-width: 400px) {
   .library-mode .views button span { display: inline; }
 }
