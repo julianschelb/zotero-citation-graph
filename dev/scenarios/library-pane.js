@@ -80,7 +80,25 @@ async function scenario(dev) {
 			const box = node.getBoundingClientRect(), outer = bar.getBoundingClientRect();
 			check(box.width > 0 && box.left >= outer.left && box.right <= outer.right, "Header control outside the header: " + (node.textContent || node.title));
 		}
-		dev.ok("views and layouts");
+		// At its narrowest the panel still shows both tab names in full, the
+		// layout switch and both actions on one line, and its toolbar fits too.
+		const preferred = { ...panel.layout.sizes };
+		panel.layout.setLayout("beside");
+		for (let step = 0; step < 80; step++) {
+			panel.layout.listDivider.dispatchEvent(new win.KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" }));
+		}
+		await dev.wait(400);
+		const narrow = panel.layout.root.getBoundingClientRect().width;
+		check(narrow <= 330, "The panel did not reach its narrowest width: " + narrow);
+		check(bar.scrollWidth <= bar.clientWidth, "The header overflows at " + narrow + " px");
+		check(tabs.every(node => node.scrollWidth <= node.clientWidth) && tabs[0].getBoundingClientRect().right <= tabs[1].getBoundingClientRect().left,
+			"A tab name is cut off or covered at " + narrow + " px");
+		const tools = frame.doc.querySelector("#toolbar");
+		check(tools.scrollWidth <= tools.clientWidth, "The toolbar of the graph overflows at " + narrow + " px");
+		Object.assign(panel.layout.sizes, preferred);
+		panel.layout.setLayout("below");
+		await dev.wait(300);
+		dev.ok("views and layouts", { narrowest: narrow });
 
 		for (const name of ["graph", "timeline"]) {
 			await dev.click(frame, '.views [data-view="' + name + '"]');

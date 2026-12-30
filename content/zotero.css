@@ -588,6 +588,14 @@
 	background-color: var(--material-button, var(--material-background));
 }
 .cg-library-panel:-moz-window-inactive .cg-library-tabs { opacity: .6; }
+.cg-library-tab { overflow: hidden; text-overflow: ellipsis; }
+/* At its narrowest the panel keeps both names, the layout switch and both actions on one line. */
+.cg-library-panel { container: cg-panel / inline-size; }
+@container cg-panel (max-width: 400px) {
+	.cg-library-panel .cg-reader-bar { gap: 3px; }
+	.cg-library-panel button.cg-library-tab { padding-inline: 6px; }
+	.cg-library-panel button.cg-library-tab::before { display: none; }
+}
 .cg-library-empty {
 	margin: auto;
 	padding: 16px;
