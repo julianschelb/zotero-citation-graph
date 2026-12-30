@@ -471,8 +471,6 @@
 		 *  only a view without positions (or "Tidy Up") is laid out from scratch. */
 		layoutGraph({ fresh = false } = {}) {
 			const saved = this.app.state.graph.positions;
-			this.gLanes.replaceChildren();
-			this.gAxis.replaceChildren();
 			const missing = [];
 			for (const paper of this.nodes) {
 				if (fresh) {

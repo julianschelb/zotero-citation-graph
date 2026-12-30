@@ -461,6 +461,16 @@ drag(draggedLandmark);
 assert.ok(Math.abs(draggedLandmark.x - startX - 50 / graph.viewport.t.k) < .001);
 assert.equal(graph.pressed, null);
 
+// Tidy Up computes for a moment. Until the new arrangement is ready,
+// the dots of the old one stay behind its landmarks.
+const backdrop = graph.gLanes.children.length;
+assert.ok(backdrop > 0);
+graph.relayout();
+assert.ok(graph._layoutJob);
+assert.equal(graph.gLanes.children.length, backdrop);
+await arranged();
+assert.equal(graph.gLanes.children.length, backdrop);
+
 // Only a selected paper that is on screen is a focus. One in a hidden
 // group must not dim the landmarks and arrows of every other paper.
 {
