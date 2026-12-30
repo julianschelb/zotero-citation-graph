@@ -56,11 +56,6 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 		if (!text) this.currentTitle = this.title.textContent;
 	}
 
-	reportError(error) {
-		Zotero.logError(error);
-		if (!this.win.closed) Zotero.alert(this.win, "PDF reader", error.message);
-	}
-
 	select(items, attachment = null) {
 		if (this.closed) return;
 		// Clearing the selection must not take the PDF away mid-read. Keep the

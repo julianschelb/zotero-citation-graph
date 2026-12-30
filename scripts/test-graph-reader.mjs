@@ -4,9 +4,10 @@ import vm from "node:vm";
 
 const desk = { pdfInfo: async () => ({ version: "original" }) };
 const errors = [];
+const alerts = [];
 const openTabs = [];
 const Zotero = {
-	alert() {},
+	alert(win, title, message) { alerts.push(message); },
 	logError(error) { errors.push(error); },
 	Reader: {
 		open(itemID, location) { openTabs.push([itemID, location?.pageIndex]); },
@@ -280,20 +281,92 @@ assert.deepEqual(errors, []);
 	assert.equal(manager._skipAnnotationSavingDebounce, undefined);
 }
 
-// A completed native save can leave an empty queue and an error. Both
-// closing the panel and handing off to another tab must still see it.
+// A completed native save can leave an empty queue and an error, and Zotero
+// keeps that error for as long as the document is open. Both closing the
+// panel and handing off to another tab must see it until it was shown once.
+// After that the same failure cannot stop the pane again.
 {
 	const { reader, tick } = pane();
 	reader.select([a]);
 	await tick();
-	const state = reader.native._internalReader._state;
-	Object.assign(state, { readOnly: true, errorMessage: "Write failed" });
+	const native = reader.native;
+	Object.assign(native._internalReader._state, { readOnly: true, errorMessage: "Write failed" });
+	alerts.length = 0;
+	await assert.rejects(reader.openTab(), /Write failed/);
 	assert.equal(await reader.canClose(), false);
 	assert.equal(errors.pop().message, "Write failed");
-	await assert.rejects(reader.openTab(), /Write failed/);
+	assert.deepEqual(alerts.splice(0), ["Write failed"]);
 	assert.equal(reader.browser.style.visibility, "visible");
-	state.errorMessage = null;
 	assert.equal(await reader.canClose(), true);
+	const tabs = openTabs.length;
+	await reader.openTab();
+	assert.equal(openTabs.length, tabs + 1);
+	reader.select([b]);
+	await tick();
+	assert.equal(native.closed, 1);
+	assert.equal(reader.native.itemID, 12);
+
+	// Each document reports its own failure, and a refresh of the selection
+	// that follows the report replaces the failed editor.
+	const next = reader.native;
+	Object.assign(next._internalReader._state, { readOnly: true, errorMessage: "Write failed" });
+	reader.select([a]);
+	await tick();
+	assert.equal(errors.pop().message, "Write failed");
+	assert.deepEqual(alerts.splice(0), ["Write failed"]);
+	assert.equal(reader.native, next);
+	reader.select([a]);
+	await tick();
+	assert.equal(next.closed, 1);
+	assert.equal(reader.native.itemID, 11);
+	reader.destroy();
+	await scope.CitationGraphReader.flush();
+	assert.deepEqual([errors, alerts], [[], []]);
+}
+
+// A removal that Zotero could not complete stays in the database, and a
+// stuck write never finishes. Wait and report once. The next close goes ahead.
+{
+	const { reader, tick } = pane();
+	reader.select([a]);
+	await tick();
+	const clock = vm.runInContext("Date", scope);
+	const { now } = clock;
+	const { delay } = Zotero.Promise;
+	let elapsed = 0, polls = 0;
+	clock.now = () => now() + elapsed;
+	Zotero.Promise.delay = () => {
+		polls++;
+		elapsed += 4000;
+		return delay();
+	};
+	Zotero.Items = { exists: () => true, get: () => ({ id: 11, libraryID: 1 }), getByLibraryAndKey: () => ({ parentID: 11 }) };
+	reader.deleting = new Set(["annotation"]);
+	assert.equal(await reader.canClose(), false);
+	assert.match(errors.pop().message, /Timed out/);
+	assert.equal(alerts.splice(0).length, 1);
+	polls = 0;
+	assert.equal(await reader.canClose(), true);
+	assert.equal(polls, 0, "do not wait again for a removal that failed");
+
+	const manager = reader.native._internalReader._annotationManager;
+	manager._savingInProgress = true;
+	assert.equal(await reader.canClose(), false);
+	assert.match(errors.pop().message, /Timed out/);
+	assert.equal(await reader.canClose(), true);
+	assert.equal(alerts.splice(0).length, 1);
+
+	// A save that succeeds in between makes the next failure a new one.
+	manager._savingInProgress = false;
+	assert.equal(await reader.canClose(), true);
+	manager._savingInProgress = true;
+	assert.equal(await reader.canClose(), false);
+	assert.match(errors.pop().message, /Timed out/);
+	assert.equal(alerts.splice(0).length, 1);
+	manager._savingInProgress = false;
+	clock.now = now;
+	Zotero.Promise.delay = delay;
+	Zotero.Items = { exists: () => true };
 }
 
 // A graph preview should never allow edits to an obsolete copy of a PDF.

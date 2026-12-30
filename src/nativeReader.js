@@ -227,7 +227,13 @@ var CitationGraphNativeReader = class {
 		if (this.saving) return this.saving;
 		if (!this.ready) return Promise.resolve();
 		const manager = this.native._internalReader._annotationManager;
-		this.saving = this.flushEdits(manager).finally(() => { this.saving = null; });
+		// Zotero keeps a storage error for as long as the document is open, and
+		// a stuck write fails the same way again. A failure that reportError
+		// has shown once must not stop this pane a second time.
+		const flushed = this.flushEdits(manager).then(() => { this.reportedFailure = null; }, error => {
+			if (error.message !== this.reportedFailure) throw error;
+		});
+		this.saving = flushed.finally(() => { this.saving = null; });
 		return this.saving;
 	}
 
@@ -238,7 +244,12 @@ var CitationGraphNativeReader = class {
 			const deadline = Date.now() + 15000;
 			let failure;
 			while (manager._unsavedAnnotations.size || manager._savingInProgress || this.deletionsPending()) {
-				if (Date.now() > deadline) throw Error("Timed out saving PDF annotations");
+				if (Date.now() > deadline) {
+					// A removal that Zotero could not complete leaves its record
+					// in place. Don't hold up every later save for as long.
+					this.deleting?.clear();
+					throw Error("Timed out saving PDF annotations");
+				}
 				if (manager._unsavedAnnotations.size && !manager._savingInProgress) {
 					manager._triggerSaving().catch(error => { failure = error; });
 				}
@@ -265,8 +276,8 @@ var CitationGraphNativeReader = class {
 		return false;
 	}
 
-	// A voluntary close can be stopped on a storage error. Window teardown
-	// must still release its observers and report any failure to Zotero.
+	// A storage error stops a voluntary close once, so that it is seen. Teardown
+	// of the window must still release its observers and report any failure.
 	async canClose() {
 		try {
 			await this.save();
@@ -276,6 +287,12 @@ var CitationGraphNativeReader = class {
 			this.reportError(error);
 			return false;
 		}
+	}
+
+	reportError(error) {
+		Zotero.logError(error);
+		this.reportedFailure = error.message;
+		if (!this.win.closed) Zotero.alert(this.win, "PDF reader", error.message);
 	}
 
 	dispose() {
@@ -297,7 +314,7 @@ var CitationGraphNativeReader = class {
 			Zotero.logError(error);
 		}
 		this.ready = false;
-		this.native = this.base = this.fileVersion = null;
+		this.native = this.base = this.fileVersion = this.reportedFailure = null;
 		this.browser?.remove();
 		this.browser = null;
 		this.popupset.replaceChildren();
