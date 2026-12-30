@@ -221,7 +221,9 @@ var CitationGraphCanvases = {
 		const view = win.ZoteroPane.libraryView || win.ZoteroPane;
 		const pane = this._libraryPanes.get(view);
 		let entry = this.canvasEntries(board).find(open => open.win === win);
-		if (!entry && pane) entry = await pane.showBoard(board);
+		// As from the list of canvases: the panel opens for it where the list allows one.
+		if (!entry && pane && !pane.table) pane.open();
+		if (!entry && pane?.libraryID === board.libraryID) entry = await pane.showBoard(board);
 		if (!entry) {
 			const tabID = await this.openCanvas(board, { win });
 			entry = this._tabs.get(tabID);

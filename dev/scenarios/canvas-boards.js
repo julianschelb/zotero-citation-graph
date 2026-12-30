@@ -100,6 +100,31 @@ async function scenario(dev) {
 		await wait(() => table.getSelectedItems()[0]?.id === paper.id, "Show in Library");
 		check(panel.canvas?.iframe === frame && cards().length === 2, "Show in Library replaced the canvas");
 		await dev.selectCollection(collection);
+		// Add to Canvas in Zotero's item menu lists the boards of the library.
+		// The papers go beside the cards of the board that is chosen there.
+		const offered = [];
+		const showMenu = plugin.showMenu;
+		let choose = review.id;
+		plugin.showMenu = async (anchor, choices) => {
+			offered.push(choices.map(choice => choice.label || "-").join("|"));
+			return "board:" + choose;
+		};
+		try {
+			await plugin.chooseBoardFor([other, other.getAttachments().length ? Zotero.Items.get(other.getAttachments()[0]) : other], win);
+			await wait(() => cards().length === 3, "A paper from the item menu");
+			check(offered[0] === "Literature review|Method comparison|-|New Canvas…", "The menu offers " + offered[0]);
+			check(new Set(cards().map(card => card.x + "," + card.y)).size === 3, "The new card covers another one");
+			// Another board is shown in the panel and takes the paper. The first one keeps its cards.
+			choose = methods.id;
+			await plugin.chooseBoardFor([paper], win);
+			await wait(() => panel.canvas?.board.id === methods.id && cards().length === 1, "A paper on the other canvas");
+			choose = review.id;
+			await plugin.chooseBoardFor([paper], win);
+			await wait(() => panel.canvas?.board.id === review.id && cards().length === 4, "Back on the first canvas with a second card of the same paper");
+		}
+		finally {
+			plugin.showMenu = showMenu;
+		}
 		await dev.wait(400);
 		await dev.shot("canvas-two-collections", { scale: 1 });
 		dev.ok("papers from two collections on one canvas", { cards: cards().length });
@@ -108,7 +133,7 @@ async function scenario(dev) {
 		const tabOf = match => [...plugin._tabs].find(([, entry]) => match(entry))?.[0];
 		panel.layout.openButton.click();
 		const canvasTab = await wait(() => tabOf(entry => entry.board?.id === review.id), "Canvas tab");
-		await wait(() => tabs.selectedID === canvasTab && dev.tab()?.page?.CitationGraphPage?.app?.view?.canvas?.cards.length === 2, "Cards in the canvas tab");
+		await wait(() => tabs.selectedID === canvasTab && dev.tab()?.page?.CitationGraphPage?.app?.view?.canvas?.cards.length === 4, "Cards in the canvas tab");
 		const full = dev.tab();
 		const title = id => tabs._tabs.find(tab => tab.id === id);
 		check(title(canvasTab).title === "Literature review" && title(canvasTab).data?.icon === "citation-graph-canvas", "The canvas tab has another title or icon");
@@ -132,7 +157,7 @@ async function scenario(dev) {
 		check(graphs.length === 1 && canvases.length === 1 && canvases[0][1] === review.id, "Tabs are not listed by kind");
 		tabs.close(graphTab);
 		await wait(() => plugin._tabs.size === 1 && plugin._tabs.has(canvasTab), "Closing the graph tab kept the canvas tab");
-		check(full.page.CitationGraphPage.app.view.canvas.cards.length === 2, "The canvas tab lost its cards");
+		check(full.page.CitationGraphPage.app.view.canvas.cards.length === 4, "The canvas tab lost its cards");
 		dev.ok("a canvas tab beside a graph tab");
 
 		// ------------------------------------------------------------ one board in the panel and in its tab
@@ -140,7 +165,7 @@ async function scenario(dev) {
 		const paneCanvas = () => dev.frame(panel.canvas.iframe).page.CitationGraphPage.app.view.canvas;
 		tabs.select(libraryTab);
 		panel.layout.tabs.buttons.canvas.click();
-		await wait(() => panel.layout.tab === "canvas" && !panel.canvas.suspended && cards().length === 2, "Canvas in the panel again");
+		await wait(() => panel.layout.tab === "canvas" && !panel.canvas.suspended && cards().length === 4, "Canvas in the panel again");
 		for (let round = 1; round <= 5; round++) {
 			paneCanvas().add("note", dev.into(dev.frame(panel.canvas.iframe), { text: "Pane " + round, w: 200 }), dev.into(dev.frame(panel.canvas.iframe), { x: 40 * round, y: 500 }));
 			tabs.select(canvasTab);
@@ -150,7 +175,7 @@ async function scenario(dev) {
 			tabs.select(libraryTab);
 			await wait(() => cards().some(card => card.text === "Tab " + round), "Edit " + round + " of the tab in the panel");
 		}
-		check(cards().length === 12, "Expected two papers and ten notes, found " + cards().length);
+		check(cards().length === 14, "Expected four papers and ten notes, found " + cards().length);
 		const folder = boards.dir;
 		const files = (await IOUtils.getChildren(folder)).map(path => PathUtils.filename(path));
 		check(!files.some(name => name.includes(".conflict-")), "Switching between the editors left a conflict copy: " + files.join());
@@ -160,7 +185,7 @@ async function scenario(dev) {
 		// ------------------------------------------------------------ rename and delete
 		await boards.rename(libraryID, review.id, "Review 2027");
 		await wait(() => title(canvasTab).title === "Review 2027" && names()[1] === "Review 2027", "Renamed in the tab and the list");
-		check(panel.canvas.board.id === review.id && cards().length === 12, "Renaming changed which board is open");
+		check(panel.canvas.board.id === review.id && cards().length === 14, "Renaming changed which board is open");
 		check(dev.frame(panel.canvas.iframe).doc.querySelector("#tb-board .board-name").textContent === "Review 2027", "The toolbar keeps the old name");
 		check(panel.layout.openButton.title.includes("Review 2027"), "The header keeps the old name");
 		await boards.remove(libraryID, review.id);
