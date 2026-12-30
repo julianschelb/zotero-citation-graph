@@ -37,10 +37,6 @@ var CitationGraphResolver = {
 	_requests: new Set(),
 	_pauses: new Map(),  // service -> the pause after its latest request
 
-	log(msg) {
-		Zotero.debug(`Citation Graph: ${msg}`);
-	},
-
 	pref(name, fallback) {
 		let value = Zotero.Prefs.get(`citationgraph.${name}`);
 		return value === undefined || value === null || value === "" ? fallback : value;
@@ -49,10 +45,6 @@ var CitationGraphResolver = {
 	// ------------------------------------------------------------------ cache
 	get dir() {
 		return this.storage.dir;
-	},
-
-	get path() {
-		return this.storage.path;
 	},
 
 	async load() {
