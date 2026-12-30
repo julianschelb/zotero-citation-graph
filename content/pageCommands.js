@@ -79,9 +79,10 @@
 		toggleSidebar() {
 			const sidebar = this.state.sidebar;
 			// A narrow window temporarily hides a sidebar that is still enabled.
-			if (this._narrow && sidebar.open && this.el.sidebar.hidden) this._forced = true;
-			else sidebar.open = !sidebar.open;
-			if (!sidebar.open) this._forced = false;
+			const steppedAside = this._narrow && sidebar.open && this.el.sidebar.hidden;
+			if (!steppedAside) sidebar.open = !sidebar.open;
+			// Asking for the sidebar shows it even where it would step aside.
+			this._forced = sidebar.open;
 			this.fitSidebar();
 			this.view?.resized();
 			this.save();

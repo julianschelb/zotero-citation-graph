@@ -398,3 +398,42 @@ console.log("ok - a failed start stays visible and the next refresh builds the v
 	assert.deepEqual(calls.map(call => call.method), ["exportImage"]);
 }
 console.log("ok - a failed export or recovery copy is reported");
+
+// A narrow window lets the sidebar step aside. Asking for it must always bring it back.
+{
+	const page = loadPage();
+	const { app } = page;
+	const sidebar = { hidden: false };
+	let focused = 0;
+	app.el = { sidebar, search: { focus() { focused++; }, select() {} } };
+	app.save = () => {};
+	app.view = { resized() {} };
+	app.state = app.restoreState({ sidebar: { open: false } });
+	const resize = (width) => {
+		page.window.innerWidth = width;
+		app.fitSidebar();
+	};
+	resize(500);
+	assert.equal(sidebar.hidden, true);
+	await app.command("sidebar");
+	assert.equal(sidebar.hidden, false, "the first request opens a closed sidebar");
+	await app.command("sidebar");
+	assert.equal(sidebar.hidden, true);
+	assert.equal(app.state.sidebar.open, false);
+	app.key({ key: "f", metaKey: true, preventDefault() {} });
+	assert.equal(sidebar.hidden, false, "the filter gets focus in a visible sidebar");
+	assert.equal(focused, 1);
+	resize(1200);
+	resize(500);
+	assert.equal(sidebar.hidden, true, "an enabled sidebar steps aside again");
+	assert.equal(app.state.sidebar.open, true);
+	await app.command("sidebar");
+	assert.equal(sidebar.hidden, false, "and returns without being switched off first");
+	assert.equal(app.state.sidebar.open, true);
+	resize(1200);
+	await app.command("sidebar");
+	assert.equal(sidebar.hidden, true);
+	await app.command("sidebar");
+	assert.equal(sidebar.hidden, false);
+}
+console.log("ok - the sidebar opens on the first request in a narrow window");
