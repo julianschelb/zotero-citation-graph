@@ -63,7 +63,12 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 
 	select(items, attachment = null) {
 		if (this.closed) return;
-		const item = items.length === 1 ? items[0] : null;
+		// Clearing the selection must not take the PDF away mid-read. Keep the
+		// last single paper until another one is selected or it leaves Zotero.
+		const kept = this.paper;
+		if (items.length === 1) this.paper = items[0];
+		else if (kept && (kept.deleted || kept.parentItem?.deleted || !Zotero.Items.exists(kept.id))) this.paper = null;
+		const item = this.paper || null;
 		this.title.title = this.title.textContent = item?.getField("title") || "PDF reader";
 		// Metadata notifications can repeat a selection, even as a comment saves.
 		// Don't hide the reader, steal focus or reset the current page.

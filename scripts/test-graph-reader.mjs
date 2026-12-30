@@ -12,6 +12,7 @@ const Zotero = {
 		open(itemID, location) { openTabs.push([itemID, location?.pageIndex]); },
 		openPreview: async id => new Preview(id)
 	},
+	Items: { exists: () => true },
 	Promise: { delay: () => new Promise(setImmediate) }
 };
 const scope = vm.createContext({ CitationGraphDesk: desk, Zotero });
@@ -96,12 +97,67 @@ function pane() {
 	assert.equal(reader.browser.style.visibility, "visible");
 	await tick();
 	assert.equal(frames.length, 1);
-	reader.select([a, b]);
-	assert.equal(reader.open.disabled, true);
-	assert.equal(reader.browser.style.visibility, "hidden");
+}
+
+// Clearing the selection or selecting several papers keeps the last single
+// paper open. Only another single paper or the loss of the kept one changes it.
+{
+	const { reader, frames, tick } = pane();
+	const lookups = [];
+	desk.attachment = id => {
+		lookups.push(id);
+		return attachment(id);
+	};
+	reader.select([]);
+	assert.match(reader.message.textContent, /Select one paper/);
 	await tick();
-	assert.equal(reader.native, null);
-	assert.equal(frames[0].removed, true);
+	assert.equal(frames.length, 0);
+	assert.equal(reader.open.disabled, true);
+
+	// An explicit attachment applies to its own call. Later refreshes ask again.
+	reader.select([a], attachment(a.id));
+	await tick();
+	assert.deepEqual(lookups, []);
+	const native = reader.native;
+	for (const selection of [[], [a, b], []]) {
+		reader.select(selection);
+		assert.equal(reader.browser.style.visibility, "visible", "no loading message for the kept paper");
+		assert.equal(reader.title.textContent, "Paper A");
+		await tick();
+		assert.equal(reader.native, native);
+		assert.equal(reader.displayed, a.id);
+		assert.equal(reader.open.disabled, false);
+	}
+	assert.deepEqual(lookups, [a.id, a.id, a.id]);
+	assert.equal(frames.length, 1);
+	assert.equal(native.closed, undefined);
+
+	const other = { id: 2, getField: () => "Paper B" };
+	reader.select([other]);
+	await tick();
+	assert.equal(reader.native.itemID, 12);
+	assert.equal(native.closed, 1);
+	reader.select([a, other]);
+	await tick();
+	assert.equal(reader.displayed, other.id);
+
+	// A paper in the trash, under a trashed parent or erased is let go.
+	for (const lose of [paper => { paper.deleted = true; }, paper => { paper.parentItem = { deleted: true }; },
+		paper => { Zotero.Items.exists = id => id !== paper.id; }]) {
+		const paper = { id: 2, getField: () => "Paper B" };
+		reader.select([paper]);
+		await tick();
+		assert.equal(reader.displayed, paper.id);
+		lose(paper);
+		reader.select([]);
+		assert.match(reader.message.textContent, /Select one paper/);
+		assert.equal(reader.title.textContent, "PDF reader");
+		await tick();
+		assert.equal(reader.native, null);
+		assert.equal(reader.open.disabled, true);
+		assert.equal(reader.displayed, null);
+		Zotero.Items.exists = () => true;
+	}
 }
 
 // Only the embedded instance uses normal permissions and the saved page.
