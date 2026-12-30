@@ -13,8 +13,10 @@ var CitationGraphLibraryReader = class {
 		this.host = tree.parentElement;
 		this.version = 0;
 		this.onDoubleClick = event => this.activate(event);
+		this.onClick = event => this.reselect(event);
 		this.onSelect = () => this.followSelection();
 		tree.addEventListener("dblclick", this.onDoubleClick, true);
+		tree.addEventListener("click", this.onClick, true);
 	}
 
 	enabled() {
@@ -103,7 +105,7 @@ var CitationGraphLibraryReader = class {
 	// which may download, open a tab or start another program.
 	followSelection() {
 		const reader = this.reader, table = this.view.itemsView;
-		if (!reader || !table || !this.enabled()) return;
+		if (!reader || !table) return;
 		const items = table.getSelectedItems();
 		// Zotero announces the same selection again after it has drawn its list
 		// anew. Only a selection that changed may take a PDF away, such as one
@@ -111,12 +113,27 @@ var CitationGraphLibraryReader = class {
 		const selection = items.map(entry => entry.id).join();
 		if (selection === this.followed) return;
 		this.followed = selection;
+		this.elsewhere = null;
 		const item = items.length === 1 ? items[0] : null;
 		if (!this.follows(item, table)) reader.select([]);
 		else reader.select([item], item.isPDFAttachment?.() ? item : null);
 	}
 
-	// A paper without any attachment still explains why the PDF stays.
+	// A click on the row that is selected already changes no selection. It still
+	// says which paper is meant while the PDF pane shows one that was chosen elsewhere.
+	reselect(event) {
+		if (!this.reader || !this.elsewhere || event.button !== 0) return;
+		if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+		const row = this.activatedRow(event);
+		const item = row?.table.getRow(row.index)?.ref;
+		const selected = row?.table.getSelectedItems() || [];
+		if (!item || selected.length !== 1 || selected[0].id !== item.id) return;
+		this.followed = null;
+		this.followSelection();
+		this.drawItemPane();
+	}
+
+	// A paper without any attachment takes the place of the PDF and says why.
 	follows(item, table) {
 		if (!item || CitationGraphPDFPolicy.trashed(item)) return false;
 		if (item.isPDFAttachment?.()) return true;
@@ -146,6 +163,7 @@ var CitationGraphLibraryReader = class {
 			try {
 				if (!this.reader) this.mount();
 				this.reader.select([item], pdf, location, true);
+				this.chosen(item);
 				return;
 			}
 			catch (error) {
@@ -154,6 +172,78 @@ var CitationGraphLibraryReader = class {
 			}
 		}
 		await this.win.ZoteroPane.viewItems([item], event, { location });
+	}
+
+	// ------------------------------------------------------------------ the item pane
+	// Zotero's item pane shows the row that is selected. Beside an open PDF it
+	// shows the paper of that PDF wherever the list names no row for it: with
+	// nothing selected, and for a paper that was chosen on a canvas or in the
+	// graph while the list kept its rows. Zotero still draws the pane itself.
+	watchItemPane() {
+		const pane = this.view.getElement?.("zotero-item-pane") || this.win.document.getElementById("zotero-item-pane");
+		if (typeof pane?.render !== "function" || Object.hasOwn(pane, "render")) return;
+		const draw = pane.render, library = this;
+		pane.render = function () {
+			const paper = library.paperBesidePDF(this.data);
+			if (!paper) return draw.call(this);
+			const selected = this.data;
+			this.data = [paper];
+			try {
+				return draw.call(this);
+			}
+			finally {
+				this.data = selected;
+			}
+		};
+		this.itemPane = pane;
+	}
+
+	releaseItemPane() {
+		const pane = this.itemPane;
+		this.itemPane = this.elsewhere = null;
+		if (!pane) return;
+		delete pane.render;
+		this.drawItemPane(pane);
+	}
+
+	drawItemPane(pane = this.itemPane) {
+		try {
+			pane?.render();
+		}
+		catch (error) {
+			Zotero.logError(error);
+		}
+	}
+
+	rowsKey(items) {
+		return items.map(item => item.id).sort((a, b) => a - b).join();
+	}
+
+	/** The paper the item pane shows in place of the selection, or null for Zotero's own choice. */
+	paperBesidePDF(selected) {
+		const paper = this.reader?.subject;
+		if (!paper || !Array.isArray(selected)) return null;
+		if (!selected.length) return paper;
+		if (selected.length === 1 && selected[0].id === paper.id) return null;
+		// A paper chosen elsewhere counts until the selection of the list changes.
+		const chosen = this.elsewhere;
+		return chosen?.id === paper.id && chosen.rows === this.rowsKey(selected) ? paper : null;
+	}
+
+	// The PDF pane was given a paper by something other than the selection of the list.
+	chosen(item) {
+		const rows = this.view.itemsView?.getSelectedItems?.() || [];
+		const row = rows.length === 1 ? rows[0] : null;
+		const same = !!row && (row.id === item.id || row.parentItemID === item.id || item.parentItemID === row.id);
+		this.elsewhere = same ? null : { id: item.id, rows: this.rowsKey(rows) };
+		this.drawItemPane();
+	}
+
+	/** Shows a paper that the list has no row for, such as a card of another collection. */
+	showElsewhere(paper) {
+		if (!this.reader) return;
+		this.reader.select([paper]);
+		this.chosen(paper);
 	}
 
 	mount() {
@@ -168,6 +258,7 @@ var CitationGraphLibraryReader = class {
 		this.host.classList.add("cg-library-reader");
 		this.layout?.setReader(this.reader);
 		this.follow();
+		this.watchItemPane();
 	}
 
 	close() {
@@ -177,6 +268,7 @@ var CitationGraphLibraryReader = class {
 		if (!this.reader) return;
 		this.reader.destroy();
 		this.reader = null;
+		this.releaseItemPane();
 		this.host.classList.remove("cg-library-reader");
 		this.tree.style.width = this.originalWidth;
 		this.layout?.setReader(null);
@@ -184,6 +276,7 @@ var CitationGraphLibraryReader = class {
 
 	destroy() {
 		this.tree.removeEventListener("dblclick", this.onDoubleClick, true);
+		this.tree.removeEventListener("click", this.onClick, true);
 		this.close();
 	}
 };

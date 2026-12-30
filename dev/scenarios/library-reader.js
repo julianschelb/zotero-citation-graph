@@ -296,30 +296,39 @@ async function scenario(dev) {
 	await selectRow(paper);
 	await waitFor("page two of the first paper again", () => shownFile() === firstPDF && page(panel().native) === 1);
 
-	// Clearing the selection, several rows or a paper without a file leave
-	// the PDF alone. The last case says why.
+	// Clearing the selection or selecting several rows leaves the PDF alone. With
+	// nothing selected, the item pane stays on the paper of that PDF.
 	const shown = panel().native;
 	table.selection.clearSelection();
-	await dev.wait(450);
+	await waitFor("item pane on the paper of the PDF", () => pane.mode === "item" && details.item?.id === paper.id);
 	await table.selectItems([paper.id, other.id]);
 	await dev.wait(450);
-	if (panel().native !== shown || page(shown) !== 1 || !panel().notice.hidden) throw Error("Clearing or multiple selection changed the PDF");
+	if (panel().native !== shown || page(shown) !== 1) throw Error("Clearing or multiple selection changed the PDF");
+
+	// A paper without a file takes the place of the PDF, under its own title, and
+	// says why. Nothing is opened elsewhere for it.
 	const bare = rows.find(item => !item.getAttachments().length);
 	if (!bare) throw Error("Expected a paper without a PDF in this collection");
 	await selectRow(bare);
-	await waitFor("explanation for a paper without a PDF", () => !panel().notice.hidden);
-	if (panel().native !== shown || panel().title.textContent !== paper.getField("title")
-		|| !panel().notice.textContent.includes(bare.getField("title")) || tabs.numTabs !== tabCount) {
-		throw Error("A paper without a PDF replaced the reader: " + panel().notice.textContent);
+	await waitFor("explanation for a paper without a PDF",
+		() => !panel().message.hidden && panel().message.textContent.includes("no PDF") && !panel().request);
+	if (panel().native || panel().subject !== bare || panel().title.textContent !== bare.getField("title") || tabs.numTabs !== tabCount) {
+		throw Error("A paper without a PDF left the last PDF in place: " + panel().title.textContent);
 	}
+	table.selection.clearSelection();
+	await waitFor("item pane on the paper without a PDF", () => pane.mode === "item" && details.item?.id === bare.id);
 	await dev.wait(300);
 	await dev.shot("library-reader-no-pdf", { scale: 1 });
+	// The PDF before it returns at the page where it was left.
+	await selectRow(paper);
+	await waitFor("the first paper again after one without a PDF", () => shownFile() === firstPDF && page(panel().native) === 1);
+	const held = panel().native;
 
-	// Keep This PDF holds the document until a double-click.
+	// Keep This PDF holds the document until a double-click. The item pane follows the list meanwhile.
 	panel().keep.click();
 	await selectRow(other);
 	await dev.wait(600);
-	if (panel().native !== shown || panel().keep.getAttribute("aria-pressed") !== "true" || !panel().notice.hidden) {
+	if (panel().native !== held || panel().keep.getAttribute("aria-pressed") !== "true" || details.item?.id !== other.id) {
 		throw Error("Keep This PDF did not hold the document");
 	}
 	await dev.shot("library-reader-kept", { scale: 1 });

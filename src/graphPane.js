@@ -159,6 +159,8 @@ var CitationGraphPane = {
 			if (!await reader.canClose() || entry.reader !== reader) return;
 			reader.destroy();
 			entry.reader = null;
+			// Without a PDF the item pane goes by the selection alone again.
+			if (!entry.selected.length) this.showSelection(entry, []);
 		}
 		this.post(entry.iframe, { cg: "reader", open });
 	},
@@ -169,15 +171,17 @@ var CitationGraphPane = {
 		entry.reader?.select(Zotero.Items.get(entry.selected.map(Number)).filter(Boolean));
 	},
 
-	/** Keep the PDF and the details pane in sync with one selection. */
+	/** Keep the PDF and the details pane in sync with one selection. With nothing
+	 * selected, both stay on the paper of the PDF that is open. */
 	async showSelection(entry, ids) {
 		const token = entry.selectionToken = (entry.selectionToken || 0) + 1;
 		entry.selected = ids.map(String);
 		const items = Zotero.Items.get(ids.map(Number)).filter(Boolean);
 		try {
 			entry.reader?.select(items);
-			if (items.length === 1) {
-				await this.showPaperDetails(entry, items[0], token);
+			const paper = items.length === 1 ? items[0] : !items.length && entry.reader?.subject;
+			if (paper) {
+				await this.showPaperDetails(entry, paper, token);
 				return;
 			}
 

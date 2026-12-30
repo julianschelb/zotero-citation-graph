@@ -209,17 +209,19 @@ async function scenario(dev) {
 		stage.dispatchEvent(new (graphFrame().win.MouseEvent)("click", {
 			bubbles: true, cancelable: true, view: graphFrame().win, clientX: spot.x - origin.x, clientY: spot.y - origin.y
 		}));
-		await wait(() => !graph().selected.size && !table.getSelectedItems().length && itemPane.mode === "message", "cleared selection");
+		await wait(() => !graph().selected.size && !table.getSelectedItems().length && itemPane.mode === "item"
+			&& itemPane.querySelector("item-details")?.item?.id === levenshtein.id, "cleared selection");
 		check(library.reader.displayed === levenshtein.id && drawn(win, page(library.reader)), "Clearing the selection took the PDF away");
 		await settled();
 		await shots.frame("follow", null, 2600);
 		await shots.still("collection-preview");
 
-		// A paper without a PDF keeps the last one and says why.
+		// A paper without a PDF takes the place of the last one and says why.
 		await selectRow(bryant);
 		await selectedInGraph(bryant);
-		await wait(() => !library.reader.notice.hidden && library.reader.notice.textContent.includes("Automatic Annotation"), "notice for a paper without a PDF");
-		check(library.reader.displayed === levenshtein.id, "A paper without a PDF replaced the reader");
+		await wait(() => !library.reader.message.hidden && library.reader.message.textContent.includes("no PDF")
+			&& library.reader.title.textContent.includes("Automatic Annotation"), "message for a paper without a PDF");
+		check(library.reader.displayed === null && library.reader.subject === bryant, "A paper without a PDF left the last PDF in place");
 		await sidebarShows(bryant);
 		await row(bryant);
 		await settled();

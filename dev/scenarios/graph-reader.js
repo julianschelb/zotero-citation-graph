@@ -224,35 +224,38 @@ async function scenario(dev) {
 		await dev.call(tab, "command", "view", "graph");
 	});
 	await dev.step("unattached and missing papers, and a PDF kept without one selected paper", async () => {
-		// A paper without a file here leaves the PDF being read in place, under
-		// its own title, and one line names the paper that was selected.
-		select(a);
-		await waitFor("reader before a paper without a PDF", () => ready(a));
-		const last = native();
-		for (const [paper, reason] of [[bare, "No PDF attached to"], [missing, "PDF file missing on this computer for"]]) {
+		// A paper without a file here takes the place of the PDF, under its own
+		// title, and the item pane shows the same paper.
+		for (const [paper, reason] of [[bare, "no PDF"], [missing, "missing"]]) {
+			select(a);
+			await waitFor("reader before a paper with " + reason, () => ready(a));
 			select(paper);
-			const { notice, title } = entry.reader;
-			await waitFor(reason, () => !notice.hidden && notice.textContent.includes(reason) && !entry.reader.request);
-			if (!notice.textContent.includes(paper.getField("title")) || title.textContent !== a.getField("title")) {
-				throw Error("The line does not name the selected paper: " + notice.textContent);
+			const { title, message } = entry.reader;
+			await waitFor(reason, () => !message.hidden && message.textContent.includes(reason) && !entry.reader.request && showsItem(paper));
+			if (title.textContent !== paper.getField("title")) throw Error("The PDF pane is headed " + title.textContent);
+			if (entry.reader.displayed !== null || entry.reader.subject !== paper || !entry.reader.open.disabled || current() || native()) {
+				throw Error("The last PDF is still accessible beside a paper with " + reason);
 			}
-			if (native() !== last || entry.reader.displayed !== a.id || entry.reader.open.disabled
-				|| current().style.visibility === "hidden" || !entry.reader.message.hidden) {
-				throw Error("The last PDF did not stay: " + reason);
+			// Clearing the selection leaves both on that paper, and the message does not flicker.
+			select();
+			if (!message.textContent.includes(reason)) throw Error("Clearing the selection replaced the message: " + message.textContent);
+			await dev.wait(500);
+			if (!showsItem(paper) || !message.textContent.includes(reason) || entry.reader.subject !== paper) {
+				throw Error("Clearing the selection moved the item pane or the PDF pane away from a paper with " + reason);
 			}
-			await waitFor("sidebar follows selection", () => showsItem(paper));
 		}
 		await dev.shot("graph-reader-no-pdf", { scale: 1 });
 
-		// With nothing to keep, the pane itself says what is missing.
+		// A pane that is opened on such a paper says the same.
 		for (const [paper, message] of [[bare, "no PDF"], [missing, "missing"]]) {
 			await plugin.setReader(entry, false);
 			select(paper);
 			await plugin.setReader(entry, true);
 			await waitFor(message, () => entry.reader?.message.textContent.includes(message) && !entry.reader.request);
-			if (!entry.reader.open.disabled || current() || native() || !entry.reader.notice.hidden) throw Error("A stale paper is still accessible");
+			if (!entry.reader.open.disabled || current() || native()) throw Error("A stale paper is still accessible");
 		}
 		// Clearing the selection or selecting several papers leaves the PDF being read in place.
+		// With nothing selected the item pane stays on its paper. Several papers are counted.
 		select(a);
 		await waitFor("reader before clearing the selection", () => ready(a));
 		const kept = native();
@@ -260,9 +263,16 @@ async function scenario(dev) {
 			&& current()?.isConnected && current().style.visibility !== "hidden" && entry.reader.message.hidden;
 		for (const papers of [[], [a, b], []]) {
 			select(...papers);
-			await waitFor("item pane without one paper", () => deck.selectedPanel === entry.message && !entry.reader.request);
+			await waitFor("item pane for " + papers.length + " selected papers",
+				() => (papers.length ? deck.selectedPanel === entry.message : showsItem(a)) && !entry.reader.request);
 			if (!shown()) throw Error("The PDF did not stay open for " + papers.length + " selected papers");
 		}
+		// Without the PDF the item pane counts the papers of the view again.
+		await plugin.setReader(entry, false);
+		await waitFor("item pane without a PDF", () => deck.selectedPanel === entry.message);
+		await plugin.setReader(entry, true);
+		select(a);
+		await waitFor("reader after reopening", () => ready(a));
 	});
 	await dev.step("resize and return from overview", async () => {
 		select(b);

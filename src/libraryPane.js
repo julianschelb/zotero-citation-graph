@@ -303,7 +303,7 @@ var CitationGraphLibraryPane = class {
 		entry.selectionToken++;
 		const missing = ids.find(id => !entry.itemIDs.has(id) && entry.resultIDs.has(Number(id)));
 		if (missing && entry.ranked && changed) this.scheduleRefresh(true);
-		this.plugin.post(entry.iframe, { cg: "librarySelection", ids });
+		this.plugin.post(entry.iframe, { cg: "librarySelection", ids, heard: entry.heard || 0 });
 	}
 
 	async selectRows(entry, ids) {
@@ -332,7 +332,7 @@ var CitationGraphLibraryPane = class {
 
 	/** A card can show a paper from any collection. The list follows where it
 	 * holds that paper and keeps its own selection where it does not. The PDF
-	 * follows the card either way. */
+	 * and the item pane follow the card either way. */
 	async selectCards(entry, ids) {
 		entry.selected = ids.map(String);
 		const listed = this.entry?.resultIDs;
@@ -341,9 +341,8 @@ var CitationGraphLibraryPane = class {
 			await this.selectKeepingFocus(entry, rows);
 		}
 		if (entry !== this.canvas || ids.length !== 1 || rows.length) return;
-		const reader = this.plugin._libraryReaders.get(this.view)?.reader;
 		const paper = Zotero.Items.get(ids[0]);
-		if (reader && paper) reader.select([paper]);
+		if (paper) this.plugin._libraryReaders.get(this.view)?.showElsewhere(paper);
 	}
 
 	/** Explicit navigation from a card to its paper in the library. */

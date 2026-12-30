@@ -100,7 +100,7 @@ const host = startPage(entry);
 const graph = async host => JSON.parse(await host.getGraph());
 assert.deepEqual((await graph(host)).nodes.map(node => node.id), ["1", "2", "3"]);
 host.libraryReady("timeline");
-assert.deepEqual(messages.pop(), { cg: "librarySelection", ids: ["1"] });
+assert.deepEqual(messages.pop(), { cg: "librarySelection", ids: ["1"], heard: 0 });
 
 // Selecting the parent again must leave its child selected. Neither selection
 // feedback nor changing the native sort order should trigger a graph rebuild.
@@ -131,7 +131,9 @@ pane.refresh();
 assert.deepEqual(messages, []);
 table.selected = [third];
 listeners.get("select")();
-assert.deepEqual(messages.pop(), { cg: "librarySelection", ids: ["3"] });
+// The list answers with the number of selections it has heard from the page,
+// so that the page can tell an answer that was sent before its last selection.
+assert.deepEqual(messages.pop(), { cg: "librarySelection", ids: ["3"], heard: 4 });
 
 // Keep the Desk key and palette stable when a filter removes the first group.
 table.rows = [second, third];
@@ -310,7 +312,7 @@ console.log("ok - native selections, filtered graph tabs and the snapshots of a 
 	// A card selects its row where the list holds the paper. For a paper from
 	// another collection the list keeps its selection and the PDF follows the card.
 	const followed = [];
-	plugin._libraryReaders.set(view, { reader: { select: items => followed.push(Array.from(items, item => item.id)) } });
+	plugin._libraryReaders.set(view, { showElsewhere: paper => followed.push([paper.id]) });
 	table.selected = [];
 	await canvasHost.select(["1"]);
 	assert.equal(table.selected[0], first);

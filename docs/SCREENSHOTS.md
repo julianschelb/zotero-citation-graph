@@ -36,11 +36,11 @@ Double-click a paper in the library, or choose PDF in a graph tab or a canvas ta
 | --- | --- |
 | [![PDF of the selected paper between the item list and Info, in light mode](screenshot-library.png)](screenshot-library.png) | [![PDF of the selected paper between the item list and Info, in dark mode](screenshot-library-dark.png)](screenshot-library-dark.png) |
 
-A paper without a PDF on this computer leaves the last PDF in place. The line under the PDF’s title names the selected paper and says why.
+A paper without a PDF on this computer takes the place of the last PDF. The pane is headed with its title and says why there is nothing to read. Zotero’s item pane shows the same paper.
 
 | Light | Dark |
 | --- | --- |
-| [![A paper without a PDF is selected, the previous PDF stays and a line above it reads “No PDF attached to”, in light mode](screenshot-pdf-notice.png)](screenshot-pdf-notice.png) | [![A paper without a PDF is selected, the previous PDF stays and a line above it reads “No PDF attached to”, in dark mode](screenshot-pdf-notice-dark.png)](screenshot-pdf-notice-dark.png) |
+| [![A paper without a PDF is selected. The PDF pane is headed with its title and reads “This paper has no PDF attachment”, in light mode](screenshot-pdf-notice.png)](screenshot-pdf-notice.png) | [![A paper without a PDF is selected. The PDF pane is headed with its title and reads “This paper has no PDF attachment”, in dark mode](screenshot-pdf-notice-dark.png)](screenshot-pdf-notice-dark.png) |
 
 In a graph tab, the PDF opens between the graph and Zotero’s item pane. Its own sidebar lists your annotations.
 

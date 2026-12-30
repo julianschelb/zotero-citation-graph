@@ -50,7 +50,7 @@
 				case "refresh": app.refresh(); break;
 				case "colours": app.setNativeColours(message); break;
 				case "board": app.setBoardName(message.name); break;
-				case "librarySelection": app.applyLibrarySelection(message.ids); break;
+				case "librarySelection": app.applyLibrarySelection(message.ids, message.heard); break;
 				case "libraryDrop": return app.dropLibraryPapers(message.ids, message.x, message.y);
 				case "libraryView": return app.openLibraryView(message.view, message.ids, message.refresh);
 				case "expandGraph": app.expandGraph(message.focus); break;

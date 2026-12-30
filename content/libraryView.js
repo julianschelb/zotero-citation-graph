@@ -56,8 +56,10 @@
 
 		// The native tree can change while the initial graph is still loading.
 		// Mirror its latest selection without stealing focus, panning or echoing.
-		applyLibrarySelection(ids) {
+		applyLibrarySelection(ids, heard) {
 			if (!Array.isArray(ids)) return;
+			// The host sent this before it heard the last selection made here.
+			if (Number.isInteger(heard) && heard < (this.announced || 0)) return;
 			if (!this.view) {
 				this.pendingLibrarySelection = ids;
 				return;
@@ -67,7 +69,7 @@
 			if (selected.length === this.selected.size && selected.every(id => this.selected.has(id))) return;
 			const added = selected.find(id => !this.selected.has(id));
 			this.select(selected, { record: false, notify: false });
-			// Graph and Desk stay where they are. Timeline scrolls to the paper once the selection rests.
+			// Graph and Timeline bring the paper into view once the selection rests. A canvas stays where it is.
 			if (added) this.view.revealSoon?.(added);
 		},
 
@@ -101,7 +103,7 @@
 			// tab's details pane in sync without queuing a duplicate save.
 			if (this.state.view !== view) this.setView(view, { first: true });
 			this.select(ids, { centre: ids.length === 1, record: false, notify: false });
-			this.host.select([...this.selected]);
+			this.announceSelection();
 		},
 
 		// A saved translation is in screen pixels. Changing split, opening a

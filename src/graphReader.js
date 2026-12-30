@@ -47,13 +47,10 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 		bar.append(this.title, this.keep, this.open, this.closeButton);
 		this.setKept(false);
 
-		// The notice sits above a PDF that stays. The message replaces a PDF.
-		this.notice = html("div", "cg-reader-notice");
-		this.notice.setAttribute("role", "status");
-		this.notice.hidden = true;
+		// The message takes the place of a PDF: while one loads, and for a paper without one.
 		this.message = html("div", "cg-reader-message");
 		this.popupset = doc.createXULElement("popupset");
-		this.root.append(bar, this.notice, this.message, this.popupset);
+		this.root.append(bar, this.message, this.popupset);
 		anchor.after(this.splitter, this.root);
 		this.sidebarWidth = 230;
 		this.sidebarOpen = false;
@@ -62,8 +59,6 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 	// Selection no longer replaces the document. An explicit open still does.
 	setKept(kept) {
 		this.kept = kept;
-		// A kept PDF needs no line about the paper that is selected beside it.
-		if (kept) this.showNotice("");
 		this.keep.setAttribute("aria-pressed", String(kept));
 		this.keep.title = kept ? "Follow the selection again" : "Keep this PDF while you select other papers";
 	}
@@ -72,10 +67,10 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 		this.title.title = this.title.textContent = item?.getField("title") || "PDF reader";
 	}
 
-	showNotice(text, item = null) {
-		this.noticeFor = text ? item : null;
-		this.notice.textContent = this.notice.title = text;
-		this.notice.hidden = !text;
+	/** The paper this pane is about: the one whose PDF it shows, or whose missing PDF it explains.
+	 * The item pane beside it shows the same paper. */
+	get subject() {
+		return this.paper && !this.gone(this.paper) ? this.paper : null;
 	}
 
 	status(text, attachment = null, paper = null) {
@@ -87,12 +82,6 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 		this.displayed = text ? null : paper.id;
 		this.shown = text ? null : paper;
 		if (!text) this.currentTitle = this.title.textContent;
-	}
-
-	// The paper on screen, or the very file that was opened from its own row.
-	shows(item) {
-		const file = this.displayed == null ? null : this.attachment;
-		return !!file && !!item && (item.id === this.displayed || item.id === file.id || item.id === file.parentItemID);
 	}
 
 	gone(item) {
@@ -124,6 +113,7 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 	}
 
 	announce(item, explicit) {
+		this.explained = null;
 		this.setTitle(item);
 		// Passing rows with the arrow keys must not read "Loading" for each.
 		this.message.setAttribute("aria-live", explicit ? "polite" : "off");
@@ -135,7 +125,6 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 	select(items, attachment = null, location, explicit = false) {
 		if (this.closed || !this.accepts(items, explicit)) return;
 		const item = this.paper || null;
-		if (this.noticeFor !== item) this.showNotice("");
 		// The selection notice that follows a double-click or a pinned page
 		// names the same paper. It must not undo the page or the attachment.
 		const pending = this.request;
@@ -143,8 +132,9 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 		attachment = this.chooseFile(item, attachment);
 
 		// The PDF on screen stays until its successor is ready, so that moving
-		// down a list never blanks the reader or steals focus.
-		if (!item || this.displayed == null) this.announce(item, explicit);
+		// down a list never blanks the reader or steals focus. What the pane
+		// says about a paper without a PDF stays too, while it is asked again.
+		if (!item || (this.displayed == null && this.explained !== item.id)) this.announce(item, explicit);
 		this.win.clearTimeout(this.timer);
 		this.request = { item, attachment, location, explicit };
 		const delay = explicit ? CitationGraphReader.OPEN_DELAY : CitationGraphReader.FOLLOW_DELAY;
@@ -188,12 +178,12 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 				if (location) await this.native.navigate(location);
 				return;
 			}
-			if (!local && this.keepLast(item, file.attachment, file.availability)) return;
-
+			// A paper without a PDF here takes the place of the last one, so that this
+			// pane and the item pane beside it are always about the same paper.
 			await this.releasePreviousReader(request);
 			if (request !== this.request || !item) return;
 			if (!local) {
-				this.explainUnavailablePDF(file.attachment, file.availability);
+				this.explainUnavailablePDF(item, file.attachment, file.availability);
 				return;
 			}
 			await this.mount(local, location ?? CitationGraphNativeReader.lastPage(local.id));
@@ -206,23 +196,8 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 		}
 	}
 
-	// A paper without a PDF here leaves the last readable one in place, under
-	// its own title. One line says why the document did not change.
-	keepLast(item, attachment, availability) {
-		if (!item || !this.ready || this.displayed == null || this.shows(item)) return false;
-		// The reason comes first. A long title is cut off at the end of the line.
-		const title = `“${item.getField("title") || "this paper"}”`;
-		this.showNotice(`${this.unavailable(attachment, availability)} ${title}`, item);
-		this.paper = this.shown;
-		return true;
-	}
-
-	unavailable(attachment, availability) {
-		if (availability === "download") return "Open in Zotero to download the PDF of";
-		return attachment ? "PDF file missing on this computer for" : "No PDF attached to";
-	}
-
 	displayPDF(attachment, request) {
+		this.explained = null;
 		this.status("", attachment, request.item);
 		this.seen = true;
 		this.markRead(attachment, request.explicit);
@@ -281,7 +256,9 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 		if (request === this.request) this.dispose();
 	}
 
-	explainUnavailablePDF(attachment, availability) {
+	explainUnavailablePDF(item, attachment, availability) {
+		this.explained = item.id;
+		this.setTitle(item);
 		this.message.setAttribute("aria-live", "polite");
 		if (availability === "download") this.status("Open this PDF in Zotero to download the latest copy.");
 		else if (attachment) this.status("The PDF is missing on this computer.");

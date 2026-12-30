@@ -13,6 +13,8 @@
 	const { ICON_SIZE, ICON_SPACE, short } = window.CGGraphLabels;
 	// A corrupt position should not drag an otherwise valid layout off the screen.
 	const coordinate = value => Number.isFinite(value) && Math.abs(value) <= 1e7;
+	// A held arrow key in Zotero's list must not drag the graph along. It follows once the selection rests.
+	const REVEAL_REST = 160, REVEAL_DOT = 8;
 	// Zoom to Fit shows the whole Timeline of a tab down to this scale, with this much room under it.
 	const TIMELINE_LEGIBLE = 0.7, TIMELINE_MARGIN = 8;
 	const el = (name, attrs = {}, parent = null) => {
@@ -90,6 +92,7 @@
 			this.panel = null;
 			this.viewport.destroy();
 			clearTimeout(this._remember);
+			clearTimeout(this._reveal);
 			clearTimeout(this._thin);
 			cancelAnimationFrame(this._labelFrame);
 			this._labelFrame = null;
@@ -1037,9 +1040,21 @@
 			if (!this.panel) this.viewport.zoomBy(factor);
 		}
 
-		/** A selection made in Zotero's list comes into view once it rests. Only the library Timeline moves. */
+		/** A selection made in Zotero's list comes into view once it rests. The Timeline of the
+		 * library scrolls to it. The graph moves to a paper it does not show, at the same zoom. */
 		revealSoon(id) {
-			this.panel?.revealSoon(id);
+			if (this.panel) return this.panel.revealSoon(id);
+			clearTimeout(this._reveal);
+			this._reveal = setTimeout(() => this.reveal(id), REVEAL_REST);
+		}
+
+		// A paper near the edge is in view. Only one outside the drawing moves it,
+		// so that a fitted graph stays fitted while rows are selected.
+		reveal(id) {
+			const n = this.app.byID.get(id);
+			if (!n || !Number.isFinite(n.x) || !this.nodes.includes(n)) return;
+			const dot = { x0: n.x - REVEAL_DOT, x1: n.x + REVEAL_DOT, y0: n.y - REVEAL_DOT, y1: n.y + REVEAL_DOT };
+			if (!this.viewport.shows(dot, 0)) this.viewport.centre(n.x, n.y, { minZoom: this.scaled ? 0.6 : 0 });
 		}
 
 		centre(id) {

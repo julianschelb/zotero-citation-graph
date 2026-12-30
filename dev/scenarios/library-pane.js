@@ -22,12 +22,14 @@ async function scenario(dev) {
 		check(!frame.doc.getElementById("sidebar")?.clientWidth, "Duplicate list");
 		dev.ok("library graph", { size: app.nodes.length, count: panel.entry.resultIDs.size });
 
-		// The collection graph and PDF stay open when the paper sidebar clears.
+		// The collection graph and the PDF stay open when the selection is cleared,
+		// and the item pane stays on the paper of that PDF.
 		const pane = view.itemPane || view.getElement?.("zotero-item-pane") || win.document.getElementById("zotero-item-pane");
 		table.selection.clearSelection();
-		await wait(() => !app.selected.size && pane.mode === "message", "Cleared library selection");
+		await wait(() => !app.selected.size && pane.mode === "item" && pane.querySelector("item-details")?.item?.id === paper.id,
+			"Cleared library selection");
 		await dev.wait(350);
-		check(!pane.querySelector(".cg-collection-preview"), "Unexpected graph under the native item count");
+		check(!pane.querySelector(".cg-collection-preview"), "Unexpected graph of the collection in the item pane");
 		check(page() === app && app.nodes.length === items.length && library.reader === reader, "Clearing replaced the workspace");
 		await dev.shot("library-empty-selection", { scale: 1 });
 

@@ -368,16 +368,6 @@
 	text-align: center;
 	color: var(--fill-secondary);
 }
-/* One line above a PDF that stayed because the selected paper has none. */
-.cg-reader-notice {
-	padding: 5px 16px;
-	color: var(--fill-secondary);
-	background-color: var(--material-sidepane);
-	border-bottom: var(--material-panedivider);
-	white-space: nowrap;
-	text-overflow: ellipsis;
-	overflow: hidden;
-}
 .cg-reader > browser.reader {
 	min-width: 0;
 	min-height: 0;

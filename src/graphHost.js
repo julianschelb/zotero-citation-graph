@@ -53,6 +53,8 @@ var CitationGraphHost = {
 		const { entry, plugin } = session;
 		return {
 			select(ids) {
+				// The page counts what it announces. Zotero's list answers with the number it has heard.
+				entry.heard = (entry.heard || 0) + 1;
 				const selected = session.paperIDs(ids);
 				if (entry.libraryPane) return entry.libraryPane.selectRows(entry, selected);
 				return plugin.showSelection(entry, selected);

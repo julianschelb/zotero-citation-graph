@@ -690,6 +690,51 @@ async function testLibraryViews() {
 	assert.deepEqual(zoom(), originalZoom);
 	app.select(["2"]);
 	assert.equal(calls("select").length, 1);
+	// Zotero's list answers each change with the number of selections it has heard from
+	// the page. An answer from before the page's last selection must not put a row back.
+	const said = app.announced;
+	assert.ok(said >= 1, "the page counts what it tells the host");
+	bridge.handleCommand(app, { cg: "librarySelection", ids: ["5"], heard: said - 1 });
+	assert.deepEqual([...app.selected], ["2"], "a row that was selected before the dot");
+	bridge.handleCommand(app, { cg: "librarySelection", ids: ["2"], heard: said });
+	bridge.handleCommand(app, { cg: "librarySelection", ids: ["5"], heard: said });
+	assert.deepEqual([...app.selected], ["5"], "a row that was selected after the dot");
+	selectRows(["2"]);
+	assert.deepEqual([...app.selected], ["2"], "a host that does not count is always heard");
+	app.select(["2"]);
+	assert.equal(calls("select").length, 2);
+
+	// A row brings its paper into view once the selection rests, at the same zoom.
+	// A paper that is in view already leaves the graph where it is.
+	{
+		const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+		// The camera moves over a few frames, and a frame is told the time.
+		const frames = context.requestAnimationFrame;
+		context.requestAnimationFrame = handler => setTimeout(() => handler(performance.now()), 15);
+		const shows = id => {
+			const node = app.byID.get(id);
+			return graph.viewport.shows({ x0: node.x - 20, x1: node.x + 20, y0: node.y - 20, y1: node.y + 20 }, 0);
+		};
+		await wait(250);
+		const resting = { ...graph.viewport.t };
+		selectRows(["3"]);
+		await wait(400);
+		assert.ok(shows("3"), "the fitted graph shows every paper");
+		assert.deepEqual({ ...graph.viewport.t }, resting, "so it does not move");
+		graph.viewport.set({ x: resting.x + 4000, y: resting.y + 3000, k: resting.k });
+		graph.viewport.moved = true;
+		assert.equal(shows("4"), false);
+		for (const id of ["1", "2", "4"]) selectRows([id]);
+		assert.equal(shows("4"), false, "not while the selection moves");
+		await wait(600);
+		assert.ok(shows("4"), "the paper of the row that the selection rested on");
+		assert.equal(graph.viewport.t.k, resting.k, "at the same zoom");
+		assert.equal(calls("select").length, 2, "and nothing is echoed to Zotero");
+		selectRows(["2"]);
+		graph.viewport.fit(graph.bounds(), false);
+		await wait(250);
+		context.requestAnimationFrame = frames;
+	}
 	await app.command("open", "2");
 	assert.equal(calls("openPDF").at(-1).args[0], "2", "the library resolves missing PDF metadata");
 

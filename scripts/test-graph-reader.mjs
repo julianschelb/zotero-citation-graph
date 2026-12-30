@@ -846,8 +846,8 @@ assert.deepEqual(errors, []);
 	delete Zotero.CitationGraph;
 }
 
-// A paper without a PDF on this computer leaves the last readable one in
-// place under its own title, and one line explains why nothing changed.
+// A paper without a PDF on this computer takes the place of the last PDF, under
+// its own title. The item pane beside it shows the paper this pane is about.
 {
 	const { reader, frames, tick } = pane();
 	const missing = { id: 3, getField: () => "Paper C" };
@@ -855,48 +855,64 @@ assert.deepEqual(errors, []);
 	const files = { 3: null, 4: { id: 14, fileExists: async () => true } };
 	desk.attachment = id => id in files ? files[id] : attachment(id);
 	policy.needsDownload = file => file.id === 14;
+	assert.equal(reader.subject, null, "an empty pane is about no paper");
 	reader.select([missing]);
+	assert.equal(reader.subject, missing, "the pane is about a paper as soon as it is selected");
 	await tick();
-	assert.equal(reader.message.textContent, "This paper has no PDF attachment.", "nothing to keep yet");
+	assert.equal(reader.message.textContent, "This paper has no PDF attachment.");
 	assert.equal(reader.title.textContent, "Paper C");
-	assert.equal(reader.notice.hidden, true);
 
 	reader.select([a]);
 	await tick();
 	const native = reader.native;
+	assert.deepEqual([reader.subject, reader.displayed], [a, a.id]);
 	reader.select([missing]);
+	assert.equal(reader.browser.style.visibility, "visible", "the PDF stays until it is known that the next paper has none");
 	await tick();
-	assert.equal(reader.native, native);
-	assert.equal(native.closed, undefined);
-	assert.equal(reader.title.textContent, "Paper A");
-	assert.equal(reader.browser.style.visibility, "visible");
-	assert.equal(reader.notice.textContent, "No PDF attached to “Paper C”");
-	assert.equal(reader.notice.title, reader.notice.textContent, "a line that is cut off can be read in full");
-	assert.equal(reader.notice.hidden, false);
-	assert.deepEqual([reader.displayed, reader.open.disabled, reader.keep.disabled], [a.id, false, false]);
+	assert.equal(native.closed, 1, "the PDF of the last paper is released");
+	assert.equal(reader.title.textContent, "Paper C");
+	assert.equal(reader.message.textContent, "This paper has no PDF attachment.");
+	assert.equal(reader.message.hidden, false);
+	assert.deepEqual([reader.subject, reader.displayed, reader.native, reader.open.disabled, reader.keep.disabled], [missing, null, null, true, true]);
 
-	// A repeated notification keeps the line. Clearing the selection removes it.
-	reader.select([missing]);
-	assert.equal(reader.notice.hidden, false);
-	await tick();
+	// Clearing the selection or selecting several papers leaves the pane on that
+	// paper. It asks again without saying Loading in between.
+	for (const selection of [[], [a, b], [missing]]) {
+		reader.select(selection);
+		assert.equal(reader.message.textContent, "This paper has no PDF attachment.", "no Loading in between");
+		await tick();
+		assert.deepEqual([reader.subject, reader.title.textContent, reader.message.textContent],
+			[missing, "Paper C", "This paper has no PDF attachment."]);
+	}
+	// A file that has since been attached is shown when the paper is asked for again.
+	files[3] = { id: 13, parentItemID: 3, fileExists: async () => true };
 	reader.select([]);
-	assert.equal(reader.notice.hidden, true);
 	await tick();
-	assert.equal(reader.native, native);
+	assert.deepEqual([reader.displayed, reader.native.itemID, reader.message.hidden], [missing.id, 13, true]);
+	files[3] = null;
+
 	reader.select([queued]);
 	await tick();
-	assert.equal(reader.notice.textContent, "Open in Zotero to download the PDF of “this paper”");
-	assert.equal(reader.native, native);
+	assert.equal(reader.message.textContent, "Open this PDF in Zotero to download the latest copy.");
+	assert.deepEqual([reader.subject, reader.displayed, reader.title.textContent], [queued, null, "PDF reader"]);
 
-	// The paper on screen is different: once its own file is gone, so is the PDF.
+	// The paper on screen loses its own file: the PDF goes and the pane says so.
+	reader.select([a]);
+	await tick();
+	const shown = reader.native;
 	const file = reader.attachment;
 	file.fileExists = async () => false;
 	reader.select([a], file);
 	await tick();
-	assert.equal(native.closed, 1);
+	assert.equal(shown.closed, 1);
 	assert.equal(reader.message.textContent, "The PDF is missing on this computer.");
-	assert.equal(reader.notice.hidden, true);
-	assert.equal(frames.length, 1);
+	assert.equal(reader.subject, a);
+
+	// A paper that has left Zotero is no subject for the item pane.
+	Zotero.Items.exists = id => id !== a.id;
+	assert.equal(reader.subject, null);
+	Zotero.Items.exists = () => true;
+	assert.ok(frames.length >= 3);
 	policy.needsDownload = () => false;
 	desk.attachment = attachment;
 }
@@ -908,10 +924,8 @@ assert.deepEqual(errors, []);
 	reader.select([a]);
 	await tick();
 	const native = reader.native;
-	reader.showNotice("No PDF attached to “Paper C”", {});
 	reader.setKept(true);
 	assert.equal(reader.keep["aria-pressed"], "true");
-	assert.equal(reader.notice.hidden, true, "a kept PDF needs no line about the selected paper");
 	for (const selection of [[b], [], [a, b]]) {
 		reader.select(selection);
 		assert.equal(tasks.size, 0, "nothing is scheduled while the PDF is kept");

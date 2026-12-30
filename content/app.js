@@ -316,7 +316,7 @@
 			}
 			// A canvas tells the host that it can take papers now, in the pane and in a tab.
 			if (this.settings.embedded || this.settings.board) host.libraryReady(this.state.view);
-			if (!this.settings.embedded && (handoff || (first && this.selected.size))) host.select([...this.selected]);
+			if (!this.settings.embedded && (handoff || (first && this.selected.size))) this.announceSelection();
 			if (handoff && this.selected.size === 1) this.view.centre(this.selected.values().next().value);
 		},
 
@@ -492,7 +492,7 @@
 				this.selected = new Set(ids);
 			}
 			this.state.selected = [...this.selected].map(id => this.byID.get(id).key);
-			if (notify) host.select([...this.selected]);
+			if (notify) this.announceSelection();
 			this.paintList();
 			this.renderStatus();
 			if (this.view) {
@@ -501,6 +501,13 @@
 			}
 			// Walking through Zotero's rows should not rewrite a saved Desk.
 			if (notify) this.save();
+		},
+
+		/** Tells the host what is selected here. The count lets the page tell a selection
+		 * of Zotero's list that the host sent before it heard this one. */
+		announceSelection() {
+			this.announced = (this.announced || 0) + 1;
+			return host.select([...this.selected]);
 		},
 
 		goToPaper(id) {

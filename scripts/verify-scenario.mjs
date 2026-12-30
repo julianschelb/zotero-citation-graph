@@ -127,6 +127,11 @@ const expected = {
 	"upgrade-seed": ["seed both tabs", "board, tags and attachments"],
 	upgrade: ["restore both tabs", "board, tags and attachments"],
 	"upgrade-back": ["tabs of the earlier version", "work of the earlier version"],
+	"current-paper": [
+		"a paper chosen in the list", "a cleared selection keeps the PDF and the item pane", "a paper without a PDF",
+		"several papers, and a PDF kept on purpose", "another collection", "a card of a paper that the list does not hold",
+		"closing the PDF", "the same in a graph tab"
+	],
 	"shared-editing": [
 		"a tab that opened behind the library", "Graph in the pane and in its tab, in turn", "Timeline in both",
 		"a canvas, and papers that Zotero hands to it"

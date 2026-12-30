@@ -66,6 +66,23 @@ for (const ids of [[], [1, 2]]) {
 	assert.equal(sidenav.disabled, false, "selecting one paper restores the section buttons");
 }
 
+// Beside an open PDF the item pane stays on the paper of that PDF while nothing is selected.
+{
+	const reading = { id: 9, isEditable: () => true, deleted: false };
+	entry.reader = { subject: reading, select() {} };
+	await plugin.showSelection(entry, []);
+	assert.deepEqual([entry.deck.selectedPanel, entry.details.item, sidenav.disabled], [entry.details, reading, false],
+		"nothing selected: the paper of the PDF");
+	await plugin.showSelection(entry, [1, 2]);
+	assert.equal(entry.deck.selectedPanel, entry.message, "several papers are counted as before");
+	await plugin.showSelection(entry, [1]);
+	assert.equal(entry.details.item, item);
+	entry.reader.subject = null;
+	await plugin.showSelection(entry, []);
+	assert.equal(entry.deck.selectedPanel, entry.message, "a PDF pane that is about no paper leaves the count");
+	delete entry.reader;
+}
+
 // The PDF and the item pane follow the same selection. A PDF refresh should
 // leave the user's current section and scroll position alone.
 {
