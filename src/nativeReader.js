@@ -7,6 +7,7 @@
 
 var CitationGraphPDFPolicy = {
 	// A paper in the trash takes its attachments along without marking them.
+	// An item that Zotero no longer returns is gone as well.
 	trashed(item) {
 		return !item || item.deleted || !!item.parentItem?.deleted;
 	},

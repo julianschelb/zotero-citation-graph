@@ -149,6 +149,58 @@ await new Promise(setImmediate);
 assert.deepEqual(delegated, [...fallback, slow]);
 delete prefs["fileHandler.pdf"];
 
+// The real pane goes after the tree. Its close button asks the reader first,
+// and closing gives the tree back the width that the splitter overwrote.
+{
+	const stub = library.mount;
+	delete library.mount;
+	library.reader = null;
+	const classes = new Set();
+	library.host = { classList: { add: name => classes.add(name), remove: name => classes.delete(name) } };
+	tree.style = { width: "40%" };
+	const panes = [];
+	context.CitationGraphReader = class {
+		constructor(...args) {
+			Object.assign(this, { args, shown: [], closable: false });
+			panes.push(this);
+		}
+		select([item], file) { this.shown.push([item.id, file.id]); }
+		async canClose() { return this.closable; }
+		destroy() { this.destroyed = true; }
+	};
+	click(paper);
+	await new Promise(setImmediate);
+	const [pane] = panes;
+	const [owner, anchor, closeButton, inLibrary] = pane.args;
+	assert.equal(owner, win);
+	assert.equal(anchor, tree);
+	assert.equal(inLibrary, true);
+	assert.deepEqual([...classes], ["cg-library-reader"]);
+	click(pdf);
+	await new Promise(setImmediate);
+	assert.equal(panes.length, 1, "a second double-click reuses the open pane");
+	assert.deepEqual(pane.shown, [[1, 2], [2, 2]]);
+	tree.style.width = "512px";
+	await closeButton();
+	assert.equal(library.reader, pane, "a comment that could not be saved keeps the pane open");
+	pane.closable = true;
+	await closeButton();
+	assert.equal(library.reader, null);
+	assert.equal(pane.destroyed, true);
+	assert.deepEqual([tree.style.width, classes.size], ["40%", 0]);
+
+	// A pane that cannot start leaves the activation to Zotero.
+	context.CitationGraphReader = class {
+		constructor() { throw Error("No reader"); }
+	};
+	click(paper);
+	await new Promise(setImmediate);
+	assert.equal(errors.pop().message, "No reader");
+	assert.equal(delegated.pop(), paper);
+	assert.equal(library.reader, null);
+	library.mount = stub;
+}
+
 // Removing the handler while a lookup is pending must not open a reader.
 library.reader = null;
 click(slow);
