@@ -242,7 +242,8 @@
 			picked.push(term);
 			if (picked.length === 2) break;
 		}
-		return picked.map(term => term.replace(/\b[a-z]/g, letter => letter.toUpperCase())).join(" · ");
+		// \b only knows ASCII words and would put a capital after every ß or ł.
+		return picked.map(term => term.replace(/(^| )\p{Ll}/gu, start => start.toUpperCase())).join(" · ");
 	}
 
 	function sharesWords(term, other) {

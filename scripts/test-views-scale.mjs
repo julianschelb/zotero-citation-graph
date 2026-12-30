@@ -151,6 +151,13 @@ test("Topic ranking keeps title weights, Unicode, duplicate terms and empty clus
 	const analysis = page.CGAnalysis;
 	assert.deepEqual([...analysis.labels(papers, [0, 0, 1, 1, 2, 2], 3)], ["Optical Spectra · Gravity", "量子 物理", ""]);
 	assert.equal(analysis.clusters(papers, {}).clusters[0].label, "Optical Spectra · 量子 物理");
+
+	// A capital belongs at the start of a word, in any alphabet.
+	const named = title => analysis.labels([{ title }, { title }], [0, 0], 1)[0];
+	assert.equal(named("Größe der Straße"), "Der Straße · Große");
+	assert.equal(named("Łódź"), "Łodz");
+	assert.equal(named("машинное обучение"), "Машинное Обучение");
+	assert.equal(named("2nd order"), "2nd Order");
 });
 
 test("Topics beyond the limit are gathered as other topics, not as unconnected papers", () => {
