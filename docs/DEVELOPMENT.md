@@ -108,7 +108,9 @@ The scenario launches Zotero three times on one temporary profile.
 2. The new plugin is installed. The tab that was left on its Desk comes back as a canvas named after the collection, and the selection as a graph. The scenario checks the paper positions, link endpoints, tag and the original note shortcut. It then edits the imported note and confirms that the edit went to the board’s own file in `citation-graph/boards`, while the file of version 0.8 is byte for byte as before.
 3. Version 0.8 is installed again. It restores the graph it can read and opens the Desk as it was before the upgrade.
 
-Run it a second time from the newest release, for example with `CG_UPGRADE_FROM=0.9.2` and `build/citation-graph-0.9.2.xpi`. Releases from 0.9 on save the Desk as a canvas. For those the first launch puts two papers, a note and a labelled connection on the Desk.
+Run it a second time from the last release that had a Desk, with `CG_UPGRADE_FROM=0.9.2` and `build/citation-graph-0.9.2.xpi`. Releases from 0.9 on save the Desk as a canvas. For those the first launch puts two papers, a note and a labelled connection on the Desk.
+
+Run it a third time from the newest release, for example with `CG_UPGRADE_FROM=0.10.0`. A release from 0.10 on has canvases of its own, so the first launch makes a canvas in a tab beside a graph tab. Both versions then read and write the same file in `citation-graph/boards`. The new plugin must restore both tabs with every card, and the earlier release must open the edit that the new one saved.
 
 Only import the old layout when `desk.canvas` is absent. An empty saved Desk is intentional. Compare `dev/baseline.json` and `dev/report.json` under the temporary `data/citation-graph/` directory.
 
@@ -155,7 +157,7 @@ The [architecture guide](ARCHITECTURE.md) explains how the page calls Zotero and
 | Navigate between selections | `navigation.js` keeps each tab's history | `test-navigation.mjs` |
 | Change topic names or grouping | `analysis.js` | `test-views-scale.mjs`, `test.mjs` |
 | Position papers and labels | `graphview.js`, `graphlayouts.js`, `timelineLayout.js`, `graphLabels.js` | `test-graph-layouts.mjs`, `test-views-scale.mjs` |
-| Change Timeline in the library pane | `timelineLayout.js` chooses lanes, packed rows or counts and routes a line between the rows, `timelinePanel.js` scrolls and draws what is in view, `timelineYearList.js` lists a counted year | `test-timeline-panel.mjs`, `timeline-panel` in Zotero |
+| Change Timeline in the library pane | `timelineLayout.js` chooses lanes, packed rows or counts and routes a line between the rows with a lane for each colour, `timelinePanel.js` scrolls and draws what is in view, `timelineYearList.js` lists a counted year | `test-timeline-panel.mjs`, `timeline-panel` in Zotero |
 | Change which views a page has, or the canvas chooser | `boardView.js`, with the host’s `views` and `board` settings | `test-library-pane.mjs`, `test-navigation.mjs`, `canvas-boards` in Zotero |
 | Change which papers or links appear in Landmarks | `graphDensity.js` chooses when to simplify, `graphDetail.js` chooses what to draw, `landmarkMotion.js` handles zoom and fades | `test-graph-detail.mjs` |
 | Pan, zoom or fit the current view | `viewport.js` applies the bounds supplied by the view | `test-viewport-graph.mjs`, `test-views-scale.mjs` |

@@ -1,17 +1,23 @@
 /* global CitationGraph, IOUtils, PathUtils, Zotero */
 /* exported scenario */
-// External XPI driver for three launches on one profile: an earlier release makes a Desk,
-// this version opens it as a canvas and edits it, and the earlier release comes back to
-// find its own files as it left them. Reuse only the isolated test fixture between launches.
+// External XPI driver for three launches on one profile: an earlier release saves its work,
+// this version opens and edits it, and the earlier release comes back. Reuse only the
+// isolated test fixture between launches.
+//
+// A release before 0.10 makes a Desk. This version opens it as a canvas with a file of its
+// own, and the earlier release finds its own files as it left them. A release from 0.10 on
+// makes a canvas. Both versions then read and write the same file, so the earlier release
+// must open what this version saved.
 async function scenario(dev) {
 	const path = PathUtils.join(dev.out, "expected.json");
 	const { plugin } = dev;
 	const expected = (await IOUtils.exists(path)) ? await IOUtils.readJSON(path) : null;
-	// The release that made the Desk runs first and last.
+	// The release that made the work runs first and last.
 	const phase = !expected ? "seed" : expected.version === plugin.version ? "back" : "upgrade";
 	if (phase === "upgrade") dev.report.upgrade = { from: expected.version, to: plugin.version };
-	if (phase === "back" && !expected.upgraded) throw Error("A different release must open the Desk in between");
-	const run = { seed, upgrade, back }[phase];
+	if (phase === "back" && !expected.upgraded) throw Error("A different release must open the work in between");
+	const boards = expected ? expected.format === "boards" : !!plugin.boards;
+	const run = (boards ? { seed: seedBoard, upgrade: upgradeBoard, back: backBoard } : { seed, upgrade, back })[phase];
 	await run(dev, path, expected);
 	await dev.shot("upgrade-" + phase + "-" + plugin.version);
 }
@@ -49,7 +55,7 @@ async function seed(dev, path) {
 	const scopes = [{ type: "collection", id: collection.id }, plugin.scopeForItems(items.slice(0, 2))];
 	const expected = { version: plugin.version, scopes, ids: items.slice(0, 2).map(item => item.id), text: "Before upgrade 研究" };
 	for (const scope of scopes) await plugin.openGraph(scope);
-	await dev.step("seed both scopes", async () => {
+	await dev.step("seed both tabs", async () => {
 		await dev.until(() => plugin._tabs.size === 2, 12000, "two open tabs");
 		return plugin.version;
 	});
@@ -105,7 +111,7 @@ async function seed(dev, path) {
 			&& stored.desk.cards[Zotero.Items.get(Number(a)).key]?.x === expected.x;
 	};
 	await dev.until(durable, 20000, "saved Desk of the original version");
-	await dev.step("desk, tags and attachments", async () => {
+	await dev.step("board, tags and attachments", async () => {
 		if (app.state.view !== "desk") throw Error("The tab is not on its Desk");
 		if (!Zotero.Items.get(Number(a)).hasTag("project:translation")) throw Error("Missing Zotero tag");
 		if (app.nodes.filter(n => n.pdf).length !== pdfs) throw Error("Wrong PDF count");
@@ -127,7 +133,7 @@ async function upgrade(dev, path, expected) {
 	const original = await IOUtils.readUTF8(saved);
 	// The tab that was left on its Desk comes back as the canvas of that board.
 	// The other one is still a graph, and each is listed for its own kind.
-	await dev.step("restore both scopes", async () => {
+	await dev.step("restore both tabs", async () => {
 		await dev.until(() => plugin._tabs.size === 2, 12000, "two open tabs");
 		const entries = [...plugin._tabs.values()];
 		const canvas = entries.find(entry => entry.board);
@@ -143,7 +149,7 @@ async function upgrade(dev, path, expected) {
 	dev.win.Zotero_Tabs.select(tab.id);
 	await dev.wait(600);
 	const own = plugin.boards.boardFile(entry.board);
-	await dev.step("desk, tags and attachments", async () => {
+	await dev.step("board, tags and attachments", async () => {
 		const canvas = app.view?.canvas;
 		const left = Zotero.Items.get(Number(a)), right = Zotero.Items.get(Number(b));
 		if (app.state.view !== "desk" || !canvas) throw Error("The tab did not return to its canvas");
@@ -190,7 +196,7 @@ async function back(dev, path, expected) {
 	const [a] = expected.ids.map(String);
 	const [collectionScope, selection] = expected.scopes;
 	// The earlier release restores the graph it can read and ignores the canvas.
-	await dev.step("graphs of the earlier version", async () => {
+	await dev.step("tabs of the earlier version", async () => {
 		await dev.until(() => plugin._tabs.size === 1, 12000, "one restored graph tab");
 		const [entry] = plugin._tabs.values();
 		if (JSON.stringify(entry.scope) !== JSON.stringify(selection)) throw Error("Restored another tab");
@@ -198,7 +204,7 @@ async function back(dev, path, expected) {
 	});
 	await plugin.openGraph(collectionScope);
 	const { app } = await page(dev, entry => entry.scope.type === "collection", "collection in the earlier version");
-	await dev.step("Desk as before the upgrade", async () => {
+	await dev.step("work of the earlier version", async () => {
 		await dev.until(() => app.state.view === "desk", 8000, "Desk of the earlier version");
 		if (expected.format === "canvas") {
 			const board = await dev.until(() => app.view?.canvas, 8000, "canvas of the earlier version");
@@ -213,6 +219,114 @@ async function back(dev, path, expected) {
 			}
 		}
 		return { text: expected.text };
+	});
+	expected.returned = true;
+	await IOUtils.writeJSON(path, expected);
+}
+
+// ---------------------------------------------------------------- from a release with canvases
+/** Two papers, a note and a labelled connection on the canvas of a tab. */
+function fillBoard(dev, tab, expected) {
+	const canvas = tab.app.view.canvas, [a, b] = expected.ids.map(String);
+	const point = (x, y) => dev.into(tab, { x, y });
+	canvas.addPaper(tab.app.byID.get(a), false, point(0, 0));
+	canvas.addPaper(tab.app.byID.get(b), false, point(350, 0));
+	canvas.add("note", dev.into(tab, { text: expected.text, w: 300 }), point(170, 320));
+	const [one, two, note] = canvas.cards;
+	canvas.connect(one.id, two.id);
+	canvas.links.at(-1).label = "Verify statement";
+	one.x += 101;
+	expected.x = one.x;
+	expected.noteID = note.id;
+	canvas.save({ cardsChanged: true });
+}
+
+/** What a canvas must hold, on screen or in its file. */
+function boardHolds(canvas, expected, text) {
+	const { paper, link, note } = canvasParts(canvas, expected, expected.ids[0]);
+	return paper?.x === expected.x && !!link && note?.text === text;
+}
+
+/** One graph tab and one canvas tab, each listed for its kind and for the right work. */
+async function boardTabs(dev, expected) {
+	const { plugin } = dev;
+	await dev.until(() => plugin._tabs.size === 2, 12000, "two open tabs");
+	const entries = [...plugin._tabs.values()];
+	const canvas = entries.find(entry => entry.board);
+	if (canvas?.board.id !== expected.board.id || canvas.board.name !== expected.board.name) throw Error("The canvas did not return");
+	if (!entries.some(entry => !entry.board && JSON.stringify(entry.scope) === JSON.stringify(expected.scopes[1]))) throw Error("Missing graph tab");
+	const graphs = JSON.parse(plugin.pref("openTabs", "[]")), canvases = JSON.parse(plugin.pref("openCanvasTabs", "[]"));
+	if (graphs.length !== 1 || canvases.length !== 1 || canvases[0][1] !== expected.board.id) {
+		throw Error("Tabs are not listed by kind: " + JSON.stringify([graphs, canvases]));
+	}
+	return { version: plugin.version, canvas: canvas.board.name };
+}
+
+async function seedBoard(dev, path) {
+	const { plugin } = dev;
+	const { items, pdfs } = await dev.seed({ pdfDir: CitationGraph.pref("devPDFs", "") });
+	if (!pdfs) throw Error("Need a PDF fixture");
+	const papers = items.slice(0, 2);
+	papers[0].addTag("project:translation");
+	await papers[0].saveTx();
+	const expected = {
+		version: plugin.version, format: "boards", scopes: [null, plugin.scopeForItems(papers)],
+		ids: papers.map(item => item.id), text: "Before upgrade 研究"
+	};
+	await plugin.openGraph(expected.scopes[1]);
+	const tab = await dev.openCanvas(papers, "Upgrade board");
+	expected.board = { id: tab.board.id, name: tab.board.name };
+	await dev.step("seed both tabs", () => boardTabs(dev, expected));
+	dev.win.Zotero_Tabs.select(tab.id);
+	await dev.wait(600);
+	fillBoard(dev, tab, expected);
+	// Verify the canvas on disk before quitting or installing an update.
+	const file = plugin.boards.boardFile(tab.board);
+	await dev.until(async () => await IOUtils.exists(file) && boardHolds((await IOUtils.readJSON(file)).desk.canvas, expected, expected.text),
+		20000, "saved canvas of the original version");
+	await dev.step("board, tags and attachments", async () => {
+		if (!papers[0].hasTag("project:translation")) throw Error("Missing Zotero tag");
+		expected.cardPDFs = tab.app.nodes.filter(node => node.pdf).length;
+		if (tab.app.nodes.length !== 2 || !expected.cardPDFs) throw Error("Wrong papers or no PDF on the canvas");
+		return { items: tab.app.nodes.length, pdfs: expected.cardPDFs, format: expected.format };
+	});
+	if (dev.report.steps.some(step => !step.ok)) return;
+	await IOUtils.writeJSON(path, expected);
+}
+
+async function upgradeBoard(dev, path, expected) {
+	const { plugin } = dev;
+	await dev.step("restore both tabs", () => boardTabs(dev, expected));
+	const { frame: tab, app, entry } = await page(dev, open => open.board, "canvas of the earlier release");
+	dev.win.Zotero_Tabs.select(tab.id);
+	await dev.wait(600);
+	await dev.step("board, tags and attachments", async () => {
+		const canvas = app.view?.canvas;
+		if (app.state.view !== "desk" || !canvas) throw Error("The tab did not return to its canvas");
+		if (!boardHolds(canvas, expected, expected.text)) throw Error("A card moved, or the connection or the note is not as it was saved");
+		if (!Zotero.Items.get(expected.ids[0]).hasTag("project:translation")) throw Error("Missing Zotero tag");
+		if (app.nodes.length !== 2 || app.nodes.filter(node => node.pdf).length !== expected.cardPDFs) throw Error("Wrong papers on the canvas");
+		return { items: app.nodes.length, cards: canvas.cards.length };
+	});
+	if (dev.report.steps.some(step => !step.ok)) return;
+
+	// This version saves to the file that the earlier release reads.
+	expected.updated = expected.text + " ✓";
+	const canvas = app.view.canvas, file = plugin.boards.boardFile(entry.board);
+	canvasParts(canvas, expected, expected.ids[0]).note.text = expected.updated;
+	canvas.save({ cardsChanged: true });
+	await dev.until(async () => boardHolds((await IOUtils.readJSON(file)).desk.canvas, expected, expected.updated), 20000, "saved upgrade edit");
+	expected.upgraded = true;
+	await IOUtils.writeJSON(path, expected);
+}
+
+async function backBoard(dev, path, expected) {
+	await dev.step("tabs of the earlier version", () => boardTabs(dev, expected));
+	const { app } = await page(dev, open => open.board, "canvas in the earlier version");
+	await dev.step("work of the earlier version", async () => {
+		const canvas = await dev.until(() => app.view?.canvas, 8000, "canvas of the earlier version");
+		if (!boardHolds(canvas, expected, expected.updated)) throw Error("The earlier version does not show what the newer one saved");
+		return { text: expected.updated };
 	});
 	expected.returned = true;
 	await IOUtils.writeJSON(path, expected);

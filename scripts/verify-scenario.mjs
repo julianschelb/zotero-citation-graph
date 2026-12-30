@@ -124,9 +124,9 @@ const expected = {
 	soak: Array.from({ length: 30 }, (_, i) => "cycle " + (i + 1)),
 	retention: ["close five populated graph and canvas tabs", "release closed graph and canvas objects"],
 	scale: ["narrow a large scope", "limited scope reopens safely", "navigate a windowed list"],
-	"upgrade-seed": ["seed both scopes", "desk, tags and attachments"],
-	upgrade: ["restore both scopes", "desk, tags and attachments"],
-	"upgrade-back": ["graphs of the earlier version", "Desk as before the upgrade"],
+	"upgrade-seed": ["seed both tabs", "board, tags and attachments"],
+	upgrade: ["restore both tabs", "board, tags and attachments"],
+	"upgrade-back": ["tabs of the earlier version", "work of the earlier version"],
 	"zotero10-toolbar": ["library toolbar opens the selected collection"],
 	"zotero11-tabs": ["toolbar in each library tab", "graph and item selection in another window"],
 	lookup: ["lookup", "graph"]
