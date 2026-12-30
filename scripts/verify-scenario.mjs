@@ -55,7 +55,7 @@ const expected = {
 	],
 	overview: [
 		"overview totals without a graph", "decade, year, collection and type",
-		"open matches across pages in all views", "show all and retain Desk edits",
+		"open matches across pages in both views and on a canvas", "show all and retain Timeline and canvas edits",
 		"jump from Zotero into existing overview", "close immediately after switching to overview", "offline"
 	],
 	structure: ["deep and broad tree", "rename and move a branch while selected", "follow citations during imports"],
