@@ -1,5 +1,6 @@
-/* The page queue owns the live PDFs and image URLs for one mounted Desk.
- * DeskView destroys it on unmount. The pdf.js module is shared for the tab. */
+/* The page queue owns the live PDFs, their worker and image URLs for one
+ * mounted Desk. DeskView destroys it on unmount. The pdf.js module is shared
+ * for the tab. */
 (function () {
 	"use strict";
 
@@ -13,6 +14,7 @@
 			this.loading = new Set();   // pdf.js loading tasks still starting a worker
 			this.inUse = new Map();
 			this.drawn = new WeakMap(); // open PDF -> the page drawn last
+			this.closing = 0;           // PDFs still taking their leave of the worker
 			this.queue = [];
 			this.running = 0;
 			this.closed = false;
@@ -29,9 +31,11 @@
 			this.docs.clear();
 			for (const task of this.loading) this.closeDocument(task);
 			this.loading.clear();
+			this.stopWorker();
 		}
 
 		async closeDocument(doc) {
+			this.closing++;
 			// A tab may be closed while pdf.js is already tearing down its worker.
 			try {
 				await doc.destroy();
@@ -39,6 +43,35 @@
 			catch {
 				// Worker already closed.
 			}
+			this.closing--;
+			this.stopWorker();
+		}
+
+		/** One worker thread parses every PDF of this Desk. A pdf.js that cannot
+		 * share one starts a worker for each document, as it did before. */
+		sharedWorker(lib) {
+			if (this.worker !== undefined) return this.worker;
+			this.worker = null;
+			try {
+				const worker = new lib.PDFWorker();
+				// A worker that cannot start must not fail every later PDF.
+				worker.promise.catch(() => {
+					if (this.worker === worker) this.worker = null;
+				});
+				this.worker = worker;
+			}
+			catch {
+				// This pdf.js does not offer the class.
+			}
+			return this.worker;
+		}
+
+		// A PDF asks the worker to forget it and waits for the answer. Stopping
+		// the worker first would leave its fonts and listeners on the page.
+		stopWorker() {
+			if (!this.closed || this.closing) return;
+			this.worker?.destroy();
+			this.worker = null;
 		}
 
 		/** Keep the last 100 pages and any others still visible. Revoking a URL
@@ -176,7 +209,10 @@
 			if (this.closed) throw new Error("Desk closed");
 			const pdf = await this.host.pdf(id);
 			if (!pdf || this.closed || pdf.version !== version) throw new Error("PDF changed while opening");
-			const task = lib.getDocument({ data: pdf.bytes, isEvalSupported: false });
+			const source = { data: pdf.bytes, isEvalSupported: false };
+			const worker = this.sharedWorker(lib);
+			if (worker) source.worker = worker;
+			const task = lib.getDocument(source);
 			this.loading.add(task);
 			try {
 				const doc = await task.promise;

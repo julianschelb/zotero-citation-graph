@@ -398,6 +398,52 @@ console.log("ok - Desk PDF refresh, race, fallback, scan size, queue, LRU and te
 }
 console.log("ok - late PDF renders, pinned pages and shorter replacement documents");
 
+// One worker serves every PDF of a Desk and stops after the last PDF has closed.
+{
+	const events = [];
+	class PDFWorker {
+		promise = Promise.resolve();
+		constructor() { events.push("start"); }
+		destroy() { events.push("stop"); }
+	}
+	const leave = deferred();
+	const queue = new preview.window.CGDeskPages({ pdf: async id => ({ version: id, bytes: id }) });
+	queue.engine = async () => ({
+		PDFWorker,
+		getDocument({ data, worker }) {
+			assert.ok(worker instanceof PDFWorker, "every PDF opens in the shared worker");
+			const destroy = async () => {
+				await leave.promise;
+				events.push("closed " + data);
+			};
+			return { promise: Promise.resolve({ destroy }) };
+		}
+	});
+	for (const id of ["A", "B"]) await queue.withDocument(id, id, () => 1);
+	assert.deepEqual(events, ["start"]);
+	queue.destroy();
+	await new Promise(resolve => setImmediate(resolve));
+	assert.deepEqual(events, ["start"], "the worker outlives the PDFs that are still closing");
+	leave.resolve();
+	await new Promise(resolve => setImmediate(resolve));
+	assert.deepEqual(events, ["start", "closed A", "closed B", "stop"]);
+
+	// A worker that cannot start falls back to one worker per PDF.
+	const workers = [];
+	const fallback = new preview.window.CGDeskPages({ pdf: async id => ({ version: id, bytes: id }) });
+	fallback.engine = async () => ({
+		PDFWorker: class { promise = Promise.reject(new Error("blocked")); },
+		getDocument({ worker }) {
+			workers.push(!!worker);
+			return { promise: Promise.resolve({ destroy() {} }) };
+		}
+	});
+	for (const id of ["A", "B"]) await fallback.withDocument(id, id, () => 1);
+	assert.deepEqual(workers, [true, false]);
+	fallback.destroy();
+}
+console.log("ok - one shared PDF worker that outlives its closing documents");
+
 {
 	const tab = desk.session("failed-close");
 	await tab.load();
