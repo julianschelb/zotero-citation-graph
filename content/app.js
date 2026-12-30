@@ -578,6 +578,7 @@
 				<button class="tb" id="zoom-in" title="Zoom In" aria-label="Zoom In">${icon("plus")}</button>
 				<button class="tb" id="zoom-fit" title="Zoom to Fit" aria-label="Zoom to Fit">${icon("fit")}</button>`;
 			this.navigation.bind();
+			this.note = new window.CGNotice(this, this.el.status);
 			this.el.tip = document.createElement("div");
 			this.el.tip.className = "tip";
 			this.el.tip.hidden = true;
@@ -917,6 +918,11 @@
 			return html;
 		},
 
+		/** Papers that no catalogue was asked about yet, or that a service did not answer for. */
+		pendingLookups() {
+			return this.nodes.filter(needsLookup).length;
+		},
+
 		renderStatus() {
 			this.navigation.update();
 			const msg = findElement("#status-msg");
@@ -934,7 +940,7 @@
 				html = `<b>${this.matchCount}</b> of ${this.nodes.length} items match “${escapeHTML(query)}”`;
 			}
 			else {
-				const pending = this.nodes.filter(needsLookup).length, unknown = this.nodes.filter(x => x.notFound).length;
+				const pending = this.pendingLookups(), unknown = this.nodes.filter(x => x.notFound).length;
 				const lists = this.nodes.filter(x => x.refs > 0).length;
 				const count = this.data.total > this.nodes.length
 					? `Showing ${this.nodes.length.toLocaleString()} of ${this.data.total.toLocaleString()} items · <button class="link" id="status-overview" title="Papers ranked by cached citation counts. Filter the entire collection.">Overview</button>`

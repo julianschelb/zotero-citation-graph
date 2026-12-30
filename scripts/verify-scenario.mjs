@@ -138,6 +138,10 @@ const expected = {
 	],
 	"zotero10-toolbar": ["library toolbar opens the selected collection"],
 	"zotero11-tabs": ["toolbar in each library tab", "graph and item selection in another window", "one graph edited in two library tabs and two windows"],
+	"lookup-notice": [
+		"a lookup asked for in the panel", "a command of Zotero reports in the graph in front",
+		"a failure is one line, not a dialog", "Zotero's small window without a graph in front"
+	],
 	lookup: ["lookup", "graph"]
 };
 

@@ -125,6 +125,8 @@
 		},
 
 
+		/** The host reports the progress and the result in the status bar. A lookup
+		 * that fails is the answer to this call, and can be tried again from there. */
 		async lookup(ids, again = false) {
 			const button = findElement("#tb-lookup");
 			button.disabled = true;
@@ -134,7 +136,7 @@
 				this.setData(answer?.graph);
 			}
 			catch (e) {
-				this.host.showText("Could not look up citations", e.message);
+				this.note.failure("Could not look up citations", e.message, () => this.lookup(ids, again));
 			}
 			button.disabled = false;
 		},

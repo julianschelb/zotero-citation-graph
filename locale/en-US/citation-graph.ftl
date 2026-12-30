@@ -93,10 +93,11 @@ citation-graph-progress-title = Citation Graph
 citation-graph-progress-start = Looking up { $count } items…
 citation-graph-progress-done = { $found } of { $count } items found
 citation-graph-progress-nothing = All items had been looked up already
-citation-graph-progress-not-found = { $count } items are in neither OpenAlex nor Semantic Scholar. They stay in the view, without links of their own.
-citation-graph-progress-throttled = { $services } limited the number of requests: { $count } items are incomplete and will be looked up again next time. An API key (Settings → Citation Graph) raises the limit.
-citation-graph-progress-incomplete = A service did not answer: { $count } items are incomplete and will be looked up again next time.
-citation-graph-progress-failed = Failed: { $error }
+# Each of these is one short line of Zotero's small progress window.
+citation-graph-progress-not-found = { $count } items are in neither OpenAlex nor Semantic Scholar.
+citation-graph-progress-throttled = { $services } limited requests. { $count } items will be looked up again next time.
+citation-graph-progress-incomplete = A service did not answer. { $count } items will be looked up again next time.
+citation-graph-progress-failed = The lookup failed
 citation-graph-clear-confirm = Delete the stored citation data of { $count } items and all page thumbnails? Nothing in your library is changed.
 citation-graph-export-title = Export
 

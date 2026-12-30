@@ -3,6 +3,29 @@
 (function () {
 	"use strict";
 
+	// What the host tells the page. Each command is one message with the fields named here.
+	const commands = {
+		start: app => { app.start(); },
+		refresh: app => { app.refresh(); },
+		colours: (app, message) => { app.setNativeColours(message); },
+		board: (app, message) => { app.setBoardName(message.name); },
+		librarySelection: (app, message) => { app.applyLibrarySelection(message.ids, message.heard); },
+		libraryDrop: (app, message) => app.dropLibraryPapers(message.ids, message.x, message.y),
+		libraryView: (app, message) => app.openLibraryView(message.view, message.ids, message.refresh),
+		expandGraph: (app, message) => { app.expandGraph(message.focus); },
+		notice: (app, message) => { app.note?.show({ text: String(message.message), tone: "warning" }); },
+		lookup: (app, message) => { app.note?.lookup(message); },
+		reader(app, message) {
+			app.settings.readerOpen = !!message.open;
+			app.fitSidebar();
+			document.querySelector("#tb-reader")?.setAttribute("aria-pressed", String(!!message.open));
+		},
+		select(app, message) {
+			if (message.centre && message.ids?.length === 1) app.revealPaper(message.ids[0]);
+			else if (app.view) app.select(message.ids || [], { centre: !!message.centre });
+		}
+	};
+
 	window.CGPageBridge = class PageBridge {
 		constructor() {
 			this.pending = new Map();
@@ -45,26 +68,8 @@
 		}
 
 		handleCommand(app, message) {
-			switch (message.cg) {
-				case "start": app.start(); break;
-				case "refresh": app.refresh(); break;
-				case "colours": app.setNativeColours(message); break;
-				case "board": app.setBoardName(message.name); break;
-				case "librarySelection": app.applyLibrarySelection(message.ids, message.heard); break;
-				case "libraryDrop": return app.dropLibraryPapers(message.ids, message.x, message.y);
-				case "libraryView": return app.openLibraryView(message.view, message.ids, message.refresh);
-				case "expandGraph": app.expandGraph(message.focus); break;
-				case "notice": this.host.showText("Citation Graph", message.message); break;
-				case "reader":
-					app.settings.readerOpen = !!message.open;
-					app.fitSidebar();
-					document.querySelector("#tb-reader")?.setAttribute("aria-pressed", String(!!message.open));
-					break;
-				case "select":
-					if (message.centre && message.ids?.length === 1) app.revealPaper(message.ids[0]);
-					else if (app.view) app.select(message.ids || [], { centre: !!message.centre });
-					break;
-			}
+			const run = Object.hasOwn(commands, message.cg) ? commands[message.cg] : null;
+			return run?.(app, message);
 		}
 	};
 })();

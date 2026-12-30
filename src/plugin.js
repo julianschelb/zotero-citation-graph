@@ -10,7 +10,7 @@
 /* global CitationGraphSection, CitationGraphPreview, CitationGraphReader, CitationGraphLibraryReader */
 /* global CitationGraphLibraryLayout, CitationGraphLibraryPane, CitationGraphLibraryColours, CitationGraphEditors */
 /* global CitationGraphBridge, CitationGraphPane, CitationGraphNavigation, CitationGraphReferenceImport, CitationGraphLibraryChanges */
-/* global CitationGraphNativeColours, CitationGraphBoards, CitationGraphCanvases, CitationGraphCanvasList */
+/* global CitationGraphNativeColours, CitationGraphBoards, CitationGraphCanvases, CitationGraphCanvasList, CitationGraphLookupReport */
 
 "use strict";
 
@@ -21,6 +21,7 @@ var CitationGraph = {
 	...CitationGraphNavigation,
 	...CitationGraphReferenceImport,
 	...CitationGraphCanvases,
+	...CitationGraphLookupReport,
 
 	pluginID: "citation-graph@julianschelb.github.io",
 	TAB_TYPE: "citationgraph",          // no "-" allowed: Zotero splits tab types on it
@@ -426,6 +427,8 @@ var CitationGraph = {
 		// "… Selected Items" needs a selection that leads to a regular item. Outside the library tab
 		// Zotero passes the tab's item instead: an attachment in the reader, nothing in a graph tab.
 		const needsItems = (ev, ctx) => ctx.setEnabled(CitationGraphModel.topLevel(ctx.items).length > 0);
+		// A lookup reports in the window the command was given in.
+		const commandWindow = ev => ev?.target?.ownerDocument?.defaultView || null;
 		const needsPaper = (ev, ctx) => ctx.setEnabled(ctx.items?.length === 1 && CitationGraphModel.topLevel(ctx.items).length === 1);
 		add({
 			menuID: "citation-graph-tools",
@@ -440,7 +443,7 @@ var CitationGraph = {
 					{ menuType: "menuitem", l10nID: "citation-graph-menu-open-items", onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.openGraph(this.scopeForItems(ctx.items), { win: ev.target.ownerDocument.defaultView })) },
 					{ menuType: "separator" },
 					{ menuType: "menuitem", l10nID: "citation-graph-menu-fetch-selection", onCommand: (ev) => this.runFetchCommand(() => this.fetchForSelection(ev.target.ownerDocument.defaultView)) },
-					{ menuType: "menuitem", l10nID: "citation-graph-menu-fetch-items", onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchItems(ctx.items)) },
+					{ menuType: "menuitem", l10nID: "citation-graph-menu-fetch-items", onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchItems(ctx.items, { win: commandWindow(ev) })) },
 					{ menuType: "separator" },
 					{ menuType: "menuitem", l10nID: "citation-graph-menu-clear-cache", onCommand: () => this.runFetchCommand(() => this.clearCache()) },
 					{ menuType: "menuitem", l10nID: "citation-graph-menu-preferences", onCommand: () => this.openPreferences() }
@@ -453,7 +456,7 @@ var CitationGraph = {
 			target: "main/library/collection",
 			menus: [
 				{ menuType: "menuitem", l10nID: "citation-graph-collection-open", icon, onCommand: (ev, ctx) => this.runFetchCommand(() => this.openGraph(this.scopeForRows(ctx.collectionTreeRows), { win: ev.target.ownerDocument.defaultView })) },
-				{ menuType: "menuitem", l10nID: "citation-graph-collection-fetch", icon, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchScope(this.scopeForRows(ctx.collectionTreeRows))) }
+				{ menuType: "menuitem", l10nID: "citation-graph-collection-fetch", icon, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchScope(this.scopeForRows(ctx.collectionTreeRows), commandWindow(ev))) }
 			]
 		});
 		add({
@@ -463,7 +466,7 @@ var CitationGraph = {
 			menus: [
 				{ menuType: "menuitem", l10nID: "citation-graph-item-focus", icon, onShowing: needsPaper, onCommand: (ev, ctx) => this.runFetchCommand(() => this.openGraphForItem(ctx.items[0], ev.target.ownerDocument.defaultView)) },
 				{ menuType: "menuitem", l10nID: "citation-graph-item-open", icon, onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.openGraph(this.scopeForItems(ctx.items), { win: ev.target.ownerDocument.defaultView })) },
-				{ menuType: "menuitem", l10nID: "citation-graph-item-fetch", icon, onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchItems(ctx.items)) },
+				{ menuType: "menuitem", l10nID: "citation-graph-item-fetch", icon, onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchItems(ctx.items, { win: commandWindow(ev) })) },
 				{ menuType: "menuitem", l10nID: "citation-graph-item-canvas", icon: this.rootURI + "content/icons/canvas16.svg", onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.chooseBoardFor(ctx.items, ev.target.ownerDocument.defaultView)) }
 			]
 		});
@@ -647,65 +650,14 @@ var CitationGraph = {
 		return data;
 	},
 
-	async fetchScope(scope) {
+	async fetchScope(scope, win = null) {
 		if (!scope) return undefined;
 		const { items } = await this.collectForLookup(scope);
-		return this.fetchItems(items);
+		return this.fetchItems(items, { win });
 	},
 
 	async fetchForSelection(win = null) {
-		return this.fetchScope(this.scopeForSelection(win));
-	},
-
-	/**
-	 * Look items up with a progress window; returns the resolver's summary.
-	 * @param {Zotero.Item[]} items - attachments and notes stand for their parent item
-	 * @param {Object} [options]
-	 * @param {boolean} [options.force] - look up again what is already in the cache
-	 * @param {XULElement} [options.except] - a page that gets the new data as the answer to its own call
-	 */
-	async fetchItems(items, { force = false, except = null } = {}) {
-		items = CitationGraphModel.topLevel(items);
-		let summary = { attempted: 0, resolved: 0, incomplete: 0, throttled: [] };
-		if (!items.length) return summary;
-		const progressWindow = new Zotero.ProgressWindow({ closeOnClick: false });
-		progressWindow.changeHeadline(this.string("citation-graph-progress-title"));
-		const line = new progressWindow.ItemProgress("journalArticle", this.string("citation-graph-progress-start", { count: items.length }));
-		progressWindow.show();
-		let closeAfter = 5000;
-		let failure = null;
-		try {
-			summary = await CitationGraphResolver.resolveItems(items, {
-				force,
-				progress: (fraction, text) => {
-					line.setProgress(Math.round(fraction * 100));
-					line.setText(text);
-				}
-			});
-			line.setProgress(100);
-			line.setText(summary.attempted
-				? this.string("citation-graph-progress-done", { found: summary.resolved, count: summary.attempted })
-				: this.string("citation-graph-progress-nothing"));
-			if (summary.attempted > summary.resolved) {
-				progressWindow.addDescription(this.string("citation-graph-progress-not-found", { count: summary.attempted - summary.resolved }));
-				closeAfter = 9000;
-			}
-			if (summary.incomplete) {
-				progressWindow.addDescription(summary.throttled.length
-					? this.string("citation-graph-progress-throttled", { services: summary.throttled.join(", "), count: summary.incomplete })
-					: this.string("citation-graph-progress-incomplete", { count: summary.incomplete }));
-				closeAfter = 12000;
-			}
-		}
-		catch (e) {
-			Zotero.logError(e);
-			failure = e;
-			line.setText(this.string("citation-graph-progress-failed", { error: String(e.message || e) }));
-		}
-		progressWindow.startCloseTimer(closeAfter);
-		this.refreshViews(except);
-		if (failure) throw failure;
-		return summary;
+		return this.fetchScope(this.scopeForSelection(win), win);
 	},
 
 	async clearCache() {

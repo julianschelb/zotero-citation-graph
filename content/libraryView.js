@@ -139,6 +139,17 @@
 			const paper = this.selected.size === 1 && this.byID.get(this.selected.values().next().value);
 			const summary = paper ? paper.label : this.selected.size ? `${this.selected.size} selected` : "";
 			message.textContent = message.title = summary ? items + " · " + summary : items;
+			// The library has no other place to ask for citations. Offer it while nothing is selected.
+			const pending = this.selected.size || this.settings.board ? 0 : this.pendingLookups();
+			if (pending) {
+				const lookup = document.createElement("button");
+				lookup.id = "status-lookup";
+				lookup.className = "link";
+				lookup.textContent = "Look Up";
+				lookup.title = "Look up the citations of " + (pending === 1 ? "1 item" : pending + " items") + " in OpenAlex and Semantic Scholar";
+				lookup.onclick = () => this.command("lookup");
+				message.append("\u00a0· " + pending + " need a lookup ", lookup);
+			}
 			if (!paper || !this.hidden.has(paper.g)) return;
 
 			// A row can be selected in Zotero even when its group is hidden here.

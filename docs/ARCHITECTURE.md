@@ -51,7 +51,7 @@ In the first session of this version, a graph tab whose saved view was left on i
 
 ## The host API
 
-The page posts to its own window. The plugin listens on the page's `<browser>` element in the capture phase so it receives events across reloads. When the page sends `{cg:"ready"}`, the plugin waits for a host and replies with `{cg:"start"}`. Each `{cg:"call", id, method, args}` gets a `{cgReply:id, ok, result|error}` reply. The plugin sends `{cg:"refresh"}` after lookups and library changes. Selecting a paper in the tab's *Citations* section sends `{cg:"select", ids}` if the paper is in the view.
+The page posts to its own window. The plugin listens on the page's `<browser>` element in the capture phase so it receives events across reloads. When the page sends `{cg:"ready"}`, the plugin waits for a host and replies with `{cg:"start"}`. Each `{cg:"call", id, method, args}` gets a `{cgReply:id, ok, result|error}` reply. The plugin sends `{cg:"refresh"}` after lookups and library changes. A lookup tells the page in front how far it is with `{cg:"lookup", phase}`: `start` with the number of items, `progress` with a fraction and a text, and `done` with the summary or `failed` with a message. [The page shows it as one line in its status bar](../content/notice.js). A lookup started from Zotero’s menus with no graph in front [uses Zotero’s small progress window](../src/lookupReport.js). Selecting a paper in the tab's *Citations* section sends `{cg:"select", ids}` if the paper is in the view.
 
 `src/graphBridge.js` checks the source window and document URI. If the page reloads during a request, the old reply is discarded. Only the methods returned by `src/graphHost.js` are callable. `src/graphTabSession.js` checks paper IDs against the tab. Graph responses carry a sequence number so late results cannot replace a newer view. Changes received during startup cause a fresh request after the first render.
 
@@ -61,7 +61,7 @@ The page posts to its own window. The plugin listens on the page's `<browser>` e
 | `searchScope(query, offset, limit, filters, summaryRevision)` and `openSubset(ids, focus)` | count collections, years and item types, page through matches and validate a selection before opening its own tab |
 | `getSettings()` | font, density, platform, pane and Reader settings, Zotero’s colours and any initial paper to focus |
 | `getState()`, `recoveryWarning()`, `saveState(json, edit)` | load the view, report recovery options or queue a save. The final snapshot of a closing tab goes to the host directly, not through this call |
-| `fetch(force)` / `fetchItems(ids)` | looks up citations with a progress window and returns the summary and the new graph |
+| `fetch(force)` / `fetchItems(ids)` | looks up citations and returns the summary and the new graph. The host reports the progress to the page as `{cg:"lookup"}` messages |
 | `libraryReady(view)` | report the active view to the native library header |
 | `libraryColours(json)` | update group markers in the owning library tree for the current graph |
 | `select(ids)` | shows the selection in the tab's item pane |

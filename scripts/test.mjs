@@ -303,69 +303,151 @@ await test("OpenAlex: a DOI with a filter operator in it is not put into the bat
 assert.deepEqual(logged(), [], "a test that expects no failure logged none");
 http.failing = false;
 
-// ---------------------------------------------------------------- plugin: a lookup and its progress window
-await test("fetchItems: the progress window says what was found, missed or left unanswered, and the views refresh", async () => {
-	const windows = [], refreshed = [];
+// ---------------------------------------------------------------- plugin: a lookup and how it reports
+await test("fetchItems: a lookup reports in the page in front, or in a small window with one short line for each thing", async () => {
+	const windows = [], refreshed = [], posted = [];
 	Zotero.ProgressWindow = class {
 		constructor() {
 			const lines = this.lines = [];
-			this.descriptions = [];
 			this.ItemProgress = class {
-				constructor(icon, text) { this.text = text; lines.push(this); }
-				setProgress(percent) { this.percent = percent; }
+				constructor(icon, text, parent) {
+					Object.assign(this, { icon, text, parent });
+					lines.push(this);
+				}
+				// A part of the way is a missing picture in current versions of Zotero.
+				setProgress(percent) {
+					assert.equal(percent, 100, "a line is never shown as partly done");
+					this.percent = percent;
+				}
 				setText(text) { this.text = text; }
+				setError() { this.error = true; }
 			};
 			windows.push(this);
 		}
 		changeHeadline(text) { this.headline = text; }
 		show() { this.shown = true; }
-		addDescription(text) { this.descriptions.push(text); }
+		addDescription() { assert.fail("a description stretches the window to the full length of its text"); }
 		startCloseTimer(delay) { this.closeAfter = delay; }
 	};
-	const refreshViews = P.refreshViews;
+	const refreshViews = P.refreshViews, post = P.post;
 	P.refreshViews = except => refreshed.push(except);
+	P.post = (frame, message) => posted.push([frame, message]);
+	const mainWindow = { Zotero_Tabs: { selectedID: "zotero-pane" } };
+	Zotero.getMainWindow = () => mainWindow;
 	// Without Zotero's localization a string is its identifier.
 	const outcome = () => {
 		const [shown] = windows.splice(0);
 		assert.ok(shown.shown && shown.headline === "citation-graph-progress-title");
-		return [shown.lines[0].percent, shown.lines[0].text, ...shown.descriptions, shown.closeAfter];
+		const [line, ...more] = shown.lines;
+		assert.ok(more.every(extra => extra.parent === line && extra.icon === null && extra.percent === 100),
+			"each further line belongs to the first and is not dimmed");
+		return [line.percent, line.text, ...more.map(extra => extra.text), shown.closeAfter];
 	};
-	const page = {};
+	const told = frame => posted.splice(0).map(([target, message]) => {
+		assert.equal(target, frame);
+		assert.equal(message.cg, "lookup");
+		return message;
+	});
 	const pdf = new MockItem({ id: 10, key: "AAAA0010", parent: gector });
 
+	// A page that asks for a lookup reports it itself. No window opens beside it.
+	const page = { _cgReady: true, isConnected: true };
 	emptyCache();
 	http.respond = servicesOK;
 	const summary = await P.fetchItems([false, pdf, pie, lone], { except: page });
 	assert.deepEqual({ ...summary, throttled: [...summary.throttled] }, { attempted: 3, resolved: 2, incomplete: 0, throttled: [] });
 	assert.equal(R.isResolved(gector), true, "an attachment stands for its paper");
-	assert.deepEqual(outcome(), [100, "citation-graph-progress-done", "citation-graph-progress-not-found", 9000]);
+	assert.equal(windows.length, 0);
+	const phases = told(page);
+	assert.deepEqual({ ...phases[0] }, { cg: "lookup", phase: "start", count: 3 });
+	assert.ok(phases.length > 2 && phases.slice(1, -1).every(step => step.phase === "progress"
+		&& step.fraction >= 0 && step.fraction <= 1 && typeof step.text === "string"), "each step says how far it is");
+	assert.equal(phases.at(-1).phase, "done");
+	assert.deepEqual({ ...phases.at(-1).summary, throttled: [] }, { attempted: 3, resolved: 2, incomplete: 0, throttled: [] });
 	assert.deepEqual(refreshed.splice(0), [page], "the calling page gets the new graph as its answer");
 
+	// A command of Zotero with no graph in front uses Zotero's small window.
+	emptyCache();
+	await P.fetchItems([gector, pie, lone]);
+	assert.deepEqual(outcome(), [100, "citation-graph-progress-done", "citation-graph-progress-not-found", 10000]);
 	await P.fetchItems([gector, pie, lone]);
 	assert.deepEqual(outcome(), [100, "citation-graph-progress-nothing", 5000]);
 
 	http.failing = true;
 	http.respond = (m, url) => (isS2(url) ? { status: 429, headers: { "Retry-After": "3600" } } : openAlexOK(url));
 	assert.equal((await P.fetchItems([gector], { force: true })).incomplete, 1);
-	assert.deepEqual(outcome(), [100, "citation-graph-progress-done", "citation-graph-progress-throttled", 12000]);
+	assert.deepEqual(outcome(), [100, "citation-graph-progress-done", "citation-graph-progress-throttled", 10000],
+		"a paper that a service did not answer for is not said to be in neither catalogue");
 	assert.deepEqual(logged(), [429]);
 
 	// A lookup that stops is reported in the window and to the caller. The views still refresh.
-	http.respond = () => {
+	const stop = () => {
 		R.cancelLookups();
 		return { status: 200, response: { results: [] } };
 	};
+	http.respond = stop;
 	refreshed.length = 0;
 	await assert.rejects(P.fetchItems([gector], { force: true }), /disabled/);
-	assert.deepEqual(outcome().slice(1), ["citation-graph-progress-failed", 5000]);
+	{
+		const [shown] = windows.splice(0);
+		const [line, reason] = shown.lines;
+		assert.deepEqual([line.text, line.error, shown.lines.length, shown.closeAfter], ["citation-graph-progress-failed", true, 2, 12000]);
+		assert.match(reason.text, /disabled/);
+		assert.deepEqual([reason.parent, reason.percent], [line, 100]);
+	}
 	assert.equal(refreshed.length, 1);
 	assert.match(logged().join(), /disabled/);
+
+	// With a graph in front, a command of Zotero reports in that page.
+	const front = { _cgReady: true, isConnected: true };
+	P._tabs.set("tab-1", { iframe: front, win: mainWindow });
+	mainWindow.Zotero_Tabs.selectedID = "tab-1";
+	http.respond = servicesOK;
+	await P.fetchItems([gector], { force: true, win: mainWindow });
+	assert.deepEqual(told(front).map(step => step.phase).filter(phase => phase !== "progress"), ["start", "done"]);
+	http.respond = stop;
+	await assert.rejects(P.fetchItems([gector], { force: true }), /disabled/);
+	const failed = told(front).at(-1);
+	assert.equal(failed.phase, "failed");
+	assert.match(failed.message, /disabled/);
+	assert.equal(windows.length, 0);
+	// The page that asked gets a failure as the answer to its call, not a second time as a message.
+	await assert.rejects(P.fetchItems([gector], { force: true, except: page }), /disabled/);
+	assert.ok(told(page).every(step => step.phase !== "failed"));
+	// A page that was replaced while the lookup ran cannot say how it ended. The window does.
+	http.respond = (...args) => {
+		front._cgReady = false;
+		return servicesOK(...args);
+	};
+	await P.fetchItems([gector], { force: true });
+	assert.deepEqual(told(front).map(step => step.phase), ["start"]);
+	assert.equal(outcome()[1], "citation-graph-progress-done");
+	// A page that is closed or still loading is not in front.
+	P._tabs.set("tab-1", { iframe: { _cgReady: true }, win: mainWindow, closed: true });
+	http.respond = servicesOK;
+	await P.fetchItems([gector], { force: true });
+	assert.equal(posted.length, 0);
+	assert.equal(outcome()[1], "citation-graph-progress-done");
+	P._tabs.delete("tab-1");
+	logged();
 	http.failing = false;
+
+	// What is left is told in short sentences, and an error without the folders it names.
+	const sentences = summary => Array.from(P.lookupSummary({ throttled: [], ...summary }).details);
+	assert.deepEqual(sentences({ attempted: 12, resolved: 0, incomplete: 11 }),
+		["citation-graph-progress-incomplete", "citation-graph-progress-not-found"]);
+	assert.deepEqual(sentences({ attempted: 12, resolved: 0, incomplete: 12 }), ["citation-graph-progress-incomplete"]);
+	assert.deepEqual(sentences({ attempted: 12, resolved: 12, incomplete: 0 }), []);
+	assert.equal(P.shortError(new Error("Could not write /Users/reader/Zotero/citation-graph/cache.json: the disk is full\nat write")),
+		"Could not write …/cache.json: the disk is full");
+	assert.equal(P.shortError(new Error("C:\\Users\\reader\\Zotero\\cache.json is locked")), "…/cache.json is locked");
+	assert.equal(P.shortError("x".repeat(300)).length, 140);
 
 	assert.equal((await P.fetchItems([false])).attempted, 0);
 	assert.equal(windows.length, 0, "nothing to look up opens no window");
-	P.refreshViews = refreshViews;
+	Object.assign(P, { refreshViews, post });
 	delete Zotero.ProgressWindow;
+	delete Zotero.getMainWindow;
 });
 
 // ---------------------------------------------------------------- plugin: what a selection stands for
