@@ -4,7 +4,9 @@ import vm from "node:vm";
 
 const resolver = { _lookupEpoch: 0 };
 const model = {};
-const context = vm.createContext({ CitationGraphResolver: resolver, CitationGraphModel: model, Zotero: { logError() {} } });
+const logged = [];
+const zotero = { logError(error) { logged.push(error.message); } };
+const context = vm.createContext({ CitationGraphResolver: resolver, CitationGraphModel: model, Zotero: zotero });
 loadScript(context, "src/citations.js");
 const plugin = { string: key => key, _tabs: new Map(), tabOf: () => null };
 const body = { isConnected: true };
@@ -89,7 +91,25 @@ assert.equal(pane.works.size, 150);
 await pane.loadOutside();
 assert.deepEqual(calls, [150, 150, 14]);
 assert.equal(pane.works.size, 164);
+assert.deepEqual(logged.splice(0), ["offline"], "only the failed lookup is logged");
 console.log("ok - citation sorting, undated papers, failed lookups, pagination and double clicks");
+
+// A failed action is logged. Its message is shown only while the section
+// that started it is still the one on screen.
+{
+	const shown = [];
+	context.Services = { prompt: { alert: (win, title, message) => shown.push([title, message]) } };
+	await pane.run(async () => { throw Error("first"); });
+	await pane.run(() => {
+		body._cgSection = null;
+		throw Error("replaced");
+	});
+	await pane.run(() => assert.fail("a replaced section must not act"));
+	body._cgSection = pane;
+	assert.deepEqual(shown, [["Citation Graph", "first"]]);
+	assert.deepEqual(logged.splice(0), ["first", "replaced"]);
+}
+console.log("ok - failed actions are logged and reported for the visible section only");
 
 let resolve;
 model.neighbours = () => new Promise(done => { resolve = done; });
@@ -114,4 +134,5 @@ assert.equal(pane.adding.size, 0);
 plugin._shuttingDown = true;
 context.CitationGraphResolver = undefined;
 assert.equal(pane.active(), false);
+assert.deepEqual(logged, [], "cancelled navigation and imports fail quietly");
 console.log("ok - stale navigation and imports cancelled after selection changes, cache reset and shutdown");

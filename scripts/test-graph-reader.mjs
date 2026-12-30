@@ -31,6 +31,7 @@ class NativeReader {
 	}
 	_isReadOnly() { return this.itemID === 12; }
 	_getState() { return { pageIndex: 2 }; }
+	_setState() { assert.fail("Changed the reading position of a Zotero tab"); }
 	async _open(options) {
 		assert.equal(options.preview, false);
 		this._internalReader = {
@@ -166,10 +167,23 @@ function pane() {
 	const { reader, tick } = pane();
 	reader.select([a]);
 	await tick();
-	assert.equal(reader.native._internalReader._state.readOnly, false);
-	assert.equal(new Preview(11)._isReadOnly(), true);
+	const native = reader.native;
+	assert.equal(native._internalReader._state.readOnly, false);
+	assert.equal(native._isReadOnly, NativeReader.prototype._isReadOnly);
+	assert.equal(native._getState, NativeReader.prototype._getState);
+	assert.notEqual(native._setState, NativeReader.prototype._setState, "leave the position saved by a Zotero tab alone");
+	assert.deepEqual([native._window, native._popupset], [reader.win, reader.popupset]);
 	await reader.openTab();
 	assert.deepEqual(openTabs, [[11, 2]]);
+
+	// The sidebar of the next document opens the way this one was left.
+	native._onToggleSidebarCallback(true);
+	native._onChangeSidebarWidthCallback(310);
+	reader.select([b]);
+	await tick();
+	assert.deepEqual([reader.native._sidebarOpen, reader.native._sidebarWidth], [true, 310]);
+	reader.select([a]);
+	await tick();
 	const added = [];
 	const removed = [];
 	reader.native.setAnnotations = items => added.push(...items);
@@ -364,6 +378,20 @@ assert.deepEqual(errors, []);
 	assert.match(errors.pop().message, /Timed out/);
 	assert.equal(alerts.splice(0).length, 1);
 	manager._savingInProgress = false;
+
+	// Teardown waits for a write that never completes until the deadline.
+	// It then reports the loss and still releases the document.
+	const closing = pane();
+	closing.reader.select([a]);
+	await closing.tick();
+	const native = closing.reader.native;
+	native._internalReader._annotationManager._savingInProgress = true;
+	closing.reader.destroy();
+	await scope.CitationGraphReader.flush();
+	assert.match(errors.pop().message, /Timed out/);
+	assert.equal(alerts.splice(0).length, 1);
+	assert.equal(native.closed, 1);
+	assert.equal(closing.frames[0].removed, true);
 	clock.now = now;
 	Zotero.Promise.delay = delay;
 	Zotero.Items = { exists: () => true };
@@ -540,6 +568,126 @@ assert.deepEqual(errors, []);
 	reader.destroy();
 	await scope.CitationGraphReader.flush();
 	assert.deepEqual(events, [["open", "file", 11], ["close", "file", 11]]);
+}
+
+// An attachment can go to the trash or be erased while it is open. The pane
+// lets that document go and looks at its paper again.
+{
+	const { reader, tick } = pane();
+	const paper = { id: 1, getField: () => "Paper A" };
+	for (const [stored, next, message] of [
+		[{ deleted: true }, { id: 21, fileExists: async () => true }, ""],
+		[null, null, "This paper has no PDF attachment."],
+		[{ parentItem: paper }, null, "Select one paper to see its PDF."]
+	]) {
+		paper.deleted = false;
+		desk.attachment = attachment;
+		Zotero.Items = { exists: () => true, get: () => ({ getAnnotations: () => [] }) };
+		reader.select([paper]);
+		await tick();
+		const native = reader.native;
+		assert.equal(native.itemID, 11);
+
+		paper.deleted = !!stored?.parentItem;
+		Zotero.Items.get = () => stored;
+		desk.attachment = async () => next;
+		await reader.notify("modify", [11]);
+		await tick();
+		assert.equal(native.closed, 1);
+		assert.equal(reader.native?.itemID, next?.id);
+		assert.equal(reader.message.textContent, message);
+		assert.equal(reader.open.disabled, !next);
+	}
+	desk.attachment = attachment;
+	Zotero.Items = { exists: () => true };
+}
+
+// Changes that arrive while a document opens wait until it is ready and
+// then apply in the order Zotero sent them.
+{
+	const { reader, tick } = pane();
+	const applied = [];
+	let finish;
+	const { _open } = NativeReader.prototype;
+	Object.assign(NativeReader.prototype, {
+		async _open(options) {
+			await new Promise(resolve => { finish = resolve; });
+			return _open.call(this, options);
+		},
+		setAnnotations(items) { applied.push(...items.map(item => item.id)); },
+		unsetAnnotations(keys) { applied.push(...keys); }
+	});
+	Zotero.Items = { get: () => ({ getAnnotations: () => [{ id: 31, key: "first" }, { id: 32, key: "second" }] }) };
+	reader.select([a]);
+	const opening = tick();
+	await new Promise(setImmediate);
+	await reader.notify("add", [31]);
+	await reader.notify("modify", [32]);
+	await reader.notify("delete", [31], { 31: { key: "first" } });
+	assert.deepEqual(applied, []);
+	finish();
+	await opening;
+	assert.deepEqual(applied, [31, 32, "first"]);
+	assert.deepEqual([...reader.native.annotationItemIDs], [32]);
+	assert.equal(reader.duringOpen, null);
+	NativeReader.prototype._open = _open;
+	delete NativeReader.prototype.setAnnotations;
+	delete NativeReader.prototype.unsetAnnotations;
+	Zotero.Items = { exists: () => true };
+}
+
+// Zotero's editor reports a removal outside its save callback. Remember the
+// key until the record is gone, and send keyboard users leaving the embedded
+// document to the two buttons around it.
+{
+	const { reader, tick } = pane();
+	delete reader.connectControls;
+	const frame = {}, focused = [], removed = [];
+	scope.Components = { utils: { exportFunction(callback, target) {
+		assert.equal(target, frame);
+		return callback;
+	} } };
+	reader.closeButton = { focus: () => focused.push("close") };
+	reader.open.focus = () => focused.push("open");
+	const { _open } = NativeReader.prototype;
+	let editor = ids => removed.push(...ids);
+	NativeReader.prototype._open = async function (options) {
+		const opened = await _open.call(this, options);
+		this._iframeWindow = frame;
+		this._internalReader._onDeleteAnnotations = editor;
+		return opened;
+	};
+	reader.select([a]);
+	await tick();
+	const native = reader.native;
+	const internal = native._internalReader;
+	internal._onToolbarShiftTab();
+	internal._onIframeTab();
+	assert.deepEqual(focused, ["close", "open"]);
+
+	internal._onDeleteAnnotations(["gone"]);
+	assert.deepEqual(removed, ["gone"]);
+	assert.deepEqual([...reader.deleting], ["gone"]);
+	// A late update from another reader must not bring the annotation back.
+	const restored = [];
+	native.setAnnotations = items => restored.push(...items);
+	native.unsetAnnotations = () => {};
+	native.annotationItemIDs = [41];
+	Zotero.Items = { get: () => ({ getAnnotations: () => [{ id: 41, key: "gone" }] }) };
+	await reader.notify("modify", [41]);
+	assert.deepEqual(restored, []);
+	await reader.notify("delete", [41], { 41: { key: "gone" } });
+	assert.equal(reader.deleting.size, 0);
+
+	// An editor without that callback is left as it is.
+	editor = undefined;
+	reader.select([b]);
+	await tick();
+	assert.equal(reader.native._internalReader._onDeleteAnnotations, undefined);
+	assert.equal(reader.deleting, null);
+	NativeReader.prototype._open = _open;
+	delete scope.Components;
+	Zotero.Items = { exists: () => true };
 }
 
 // A changed private API must leave a usable Open in Tab action.
