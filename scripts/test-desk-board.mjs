@@ -248,3 +248,22 @@ test("Desk keys stay with the focused control and act on the focused card", () =
 	assert.equal(press("Delete"), true);
 	assert.deepEqual(board.cards.map(card => card.id), [first.id, note.id]);
 });
+
+test("Panning writes nothing until an edit, a closing tab or leaving the view records the camera", () => {
+	const { app, view, runTimers } = fixture({ version: 1, links: [], cards: [noteCard(1, 0, "Keep")] });
+	const saves = app.saves;
+	view.viewport.set({ x: 40, y: -25, k: 0.5 });
+	view.viewport.moved = true;
+	runTimers();
+	assert.equal(app.saves, saves, "a camera change alone starts no save");
+	assert.equal(app.state.desk.transform ?? null, null);
+
+	// A closing tab asks the view to remember before it takes the snapshot.
+	view.remember();
+	assert.deepEqual([...app.state.desk.transform], [40, -25, 0.5]);
+	view.viewport.set({ x: 12, y: 8, k: 2 });
+	view.unmount();
+	assert.deepEqual([...app.state.desk.transform], [12, 8, 2]);
+	view.mount(new Element("main"));
+	assert.deepEqual({ ...view.viewport.t }, { x: 12, y: 8, k: 2 });
+});

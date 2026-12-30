@@ -94,18 +94,15 @@
 				this.app.setZoom(t.k);
 				this.notes.place();
 				this.refineSoon();
-				// Record a settled camera once instead of copying a large board
-				// on every wheel or animation frame. close() flushes it too.
-				if (!this.restoring) this.saveSoon();
+				// The next edit, leaving the view and closing the tab record the
+				// camera. A save after each pan would copy and write the whole board.
 			}, { isBackground: e => e.target === root, min: 0.1, max: 4 });
-			this.restoring = true;
 			if (this.camera) {
 				this.viewport.min = Math.min(this.viewport.min, this.camera.k);
 				this.viewport.set(this.camera);
 				this.viewport.moved = true;
 			}
 			else this.viewport.set({ x: 0, y: 0, k: 1 });
-			this.restoring = false;
 		}
 
 		bindTools() {
