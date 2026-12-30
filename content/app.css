@@ -217,6 +217,16 @@ img.ti { flex: none; width: 15px; height: 15px; }
 	.statusbar:has(.msg button) { flex-wrap: wrap; row-gap: 0; padding-block: 4px; }
 	.statusbar .msg:has(button) { flex-basis: 100%; order: 1; }
 }
+/* The line of a paper is longer than the others. It gets its row earlier, and up to a width
+   where all of it fits it leaves out what only adds to its links. So it seldom needs a second
+   line, and no link is ever cut off. */
+@media (max-width: 620px) {
+	.statusbar:has(.msg.paper button) { flex-wrap: wrap; row-gap: 0; padding-block: 4px; }
+	.statusbar .msg.paper:has(button) { flex-basis: 100%; order: 1; }
+}
+@media (max-width: 780px) {
+	.statusbar .msg .wide { display: none; }
+}
 
 /* ---------- empty states ---------- */
 .notice { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100% - 32px)); max-height: calc(100% - 24px); overflow: auto; padding: 18px 22px; text-align: center; color: var(--fill-secondary); z-index: 5;

@@ -96,6 +96,9 @@ async function scenario(dev) {
 		if (win.Zotero_Tabs.selectedID !== id) throw Error("Reading a paper opened a new tab");
 		sendMouse("mousemove", 8, 8);
 		await dev.wait(450);
+		// Beside the PDF the status line of a paper takes a row of its own, and only one.
+		const bar = tab.doc.querySelector(".statusbar").getBoundingClientRect().height;
+		if (!tab.doc.querySelector("#status-msg.paper") || bar > 60) throw Error("The status line beside the PDF wraps: " + Math.round(bar) + " px high");
 		await dev.shot("graph-reader", { scale: 1 });
 		if (!tab.doc.getElementById("sidebar").hidden) tab.doc.getElementById("tb-sidebar").click();
 		tab.doc.getElementById("zoom-fit").click();

@@ -138,9 +138,13 @@ const renderToolbarState = app.renderToolbarState;
 
 app.state = app.defaults();
 const counts = app.paperStatus({ label: "Paper", editable: true, resolved: true, builds: 2, local: 7, cited: 31 });
-assert.ok(counts.includes("References (2 here)"));
-assert.ok(counts.includes("Cited by (7 here)"));
-assert.ok(counts.includes("31 citations overall"));
+// A short status line hides the parts marked as wide. The text is the same with them.
+const shown = html => html.replace(/<[^>]+>/g, "");
+assert.ok(shown(counts).includes("References (2 here)"));
+assert.ok(shown(counts).includes("Cited by (7 here)"));
+assert.ok(shown(counts).includes("31 citations overall"));
+assert.equal((counts.match(/<span class="wide">/g) || []).length, 3, "the two counts are local, and the total may go");
+assert.ok(shown(counts.replace(/<span class="wide">.*?<\/span>/g, "")).endsWith("PaperReferences (2)Cited by (7)"));
 assert.doesNotMatch(counts, /status-menu|Set Status|Status:/);
 app.derive = app.renderSidebar = app.renderStatus = app.renderToolbarState = () => {};
 let updates = 0, restyles = 0;

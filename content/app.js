@@ -882,14 +882,16 @@
 			let html = `<b>${this.typeIcon(paper)}${escapeHTML(paper.label)}</b>`;
 			if (paper.resolved) {
 				const marker = direction => `<span class="key" style="--k:var(--link-${direction})"></span>`;
+				// A short status line leaves out what only adds to the two links.
+				const here = text => text.replace(" here)", '<span class="wide"> here</span>)');
 				html += link("cites", "Show all references in your library, including papers outside this view",
-					marker("in") + strings.referencesHere(paper.builds));
+					marker("in") + here(strings.referencesHere(paper.builds)));
 				html += link("citedBy", "Show all citing papers in your library, including papers outside this view",
-					marker("out") + strings.citedByHere(paper.local));
-				if (paper.cited) html += ` · ${paper.cited.toLocaleString()} citations overall`;
+					marker("out") + here(strings.citedByHere(paper.local)));
+				if (paper.cited) html += `<span class="wide"> · ${paper.cited.toLocaleString()} citations overall</span>`;
 			}
 			else html += paper.notFound ? " · not found in the catalogues. Citations may be missing." : " · not looked up yet";
-			if (paper.notes) html += " · " + link("notes", "Show Zotero notes", `${paper.notes} Zotero ${paper.notes === 1 ? "note" : "notes"}`);
+			if (paper.notes) html += " · " + link("notes", "Show Zotero notes", `${paper.notes} <span class="wide">Zotero </span>${paper.notes === 1 ? "note" : "notes"}`);
 			const count = this.navigation.linkedNotes(paper).length;
 			if (count) html += " · " + link("sticky", "Show linked notes on this canvas", `${count} canvas ${count === 1 ? "note" : "notes"}`);
 			if (paper.editable === false) html += " · Read-only";
@@ -934,6 +936,8 @@
 					(pending ? ` · ${pending} need a lookup or retry <button class="link" id="status-lookup">Look Up</button>` : "") +
 					(unknown ? ` · <span title="Books, older works and works without a DOI are often not in the catalogues. They stay in the view; link them by hand.">${unknown} not found in the catalogues</span>` : "");
 			}
+			// The line of one paper is the longest. A narrow graph gives it a row of its own sooner.
+			msg.classList.toggle("paper", this.selected.size === 1);
 			// In a narrow window, a wrapped line ends with the separator instead of starting with it.
 			msg.innerHTML = html.replaceAll(" · ", "\u00a0· ");
 			for (const button of msg.querySelectorAll("[data-go]")) {
