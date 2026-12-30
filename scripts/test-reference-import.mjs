@@ -202,6 +202,8 @@ console.log("ok - a cancelled reference lookup cannot return stale results after
 	const suggested = JSON.parse(await host.suggestions());
 	assert.deepEqual(suggested.map(work => work.doi).sort(), ["10.5555/absent", "10.5555/held"]);
 	const before = items.size;
+	const collect = model.collect;
+	model.collect = () => assert.fail("the tab already knows its library and collection");
 	assert.equal(await host.addWork("10.5555/held"), 1);
 	assert.deepEqual(lookups, [], "the library's own copy needs no lookup");
 	assert.equal(items.size, before);
@@ -212,6 +214,10 @@ console.log("ok - a cancelled reference lookup cannot return stale results after
 	translators = [];
 	await assert.rejects(host.addWork("10.5555/absent"), /no metadata/);
 	await assert.rejects(host.addWork("10.5555/other"), /current suggestions/);
+	shelf.deleted = true;
+	await assert.rejects(host.addWork("10.5555/absent"), /collection is no longer available/);
+	shelf.deleted = false;
+	model.collect = collect;
 	assert.equal(await plugin.addByDOI("10.5555/absent", 1, null).catch(error => error.message), "no metadata found for this DOI");
 	translators = [{}];
 	assert.equal(await plugin.addByDOI("10.5555/absent", 1, null), 1);

@@ -186,8 +186,8 @@ var CitationGraphTabSession = class {
 
 	async addWork(doi) {
 		if (this.closed || !this.suggested.has(doi)) throw new Error("Choose a paper from the current suggestions.");
-		const { libraryID, collectionID } = await CitationGraphModel.collect(this.entry.scope);
-		if (this.closed || !this.suggested.has(doi)) throw new Error("Choose a paper from the current suggestions.");
+		const { scope, libraryID } = this.entry;
+		const collectionID = scope.type === "collection" ? scope.id : null;
 		this.plugin.referenceDestination(libraryID, collectionID);
 		return this.plugin.addSuggestedWork(this.suggested.get(doi), libraryID, collectionID);
 	}
