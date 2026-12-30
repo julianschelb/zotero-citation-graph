@@ -9,6 +9,7 @@
 - A citation lookup reports in the status bar of the graph: its progress, what it found and, under Details, what is left. Zotero’s progress window appears only without a graph in front, and keeps its size. A failed lookup is one line and no longer a dialog. The panel offers the lookup in its status line.
 - A graph or a canvas that is open in the panel and in a tab, or in two windows, no longer reports that another window saved. The page in front edits, and the others show the change. A graph tab that Zotero had restored in the background caused that message without any edit.
 - A lookup no longer says that papers are in neither catalogue when a service did not answer for them.
+- The panel groups its papers by the collection whose list it shows, also when it is opened while Zotero is still changing the collection.
 
 ## 0.10.2 - 2026-12-30
 
