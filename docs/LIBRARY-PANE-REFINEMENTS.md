@@ -1,21 +1,21 @@
 # Library pane refinements
 
-Draft for review on `feature/library-graph-pane`, with the 0.9.2 release as its base. This revises the [first experiment](LIBRARY-GRAPH-PLAN.md), particularly what happens when someone selects a different paper. The branch currently exists only in a standalone repository in a temporary folder. It moves into the main repository as a feature branch before any further testing or publishing. See the first step of the build order.
+Plan and record for `feature/library-graph-pane`, with the 0.9.2 release as its base. This revises the [first experiment](LIBRARY-GRAPH-PLAN.md), particularly what happens when someone selects a different paper. The branch is in the main repository and on GitHub. Its version is 0.10.0, which is not released.
 
 ## Status
 
 | Part | State |
 | --- | --- |
-| Branch in the main repository | To do first. The branch has no copy outside the temporary folder. |
-| Library panel in both layouts, 0.9.2 merge | Built on this branch. |
-| 7. Sidebar graph for a single paper | Built on this branch. |
-| 3. Dividers and headers, 4. PDF follows selection, 6. Zotero colours | Proposed. No change to saved data. |
-| 5. Timeline as a panel | Proposed. Layout only. |
-| 1. Two panel tabs and separate full-size tabs, 2. Named canvases | Proposed. Changes how boards are saved and how tabs are restored. |
-| Canvases list in the left pane | Proposed. Needs a feasibility check first. See decision 1. |
-| 8. Documentation and media | Follows each part. |
+| Branch in the main repository | Done. The standalone repository is removed. Its git data and local logs are archived in the worktree under `build/from-standalone/`. |
+| Safety net | Done. `library-pane` runs in CI. `upgrade` starts from 0.8.0 and from 0.9.2 and returns to the earlier release. The check for decision 1 passed. |
+| A. Dividers and headers, PDF follows selection, Zotero colours (3, 4, 6) | Built. |
+| B. Timeline as a panel (5) | Built. |
+| C. Two panel tabs, named canvases, separate full-size tabs (1, 2) | Built. |
+| D. Canvases list in the left pane | Built as the plugin’s own section below the collection tree. |
+| 7. Sidebar graph for a single paper | Built. |
+| E. Documentation and media (8) | Guides are written. See [What was built and measured](#what-was-built-and-measured) for the media. |
 
-The current build still shows Graph, Timeline and Desk together.
+All five decisions were taken as recommended.
 
 ## Two sessions
 

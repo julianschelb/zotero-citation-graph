@@ -115,7 +115,10 @@ The [architecture guide](ARCHITECTURE.md) explains how the page calls Zotero and
 | Task | Start in `src/` | Focused tests |
 |---|---|---|
 | Register controls, open tabs or disable the plugin | `plugin.js` and the window hooks in [bootstrap.js](../bootstrap.js) | `test-bootstrap.mjs`, `test-lifecycle-order.mjs`, `test-zotero11.mjs` |
-| Bring graph tabs back after a restart | `plugin.js` remembers the open graphs | `test-tab-session.mjs` |
+| Bring graph and canvas tabs back after a restart | `plugin.js` remembers the open graphs, `canvasTabs.js` the open canvases in a list of their own | `test-tab-session.mjs`, `canvas-boards` in Zotero |
+| Show the panel in the library, its two tabs or its layout | `libraryPane.js` owns the graph page and the canvas page, `libraryLayout.js` the header, tabs and dividers, `libraryTabs.js` which page may save | `test-library-pane.mjs`, `library-pane` in Zotero |
+| List, create, rename or delete a canvas, or read a Desk of an earlier version | `boards.js` stores the boards, `canvasTabs.js` opens them and runs the chooser’s commands, `canvasList.js` draws the list below the collection tree | `test-boards.mjs`, `canvas-boards` and `upgrade` in Zotero |
+| Take a colour from Zotero | `nativeColours.js` reads the window, `content/app.css` holds the fallbacks | `test-native-colours.mjs`, `test-colour-contrast.mjs`, `native-colours` in Zotero |
 | Expose a host command | `graphBridge.js` checks messages, `graphHost.js` lists public calls | `test-module-contracts.mjs`, `test-bridge.mjs` |
 | Cancel an old request or refresh after an edit | `graphTabSession.js` owns the tab's requests, `libraryChanges.js` invalidates affected libraries | `test-host-lifecycle.mjs`, `test-overview-host.mjs` |
 | Check collection membership or filter a large library | `scopeMembership.js`, `scopeSearch.js` | `test-model-scale.mjs`, `test-data-scale.mjs` |
@@ -124,10 +127,10 @@ The [architecture guide](ARCHITECTURE.md) explains how the page calls Zotero and
 | Import a missing reference | `referenceImport.js` checks duplicates and the destination | `test-reference-import.mjs` |
 | Show the item pane, citation list or preview | `graphPane.js`, `citations.js`, `preview.js` | `test-citations.mjs`, `test-preview.mjs` |
 | Follow a paper or return to the original graph | `graphNavigation.js` | `test-navigation.mjs`, `test-host-lifecycle.mjs` |
-| Open a PDF or preserve annotations | `libraryReader.js` handles double-clicks, `graphReader.js` owns the panel, `nativeReader.js` adapts Zotero's Reader | `test-library-reader.mjs`, `test-graph-reader.mjs` |
-| Recover a Desk after closing or a failed save | `deskState.js` validates the snapshot, `desk.js` serializes file access | `test-desk-close.mjs`, `test-desk-cache.mjs` |
+| Open a PDF, follow the selection or preserve annotations | `libraryReader.js` handles double-clicks and decides what follows a selection, `graphReader.js` owns the panel, the kept PDF and when a file counts as read, `nativeReader.js` adapts Zotero's Reader | `test-library-reader.mjs`, `test-graph-reader.mjs`, `library-reader` in Zotero |
+| Recover a saved view or a canvas after closing or a failed save | `deskState.js` validates the snapshot, `desk.js` serializes file access for both folders | `test-desk-close.mjs`, `test-desk-cache.mjs` |
 
-### Inside a graph tab
+### Inside a graph or canvas page
 
 | Task | Start in `content/` | Focused tests |
 |---|---|---|
@@ -138,14 +141,16 @@ The [architecture guide](ARCHITECTURE.md) explains how the page calls Zotero and
 | Navigate between selections | `navigation.js` keeps each tab's history | `test-navigation.mjs` |
 | Change topic names or grouping | `analysis.js` | `test-views-scale.mjs`, `test.mjs` |
 | Position papers and labels | `graphview.js`, `graphlayouts.js`, `timelineLayout.js`, `graphLabels.js` | `test-graph-layouts.mjs`, `test-views-scale.mjs` |
+| Change Timeline in the library pane | `timelineLayout.js` chooses lanes, packed rows or counts, `timelinePanel.js` scrolls and draws what is in view, `timelineYearList.js` lists a counted year | `test-timeline-panel.mjs`, `timeline-panel` in Zotero |
+| Change which views a page has, or the canvas chooser | `boardView.js`, with the host’s `views` and `board` settings | `test-library-pane.mjs`, `test-navigation.mjs`, `canvas-boards` in Zotero |
 | Change which papers or links appear in Landmarks | `graphDensity.js` chooses when to simplify, `graphDetail.js` chooses what to draw, `landmarkMotion.js` handles zoom and fades | `test-graph-detail.mjs` |
 | Pan, zoom or fit the current view | `viewport.js` applies the bounds supplied by the view | `test-viewport-graph.mjs`, `test-views-scale.mjs` |
 | Diagnose a late PDF page | `canvaspdf.js` manages each card’s page and rendering requests, `deskPages.js` queues renders, `src/deskFiles.js` reads files on the host | `test-desk-cache.mjs`, `pdf-edges` in Zotero |
-| Move, resize, connect or undo changes on the [Desk](CANVAS.md) | `deskview.js` handles the tab lifecycle and selection, `deskcanvas.js` handles the cards and gestures | `test-desk-board.mjs`, `desk-canvas` in Zotero |
-| Restore a saved Desk or import an older layout | `canvasState.js`, `viewState.js`, `src/deskState.js` | `test-canvas-state.mjs`, `upgrade` in Zotero |
+| Move, resize, connect or undo changes on a [canvas](CANVAS.md) | `deskview.js` handles the tab lifecycle and selection, `deskcanvas.js` handles the cards and gestures | `test-desk-board.mjs`, `desk-canvas` in Zotero |
+| Restore a saved canvas or import an older layout | `canvasState.js`, `viewState.js`, `src/deskState.js` | `test-canvas-state.mjs`, `upgrade` in Zotero |
 | Format a note or display an attached Zotero note | `desknotes.js` handles text formatting, `canvasnotes.js` handles editing and previews | `test-desk-notes.mjs`, `interaction` in Zotero |
 
-Keep the tab's markup in `content/graph.html` and its styles in `content/app.css`. Desk styles live in `content/deskcanvas.css` and `content/canvasnotes.css`. Native window styles belong in `content/zotero.css`. Settings use `content/preferences.xhtml`, `content/preferences.js` and the defaults in `prefs.js`. Native labels live in `locale/en-US/citation-graph.ftl`.
+Keep the tab's markup in `content/graph.html` and its styles in `content/app.css`. Canvas styles live in `content/deskcanvas.css` and `content/canvasnotes.css`. File names and identifiers still say desk. Native window styles belong in `content/zotero.css`. Settings use `content/preferences.xhtml`, `content/preferences.js` and the defaults in `prefs.js`. Native labels live in `locale/en-US/citation-graph.ftl`.
 
 When adding a script, place it before its first consumer in `bootstrap.js` or `content/graph.html`. Update [the package list and prerequisites](../scripts/package-files.mjs) and run `node scripts/test-module-contracts.mjs`. For a new host call, update the [host API table](ARCHITECTURE.md#the-host-api) too.
 
