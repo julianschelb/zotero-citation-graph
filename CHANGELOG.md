@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.0 - 2026-12-31
+
+- A PDF button beside the Citation Graph button shows or hides the PDF of the selected paper in the library.
+- Zotero’s item pane stays on the paper whose PDF is open. When you clear the selection in the graph or in the list, the PDF and the item pane stay where they are until you select another paper. A canvas card of a paper that the list does not hold moves both.
+- A paper without a PDF on this computer takes the place of the last PDF. The pane is headed with its title and says why there is nothing to read.
+- Graph moves to a paper that you select in Zotero’s list when it does not show it, as Timeline already did.
+- A citation lookup reports in the status bar of the graph: its progress, what it found and, under Details, what is left. Zotero’s progress window appears only without a graph in front, and keeps its size. A failed lookup is one line and no longer a dialog. The panel offers the lookup in its status line.
+- A graph or a canvas that is open in the panel and in a tab, or in two windows, no longer reports that another window saved. The page in front edits, and the others show the change. A graph tab that Zotero had restored in the background caused that message without any edit.
+- A lookup no longer says that papers are in neither catalogue when a service did not answer for them.
+
 ## 0.10.2 - 2026-12-30
 
 - Zoom to Fit in a Timeline tab shows every lane, as long as the labels stay readable at that size. A much longer Timeline still starts at the top at full size.
