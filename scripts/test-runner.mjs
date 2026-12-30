@@ -1,21 +1,23 @@
 // The scenario runner decides what a native test run reports. Drive it without Zotero:
-// a profile check that protects real libraries, a report for failed scenarios and waits that explain a timeout.
+// a profile check that protects real libraries, a report for every ending and waits that explain a timeout.
 import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 
-// Every delay ends after a few milliseconds.
+// Every delay ends after a few milliseconds. `requested` keeps what the runner asked for.
 function launch({ scenario, prefs = {}, window: mainWindow = { ZoteroPane: {}, Zotero_Tabs: {} }, ...layout }) {
 	const { data = "/run/data", profile = "/run/profile", sync = false } = layout;
-	const written = new Map(), logged = [], pending = new Set();
+	const written = new Map(), logged = [], requested = [], pending = new Set();
 	let quits = 0, loaded = 0;
 	const context = vm.createContext({
 		setTimeout(callback, ms, ...args) {
+			requested.push(ms);
 			const timer = setTimeout(() => { pending.delete(timer); callback(...args); }, Math.min(ms, 5));
 			pending.add(timer);
 			return timer;
 		},
 		clearTimeout(timer) { pending.delete(timer); clearTimeout(timer); },
+		atob,
 		Zotero: {
 			DataDirectory: { dir: data }, Prefs: { get: name => name === "sync.autoSync" ? sync : undefined },
 			File: { pathToFile: path => path }, getMainWindow: () => mainWindow, logError: error => logged.push(error.message)
@@ -40,7 +42,7 @@ function launch({ scenario, prefs = {}, window: mainWindow = { ZoteroPane: {}, Z
 	const plugin = { rootURI: "resource://test/", log() {}, pref: (name, fallback) => prefs[name] ?? fallback };
 	const report = () => written.get(data + "/citation-graph/dev/report.json");
 	return {
-		dev, written, logged, pending, report,
+		dev, written, logged, requested, pending, report,
 		quits: () => quits, loaded: () => loaded,
 		run: () => dev.run(plugin, "/checkout/dev/scenarios/citations.js")
 	};
@@ -91,6 +93,7 @@ for (const unsafe of [
 	]);
 	assert.deepEqual(zotero.logged, ["broken"]);
 	assert.equal(zotero.quits(), 1);
+	assert.ok(zotero.requested.includes(600000), "ten minutes unless the launcher sets another limit");
 	assert.equal(zotero.pending.size, 0);
 }
 
@@ -121,6 +124,29 @@ for (const [scenario, quits] of [[() => {}, 0], [dev => dev.quit(), 1]]) {
 	assert.deepEqual(zotero.report().steps, [{ name: "scenario", ok: false, error: "timed out waiting for main window" }]);
 }
 
+// A scenario that hangs is given up after the launcher's limit: the report names it and Zotero quits.
+{
+	const canvas = {
+		getContext: () => ({ scale() {}, drawWindow() {} }),
+		toDataURL: () => "data:image/png;base64," + btoa("PNG")
+	};
+	const window = { ZoteroPane: {}, Zotero_Tabs: {}, innerWidth: 4, innerHeight: 3, document: { createElementNS: () => canvas } };
+	const zotero = launch({ prefs: { ...isolated, devTimeout: 1680000 }, window, async scenario(dev) { dev.ok("seed"); await new Promise(() => {}); } });
+	await zotero.run();
+	assert.deepEqual(zotero.report().steps.map(step => [step.name, step.ok, step.error]),
+		[["seed", true, undefined], ["scenario", false, "still running after 28 minutes"]]);
+	assert.ok(zotero.requested.includes(1680000) && !zotero.requested.includes(600000));
+	assert.deepEqual([...zotero.written.get("/run/data/citation-graph/dev/failure-hung.png")], [80, 78, 71]);
+	assert.deepEqual([canvas.width, canvas.height, zotero.quits(), zotero.pending.size], [4, 3, 1, 0]);
+}
+// The picture is optional. Without a window to draw, the report is still written.
+for (const devTimeout of [undefined, 0, -5, "soon"]) {
+	const zotero = launch({ prefs: { ...isolated, devTimeout }, scenario: () => new Promise(() => {}) });
+	await zotero.run();
+	assert.deepEqual(zotero.report().steps, [{ name: "scenario", ok: false, error: "still running after 10 minutes" }]);
+	assert.deepEqual([zotero.written.size, zotero.quits()], [1, 1]);
+}
+
 // Waiting returns the first truthy value. A timeout names the condition and, when the last attempt threw, why.
 {
 	const { dev } = launch({ scenario() {} });
@@ -142,4 +168,4 @@ for (const [scenario, quits] of [[() => {}, 0], [dev => dev.quit(), 1]]) {
 		{ message: "timed out waiting for a row" });
 	assert.ok(attempts > 1);
 }
-console.log("ok - the scenario runner refuses everyday profiles, reports failed scenarios and explains timeouts");
+console.log("ok - the scenario runner refuses everyday profiles, reports hung and failed scenarios and explains timeouts");

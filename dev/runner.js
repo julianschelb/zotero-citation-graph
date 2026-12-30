@@ -4,6 +4,8 @@
  * one of two prefs is set:
  *   extensions.zotero.citationgraph.selfTest     = true         runs dev/scenarios/selftest.js
  *   extensions.zotero.citationgraph.devScenario  = /path/to.js  runs that file
+ * A scenario that is still running after extensions.zotero.citationgraph.devTimeout milliseconds
+ * (ten minutes unless set) is reported as failed.
  *
  * A scenario file defines `async function scenario(dev) { … }`. `dev` offers a seeded test library,
  * screenshots of the main window, access to the plugin's pages, and a report: everything is written
@@ -45,7 +47,8 @@ var CitationGraphDev = {
 			Services.scriptloader.loadSubScriptWithOptions(url, { target: scope, allowUnsafeURL: true });
 			await this.wait(2500);
 			await this.until(() => this.win?.ZoteroPane && this.win.Zotero_Tabs, 20000, "main window");
-			await scope.scenario(this);
+			const limit = Number(plugin.pref("devTimeout", 0));
+			await this.finishWithin(limit > 0 ? limit : 600000, scope.scenario(this));
 		}
 		catch (e) {
 			this.fail("scenario", e);
@@ -57,6 +60,31 @@ var CitationGraphDev = {
 		await IOUtils.writeJSON(report, this.report, { tmpPath: report + ".tmp" });
 		plugin.log(`dev scenario finished with ${this.report.steps.length} steps`);
 		if (this.quitRequested || plugin.pref("devQuit", false)) Services.startup.quit(Services.startup.eForceQuit);
+	},
+
+	/**
+	 * Stops waiting for a scenario that hangs. The launcher would otherwise end Zotero
+	 * without a report, and nothing would show which step was underway.
+	 */
+	async finishWithin(limit, scenario) {
+		let timer;
+		const hung = new Promise((resolve, reject) => {
+			timer = setTimeout(async () => {
+				try {
+					await this.shot("failure-hung", { scale: 1 });
+				}
+				catch {
+					// The window may be gone. The report matters more than the picture.
+				}
+				reject(new Error(`still running after ${Math.round(limit / 60000)} minutes`));
+			}, limit);
+		});
+		try {
+			await Promise.race([scenario, hung]);
+		}
+		finally {
+			clearTimeout(timer);
+		}
 	},
 
 	// ------------------------------------------------------------------ report

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Run one offline scenario. Always allocate new sibling profile/data directories.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, renameSync, copyFileSync, existsSync, realpathSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, renameSync, copyFileSync, existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -77,6 +77,11 @@ if (name === "benchmark") {
 	prefs["extensions.zotero.citationgraph.benchSize"] = size;
 	prefs["extensions.zotero.citationgraph.benchPan"] = 10000;
 }
+// One limit per scenario, in minutes. The runner gives up on a hung scenario two minutes
+// before Zotero is ended, so that its report and screenshots are complete either way.
+const minutes = name === "soak" ? 125 : ["library-scale", "scale", "benchmark"].includes(name) ? 30 : 12;
+const timeout = interactive ? 0 : minutes * 60000;
+if (timeout) prefs["extensions.zotero.citationgraph.devTimeout"] = timeout - 120000;
 if (archive) {
 	const driver = join(run, "driver");
 	mkdirSync(driver);
@@ -103,10 +108,11 @@ else {
 writeFileSync(join(profile, "prefs.js"), Object.entries(prefs).map(([key, value]) =>
 	`user_pref("${key}", ${JSON.stringify(value)});\n`).join(""));
 console.log("Running", name, "with test data and screenshots in", run);
+// Later steps of a GitHub job keep the report and screenshots of a failed scenario.
+if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, `CG_TEST_RUN=${run}\n`);
 const args = ["-profile", profile, "-datadir", data, "-no-remote", "-purgecaches"];
 if (process.platform === "win32") args.push("-wait-for-browser");
 if (interactive) console.log("Using a disposable Zotero library. Quit the demo window when you finish.");
-const timeout = interactive ? 0 : name === "soak" ? 7500000 : 1800000;
 // Give each interactive macOS demo its own app instance. Launch Services
 // keeps the window alive after the script verifies the initial screen.
 const executable = resolve(binary);
@@ -129,7 +135,7 @@ async function launch(version, phase, installer) {
 	// The launcher can return before Zotero has initialized the sample library.
 	const report = join(data, "citation-graph/dev/report.json");
 	if (launchApp || process.platform === "win32") {
-		const deadline = Date.now() + (name === "soak" ? 7500000 : 150000);
+		const deadline = Date.now() + (name === "soak" ? timeout : 150000);
 		while (!existsSync(report) && !existsSync(error) && Date.now() < deadline) await wait(500);
 	}
 	if (existsSync(error)) throw Error(readFileSync(error, "utf8"));
