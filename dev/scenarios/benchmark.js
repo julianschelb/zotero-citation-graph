@@ -12,6 +12,27 @@ async function scenario(dev) {
 		const scope = { type: "collection", id: collection.id };
 		const clock = () => dev.win.performance.now();
 		const paint = () => new Promise(resolve => dev.win.requestAnimationFrame(() => dev.win.requestAnimationFrame(() => resolve())));
+		// The canvas has a page and a tab of its own. Look at it once per frame while it
+		// loads: the 150 ms between two looks of dev.until would be most of what is measured.
+		const cards = items.slice(0, 12);
+		let board = null;
+		const openBoard = async () => {
+			if (!board) {
+				// The first round also makes the board and takes the papers as from Zotero's list.
+				const first = await dev.openCanvas(cards, "Benchmark");
+				board = first.board;
+				return first;
+			}
+			const id = await dev.plugin.openCanvas(board, { win: dev.win });
+			const tab = dev.frame(dev.plugin._tabs.get(id).iframe, id);
+			const end = clock() + 60000;
+			for (;;) {
+				const app = tab.page?.CitationGraphPage?.app;
+				if (app?.view?.canvas?.cards.length === cards.length && app.nodes.length === cards.length) return { ...tab, app };
+				if (clock() > end) throw Error("timed out waiting for the saved canvas");
+				await new Promise(resolve => dev.win.requestAnimationFrame(() => resolve()));
+			}
+		};
 		for (let round = 0; round < rounds; round++) {
 			await dev.step("open " + round, async () => {
 				const start = clock();
@@ -74,22 +95,35 @@ async function scenario(dev) {
 					}
 					vp.set(old);
 				}
-				for (const view of ["timeline", "desk", "graph"]) {
+				const changeView = async (view) => {
 					const time = clock();
 					await dev.call(tab, "command", "view", view);
 					select(2);
-					if (view === "desk") {
-						const board = app.view.canvas;
-						if (!board.cards.length) {
-							for (const item of items.slice(0, 12)) board.addPaper(app.byID.get(String(item.id)));
-						}
-						if (!board.paperCard(String(items[2].id))) throw Error("Missing benchmark card");
-						board.fit(false);
-					}
 					await paint();
 					result.views[view] = clock() - time;
-					if (!app.selected.has(String(items[2].id))) throw Error("selection missing in " + view);
+					if (app.state.view !== view || !app.selected.has(String(items[2].id))) throw Error("selection missing in " + view);
+				};
+				await changeView("timeline");
+				// What changing to the Desk was is now opening the canvas in its tab: twelve
+				// cards, one of them selected. The first round adds the cards, the others load them.
+				const time = clock();
+				const canvasTab = await openBoard();
+				const paperID = String(items[2].id);
+				dev.call(canvasTab, "select", [paperID]);
+				const canvas = canvasTab.app.view.canvas;
+				if (!canvas.cards.length) {
+					for (const item of cards) canvas.addPaper(canvasTab.app.byID.get(String(item.id)));
 				}
+				if (canvas.cards.length !== cards.length || !canvas.paperCard(paperID)) throw Error("Missing benchmark card");
+				canvas.fit(false);
+				await paint();
+				result.canvas = clock() - time;
+				if (canvasTab.app.state.view !== "desk" || !canvasTab.app.selected.has(paperID)) throw Error("selection missing on the canvas");
+				dev.win.Zotero_Tabs.close(canvasTab.id);
+				dev.win.Zotero_Tabs.select(id);
+				await paint();
+				if (dev.plugin._tabs.size !== 1 || app !== tab.page.CitationGraphPage.app) throw Error("The canvas tab replaced the graph tab");
+				await changeView("graph");
 				await dev.wait(900);
 				dev.win.Zotero_Tabs.close(id);
 				await dev.wait(300);
