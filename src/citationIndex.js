@@ -4,6 +4,8 @@
 "use strict";
 
 var CitationGraphIndex = {
+	STALE_INDEX_PAUSE: 250,              // ms before a library index that changed during its scan is built again
+
 	// ------------------------------------------------------------------ edges
 	/** null marks an ambiguous identifier. Never pick whichever duplicate
 	 * Zotero returned last, including for two different editions of a title. */
@@ -214,15 +216,19 @@ var CitationGraphIndex = {
 			}
 			try {
 				await index.ready;
-				if (!index.isCurrent()) continue;
-				if (identitiesOnly) return index.identities;
-				const result = await index.readLists(itemID);
-				if (index.isCurrent()) return result;
+				if (index.isCurrent()) {
+					if (identitiesOnly) return index.identities;
+					const result = await index.readLists(itemID);
+					if (index.isCurrent()) return result;
+				}
 			}
 			catch (error) {
 				if (index.isCurrent()) this._libraryIndex.delete(libraryID);
 				throw error;
 			}
+			// An import or a lookup changes the library many times in a row.
+			// Let the burst pass instead of starting one scan per change.
+			await this.sleep(this.STALE_INDEX_PAUSE);
 		}
 	},
 
