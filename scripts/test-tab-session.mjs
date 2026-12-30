@@ -9,7 +9,8 @@ const errors = [];
 const context = vm.createContext({
 	Zotero: {
 		Prefs: { get: name => prefs.get(name), set: (name, value) => prefs.set(name, value) },
-		logError: error => errors.push(error)
+		logError: error => errors.push(error),
+		debug() {}
 	},
 	setTimeout, clearTimeout
 });
@@ -71,5 +72,16 @@ second.unload();
 plugin.onMainWindowUnload(second);
 assert.deepEqual(remembered(), [4], "closing the window keeps its graphs");
 assert.equal(plugin._tabs.size, 0);
+
+// macOS keeps Zotero running without a window. A plugin that starts then has
+// nowhere to reopen the graphs and must not forget them.
+context.Zotero.getMainWindow = () => null;
+await plugin.restoreTabs();
+assert.deepEqual(remembered(), [4], "the graphs wait for a session with a window");
+const third = makeWindow();
+context.Zotero.getMainWindow = () => third;
+await plugin.restoreTabs();
+assert.deepEqual(Array.from(plugin._tabs.values(), tab => tab.scope.id), [4]);
+assert.deepEqual(remembered(), [4]);
 assert.deepEqual(errors, []);
-console.log("ok - user-closed tabs are forgotten; quitting or closing the window keeps the open graphs");
+console.log("ok - user-closed tabs are forgotten; quitting, closing the window or starting without one keeps the open graphs");

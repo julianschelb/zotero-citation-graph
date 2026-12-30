@@ -363,7 +363,9 @@ var CitationGraph = {
 		for (const scope of Array.isArray(scopes) ? scopes : []) {
 			try {
 				CitationGraphModel.restoreSelection(scope, selectionDesks.get(JSON.stringify(scope)));
-				await this.openGraph(scope, { select: false });
+				// Nothing opens without a window, which Zotero can lack on macOS, or
+				// during shutdown. Keep the list for a session that can show the graphs.
+				if (!await this.openGraph(scope, { select: false })) return;
 			}
 			catch (e) {
 				this.log(`a tab of the last session could not be restored: ${e.message || e}`);   // e.g. the collection is gone
@@ -835,7 +837,7 @@ var CitationGraph = {
 	async createGraphTab(scope, key, { select, focus, win = null, detail, graphOnly }) {
 		win = win || Zotero.getMainWindow();
 		const name = await CitationGraphModel.scopeName(scope);
-		if (this._shuttingDown || win.closed) return null;
+		if (this._shuttingDown || !win || win.closed) return null;
 		const tab = win.Zotero_Tabs.add({
 			type: this.TAB_TYPE,
 			title: name,
