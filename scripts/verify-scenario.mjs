@@ -134,7 +134,7 @@ export function verify(status, report, scenario, version = manifest.version, maj
 		const name = step.name === "scenario" ? expected[scenario][index] || step.name : step.name;
 		assert.equal(step.ok, true, name + " failed: " + step.error);
 	}
-	const names = expected[scenario].filter(name => name !== "turning pages" || report.steps[0].detail.pdfs);
+	const names = expected[scenario].filter(name => name !== "turning pages" || report.steps[0]?.detail?.pdfs);
 	assert.deepEqual(report.steps.map(step => step.name), names, "missing or unexpected step");
 	return `${scenario} passed all ${names.length} steps on Zotero ${status.zotero} with Citation Graph ${status.version}`;
 }
