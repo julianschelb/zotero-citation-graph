@@ -240,8 +240,9 @@ var CitationGraphModel = {
 
 	// The compact response keeps all directed citations. Pair analysis,
 	// bibliography suggestions and attachment scans belong to smaller scopes.
-	async buildCitations(scope, items, shouldCancel, preferred) {
-		const snapshot = await this.citationPapers(items, shouldCancel, preferred);
+	// A detailed build that ran out of budget hands over the papers it has read.
+	async buildCitations(scope, items, shouldCancel, preferred, snapshot = null) {
+		snapshot ||= await this.citationPapers(items, shouldCancel, preferred);
 		if (!snapshot) return null;
 		const total = items.length;
 		let relations;
@@ -275,7 +276,7 @@ var CitationGraphModel = {
 		const snapshot = new Map(items.map(item => [item.id, this.readPaper(item)]));
 		const relations = await this.buildRelations(items, scope, snapshot, shouldCancel);
 		if (shouldCancel?.()) return null;
-		if (!relations) return this.buildCitations(scope, items, shouldCancel, preferred);
+		if (!relations) return this.buildCitations(scope, items, shouldCancel, preferred, snapshot);
 
 		const nodes = await this.loadNodes(items, context.groupOf, snapshot, shouldCancel);
 		if (!nodes || shouldCancel?.()) return null;

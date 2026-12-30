@@ -21,6 +21,23 @@ import { fixture, library } from "./model-fixture.mjs";
 console.log("ok - identity-bearing caches reuse metadata across every graph phase");
 
 {
+	const { model, resolver, zotero, cache, Paper } = fixture();
+	const size = 50;
+	for (let id = 1; id <= size; id++) cache(new Paper(id), id === 1 ? [] : ["W" + (id - 1)]);
+	model.MAX_EDGES = size - 2;
+	let reads = 0, loaded = 0;
+	const readMetadata = resolver.meta.bind(resolver);
+	resolver.meta = paper => { reads++; return readMetadata(paper); };
+	zotero.Items.loadDataTypes = async batch => { loaded += batch.length; };
+	const graph = await model.build(library);
+	assert.equal(graph.citationOnly, true, "one citation more than the detailed graph may hold");
+	assert.equal(graph.relations.citation.length, size - 1);
+	assert.equal(reads, size, "the compact graph reuses the papers already read");
+	assert.equal(loaded, size);
+}
+console.log("ok - a graph over its relation budget does not read its papers a second time");
+
+{
 	const { model, resolver, Paper, cache } = fixture();
 	const papers = Array.from({ length: 10 }, (_, index) => new Paper(index + 1));
 	for (const paper of papers) cache(paper, papers.map(other => "W" + other.id));
