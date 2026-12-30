@@ -128,13 +128,19 @@ var CitationGraphLibraryPane = class {
 		const entry = this.entry = {
 			iframe, win, scope, key, libraryPane: this, resultIDs, detail: true,
 			initialView, initialSelection: selected, selected, selectionToken: 0,
-			itemIDs: new Set(), libraryID: this.view.getSelectedLibraryID?.()
+			itemIDs: new Set(), libraryID: this.libraryOf(scope)
 		};
 		this.layout.mount(iframe, { onClose: () => this.close(), onOpenTab: () => this.openTab() });
 		for (const type of ["dragover", "drop"]) iframe.addEventListener(type, this.onDrag, true);
 		const host = plugin.makeHost(null, entry);
 		plugin.attachHost(iframe, host, entry.session);
 		CitationGraphLibraryTabs.watch(plugin, win);
+	}
+
+	// Zotero removed the pane's single-library getter. It throws while several
+	// collections are selected, which is a result set this pane does show.
+	libraryOf(scope) {
+		return scope.type === "collection" ? Zotero.Collections.get(scope.id)?.libraryID : scope.libraryID;
 	}
 
 	selectedPapers() {

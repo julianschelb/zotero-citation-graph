@@ -31,7 +31,11 @@ const table = {
 		listeners.get("select")();
 	}
 };
-const view = { tabID: "library", itemsView: table, getCollectionTreeRows: () => table.collectionTreeRows };
+const view = {
+	tabID: "library", itemsView: table, getCollectionTreeRows: () => table.collectionTreeRows,
+	// Zotero 10 removed this getter. It throws while several collections are selected.
+	getSelectedLibraryID() { assert.fail("asked Zotero for one selected library"); }
+};
 const win = {
 	focus() {},
 	Zotero_Tabs: {
@@ -69,6 +73,7 @@ const pane = new context.CitationGraphLibraryPane(plugin, win, view, tree, layou
 plugin._libraryPanes.set(view, pane);
 pane.open();
 const entry = pane.entry;
+assert.equal(entry.libraryID, 1, "the library comes from the collection that is shown");
 const host = startPage(entry);
 const graph = async host => JSON.parse(await host.getGraph());
 assert.deepEqual((await graph(host)).nodes.map(node => node.id), ["1", "2", "3"]);

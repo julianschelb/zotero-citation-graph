@@ -219,7 +219,7 @@ async function checkNavigation(dev) {
 				await chooseDestination(dev, tab, `menuitem[label$="${win.CSS.escape(name)}"]`);
 			}
 			await inLibrary(kind === "note" ? id : sourceID);
-			if (kind === "collection" && String(win.ZoteroPane.getSelectedCollection(true)) !== collectionID) {
+			if (kind === "collection" && String(dev.selectedCollectionID()) !== collectionID) {
 				throw new Error("Wrong collection selected");
 			}
 			await plugin.openGraphForItem(returnFrom, win);

@@ -247,6 +247,12 @@ var CitationGraphDev = {
 	},
 
 	// Set up an isolated library with Zotero's own column picker and tree.
+	// Zotero 10 removed the getter for one selected collection.
+	selectedCollectionID() {
+		const pane = this.win.ZoteroPane;
+		return pane.getSelectedCollections ? pane.getSelectedCollections(true)[0] : pane.getSelectedCollection(true);
+	},
+
 	async openLibraryPane(collection, paper) {
 		Zotero.Prefs.set("recursiveCollections", true);
 		await this.resize(1800, 960);
