@@ -135,7 +135,17 @@
 			button.disabled = false;
 		},
 
+		/** The host rejects when the chosen file cannot be written. Cancelling the dialog is not an error. */
 		async exportAs(what) {
+			try {
+				await this.writeExport(what);
+			}
+			catch (error) {
+				this.host.showText("Could not save the file", error.message);
+			}
+		},
+
+		async writeExport(what) {
 			const base = this.data.name.replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").slice(0, 180) || "citation-graph";
 			const csv = rows => rows.map(row => row.map(csvCell).join(",")).join("\n") + "\n";
 			if (what === "image") {

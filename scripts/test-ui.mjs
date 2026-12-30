@@ -378,3 +378,23 @@ console.log("ok - expand straight into Graph from a saved Desk, overview or open
 	assert.equal(app.started, true);
 }
 console.log("ok - a failed start stays visible and the next refresh builds the view");
+
+// A file that cannot be written must say so. A cancelled dialog is not a failure.
+{
+	const page = loadPage();
+	const { app, elements } = page;
+	const calls = answerHost(page, { exportText: Error("Access denied"), exportImage: false });
+	app.state = app.defaults();
+	app.data = { name: "Sample" };
+	await app.exportAs("papers");
+	assert.deepEqual(calls.map(call => call.method), ["exportText", "showText"]);
+	assert.deepEqual([...calls[1].args], ["Could not save the file", "Access denied"]);
+	calls.length = 0;
+	app.saveAlert("Could not save this view.", true);
+	await elements.get("#save-copy").onclick();
+	assert.deepEqual(calls.map(call => call.method), ["exportText", "showText"]);
+	calls.length = 0;
+	await app.exportAs("image");
+	assert.deepEqual(calls.map(call => call.method), ["exportImage"]);
+}
+console.log("ok - a failed export or recovery copy is reported");
