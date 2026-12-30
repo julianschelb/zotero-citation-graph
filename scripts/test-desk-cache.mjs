@@ -140,6 +140,20 @@ files.delete(backup);
 files.set(file, "null");
 await assert.rejects(desk.load("one"), /damaged/);
 assert.equal(files.get(file), "null");
+
+// A view saved by a later release is not damage. Keep it and its backup.
+{
+	const later = JSON.stringify({ desk: { canvas: { version: 2, cards: [], links: [], layers: [] } } });
+	const newer = desk.file("newer");
+	files.set(newer, later);
+	files.set(newer + ".bak", saved("older"));
+	const tab = desk.session("newer");
+	await assert.rejects(tab.load(), /saved by a newer version/);
+	await assert.rejects(tab.save(saved("replacement")), /not finished loading/);
+	assert.equal(files.get(newer), later);
+	assert.equal(files.get(newer + ".bak"), saved("older"));
+	assert.ok(![...files.keys()].some(path => path.includes("newer.damaged-")));
+}
 console.log("ok - state size, recovery, failed write, malformed state, immediate reopen and ordered shutdown");
 
 // Two tabs editing the same scope should each keep their own data.

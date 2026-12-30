@@ -5,6 +5,8 @@
 "use strict";
 
 var CitationGraphDeskState = {
+	NEWER_FORMAT: "This view was saved by a newer version of Citation Graph. Update the plugin to open it.",
+
 	isRecord(value) {
 		return !!value && typeof value === "object" && !Array.isArray(value);
 	},
@@ -54,7 +56,11 @@ var CitationGraphDeskState = {
 	// IDs share a namespace for selection and deletion. A dangling endpoint
 	// would otherwise fail while drawing the very first frame of the Desk.
 	validateCanvas(canvas) {
-		this.require(this.isRecord(canvas) && canvas.version === 1);
+		this.require(this.isRecord(canvas));
+		// A later release may save a board this one cannot read. That is not
+		// damage, so the file and its backup must stay as they are.
+		if (Number.isInteger(canvas.version) && canvas.version > 1) throw new Error(this.NEWER_FORMAT);
+		this.require(canvas.version === 1);
 		this.require(Array.isArray(canvas.cards) && canvas.cards.length <= 15000);
 		this.require(Array.isArray(canvas.links) && canvas.links.length <= 30000);
 		const ids = new Set();

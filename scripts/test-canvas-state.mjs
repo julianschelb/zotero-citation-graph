@@ -92,7 +92,8 @@ for (const src of ["https://example.com/image.jpg", "file:///test", "data:image/
 	assert.throws(() => validate({ desk: { canvas: { ...canvas, cards: [{ ...image, src }], links: [] } } }), /invalid format/);
 }
 const invalid = changes => assert.throws(() => validate({ desk: { canvas: { ...canvas, ...changes } } }), /invalid format/);
-invalid({ version: 2 });
+invalid({ version: 0 });
+assert.throws(() => validate({ desk: { canvas: { ...canvas, version: 2 } } }), /newer version/);
 invalid({ cards: [...canvas.cards, image] });
 invalid({ cards: [{ ...image, id: 1, src: large }, { ...image, id: 2, src: large }], links: [] });
 invalid({ links: [{ id: 1, from: 1, to: 2 }] });
