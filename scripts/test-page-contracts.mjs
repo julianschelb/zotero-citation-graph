@@ -16,6 +16,13 @@ const context = vm.createContext({
 loadScript(context, "content/app.js");
 const app = page.CitationGraphPage.app;
 
+// The page object is assembled from several files. A name defined twice would silently lose one definition.
+for (const part of ["CGViewState", "CGPaperList", "CGPageCommands", "CGShortcuts"]) {
+	for (const [name, member] of Object.entries(page[part])) {
+		assert.equal(app[name], member, `${part}.${name} is defined a second time`);
+	}
+}
+
 // A broken layout preference should never prevent the last edited note reaching the host.
 app.state = app.restoreState({
 	graph: { layout: "wheel", transforms: "invalid" },

@@ -22,6 +22,8 @@
 		...window.CGPageCommands,
 		...window.CGShortcuts,
 		host,
+		navigation: null,      // history and Go To: attached below, once App exists
+		el: null,              // the elements of the shell, set by build()
 		data: null,
 		settings: {},
 		state: null,
@@ -30,15 +32,39 @@
 		byKey: new Map(),
 		links: {},             // layer -> [{ s, t, source, target, kind, … }]
 		selected: new Set(),   // item IDs
+		groups: [],            // what the colours stand for: [{ key, name, colour, count }]
+		hidden: new Set(),     // the keys in state.hidden
 		view: null,
-		views: {},
-		icons: new Map(),
+		views: {},             // the graph and desk views, kept between switches
+		picker: null,          // the overview of a large scope, created on first use
+		icons: new Map(),      // item type -> { light, dark } image URLs, null while requested
+		iconTheme: null,       // media query for a dark window
 		topics: null,
+		topicInputs: null,     // the data and manual links the topics were computed from
 		suggestions: null,
 		started: false,
-		revision: 0,
-		edit: 0,
-		saved: 0,
+		revision: 0,           // number of the latest refresh; an older answer is dropped
+		lastSequence: 0,       // sequence of the newest graph the host has sent
+		signature: null,       // layoutSignature() of the data on screen
+		pendingFocus: null,    // paper to go to once a graph that holds it is shown
+		pendingGraph: null,    // { focus }: the next data opens in Graph, whatever view was saved
+		refreshPending: false, // a refresh arrived before the shell was built
+		edit: 0,               // counts changes to the saved state
+		saved: 0,              // the last edit the host has stored
+		failedSave: false,     // the save alert is offering Retry
+		_save: null,           // timer of the delayed save
+
+		// The paper list (paperList.js)
+		paperList: [],         // the listed papers, filtered and sorted
+		matchCount: 0,
+		paperRowHeight: 0,     // height of a row in px
+		rowHeight: 0,          // the same while only a window of rows is rendered, else 0
+		rowStart: -1,          // index of the first rendered row
+
+		// The sidebar steps aside in a narrow window (fitSidebar, toggleSidebar)
+		_narrow: false,
+		_forced: false,        // shown on request although the window is narrow
+		_resize: null,         // timer that waits for a resize to settle
 
 		// ---------------------------------------------------------------- start and data
 		async start() {
