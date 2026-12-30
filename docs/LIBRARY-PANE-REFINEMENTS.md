@@ -339,6 +339,50 @@ Before part A:
 
 Every part: run syntax, lint, structural review, automated suites, package verification and native scenarios. Tag no release until the parts that are to ship have passed.
 
+## What was built and measured
+
+The parts were built in the order above on 2026-12-30. This section records where the result differs from the plan and what the checks measured. The measurements are from Zotero 10.0.11 on macOS with the 32 sample papers, unless a line says otherwise.
+
+### Where the result differs from the plan
+
+- **Tabs in the panel.** The two tabs are drawn as Zotero draws the tabs of its tab bar: an icon and a name, the chosen one raised in the button colour. A first version with underlined names was rejected in review.
+- **Connector contrast.** Section 6 first asked for 4.5 to 1 on connectors. That made every line of a graph as dark as its labels. The rule is now 4.5 to 1 for labels and 3 to 1 for the lines that carry a selection, hand-drawn links and canvas connectors. Lines at rest are as light as in 0.9.2.
+- **Adding from Zotero.** Zotero’s menu interface has no submenu whose entries can change. Add to Canvas in the item menu therefore opens a second menu at the selected row with the canvases of the library and New Canvas.
+- **Commands on notes and pages.** Add Linked Note, Add Zotero Note to Canvas and Pin Page exist only on a canvas page, so they need no rule for which canvas they go to. A graph page does not offer them.
+- **Earlier boards.** An earlier Desk is copied to its own file at the first save of its page. That is normally the first edit.
+- **Reading position.** The pane remembers the page of each PDF, not the place within the page.
+- **Version.** The branch is 0.10.0, so that an upgrade from the released 0.9.2 can be tested. `updates.json` on the branch names the branch build, which CI requires.
+- **Videos.** The demonstrations are stepped loops made from screenshots, one frame per action. Zotero’s test window cannot be recorded as video from a scenario.
+
+### Defects found on the way
+
+- Restoring a graph tab wrote the list of open canvas tabs before it was read, so canvas tabs were lost at the next start. Found by the canvas scenario and again by the lifecycle scenario.
+- The pane called a Zotero getter that was removed in Zotero 10 and throws while several collections are selected. The same getter crashed 0.1 on Zotero 10 ([pull request 1](https://github.com/julianschelb/zotero-citation-graph/pull/1)), where it was fixed in 0.2.2.
+- Reading a PDF made Zotero save the attachment, and every such save rebuilt the open graphs. With a PDF that follows the selection this happened for each paper read.
+- From a canvas tab, the return arrow after Show in Library opened a graph of the board’s papers, and Show in Citation Graph took the canvas tab for the paper’s graph.
+- The embedded reader reports the first page of every document before it has gone to its place. Page memory therefore reads the page when a document that was seen leaves the pane.
+- The citations scenario compared a row count that Zotero 8 and 9 do not have. `library-pane` had never run in CI.
+
+### Measurements
+
+| Check | Result |
+| --- | --- |
+| Narrowest panel | 320 px. Both tab names in full, the layout switch and both actions on one line. The graph toolbar fits. |
+| Several selections in a row | Five selections load one PDF, after the selection rests. None of the papers passed is reported as read. |
+| A paper counts as read | Within 1.5 s of scrolling its PDF, or after three seconds on it. Not before 1.5 s without input. |
+| Page memory | Back on a paper, the pane shows the page it was left on. |
+| Timeline, 3,000 papers | First layout 12 to 33 ms against a budget of 300. Slowest frame while scrolling 34 ms against 50. Between 136 and 431 of 3,000 papers are drawn at a time. Selecting in the list arranges nothing again. |
+| Earlier saved views at startup | 200 files with 7.5 MB: the background scan takes 0.76 s and holds the window for at most 42 ms at a time. A second scan takes 0.09 s. After a restart the list is read in 1 ms. |
+| One board in the panel and its tab | Ten changes of editor with an edit each: all ten notes present, no conflict copy. |
+| Upgrade from 0.8.0 and from 0.9.2 | The tab left on its Desk returns as a canvas with every card, note and connection. The first edit goes to the board’s own file, and the earlier file is byte for byte as before. The earlier release then restores its graph and opens the Desk as it was. |
+
+### What ran where
+
+- Unit suites: 47, all passing, with the syntax, lint, structural review, build and package checks.
+- Zotero 10.0.11 on macOS: every scenario named in this plan, in the light theme, and the pane, reader, colour and Timeline scenarios in the dark theme.
+- Zotero 8.0, 9.0 and 11.0 on macOS, from local copies: `library-reader`, `library-pane`, `canvas-boards`, `timeline-panel`, `graph-reader` and `citations`.
+- CI on Windows and Linux with Zotero 8 to 11: see the last run of the build workflow on the branch.
+
 ## Not in this iteration
 
 - Syncing canvases between computers or sharing them with a group.
