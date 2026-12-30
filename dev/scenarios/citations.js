@@ -308,7 +308,8 @@ async function scenario(dev) {
 			return bounds?.width && bounds.height && win.getComputedStyle(node).visibility === "visible";
 		};
 		const checkNativeCount = async selected => {
-			const count = selected || table.objectRowCount;
+			// Zotero 8 and 9 count the rows of the list. Later versions count its objects.
+			const count = selected || (table.objectRowCount ?? table.rowCount);
 			await dev.until(() => {
 				if (table.getSelectedItems(true).length !== selected) return false;
 				const message = selected && pane.mode === "batch-edit-prompt"
