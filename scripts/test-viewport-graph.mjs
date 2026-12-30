@@ -57,6 +57,14 @@ viewport.zoomBy(1.5);
 assert.equal(frames.size, 0, "reduced motion performs an immediate zoom");
 assert.equal(viewport.t.k, 1.5);
 
+// Fit shows the whole box inside its padding, and no larger than the given zoom.
+const wide = { x0: 0, x1: 1440, y0: 0, y1: 520 };
+assert.equal(viewport.fitScale(wide), 0.5);
+assert.equal(viewport.fitScale({ x0: 0, x1: 10, y0: 0, y1: 10 }, { maxZoom: 1.6, padding: 100 }), 1.6);
+viewport.fit(wide);
+assert.deepEqual({ ...viewport.t }, { x: 40, y: 170, k: 0.5 });
+assert.equal(viewport.moved, false);
+
 element.classList = { add() {}, remove() {} };
 const begin = () => viewport._down({ button: 0, pointerId: 7, clientX: 90, clientY: 40 });
 for (const cause of ["pointercancel", "blur", "destroy"]) {
