@@ -90,18 +90,15 @@ var CitationGraphResolver = {
 
 	async findDuplicateWorks(items, stamp) {
 		const seen = new Set(), duplicate = new Set();
-		let lastYield = Date.now(), count = 0;
+		const yieldIfBusy = this.yieldClock();
+		let count = 0;
 		for (const key of Object.keys(items)) {
 			const id = items[key]?.openalex?.id;
 			if (id) {
 				if (seen.has(id)) duplicate.add(id);
 				else seen.add(id);
 			}
-			if (++count % 1024 === 0 && Date.now() - lastYield >= 12) {
-				await this.sleep(0);
-				if (this._stamp !== stamp) return this.duplicateWorks();
-				lastYield = Date.now();
-			}
+			if (++count % 1024 === 0 && await yieldIfBusy() && this._stamp !== stamp) return this.duplicateWorks();
 		}
 		return duplicate;
 	},

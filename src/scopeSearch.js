@@ -157,12 +157,9 @@ var CitationGraphSearch = {
 			// Simple unfiltered requests can load just the visible rows.
 			const filtered = this.words.length > 0 || !!this.facets;
 			const pool = filtered ? all : all.slice(this.start, this.start + this.size);
-			let lastYield = Date.now();
+			const yieldIfBusy = CitationGraphResolver.yieldClock();
 			for (let offset = 0; offset < pool.length; offset += 512) {
-				if (Date.now() - lastYield >= 12) {
-					await CitationGraphResolver.sleep(0);
-					lastYield = Date.now();
-				}
+				await yieldIfBusy();
 				if (shouldCancel?.()) return false;
 				const chunk = pool.slice(offset, offset + 512);
 				await Zotero.Items.loadDataTypes(chunk, fields);

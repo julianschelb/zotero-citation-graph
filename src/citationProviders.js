@@ -110,6 +110,18 @@ var CitationGraphProviders = {
 		return new Promise(resolve => setTimeout(resolve, ms));
 	},
 
+	/** setTimeout(0) is expensive in Zotero. A long loop asks the returned
+	 * function, which yields only after 12 ms of work and then answers true. */
+	yieldClock() {
+		let lastYield = Date.now();
+		return async () => {
+			if (Date.now() - lastYield < 12) return false;
+			await this.sleep(0);
+			lastYield = Date.now();
+			return true;
+		};
+	},
+
 	/** The pause after a request belongs to its service. Lookups that overlap
 	 * queue their pauses, so together they ask no faster than a single one. */
 	pace(service, pause) {

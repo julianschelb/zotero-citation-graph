@@ -219,18 +219,11 @@ var CitationGraphIndex = {
 			this.identities = resolver.identityIndex();
 			this.sources = [];
 			this.byID = new Map();
-			this.lastYield = Date.now();
+			this.yieldIfBusy = resolver.yieldClock();
 		}
 
 		isCurrent() {
 			return this.resolver._libraryIndex.get(this.libraryID) === this && this.stamp === this.resolver._stamp;
-		}
-
-		async yieldIfBusy() {
-			// setTimeout(0) is expensive in Zotero. Yield based on elapsed time.
-			if (Date.now() - this.lastYield < 12) return;
-			await this.resolver.sleep(0);
-			this.lastYield = Date.now();
 		}
 
 		countReferences(entry) {

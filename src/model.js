@@ -105,7 +105,7 @@ var CitationGraphModel = {
 	// Yield between batches so closing a tab can interrupt a long library scan.
 	async citationPapers(items, shouldCancel, preferred) {
 		const snapshot = new Map();
-		let lastYield = Date.now();
+		const yieldIfBusy = CitationGraphResolver.yieldClock();
 		for (let offset = 0; offset < items.length; offset += 512) {
 			const batch = items.slice(offset, offset + 512);
 			await Zotero.Items.loadDataTypes(batch, ["itemData", "collections"]);
@@ -116,10 +116,7 @@ var CitationGraphModel = {
 			if (snapshot.size >= 2 * this.MAX_GRAPH_PAPERS) {
 				this.trimPapers(snapshot, this.MAX_GRAPH_PAPERS, preferred);
 			}
-			if (Date.now() - lastYield < 12) continue;
-			await CitationGraphResolver.sleep(0);
-			if (shouldCancel?.()) return null;
-			lastYield = Date.now();
+			if (await yieldIfBusy() && shouldCancel?.()) return null;
 		}
 		this.trimPapers(snapshot, this.MAX_GRAPH_PAPERS, preferred);
 		return snapshot;
