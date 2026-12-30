@@ -621,7 +621,7 @@
 			const restorePlace = this.rememberSidebarPlace();
 			const open = this.state.sidebar.sections;
 			const sectionHTML = (id, title, body, { count = "", extra = "", hint = "" } = {}) => `
-				<section class="sec ${id}" data-sec="${id}" data-open="${open[id] !== false}">
+				<section class="sec ${id}" data-open="${open[id] !== false}">
 					<div class="head" title="${escapeHTML(hint)}"><span class="title">${escapeHTML(title)}</span><span class="count">${count}</span><span class="grow"></span>${extra || ""}
 						<button class="tb" data-toggle="${id}" aria-label="Expand or Collapse ${escapeHTML(title)}" aria-expanded="${open[id] !== false}">${icon("twisty", "i16 twisty")}</button></div>
 					<div class="body">${body}</div>
