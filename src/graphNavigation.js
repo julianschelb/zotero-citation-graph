@@ -27,6 +27,8 @@ var CitationGraphNavigation = {
 		button.setAttribute("data-l10n-id", "citation-graph-toolbar-back");
 		button.addEventListener("command", () => {
 			this.clearGraphReturn(destination);
+			// A canvas is found by its board. Its papers are not a scope to open a graph for.
+			if (entry.board) return this.runFetchCommand(() => this.openCanvas(entry.board, { win }));
 			const focus = entry.itemIDs.has(sourceID) ? sourceID : null;
 			this.runFetchCommand(() => this.openGraph(entry.scope, { win, focus }));
 		});

@@ -453,8 +453,9 @@ async function scenario(dev) {
 			await table.selectItem(id);
 			await dev.until(() => app.selected.has(String(id)), 6000, "selection in a large list");
 		}
-		await dev.wait(600);
-		check(nodeOf(large.items[2999]) && shown(large.items[2999]), "The last selected paper of 3,000 is not in view");
+		// The pane follows once the selection has rested. A large list can take a moment longer.
+		await dev.until(() => nodeOf(large.items[2999]) && shown(large.items[2999]), 6000, "the last selected paper of 3,000 in view")
+			.catch(() => { throw Error("The last selected paper of 3,000 is not in view: selected " + [...app.selected].join() + ", scroll " + pane().scrollLeft + " of " + end() + ", node " + !!nodeOf(large.items[2999])); });
 		check(app.views.graph.layouts === layouts && app.lastSequence === sequence, "Scrolling or selecting arranged 3,000 papers again");
 		await dev.shot("timeline-3000-selected", { scale: 1 });
 		panel.layout.setLayout("below");

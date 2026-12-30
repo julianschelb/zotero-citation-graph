@@ -777,8 +777,9 @@ var CitationGraph = {
 		const destination = win?.ZoteroPane?.libraryView || win;
 		const origin = this._graphReturns.get(destination)?.entry;
 		const active = this._tabs.get(win?.Zotero_Tabs.selectedID);
+		// Only a graph counts. A canvas that shows the paper is no graph of it.
 		const existing = [active, origin, ...this._tabs.values()].find(entry =>
-			entry?.itemIDs?.has(paperID) && !entry.closed && (!win || entry.win === win)
+			entry?.itemIDs?.has(paperID) && !entry.board && !entry.closed && (!win || entry.win === win)
 		);
 		if (existing && existing === origin) this.clearGraphReturn(destination);
 		return existing;

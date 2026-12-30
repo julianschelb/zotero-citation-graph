@@ -654,7 +654,11 @@
 		},
 
 		setView(name, { first = false } = {}) {
-			if (!Object.hasOwn(strings.views, name)) name = Object.keys(strings.views)[0];
+			// A view that this page does not have changes nothing once one is shown.
+			if (!Object.hasOwn(strings.views, name)) {
+				if (this.view && !first) return;
+				name = Object.keys(strings.views)[0];
+			}
 			if (!first && name === this.state.view && this.view) return;
 			if (this.view) this.view.unmount();
 			this.state.view = name;
@@ -1036,7 +1040,7 @@
 			const items = [
 				{ id: "library", label: "Show in Library", disabled: !one },
 				{ id: "go", label: "Go to References, Notes or Collections…", disabled: !one },
-				...(one && paper.notes ? [this.navigation.noteAction] : []),
+				...(one && paper.notes && this.navigation.hasCanvas ? [this.navigation.noteAction] : []),
 				{ id: "open", label: "Open PDF", disabled: !one || !paper.pdf },
 				{ id: "doi", label: "Open DOI in Browser", disabled: !one || !paper.doi },
 				{ separator: true },

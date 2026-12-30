@@ -138,6 +138,19 @@ async function scenario(dev) {
 		const title = id => tabs._tabs.find(tab => tab.id === id);
 		check(title(canvasTab).title === "Literature review" && title(canvasTab).data?.icon === "citation-graph-canvas", "The canvas tab has another title or icon");
 		check(!full.doc.querySelector(".views")?.getBoundingClientRect().width, "A canvas tab shows a view switch");
+		// Show in Library leaves the canvas tab open, and the arrow beside the
+		// toolbar button returns to it. Neither opens a graph of the board's papers.
+		await full.page.CitationGraphPage.app.host.showInLibrary(String(paper.id));
+		await wait(() => tabs.selectedID === libraryTab && view.itemsView.getSelectedItems()[0]?.id === paper.id, "Show in Library from the canvas tab");
+		const back = await wait(() => element("zotero-items-toolbar").querySelector(".citation-graph-back"), "Return arrow");
+		back.dispatchEvent(new win.Event("command", { bubbles: true }));
+		await wait(() => tabs.selectedID === canvasTab, "Return to the canvas tab");
+		check(plugin._tabs.size === 1, "Returning opened another tab");
+		await plugin.openGraphForItem(paper, win);
+		const paperGraph = await wait(() => tabOf(entry => !entry.board), "Graph of a paper that a canvas shows");
+		check(plugin._tabs.get(paperGraph).scope.type === "collection" && plugin._tabs.has(canvasTab), "Show in Citation Graph used the papers of the canvas");
+		tabs.close(paperGraph);
+		await wait(() => plugin._tabs.size === 1, "Only the canvas tab again");
 		tabs.select(libraryTab);
 		panel.layout.tabs.buttons.graph.click();
 		await wait(() => panel.layout.tab === "graph" && !panel.entry.suspended, "Graph tab of the panel");

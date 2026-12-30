@@ -276,6 +276,17 @@ console.log("ok - native selections, filtered graph tabs and suspended Desk snap
 	assert.equal(shown, 3, "Show in Library is an explicit request and may change the collection");
 	messages.length = 0;
 
+	// Show in Citation Graph looks for a graph of the paper. A canvas that shows
+	// the paper is not one, so its tab is never taken for the paper's graph.
+	const canvasTab = { win, board: { ...review }, itemIDs: new Set(["3"]), scope: { type: "items", libraryID: 1, itemIDs: [3] } };
+	plugin._tabs.set("canvas-tab", canvasTab);
+	assert.equal(plugin.findPaperTab("3", win), undefined);
+	const graphTab = { win, itemIDs: new Set(["3"]), scope: { type: "collection", id: root.id } };
+	plugin._tabs.set("graph-tab", graphTab);
+	assert.equal(plugin.findPaperTab("3", win), graphTab);
+	plugin._tabs.delete("canvas-tab");
+	plugin._tabs.delete("graph-tab");
+
 	// Each tab opens its own kind of full tab. A canvas never replaces a graph tab.
 	const opened = [];
 	plugin.openCanvas = async (board, options) => opened.push([board.id, options.win === win]);
