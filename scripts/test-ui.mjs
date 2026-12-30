@@ -437,3 +437,61 @@ console.log("ok - a failed export or recovery copy is reported");
 	assert.equal(sidebar.hidden, false);
 }
 console.log("ok - the sidebar opens on the first request in a narrow window");
+
+// Rebuilding the sidebar replaces its scrollers and controls. The reader keeps
+// their place in both lists and the control they were using.
+{
+	const page = loadPage();
+	const { app, document, elements } = page;
+	const control = (localName, dataset, id = "") => ({
+		localName, dataset, id,
+		focus() { document.activeElement = this; }
+	});
+	const build = () => ({
+		list: { scrollTop: 0 }, lower: { scrollTop: 0 },
+		controls: [
+			control("button", {}, "sort"), control("button", { item: "7" }), control("button", { group: 'g:"A"' }),
+			control("input", { layer: "citation" }), control("input", { layer: "coauthor" }), control("div", {})
+		]
+	});
+	let dom = build();
+	elements.set("#papers", { get parentElement() { return dom.list; } });
+	app.el = { sections: {
+		set innerHTML(html) { dom = build(); },
+		contains: element => dom.controls.includes(element),
+		querySelector: selector => selector === ".lower" ? dom.lower : null,
+		querySelectorAll: selector => dom.controls.filter(element => element.localName === selector)
+	} };
+	app.state = app.defaults();
+	app.data = { missing: 0 };
+	app.groups = [];
+	app.hidden = new Set();
+	app.save = () => {};
+	let windows = 0;
+	app.renderPapers = app.renderMissing = app.bindSectionControls = () => {};
+	app.renderRows = () => windows++;
+	for (const index of [4, 2, 1, 0]) {
+		const before = dom;
+		dom.list.scrollTop = 640;
+		dom.lower.scrollTop = 35;
+		document.activeElement = dom.controls[index];
+		app.renderSidebar();
+		assert.notEqual(dom, before);
+		assert.deepEqual([dom.list.scrollTop, dom.lower.scrollTop], [640, 35]);
+		assert.equal(document.activeElement, dom.controls[index], "focus returns to control " + index);
+	}
+	assert.equal(windows, 0, "a short list is already complete");
+	// The scrolling list itself can hold focus, but nothing tells it apart from another element.
+	document.activeElement = dom.controls[5];
+	app.renderSidebar();
+	assert.notEqual(document.activeElement, dom.controls[5], "an element without an id or data attribute is not guessed");
+	const elsewhere = document.activeElement = control("input", {}, "search");
+	app.rowHeight = 20;
+	dom.list.scrollTop = 640;
+	app.renderSidebar();
+	assert.equal(document.activeElement, elsewhere);
+	assert.equal(windows, 1, "a long list draws the rows at the restored position");
+	await app.command("sort", "newest");
+	assert.equal(dom.list.scrollTop, 0, "a new order starts at its first item");
+}
+console.log("ok - rebuilding the sidebar keeps both scroll positions and the focused control");

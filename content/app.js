@@ -569,8 +569,31 @@
 		},
 
 		// ---------------------------------------------------------------- sidebar
+		/**
+		 * Rebuilding the sections starts both lists at the top and drops the keyboard focus.
+		 * Note where the reader was. The returned function puts both back.
+		 */
+		rememberSidebarPlace() {
+			const sections = this.el.sections;
+			const scrollers = () => [findElement("#papers")?.parentElement, sections.querySelector(".lower")];
+			const tops = scrollers().map(scroller => scroller?.scrollTop || 0);
+			const focused = sections.contains(document.activeElement) ? document.activeElement : null;
+			// Each control in the sections is recognised by its id or its data attributes.
+			const marks = focused ? Object.entries(focused.dataset) : [];
+			const isSame = control => control.id === focused.id && marks.every(([name, value]) => control.dataset[name] === value);
+			return () => {
+				scrollers().forEach((scroller, index) => {
+					if (scroller) scroller.scrollTop = tops[index];
+				});
+				// A long list holds only the rows around its scroll position.
+				if (this.rowHeight) this.renderRows();
+				if (focused?.id || marks.length) [...sections.querySelectorAll(focused.localName)].find(isSame)?.focus({ preventScroll: true });
+			};
+		},
+
 		renderSidebar() {
 			if (!this.data) return;
+			const restorePlace = this.rememberSidebarPlace();
 			const open = this.state.sidebar.sections;
 			const sectionHTML = (id, title, body, { count = "", extra = "", hint = "" } = {}) => `
 				<section class="sec ${id}" data-sec="${id}" data-open="${open[id] !== false}">
@@ -608,6 +631,7 @@
 			this.renderPapers();
 			this.renderMissing();
 			this.bindSectionControls();
+			restorePlace();
 		},
 
 		bindSectionControls() {

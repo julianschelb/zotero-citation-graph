@@ -24,6 +24,9 @@
 		sort(app, order) {
 			// Rebuild the ranking without discarding the current selection.
 			app.state.sort = order;
+			// A new order starts at its first item.
+			const list = findElement("#papers");
+			if (list) list.parentElement.scrollTop = 0;
 			app.renderSidebar();
 			app.save();
 		},
