@@ -122,12 +122,14 @@ async function scenario(dev) {
 		win.Zotero_Tabs.select(first.tabID);
 		const paneA = plugin._libraryPanes.get(first);
 		await wait(() => ready(paneA), "graph in the first library tab");
-		const secondID = win.Zotero_Tabs.addLibraryTab({ select: true });
+		// The tab opens on the collection. A collection that is selected right after the tab
+		// has loaded can be undone by the tab itself, which still settles on its library.
+		const secondID = win.Zotero_Tabs.addLibraryTab({ select: true, state: { collections: ["C" + collection.id] } });
 		const second = await dev.until(() => {
 			const view = win.ZoteroPane.getLibraryView(secondID);
 			return view && view.loaded && buttonFor(view) ? view : null;
 		}, 15000, "another library tab");
-		await second.collectionsView.selectCollection(collection.id);
+		await win.ZoteroPane.waitForLibraryView(secondID);
 		const paneB = await press(second, collection.id);
 		const inB = await toggle(paneB, "coauthor", "edit in the second library tab");
 		win.Zotero_Tabs.select(first.tabID);
