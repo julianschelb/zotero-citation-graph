@@ -114,7 +114,7 @@ const expected = {
 		"reveal a hidden paper", "paper to canvas note and back", "open Zotero note and reuse the originating tab",
 		"open Zotero collection and reuse the originating tab", "reference outside the current graph"
 	],
-	readiness: [...[0, 250, 499, 501, 900].map(ms => `close after ${ms} ms`), "reopen desk"],
+	readiness: [...[0, 250, 499, 501, 900].map(ms => `close after ${ms} ms`), "reopen canvas"],
 	benchmark: Array.from({ length: 5 }, (_, i) => "open " + i),
 	soak: Array.from({ length: 30 }, (_, i) => "cycle " + (i + 1)),
 	retention: ["close five populated graph and canvas tabs", "release closed graph and canvas objects"],
