@@ -11,7 +11,8 @@ async function scenario(dev) {
 	const check = (condition, message) => { if (!condition) throw Error(message); };
 	const wait = (condition, label) => dev.until(condition, 8000, label);
 	const dark = win.matchMedia("(prefers-color-scheme: dark)");
-	const computed = (element, property) => element.ownerGlobal.getComputedStyle(element)[property];
+	// Elements of the window and of a page alike. A page's element has no ownerGlobal in Zotero 11.
+	const computed = (element, property) => element.ownerDocument.defaultView.getComputedStyle(element)[property];
 	// What an expression such as var(--fill-primary) computes to in a document.
 	const resolve = (doc, expression) => {
 		const probe = doc.createElementNS("http://www.w3.org/1999/xhtml", "span");
@@ -33,7 +34,8 @@ async function scenario(dev) {
 	const { view, panel, frame, library } = await dev.openLibraryPane(collection, paper);
 	const tree = panel.tree;
 	const libraryTab = win.Zotero_Tabs.selectedID;
-	const find = id => view === win.ZoteroPane ? win.document.getElementById(id) : view.getElement(id);
+	// A library tab of Zotero 11 finds its own elements. Some belong to the window in every version.
+	const find = id => (view !== win.ZoteroPane && view.getElement?.(id)) || win.document.getElementById(id);
 	const embedded = () => dev.frame(panel.entry.iframe);
 	const appOf = page => page.page?.CitationGraphPage?.app;
 	// The panel shows one of its two pages: the graph of the list or the canvas. The other
@@ -51,10 +53,17 @@ async function scenario(dev) {
 		return win.Zotero_Tabs.selectedID === id && appOf(page)?.view && !plugin._tabs.get(id).suspended && page;
 	}, label);
 
+	// Zotero 8 and 9 draw no rule under the header of the list. Their divider colour is read by its name.
+	const nativeDivider = () => {
+		const header = tree.querySelector(".virtualized-table-header");
+		const style = header && win.getComputedStyle(header);
+		const ruled = style && parseFloat(style.borderBottomWidth) > 0 && style.borderBottomStyle !== "none";
+		return ruled ? style.borderBottomColor : resolve(win.document, "var(--color-panedivider)");
+	};
 	// Zotero's own elements beside the page, read again after every theme change.
 	const zotero = () => ({
 		list: computed(tree, "backgroundColor"),
-		divider: computed(tree.querySelector(".virtualized-table-header"), "borderBottomColor"),
+		divider: nativeDivider(),
 		sidepane: computed(find("zotero-collections-pane"), "backgroundColor"),
 		toolbar: resolve(win.document, "var(--material-toolbar)"),
 		text: resolve(win.document, "var(--fill-primary)"),
