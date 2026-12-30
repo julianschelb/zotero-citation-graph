@@ -221,6 +221,69 @@ const scenarios = {
 		assert.deepEqual(refreshed, [1, 2], "unknown sources need a full refresh");
 	},
 
+	async "annotation edits and Zotero's own repaints leave the graphs alone"() {
+		const { context, plugin, zotero, items, Paper } = createHost();
+		new Paper(1, [], { isAnnotation: () => false });
+		const addChild = (id, annotation) => items.set(id, { id, libraryID: 1, isAnnotation: () => annotation });
+		const attachment = 20, note = 21, highlight = 30, comment = 31, erased = 32, unloaded = 33;
+		for (const id of [attachment, note]) addChild(id, false);
+		for (const id of [highlight, comment]) addChild(id, true);
+		items.set(unloaded, { id: unloaded, libraryID: 1, isAnnotation() { throw Error("not yet loaded"); } });
+		let refreshes = 0;
+		const forwarded = [];
+		const reader = { async notify(event, ids) { forwarded.push([event, ...ids].join(" ")); } };
+		const iframe = { contentWindow: { postMessage() { refreshes++; } }, _cgHost: {} };
+		const entry = { libraryID: 1, iframe, reader };
+		plugin._tabs.set("tab", entry);
+		let notify, timer;
+		zotero.Notifier = { registerObserver(observer) { notify = observer.notify; } };
+		context.setTimeout = fn => (timer = fn);
+		context.clearTimeout = fn => { if (timer === fn) timer = null; };
+		plugin.registerNotifier();
+		const refreshesAfter = (...notification) => {
+			refreshes = 0;
+			timer = null;
+			entry.overviewIndex = {};
+			notify(...notification);
+			timer?.();
+			// A search page in flight is cancelled only when a refresh follows to request it again.
+			assert.equal(entry.overviewIndex === null, refreshes === 1, notification.join(" "));
+			return refreshes;
+		};
+
+		const quiet = [
+			["modify", "item", [highlight]], ["add", "item", [highlight, comment]],
+			["index", "item", [attachment]], ["refresh", "item", [attachment]], ["refresh", "item", [1]],
+			["redraw", "item", []], ["redraw", "item", [1]], ["refresh", "collection", [7]]
+		];
+		for (const notification of quiet) assert.equal(refreshesAfter(...notification), 0, notification.join(" "));
+
+		// Whatever can change a paper, its counts, its PDF or its place in a collection.
+		const visible = [
+			["add", "item", [1]], ["modify", "item", [1]], ["modify", "item", [highlight, 1]], ["modify", "item", [unloaded]],
+			["add", "item", [note]], ["modify", "item", [note]], ["add", "item", [attachment]], ["modify", "item", [attachment]],
+			["trash", "item", [1]], ["trash", "item", [highlight]], ["delete", "item", [erased]], ["delete", "item", [1]],
+			["add", "collection-item", ["7-1"]], ["remove", "collection-item", ["7-1"]],
+			["add", "item-tag", ["1-9"]], ["modify", "item-tag", ["1-9"]], ["remove", "item-tag", ["1-9"]],
+			["add", "collection", [7]], ["modify", "collection", [7]]
+		];
+		for (const notification of visible) assert.equal(refreshesAfter(...notification), 1, notification.join(" "));
+
+		// The Reader still hears about every item, in order.
+		const itemEvents = [...quiet, ...visible].filter(([, type]) => type === "item");
+		assert.deepEqual(forwarded, itemEvents.map(([event, , ids]) => [event, ...ids].join(" ")));
+
+		// A quiet notification neither cancels nor postpones a refresh that is already due.
+		refreshes = 0;
+		notify("modify", "item", [1]);
+		const due = timer;
+		notify("modify", "item", [comment]);
+		notify("redraw", "item", []);
+		assert.equal(timer, due);
+		timer();
+		assert.equal(refreshes, 1);
+	},
+
 	async "closing a tab stops outstanding attachment requests"() {
 		const { plugin, Paper, counters } = createHost();
 		const entry = { scope: library };

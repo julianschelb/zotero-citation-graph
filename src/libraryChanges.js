@@ -35,13 +35,29 @@ var CitationGraphLibraryChanges = class {
 		return libraries;
 	}
 
+	/** Whether a notification can change a paper, its counts, its PDF or its place
+	 * in a collection. The Reader saves an annotation with every edit, and Zotero
+	 * announces each indexed PDF and each row it repaints: none of those can.
+	 * A deleted item is no longer there to ask, so deletions always count. */
+	changesViews(event, type, ids) {
+		if (["index", "refresh", "redraw"].includes(event)) return false;
+		if (type !== "item" || !["add", "modify"].includes(event) || !ids?.length) return true;
+		try {
+			return !ids.every(id => {
+				const item = Zotero.Items.get(id);
+				return !!item && item.isAnnotation();
+			});
+		}
+		catch {
+			// A group library can still be loading, and its item may be a paper.
+			return true;
+		}
+	}
+
 	notify(event, type, ids, extraData) {
 		const plugin = this.plugin;
 		if (plugin._shuttingDown) return;
 		const libraries = this.affectedLibraries(event, type, ids);
-		for (const entry of plugin._tabs.values()) {
-			if (this.includes(libraries, entry.libraryID)) entry.overviewIndex = null;
-		}
 
 		// Reader edits must arrive in order, even while the graph waits for the
 		// next refresh. Some readers are still opening and have no library ID.
@@ -53,6 +69,13 @@ var CitationGraphLibraryChanges = class {
 		}
 		if (type === "item" && ids?.length) CitationGraphResolver.itemsChanged(event, ids);
 		else if (!["item-tag", "collection-item", "collection"].includes(type)) CitationGraphResolver._libraryIndex.clear();
+
+		// Dropping a search index cancels its pending page, so only do it when
+		// the refresh below makes the overview ask again.
+		if (!this.changesViews(event, type, ids)) return;
+		for (const entry of plugin._tabs.values()) {
+			if (this.includes(libraries, entry.libraryID)) entry.overviewIndex = null;
+		}
 
 		// A single ambiguous notification in a burst requires a full refresh.
 		if (!libraries) this.affected = null;
