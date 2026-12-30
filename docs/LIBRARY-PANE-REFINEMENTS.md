@@ -8,6 +8,12 @@ Open a PDF beside the list and move down the rows with the arrow keys. The reade
 
 ## Requirements
 
+### View name and existing boards
+
+Rename the user-facing view from Desk to Canvas. The switcher reads Graph, Timeline, Canvas. Update the pane title, menus, tooltips, accessibility labels and user documentation. Keep existing storage keys and filenames so previously saved cards, notes, connections and positions reopen automatically.
+
+Today My Library has its own canvas, as does each group library. Every collection and subcollection also has an independent canvas. A full tab opened specifically for a set of selected papers has a canvas for that set. Selecting rows or filtering the current list keeps the current canvas. The embedded pane and its expanded tab share the same saved work. The rename alone preserves these rules.
+
 ### 1. Dividers and headers
 
 - Match the single thin rule beside Zotero’s item details. Use Zotero’s native pane divider colour and one CSS pixel in both orientations. Remove the filled gutter and parallel borders. Keep at least six CSS pixels of invisible drag area, a resize cursor, keyboard arrows and a visible focus indication.
@@ -20,7 +26,7 @@ The proposed default is to follow selection while the library reader is open, in
 
 | User action | Expected result |
 | --- | --- |
-| Select one paper in the list, Graph, Timeline or Desk | Display its local PDF and restore its reading position. Keep the current collection, filters and keyboard focus. |
+| Select one paper in the list, Graph, Timeline or Canvas | Display its local PDF and restore its reading position. Keep the current collection, filters and keyboard focus. |
 | Select a specific PDF attachment or open a pinned page | Use that attachment or page, including page one. A later selection notification must not undo the jump. |
 | Select the same paper again | Keep the current page, zoom and annotation editor. |
 | Clear the selection, select several items or select a note | Retain the displayed PDF. Cancel any pending automatic switch. |
@@ -32,7 +38,7 @@ An explicit open still honours Zotero’s reader preferences. Deleting the displ
 
 ### 3. Timeline behaves like a panel
 
-- Apply the new behaviour to embedded Timeline in both layouts. Keep the existing zoomable Timeline in the full tab. Graph and Desk retain their current pan and zoom controls.
+- Apply the new behaviour to embedded Timeline in both layouts. Keep the existing zoomable Timeline in the full tab. Graph and Canvas retain their current pan and zoom controls.
 - Keep the year axis at the top. Allocate the remaining height to paper rows and group headings. Recompute on window, divider, sidebar, PDF and font-size changes. Keep labels readable at Zotero’s text size.
 - Provide horizontal scrolling only, using the native scrollbar, trackpad, mouse wheel and keyboard. Clamp movement at the first and last column. Hide the scrollbar if all years fit. Disable free panning, wheel zoom, zoom buttons and the zoom percentage in the embedded Timeline.
 - Preserve the visible year when the pane changes size. Bring a newly selected paper into view with the smallest necessary horizontal movement. Do not move focus out of the item list.
@@ -41,7 +47,7 @@ An explicit open still honours Zotero’s reader preferences. Deleting the displ
 
 ### 4. Match the surrounding library
 
-Use Zotero’s actual background, toolbar, text, border, selection and focus colours in both themes. Remove the tinted gradients in the embedded views. Keep Graph’s collection colours, reduce decorative shadows, and leave a subtle dot grid on Desk. Keep the native PDF content and annotation colours intact. Honour Zotero’s text size, density and reduced-motion preferences. No changes to the saved Desk format or paper positions.
+Use Zotero’s actual background, toolbar, text, border, selection and focus colours in both themes. Remove the tinted gradients in the embedded views. Keep Graph’s collection colours, reduce decorative shadows, and leave a subtle dot grid on Canvas. Keep the native PDF content and annotation colours intact. Honour Zotero’s text size, density and reduced-motion preferences. No changes to the saved Canvas format or paper positions.
 
 ## What the review found
 
@@ -59,7 +65,7 @@ Use Zotero’s actual background, toolbar, text, border, selection and focus col
 
 ## Acceptance checks
 
-- Inspect Graph, Timeline and Desk beside and below the list, with and without a PDF, in light and dark themes. Verify resizing, icon labels, tab expansion, keyboard navigation and right sidebar actions.
+- Inspect Graph, Timeline and Canvas beside and below the list, with and without a PDF, in light and dark themes. Verify resizing, icon labels, tab expansion, keyboard navigation and right sidebar actions.
 - Exercise mouse and keyboard selection, clearing, multiple selection, rapid A to B to C changes, missing attachments, explicit page jumps, failed annotation saves and closing during a pending load. Confirm that selection never opens a closed reader.
 - Exercise empty, single-paper, undated, same-year, many-group, 32-paper and 3,000-paper timelines. Check the first and last scroll positions, resize at each end, and select an off-screen paper. Confirm there is no vertical movement or blank overscroll.
-- Verify filters, row colours, Desk edits, full-tab return, independent library tabs and plugin restart. Run syntax, lint, structural review, automated suites, package verification and native scenarios. Keep the branch unpublished.
+- Verify filters, row colours, Canvas edits, full-tab return, independent library tabs and plugin restart. Run syntax, lint, structural review, automated suites, package verification and native scenarios. Keep the branch unpublished.
