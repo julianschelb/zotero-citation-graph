@@ -358,7 +358,7 @@ var CitationGraph = {
 		catch (error) {
 			this.log("Ignored invalid tab preferences");
 		}
-		for (const scope of Array.isArray(scopes) ? scopes : []) {
+		for (const scope of Array.isArray(scopes) ? scopes.filter(Boolean) : []) {
 			try {
 				CitationGraphModel.restoreSelection(scope, selectionDesks.get(JSON.stringify(scope)));
 				// Nothing opens without a window, which Zotero can lack on macOS, or
