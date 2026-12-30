@@ -6,7 +6,7 @@
 
 var CitationGraphHost = {
 	create(plugin, entry) {
-		const session = new CitationGraphTabSession(plugin, entry);
+		const session = entry.session = new CitationGraphTabSession(plugin, entry);
 		return {
 			...this.dataCommands(session),
 			...this.navigationCommands(session),
@@ -27,7 +27,8 @@ var CitationGraphHost = {
 			getSettings: () => session.getSettings(),
 			getState: () => session.loadState(),
 			recoveryWarning: () => session.recoveryWarning(),
-			saveState: (json, edit, closing) => session.saveState(json, edit, closing),
+			// Whether a save is the last one of a closing tab is for the host to say (graphBridge.js).
+			saveState: (json, edit) => session.saveState(json, edit),
 
 			// Publish one consistent graph and summary after the lookup.
 			async fetch(force) {

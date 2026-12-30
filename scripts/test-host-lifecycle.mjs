@@ -12,6 +12,7 @@ function createHost() {
 	const data = fixture();
 	const { zotero, resolver, model } = data;
 	zotero.logError = error => errors.push(error);
+	zotero.Prefs.set = () => {};
 	const context = vm.createContext({
 		Zotero: zotero, CitationGraphResolver: resolver, CitationGraphModel: model,
 		CitationGraphReader: { async flush() {} }, CitationGraphDesk: { async flush() {} },
@@ -101,6 +102,65 @@ const scenarios = {
 		const transforms = { wheel: camera, pathways: ["invalid", 15, 0.5] };
 		files.set(file, JSON.stringify({ graph: { transforms } }));
 		assert.deepEqual(JSON.parse(await desk.load("camera")).graph.transforms, { wheel: camera });
+	},
+
+	async "only a tab the host is closing may save past the size limit"() {
+		const { plugin, context, zotero } = createHost();
+		const files = new Map();
+		context.PathUtils = { join: (...parts) => parts.join("/") };
+		zotero.DataDirectory = { dir: "/virtual" };
+		zotero.getMainWindow = () => null;
+		context.IOUtils = {
+			exists: async path => files.has(path),
+			readUTF8: async path => files.get(path),
+			async makeDirectory() {},
+			writeUTF8: async (path, text) => files.set(path, text)
+		};
+		loadScript(context, "src/desk.js");
+		const desk = context.CitationGraphDesk;
+		desk.MAX_STATE = 400;
+		const stateWith = text => ({ desk: { notes: [{ text }] } });
+		const small = stateWith("kept"), oversize = stateWith("x".repeat(desk.MAX_STATE));
+
+		const page = Object.assign(new EventTarget(), { Event, postMessage() {} });
+		const iframe = { contentWindow: page, contentDocument: { documentURI: plugin.PAGE } };
+		let onClose;
+		const win = { removeEventListener() {}, Zotero_Tabs: {
+			add(options) { onClose = options.onClose; return { id: "graph" }; },
+			close() { onClose(); }
+		} };
+		plugin.buildTab = () => ({ win, iframe, scope: library });
+		await plugin.openGraph(library, { win });
+		await plugin.handleMessage({ source: page, data: { cg: "ready" } }, iframe);
+		const host = iframe._cgHost;
+		await host.getState();
+		const handOver = async (edit, state) => {
+			page.dispatchEvent(new CustomEvent("citation-graph-snapshot", { detail: JSON.stringify({ edit, state }) }));
+			await desk.flush();
+			await new Promise(setImmediate);
+		};
+		const refused = () => errors.splice(0).map(error => error.message).join();
+
+		// Neither a third argument nor a snapshot of its own gives an open page the exemption.
+		await assert.rejects(host.saveState(JSON.stringify(oversize), 1, true), /too large/);
+		assert.equal(host.recoveryWarning().retry, false, "nothing oversized is kept in memory");
+		await handOver(2, oversize);
+		assert.match(refused(), /too large/);
+		assert.equal(host.recoveryWarning().retry, false);
+
+		// A page that unloads without its tab closing still saves its last edits.
+		await handOver(3, small);
+		assert.equal(JSON.parse(await desk.load("1-library")).desk.notes[0].text, "kept");
+
+		// The host asks a closing tab for its last snapshot and keeps even an oversized one.
+		page.addEventListener("citation-graph-flush", () => handOver(4, oversize));
+		win.Zotero_Tabs.close("graph");
+		await desk.flush();
+		await new Promise(setImmediate);
+		assert.match(refused(), /too large/);
+		const reopened = plugin.makeHost("reopened", { scope: library });
+		assert.equal(JSON.parse(await reopened.getState()).desk.notes[0].text, oversize.desk.notes[0].text);
+		assert.equal(reopened.recoveryWarning().retry, true, "the draft waits for a retry");
 	},
 
 	async "a later selection cancels navigation before switching libraries"() {

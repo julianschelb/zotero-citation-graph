@@ -868,7 +868,7 @@ var CitationGraph = {
 		// Explicit destinations should open directly even when reusing an existing tab.
 		if (detail || (focus && !graphOnly)) entry.detail = true;
 		this._tabs.set(tab.id, entry);
-		this.attachHost(entry.iframe, this.makeHost(tab.id, entry));
+		this.attachHost(entry.iframe, this.makeHost(tab.id, entry), entry.session);
 		this.rememberTabs();
 		return tab.id;
 	},
