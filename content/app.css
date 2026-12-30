@@ -429,6 +429,8 @@ svg.graph.panel:focus-visible { outline: none; }
 .tl-year:first-child { border-inline-start-color: transparent; }
 .tl-label {
   position: sticky; left: 0; display: block; width: max-content; height: var(--row); padding: 0 8px; line-height: var(--row);
+  /* Over the dots of its year. At the edge of the pane it gives the margin up. */
+  margin-inline-start: var(--lead, 0px);
   color: var(--fill-secondary); font-size: calc(var(--font-size) - 1px); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .tl-gap { position: absolute; top: 0; width: 18px; line-height: var(--row); text-align: center; color: var(--fill-tertiary); pointer-events: auto; }

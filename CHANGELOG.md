@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.1 - not yet released
+
+- In the panel’s Timeline, every arrow ends on a straight piece along its row, with a larger head whose tip stays clear of the paper. Each year keeps a strip free for these lines before its papers, and its heading stands over them.
+- The lines that arrive at a selected paper and the lines that leave it have a lane each. Orange and blue no longer lie on each other, also with several papers selected.
+
 ## 0.10.0 - 2026-12-30
 
 - Citation Graph opens inside Zotero’s library. The toolbar button shows a panel beside or below your item list, which follows the list’s collection, search and selection. Its two tabs are Citation Graph, with Graph and Timeline, and Canvas.

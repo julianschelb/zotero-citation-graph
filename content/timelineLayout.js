@@ -99,12 +99,19 @@
 	// ---------------------------------------------------------------- library pane
 	// In the library the Timeline scrolls sideways only. Rows keep Zotero's
 	// height, so the rows that fit under the axis decide the arrangement.
-	const CELL_START = 6;
+	// A column keeps a strip free before its dots. A line of the selection comes down that
+	// strip and reaches its paper along the row: a corner, a straight piece, the arrowhead.
+	const CELL_START = 30;
 	const LABEL_GAP = 6;
-	const CELL_END = 14;
-	// A line turns towards its paper this far before the column.
-	const LINE_LEAD = 5;
+	const CELL_END = 6;
+	// Where a line runs in that strip, measured from the start of the column. The lines that
+	// arrive at a selected paper have a lane of their own there and in the gaps between the
+	// rows, LANE beside the lines that leave one. So two colours never lie on each other.
+	const LINE_LEAD = 4;
+	const LANE = 4;
 	const CORNER = 4;
+	// Under the last row its own lines still need the height of a gap.
+	const ROOM_BELOW = 4;
 	const mostCited = (a, b) => b.local - a.local || a.label.localeCompare(b.label);
 
 	function yearSpans(papers) {
@@ -228,7 +235,7 @@
 	 */
 	function arrangePanel(papers, groups, pane) {
 		const spans = yearSpans(papers);
-		const rows = Math.max(0, Math.floor(pane.height / pane.rowHeight));
+		const rows = Math.max(0, Math.floor((pane.height - ROOM_BELOW) / pane.rowHeight));
 		const { lanes, rows: laneRows } = groupLanes(spans, groups);
 		const inLanes = laneRows <= rows;
 		const order = new Map(groups.map((group, index) => [group.key, index]));
@@ -240,26 +247,26 @@
 		const mode = !spans.length ? "empty" : inLanes ? "lanes" : "packed";
 		return {
 			mode, rows, width, spans, gaps, columns, lanes: inLanes ? lanes : [], labelX: pane.dot + LABEL_GAP,
-			rowHeight: pane.rowHeight, lead: CELL_START + pane.dot + LINE_LEAD
+			rowHeight: pane.rowHeight, inset: CELL_START, lead: CELL_START + pane.dot - LINE_LEAD,
+			// Low rows leave less room between the icons of two rows.
+			lane: Math.max(2, Math.min(LANE, pane.rowHeight - 19))
 		};
 	}
 
 	/**
 	 * The line between two papers of the pane, as an SVG path. A straight line would cross
 	 * the labels of the rows between them. This one leaves its paper through the gap under
-	 * the row, follows the gap, and reaches the other paper from the free strip before its
-	 * column. Each row has its own gap, so lines from two rows meet at that strip only.
+	 * the row, follows the gap, and reaches the other paper from the free strip at the start
+	 * of its column. Each row has its own gap, under it, so lines from two rows meet at that strip only.
+	 * The last piece runs straight along the row for longer than an arrowhead.
 	 * @param {Object} plan - from arrangePanel()
 	 * @param {number} reach - how far before the centre of the second paper the line ends
+	 * @param {boolean} arriving - the line ends at a selected paper, so it takes the first lane
 	 */
-	function panelLine(from, to, plan, reach) {
-		// The last row has no gap under it that is sure to show.
-		const side = from._row > 0 && from._row === plan.rows - 1 ? -1 : 1;
-		const gap = from.y + side * plan.rowHeight / 2;
-		const strip = Math.max(1.5, to.x - plan.lead);
-		return rounded([
-			[from.x, from.y + side * (from._r + 1)], [from.x, gap], [strip, gap], [strip, to.y], [to.x - reach, to.y]
-		]);
+	function panelLine(from, to, plan, reach, arriving) {
+		const gap = from.y + plan.rowHeight / 2 + (arriving ? -0.5 : 0.5) * plan.lane;
+		const strip = to.x - plan.lead + (arriving ? 0 : LANE);
+		return rounded([[from.x, from.y + from._r + 1], [from.x, gap], [strip, gap], [strip, to.y], [to.x - reach, to.y]]);
 	}
 
 	function rounded(points) {
@@ -268,7 +275,8 @@
 			const [x, y] = points[i];
 			const before = Math.hypot(x - points[i - 1][0], y - points[i - 1][1]);
 			const after = Math.hypot(points[i + 1][0] - x, points[i + 1][1] - y);
-			const radius = Math.min(CORNER, before / 2, after / 2);
+			// The piece at the dot has no second corner to share its length with.
+			const radius = Math.min(CORNER, i === 1 ? before - 0.5 : before / 2, after / 2);
 			if (!radius) continue;
 			const start = [x + (points[i - 1][0] - x) / before * radius, y + (points[i - 1][1] - y) / before * radius];
 			const end = [x + (points[i + 1][0] - x) / after * radius, y + (points[i + 1][1] - y) / after * radius];

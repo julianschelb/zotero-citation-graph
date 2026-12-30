@@ -13,15 +13,16 @@ loadScript(layoutPage, "content/timelineLayout.js");
 const { arrange, arrangePanel, panelLine } = layoutPage.CGTimelineLayout;
 
 const ROW = 27, DOT = 8, LABEL = 80;
-// One column: 6 before the dot, the dot, 6 before the label, the label, 14 after it.
-const COLUMN = 6 + 2 * DOT + 6 + LABEL + 14;
+// One column: 30 before the dot for the lines, the dot, 6 before the label, the label, 6 after it.
+const START = 30, COLUMN = START + 2 * DOT + 6 + LABEL + 6;
 const groups = ["A", "B", "C"].map(key => ({ key, name: "Group " + key }));
 let serial = 0;
 const paper = (year, group = "A", local = 0) => {
 	const id = String(++serial);
 	return { id, year, g: group, local, label: "Paper " + id.padStart(5, "0"), _r: 5, _labelWidth: LABEL };
 };
-const pane = (width, rows, more = 0) => ({ width, height: rows * ROW + more, top: ROW, rowHeight: ROW, dot: DOT, minColumn: 72 });
+// Under its last row a pane keeps 4 pixels for the lines of that row.
+const pane = (width, rows, more = 0) => ({ width, height: rows * ROW + 4 + more, top: ROW, rowHeight: ROW, dot: DOT, minColumn: 72 });
 // The page has its own Array. Lists read from it are copied before they are compared.
 const cells = plan => plan.columns.flatMap(column => column.papers);
 // Every paper has a place of its own, or belongs to exactly one counted year.
@@ -108,7 +109,7 @@ function reachable(papers, plan) {
 	// One paper, and one year of several, use the pane without anything to scroll to.
 	const single = [paper(2021)], one = arrangePanel(single, groups, pane(640, 5));
 	assert.deepEqual([one.width, one.spans[0].x, one.spans[0].width, one.columns.length], [640, 0, 640, 1]);
-	assert.equal(single[0].x, 6 + DOT, "the dot stays where a column starts");
+	assert.equal(single[0].x, START + DOT, "the dot stays behind the strip for the lines");
 	assert.equal(single[0]._r, 5, "and keeps its size");
 	const year = [paper(2021), paper(2021), paper(2021, "B")], same = arrangePanel(year, groups, pane(640, 2));
 	assert.deepEqual([same.mode, same.width, same.spans[0].columns, same.spans[0].width], ["packed", 640, 2, 640]);
@@ -168,8 +169,20 @@ function reachable(papers, plan) {
 }
 
 {
-	// A line between two papers runs in the gaps of the rows and before the columns.
-	const check = (papers, plan) => {
+	// A line between two papers runs in the gaps of the rows and in the strip before a column.
+	// HEAD is the part of the arrowhead that lies on the line, RING the ring of a selected paper.
+	const HEAD = 5.6, RING = 5.5;
+	const corners = path => path.match(/-?[\d.]+,-?[\d.]+/g).map(point => point.split(",").map(Number));
+	// The straight pieces of a path. A rounded corner lies between two of them.
+	const pieces = path => {
+		const points = corners(path), straight = [];
+		for (let i = 1; i < points.length; i++) {
+			const [ax, ay] = points[i - 1], [bx, by] = points[i];
+			if (ax === bx || ay === by) straight.push({ x0: Math.min(ax, bx), x1: Math.max(ax, bx), y0: Math.min(ay, by), y1: Math.max(ay, by) });
+		}
+		return straight;
+	};
+	const check = (papers, plan, arriving, row = ROW) => {
 		const placed = cells(plan);
 		// Where the line of another paper may not pass: a dot with its label, as high as its text.
 		const boxes = placed.map(item => ({ item, x0: item.x - item._r, x1: item.x + plan.labelX + LABEL, y0: item.y - 9, y1: item.y + 9 }));
@@ -177,16 +190,19 @@ function reachable(papers, plan) {
 		for (const from of placed) {
 			for (const to of placed) {
 				if (from === to) continue;
-				const path = panelLine(from, to, plan, to._r + 4);
-				const points = path.match(/-?[\d.]+,-?[\d.]+/g).map(point => point.split(",").map(Number));
+				// An arriving line ends at the ring of a selected paper, a leaving one nearer the dot.
+				const reach = to._r + (arriving ? RING + 4.6 : 5);
+				const path = panelLine(from, to, plan, reach, arriving);
+				const points = corners(path);
 				assert.ok(points.every(point => point.every(Number.isFinite)), path);
-				assert.deepEqual(points[0], [from.x, from.y + Math.sign(points[0][1] - from.y) * (from._r + 1)], "it starts at its dot");
-				assert.deepEqual(points.at(-1), [to.x - to._r - 4, to.y], "and ends before the other one, coming from the left");
-				assert.ok(points.at(-2)[0] < points.at(-1)[0] && points.at(-2)[1] === to.y, "so the arrow points along the row");
+				assert.deepEqual(points[0], [from.x, from.y + from._r + 1], "it starts under its dot");
+				assert.deepEqual(points.at(-1), [to.x - reach, to.y], "and ends before the other one, coming from the left");
+				const shaft = points.at(-1)[0] - points.at(-2)[0] - HEAD;
+				assert.ok(points.at(-2)[1] === to.y && shaft >= 6, `the arrow follows ${shaft.toFixed(1)} px of straight line along the row: ${path}`);
 				for (let i = 1; i < points.length; i++) {
 					const [ax, ay] = points[i - 1], [bx, by] = points[i];
 					const x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), y0 = Math.min(ay, by), y1 = Math.max(ay, by);
-					assert.ok(y0 >= ROW && y1 <= ROW + plan.rows * ROW && x0 >= 0, "inside the rows of the pane: " + path);
+					assert.ok(y0 >= row && y1 <= row + plan.rows * row + 3 && x0 >= 0, "inside the pane: " + path);
 					for (const box of boxes) {
 						// The two papers of the line are touched at their dots only.
 						const own = box.item === from || box.item === to;
@@ -200,29 +216,68 @@ function reachable(papers, plan) {
 		}
 		return lines;
 	};
+	// A line that arrives at a selected paper and one that leaves a selected paper have other
+	// colours. They may cross, but one never lies on the other.
+	const apart = plan => {
+		const placed = cells(plan), arriving = [], leaving = [];
+		for (const from of placed) {
+			for (const to of placed) {
+				if (from === to) continue;
+				arriving.push({ from, to, lines: pieces(panelLine(from, to, plan, to._r + RING + 4.6, true)) });
+				leaving.push({ from, to, lines: pieces(panelLine(from, to, plan, to._r + 5, false)) });
+			}
+		}
+		let pairs = 0;
+		for (const one of arriving) {
+			for (const other of leaving) {
+				// A line into a selected paper arrives. No leaving line ends at the same paper.
+				if (one.to === other.to) continue;
+				// Both lines of one paper start under its dot.
+				const shared = one.from === other.from ? one.from.x : null;
+				for (const a of one.lines.filter(line => line.x0 !== shared || line.x1 !== shared)) {
+					for (const b of other.lines.filter(line => line.x0 !== shared || line.x1 !== shared)) {
+						const level = a.y0 === a.y1 && b.y0 === b.y1 && a.y0 === b.y0 && Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.01;
+						const upright = a.x0 === a.x1 && b.x0 === b.x1 && a.x0 === b.x0 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.01;
+						assert.ok(!level && !upright, `the line arriving from ${one.from.id} at ${one.to.id} lies on the line leaving ${other.from.id} for ${other.to.id}: ${JSON.stringify([a, b])}, rows ${[one.from._row, one.to._row, other.from._row, other.to._row]}`);
+					}
+				}
+				pairs++;
+			}
+		}
+		return pairs;
+	};
+	// Dots as large as a row allows, and one small one, have the least and the most room for an arrow.
 	const make = () => [paper(2017, "A"), paper(2019, "A", 3), paper(2019, "B"), paper(2019, "C"), paper(2020, "A", 5), paper(2020, "A"), paper(2020, "B"),
-		paper(2020, "C"), paper(2021, "C"), paper(2021, "B"), paper(2023, "A"), paper(null, "B")];
+		paper(2020, "C"), paper(2021, "C"), paper(2021, "B"), paper(2023, "A"), paper(null, "B")].map((item, index) => ({ ...item, _r: index === 3 ? 3 : DOT }));
 	const fit = make(), lanes = arrangePanel(fit, groups, pane(1400, 9));
 	assert.equal(lanes.mode, "lanes");
 	const tight = make(), packed = arrangePanel(tight, groups, pane(1400, 3));
 	assert.equal(packed.mode, "packed");
 	assert.ok(packed.spans.some(span => span.columns > 1), "a year with two columns");
-	const count = check(fit, lanes) + check(tight, packed);
-	// The last row has no gap under it that is sure to show.
-	const last = tight.filter(item => item._row === packed.rows - 1);
-	assert.ok(last.length > 1);
-	assert.ok(panelLine(last[0], last[1], packed, 9).includes(`,${last[0].y - ROW / 2} `), "a line from the last row takes the gap over it");
-	const first = tight.filter(item => item._row === 0);
-	for (const to of [first[1], last[0]]) {
-		assert.ok(panelLine(first[0], to, packed, 9).includes(`,${first[0].y + ROW / 2} `), "and from another row the gap under it");
+	assert.ok(fit.some(item => item.x < START + DOT + 1), "a paper in the first column, where a line cannot come from further left");
+	let count = 0;
+	for (const arriving of [true, false]) count += check(fit, lanes, arriving) + check(tight, packed, arriving);
+	// Every row has the gap under it, with one lane for each colour.
+	const first = tight.filter(item => item._row === 0), last = tight.filter(item => item._row === packed.rows - 1);
+	const level = (from, to, arriving) => corners(panelLine(from, to, packed, 9, arriving))[2][1];
+	for (const from of [first[0], last[0]]) {
+		for (const to of [first[1], last[1]]) {
+			assert.deepEqual([level(from, to, true), level(from, to, false)], [from.y + ROW / 2 - 2, from.y + ROW / 2 + 2]);
+		}
 	}
-	const upward = panelLine(tight.find(item => item._row === 1), first[0], packed, 9);
-	assert.ok(upward.includes(`,${first[0].y + 1.5 * ROW} `), "also to a paper further up, so two rows never share a gap: " + upward);
-	console.log(`ok - ${count} lines between papers cross no label and no other dot`);
+	assert.ok(last[0].y + ROW / 2 + 3 <= ROW + pane(1400, 3).height, "also under the last row");
+	// Zotero's compact rows are 22 high, with smaller dots. The two lanes move closer, so that
+	// neither touches an icon, and an arrow keeps its straight piece.
+	const compact = make().map(item => ({ ...item, _r: Math.min(item._r, 5.5) }));
+	const low = arrangePanel(compact, groups, { width: 1400, height: 3 * 22 + 4, top: 22, rowHeight: 22, dot: 5.5, minColumn: 72 });
+	assert.deepEqual([lanes.lane, low.lane, low.mode, low.rows], [4, 3, "packed", 3]);
+	for (const arriving of [true, false]) count += check(compact, low, arriving, 22);
+	const pairs = apart(lanes) + apart(packed) + apart(low);
+	console.log(`ok - ${count} lines cross no label and no other dot, end on a straight piece, and ${pairs} pairs of the two colours never lie on each other`);
 }
 
 // ---------------------------------------------------------------- the page in a pane
-const bounds = { left: 0, top: 0, width: 320, height: 162 };
+const bounds = { left: 0, top: 0, width: 320, height: 166 };
 class Element {
 	children = [];
 	dataset = {};
@@ -372,7 +427,7 @@ const inPane = (view, id) => {
 	assert.match(view.metrics.font, /^400 13px/, "labels are measured at Zotero's text size");
 	assert.equal(calls("libraryReady").at(-1).args[0], "timeline");
 
-	view = open(data, { width: 594, height: 162 });
+	view = open(data, { width: 594, height: 166 });
 	assert.equal(view.svg.attributes["data-arrangement"], "packed");
 	assert.equal(view.panel.plan.rows, 5, "the axis takes one row of the pane");
 	assert.equal(view.panel.axis.children.filter(child => child.className === "tl-lane").length, 0);
@@ -408,7 +463,7 @@ const inPane = (view, id) => {
 {
 	// The saved camera belongs to the Timeline of a tab. The pane neither reads nor writes it.
 	const data = collection(sample);
-	const view = open(data, { width: 594, height: 162 }), panel = view.panel, before = camera();
+	const view = open(data, { width: 594, height: 166 }), panel = view.panel, before = camera();
 	const layouts = view.layouts, edits = app.edit, end = panel.plan.width - 594;
 	assert.equal(panel.scroller.scrollLeft, 0, "a saved pan of 900 pixels does not move the pane");
 	saves = 0;
@@ -475,7 +530,7 @@ const inPane = (view, id) => {
 {
 	// A selection from the list comes into view after it rests, by the shortest way.
 	const data = collection(sample);
-	const view = open(data, { width: 594, height: 162 }), panel = view.panel;
+	const view = open(data, { width: 594, height: 166 }), panel = view.panel;
 	const last = String(data.nodes.length), middle = "17";
 	document.activeElement = document.body;
 	selectRows([last]);
@@ -497,6 +552,22 @@ const inPane = (view, id) => {
 	await wait(260);
 	assert.equal(panel.scroller.scrollLeft, 0, "back at the first year, its column at the left edge");
 
+	// The lines of a selected paper. An arrow in the rows has a head of its own and stops before
+	// the ring of a selected paper, or a little before the dot of another one.
+	selectRows(["2"]);
+	await wait(260);
+	const arriving = view.links.find(link => link.t === "2"), leaving = view.links.find(link => link.s === "2");
+	const end = link => Number(link._p.attributes.d.split(" L").at(-1).split(",")[0]);
+	for (const link of [arriving, leaving]) assert.equal(link._p.attributes["marker-end"], "url(#arrow-row)");
+	assert.deepEqual([arriving._p.attributes.class, leaving._p.attributes.class], ["link citation in", "link citation out"]);
+	assert.equal(end(arriving), arriving.target.x - (arriving.target._r + (5.5 + 4.6)), "before the ring");
+	assert.equal(end(leaving), leaving.target.x - (leaving.target._r + 5), "before the dot");
+	// The first corner of a line lies in the gap under its paper.
+	const level = link => Number(link._p.attributes.d.match(/Q-?[\d.]+,(-?[\d.]+)/)[1]) - link.source.y - panel.size.row / 2;
+	assert.deepEqual([level(arriving), level(leaving)], [-panel.plan.lane / 2, panel.plan.lane / 2], "each colour has a lane of its own in a gap");
+	selectRows(["1"]);
+	await wait(260);
+
 	// A new size keeps the year at the left edge. At the end, the last year stays.
 	panel.scrollTo(app.byID.get(middle)._span.x + 30);
 	const year = panel.place().year;
@@ -504,16 +575,16 @@ const inPane = (view, id) => {
 	view.resized();
 	assert.equal(panel.place().year, year, "the same year after the pane changed size");
 	press("End");
-	Object.assign(bounds, { width: 380, height: 135 });
+	Object.assign(bounds, { width: 380, height: 139 });
 	view.resized();
 	assert.equal(panel.scroller.scrollLeft, panel.plan.width - 380, "still at the end");
 	press("Home");
-	Object.assign(bounds, { width: 594, height: 162 });
+	Object.assign(bounds, { width: 594, height: 166 });
 	view.resized();
 	assert.equal(panel.scroller.scrollLeft, 0, "still at the start");
 
 	// Opening the Timeline shows the paper that is selected in the list.
-	const opened = open(data, { width: 594, height: 162, selected: [last] });
+	const opened = open(data, { width: 594, height: 166, selected: [last] });
 	assert.ok(inPane(opened, last));
 	assert.equal(opened.panel.scroller.scrollLeft, opened.panel.plan.width - 594);
 	console.log("ok - a rested selection scrolls into view, and a new size keeps the year");
@@ -522,7 +593,7 @@ const inPane = (view, id) => {
 {
 	// Arrow keys walk the columns. Every paper can be reached without a pointer.
 	const data = collection(sample);
-	const view = open(data, { width: 594, height: 162 }), panel = view.panel;
+	const view = open(data, { width: 594, height: 166 }), panel = view.panel;
 	document.activeElement = view.svg;
 	const reached = new Set();
 	press("ArrowDown");
@@ -592,7 +663,7 @@ const inPane = (view, id) => {
 {
 	// In a small pane a full year is a count. Its list selects papers, also by keyboard.
 	const data = collection({ 2019: 2, 2020: 40, 2021: 3, none: 30 }, 4);
-	const view = open(data, { width: 320, height: 162 }), panel = view.panel;
+	const view = open(data, { width: 320, height: 166 }), panel = view.panel;
 	assert.deepEqual(Array.from(panel.plan.spans, span => [span.label, span.collapsed]), [["2019", false], ["2020", true], ["2021", false], ["No year", true]]);
 	const [busy, loose] = [...panel.chips.values()];
 	assert.deepEqual([busy.children[0].textContent, loose.children[0].textContent], ["40", "30"]);
@@ -661,13 +732,13 @@ const inPane = (view, id) => {
 
 {
 	// Nothing to show: the notice, no axis and nothing to scroll.
-	const view = open({ groups: [], nodes: [], relations: {} }, { width: 320, height: 162 });
+	const view = open({ groups: [], nodes: [], relations: {} }, { width: 320, height: 166 });
 	assert.equal(view.panel.plan.mode, "empty");
 	assert.ok(view.panel.scroller.classes.has("empty") && !view.notice.hidden);
 	assert.equal(view.panel.axis.children.length, 0);
 	press("End");
 	assert.equal(view.panel.scroller.scrollLeft, 0);
-	const one = open(collection({ 2021: 1 }, 1), { width: 640, height: 162 });
+	const one = open(collection({ 2021: 1 }, 1), { width: 640, height: 166 });
 	assert.deepEqual([one.panel.plan.width, one.gNodes.children.length], [640, 1]);
 	assert.equal(app.nodes[0]._g._body.attributes.r, "4.75", "one paper is not stretched to the pane");
 	one.unmount();

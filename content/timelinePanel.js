@@ -8,6 +8,11 @@
 	const SVG = "http://www.w3.org/2000/svg";
 	// A selection that moves down Zotero's list shows only where it stops.
 	const REST_MS = 160;
+	// An arrow's line stops this far from the edge of its dot, or of the ring around a selected
+	// paper. The head of the marker "arrow-row" reaches 2.4 further, so its tip stays clear.
+	const ARROW_REACH = 5, RING_REACH = 4.6;
+	// The ring of a selected paper ends this far outside its dot.
+	const RING = 5.5;
 
 	function html(name, className, parent) {
 		const element = document.createElement(name);
@@ -173,7 +178,11 @@
 			year.style.left = span.x + "px";
 			year.style.width = span.width + "px";
 			html("span", "tl-label", year).textContent = span.label;
-			if (!span.collapsed) return;
+			if (!span.collapsed) {
+				// The year stands over its dots, behind the strip for the lines. Its label has 8 of padding.
+				year.style.setProperty("--lead", this.plan.inset - 8 + "px");
+				return;
+			}
 			const chip = html("button", "tl-count", year);
 			chip.type = "button";
 			chip.tabIndex = this.roving ? -1 : 0;
@@ -310,14 +319,23 @@
 				this.paths.delete(link);
 			}
 			for (const link of links) {
+				const arrow = link.kind === "citation";
 				if (!link._p) {
 					view.createPath(link);
+					if (arrow) link._p.setAttribute("marker-end", "url(#arrow-row)");
 					this.paths.add(link);
 				}
-				const reach = link.target._r + (link.kind === "citation" ? 4 : 1);
-				link._p.setAttribute("d", window.CGTimelineLayout.panelLine(link.source, link.target, this.plan, reach));
+				link._p.setAttribute("d", window.CGTimelineLayout.panelLine(
+					link.source, link.target, this.plan, this.reach(link.target, arrow), view.focus.has(link.t)));
 			}
 			view.highlightLinks(links, view.focus);
+		}
+
+		/** How far before the centre of a paper its line ends. An arrowhead needs room to show its tip. */
+		reach(paper, arrow) {
+			const ring = this.view.app.selected.has(paper.id);
+			if (!arrow) return paper._r + (ring ? RING : 0) + 1;
+			return paper._r + (ring ? RING + RING_REACH : ARROW_REACH);
 		}
 
 		/** For GraphView.selection(): the papers whose emphasis may have changed. */

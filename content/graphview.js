@@ -47,6 +47,10 @@
 			// Timeline scales the entire drawing.
 			this.scaled = mode === "timeline";
 			el("path", { d: "M0,-3.2L8,0L0,3.2Z", fill: "context-stroke" }, marker);
+			// In the rows of the library pane an arrow ends on a straight piece. Its head is larger
+			// there, and the line stops inside the head, so that the tip is a point.
+			const rowMarker = el("marker", { id: "arrow-row", viewBox: "0 -4 8 8", refX: "5.6", refY: "0", markerWidth: "8", markerHeight: "8", orient: "auto", markerUnits: "userSpaceOnUse" }, defs);
+			el("path", { d: "M0,-3.6L8,0L0,3.6Z", fill: "context-stroke" }, rowMarker);
 			this.world = el("g", { class: "world" }, this.svg);
 			this.gLanes = el("g", { class: "lanes" }, this.world);
 			this.guides = el("g", { class: "guides" }, this.world);

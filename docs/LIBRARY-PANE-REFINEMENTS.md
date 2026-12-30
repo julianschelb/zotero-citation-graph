@@ -353,7 +353,7 @@ The parts were built in the order above on 2026-12-30. This section records wher
 - **Reading position.** The pane remembers the page of each PDF, not the place within the page.
 - **Version.** The branch became 0.10.0 before it was finished, so that an upgrade from the released 0.9.2 could be tested. CI requires `updates.json` to name the build it tests, so the branch committed it for each run.
 - **Videos.** The demonstrations are stepped loops made from screenshots, one frame per action. Zotero’s test window cannot be recorded as video from a scenario.
-- **Lines in the panel Timeline.** A straight line from the selected paper ran through the labels of the rows between, like a strike-through. The lines now leave a paper through the gap under its row, follow that gap and turn in just before the column of the other paper. Timeline in a full tab keeps its curves.
+- **Lines in the panel Timeline.** A straight line from the selected paper ran through the labels of the rows between, like a strike-through. The lines now leave a paper through the gap under its row, follow that gap and turn in just before the column of the other paper. Timeline in a full tab keeps its curves. In 0.10.0 each arrowhead sat on the last corner of its line and was hard to read. Since 0.10.1 a column keeps a strip of 30 px free before its dots, so an arrow runs at least 6 px straight before a head of 8 px, and its tip stays clear of the dot or of the ring of a selected paper. Arriving and leaving lines have a lane each in the gaps and in that strip.
 
 ### Defects found on the way
 

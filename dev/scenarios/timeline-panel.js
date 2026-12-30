@@ -228,7 +228,29 @@ async function scenario(dev) {
 			node.dispatchEvent(new (frame().win.PointerEvent)(type, { bubbles: true, button: 0, pointerId: 7 }));
 		}
 		await wait(() => table.getSelectedItems()[0]?.id === id, "Zotero's list did not follow the Timeline");
-		return { reveals: positions.length };
+
+		// The lines of a paper with references and citing papers. Every arrow ends on a straight
+		// piece along the row, with its tip clear of the dot or of the ring of the selected paper.
+		await table.selectItem(paper.id);
+		await wait(() => app.selected.has(String(paper.id)) && doc().querySelector("path.link.in") && doc().querySelector("path.link.out"), "lines of the selected paper");
+		await dev.wait(400);
+		check(doc().getElementById("arrow-row")?.getAttribute("markerWidth") === "8", "No arrowhead for the rows");
+		const arrows = [...doc().querySelectorAll("path.link.in, path.link.out")];
+		const selected = app.byID.get(String(paper.id));
+		for (const path of arrows) {
+			const length = path.getTotalLength(), tip = path.getPointAtLength(length), back = path.getPointAtLength(length - 11);
+			const arriving = path.classList.contains("in");
+			const target = app.nodes.find(node => Math.abs(node.y - tip.y) < 0.01 && node.x > tip.x && node.x - tip.x < 40);
+			check(path.getAttribute("marker-end") === "url(#arrow-row)" && target, "An arrow without its head or its paper");
+			check(Math.abs(back.y - tip.y) < 0.01 && Math.abs(tip.x - back.x - 11) < 0.01, "An arrow turns less than 11 px before its end");
+			check(arriving === (target === selected), "An arriving line ends at another paper than the selected one");
+			// The head reaches 2.4 beyond the end of the line.
+			const edge = target.x - target._r - (arriving ? 5.5 : 0);
+			check(edge - tip.x - 2.4 >= 2, "An arrowhead touches " + target.label + ": " + (edge - tip.x - 2.4).toFixed(1));
+		}
+		check(arrows.some(path => path.classList.contains("in")) && arrows.some(path => path.classList.contains("out")), "Lines in one colour only");
+		await dev.shot("timeline-lines", { scale: 2 });
+		return { reveals: positions.length, arrows: arrows.length };
 	});
 
 	await dev.step("counts in a small pane", async () => {
