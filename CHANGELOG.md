@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0 - not yet released
+
+- With the PDF open beside the library list, it follows the paper you select. It waits until the selection rests, so holding an arrow key loads one PDF and marks none of the papers on the way as read. Double-click still opens a closed reader.
+- A paper without a PDF on this computer leaves the last PDF in place and says why, in the library and beside a graph. Keep This PDF in the PDF header holds a document while you select other papers.
+- The pane remembers the page of each PDF until you quit Zotero.
+- The pane headers use Zotero’s own icons, and the dividers are one thin rule as beside Zotero’s item details.
+
 ## 0.9.2 - 2026-12-30
 
 - Graph tabs come back after you quit and restart Zotero.

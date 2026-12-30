@@ -3,9 +3,9 @@
 		"citation-graph@julianschelb.github.io": {
 			"updates": [
 				{
-					"version": "0.9.2",
-					"update_hash": "sha256:207195f8dcf7cc1e7755e9c18f2c5db909937e251b7f1e42573f9c8b9a6b9c81",
-					"update_link": "https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.9.2/citation-graph-0.9.2.xpi",
+					"version": "0.10.0",
+					"update_hash": "sha256:4c4087d6fa8b23a002b8ebf39979358923e809d0d38d87e75f12c8e170ccbfb5",
+					"update_link": "https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.10.0/citation-graph-0.10.0.xpi",
 					"applications": {
 						"zotero": {
 							"strict_min_version": "8.0",
