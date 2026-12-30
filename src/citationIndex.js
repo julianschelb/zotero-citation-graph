@@ -186,6 +186,9 @@ var CitationGraphIndex = {
 				}
 				const state = this._libraryIndex.get(info.libraryID);
 				if (!state) continue;
+				// Only regular items are indexed. A highlight, attachment or
+				// note that still exists leaves every identity as it was.
+				if (Zotero.Items.get(id)?.isRegularItem?.() === false) continue;
 				if (event === "add" && !this._cache?.items[this.idOf(info)]) {
 					// Before getAll starts it will already include this item.
 					// OpenAlex-only lists never consult uncached items.

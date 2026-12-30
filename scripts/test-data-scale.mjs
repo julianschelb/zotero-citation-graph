@@ -69,6 +69,33 @@ console.log("ok - a graph over its relation budget does not read its papers a se
 }
 console.log("ok - dense neighbourhood reuse remains bounded and observes library and cache changes");
 
+{
+	const { resolver, zotero, cache, Paper } = fixture();
+	const source = new Paper(1), target = new Paper(2, [], { DOI: "10.0000/target" });
+	const children = [3, 4, 5].map(id => new Paper(id, [], { isRegularItem: () => false }));
+	const foreign = new Paper(6, [], { libraryID: 2, isRegularItem: () => false });
+	cache(source, [], { s2: { references: [{ doi: target.DOI }] } });
+	const first = await resolver.libraryEdges(1);
+	for (const event of ["add", "modify", "trash", "refresh"]) {
+		resolver.itemsChanged(event, [...children, foreign].map(child => child.id));
+	}
+	assert.equal(await resolver.libraryEdges(1), first, "a highlight, attachment or note is not in the index");
+
+	// One paper among them, or an item nobody can identify, still drops it.
+	resolver.itemsChanged("modify", [children[0].id, target.id]);
+	const second = await resolver.libraryEdges(1);
+	assert.notEqual(second, first);
+	resolver.itemsChanged("delete", [children[0].id, 9999]);
+	assert.equal(resolver._libraryIndex.size, 0);
+	const third = await resolver.libraryEdges(1);
+	const get = zotero.Items.get;
+	zotero.Items.get = () => { throw new Error("Item 3 not yet loaded"); };
+	resolver.itemsChanged("modify", [children[0].id]);
+	zotero.Items.get = get;
+	assert.notEqual(await resolver.libraryEdges(1), third);
+}
+console.log("ok - changes to highlights, attachments and notes keep the library index, unknown items drop it");
+
 // Fifty library changes, 5 ms apart, arrive while a reader waits for the index.
 // A scan of the library takes 8 ms on the simulated clock.
 {
