@@ -2,11 +2,14 @@
 
 ## 0.10.0 - not yet released
 
+- Citation Graph opens inside Zotero’s library. The toolbar button shows a panel beside or below your item list, which follows the list’s collection, search and selection. Its two tabs are Citation Graph, with Graph and Timeline, and Canvas.
+- The Desk is now called Canvas, and a library can have several. Canvases are listed below the collection tree. A canvas keeps its cards while you browse, takes papers from any collection of the library and opens in a tab of its own beside a graph tab. Desks from earlier versions appear as canvases named after their collection, with everything in place. Their original files are not changed.
 - With the PDF open beside the library list, it follows the paper you select. It waits until the selection rests, so holding an arrow key loads one PDF and marks none of the papers on the way as read. Double-click still opens a closed reader.
-- A paper without a PDF on this computer leaves the last PDF in place and says why, in the library and beside a graph. Keep This PDF in the PDF header holds a document while you select other papers.
-- The pane remembers the page of each PDF until you quit Zotero.
-- The pane headers use Zotero’s own icons, and the dividers are one thin rule as beside Zotero’s item details.
-- Graph, Timeline and Desk are drawn on Zotero’s plain background with its toolbar, sidebar, search field and focus colours, in the library and in full tabs. The tinted gradients are gone. Switching between light and dark repaints open views in place.
+- A paper without a PDF on this computer leaves the last PDF in place and says why, in the library and beside a graph. Keep This PDF in the PDF header holds a document while you select other papers. The pane remembers the page of each PDF until you quit Zotero.
+- Timeline in the panel keeps Zotero’s row height and text size and scrolls sideways through the years. A low panel packs each year into the rows that fit, and a very full year shows its number of papers with a list.
+- Graph, Timeline and Canvas are drawn on Zotero’s plain background with its toolbar, sidebar, search field and focus colours, in the library and in full tabs. The tinted gradients are gone. Switching between light and dark repaints open views in place.
+- The headers use Zotero’s own icons and tab style, and the dividers are one thin rule as beside Zotero’s item details.
+- Reading a PDF no longer rebuilds the open graphs when Zotero stores that it was read.
 
 ## 0.9.2 - 2026-12-30
 
