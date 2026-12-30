@@ -11,12 +11,14 @@ const edges = [
 let items = papers;
 let reads = 0;
 const model = { scopeItems: async () => items, MAX_ITEMS: 2500, MAX_EDGES: 30000 };
+let superseded = null;
 const resolver = {
 	meta: paper => paper,
-	async scopeEdges(batch, scope, limit) {
+	async scopeEdges(batch, scope, limit, { shouldCancel }) {
 		assert.equal(scope.type, "collection");
 		assert.equal(limit, model.MAX_EDGES);
 		assert.equal(batch, items);
+		superseded = shouldCancel;
 		return edges;
 	}
 };
@@ -44,6 +46,18 @@ items = new Array(100000);
 assert.equal((await render()).limited, true);
 assert.equal(reads, 1, "skip metadata for cancelled, empty or oversized collections");
 items = papers;
+
+// A preview that was replaced must stop the resolver before it builds edges,
+// and an abandoned calculation is no reason to call the collection too large.
+{
+	let current = true;
+	assert.equal(superseded(), false);
+	resolver.scopeEdges = async (batch, scope, limit, { shouldCancel }) => {
+		current = false;
+		return shouldCancel() ? null : edges;
+	};
+	assert.equal(await render(() => current), null);
+}
 resolver.scopeEdges = async () => null;
 assert.equal((await render()).limited, true, "never present a partial set of edges as complete");
 console.log("ok - preview direction, bounded year sampling, cancellation and collection budgets");

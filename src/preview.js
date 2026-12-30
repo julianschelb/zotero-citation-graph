@@ -22,9 +22,11 @@ var CitationGraphPreview = class extends CitationGraphSection {
 		if (papers.length < 2) return {};
 		await Zotero.Items.loadDataTypes(papers, ["itemData"]);
 		if (!active()) return null;
-		const edges = await CitationGraphResolver.scopeEdges(papers, scope, CitationGraphModel.MAX_EDGES);
+		const shouldCancel = () => !active();
+		const edges = await CitationGraphResolver.scopeEdges(papers, scope, CitationGraphModel.MAX_EDGES, { shouldCancel });
+		if (!active()) return null;
 		if (!edges) return { limited: true };
-		if (!edges.length || !active()) return {};
+		if (!edges.length) return {};
 		const degree = new Map();
 		for (const { source, target } of edges) {
 			degree.set(source, (degree.get(source) || 0) + 1);
