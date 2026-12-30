@@ -563,6 +563,18 @@ node(1).x = node(2).x + 1;
 node(1).y = node(2).y;
 graph.draw();
 assert.equal(graph.links[0]._p.getAttribute("d"), "", "touching dots must never show an arrow pointing backwards");
+
+// Ten topics have a colour of their own. The rest share a grey group
+// that is named for the topics it holds, not for papers without links.
+{
+	const pairs = fixtures(25);
+	pairs.relations.citation = Array.from({ length: 12 }, (_, pair) => ({ s: String(2 * pair + 1), t: String(2 * pair + 2) }));
+	app.state = app.merge(app.defaults(), { colorBy: "topic" });
+	app.setData(pairs, { first: true });
+	assert.equal(app.groups.length, 11);
+	const { name, colour, count } = app.groups.at(-1);
+	assert.deepEqual([name, colour, count], ["Other Topics", "--tag-gray", 5]);
+}
 const finalNode = node(1), finalLink = graph.links[0];
 graph.unmount();
 assert.equal(finalNode._g, null);

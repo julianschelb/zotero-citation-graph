@@ -147,8 +147,9 @@
 	 * Topic clusters of a set of papers.
 	 * @param {object[]} nodes - { id, title, abstract }
 	 * @param {object} relations - { citation: [{s,t}], coupling: [{s,t,w}], coauthor: [{s,t,n}] }
-	 * @returns {{ of: Map<string, number>, clusters: { index, ids, label }[] }}
-	 *     papers without any relation form no cluster of their own: they share the last one ("Unconnected")
+	 * @returns {{ of: Map<string, number>, clusters: { index, ids, label, rest }[] }}
+	 *     papers without any relation form no cluster of their own: they share the last one, marked `rest`.
+	 *     It is called "Unconnected", or "Other Topics" once it also holds the topics beyond maxClusters.
 	 */
 	analysis.clusters = function (nodes, relations, { minSize = 2, maxClusters = 10 } = {}) {
 		const index = new Map(nodes.map((n, i) => [n.id, i]));
@@ -163,21 +164,23 @@
 		add(relations.coauthor, () => 0.25);
 		add(relations.manual, () => 1.5);
 		let comm = analysis.louvain(nodes.length, edges);
-		// Small communities and papers without relations are gathered in one "unconnected" cluster
+		// Small communities and papers without relations are gathered in one last cluster
 		const size = new Map();
 		comm.forEach(c => size.set(c, (size.get(c) || 0) + 1));
-		const keep = [...size.entries()].filter(([, s]) => s >= minSize).sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, maxClusters).map(([c]) => c);
+		const topics = [...size.entries()].filter(([, s]) => s >= minSize).sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([c]) => c);
+		const keep = topics.slice(0, maxClusters);
 		const rank = new Map(keep.map((c, i) => [c, i]));
 		const rest = keep.length;
 		comm = comm.map(c => (rank.has(c) ? rank.get(c) : rest));
 		const clusters = [];
 		for (let c = 0; c <= rest; c++) {
 			const ids = nodes.filter((n, i) => comm[i] === c).map(n => n.id);
-			if (ids.length) clusters.push({ index: c, ids, label: "" });
+			if (ids.length) clusters.push({ index: c, ids, label: "", rest: c === rest && keep.length > 0 });
 		}
 		const labels = analysis.labels(nodes, comm, clusters.length);
+		const restLabel = topics.length > keep.length ? "Other Topics" : "Unconnected";
 		clusters.forEach((cl) => {
-			cl.label = cl.index === rest && keep.length ? "Unconnected" : labels[cl.index] || `Topic ${cl.index + 1}`;
+			cl.label = cl.rest ? restLabel : labels[cl.index] || `Topic ${cl.index + 1}`;
 		});
 		return { of: new Map(nodes.map((n, i) => [n.id, comm[i]])), clusters };
 	};

@@ -294,7 +294,7 @@
 			};
 			if (this.state.colorBy === "topic") {
 				this.topics.clusters.forEach((cluster, index) => {
-					const colour = cluster.label === strings.unconnected ? "--tag-gray" : PALETTE[index % PALETTE.length];
+					const colour = cluster.rest ? "--tag-gray" : PALETTE[index % PALETTE.length];
 					addGroup(`t${cluster.index}`, cluster.label, colour);
 				});
 				for (const node of this.nodes) node.g = `t${this.topics.of.get(node.id)}`;

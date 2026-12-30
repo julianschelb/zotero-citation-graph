@@ -153,6 +153,24 @@ test("Topic ranking keeps title weights, Unicode, duplicate terms and empty clus
 	assert.equal(analysis.clusters(papers, {}).clusters[0].label, "Optical Spectra · 量子 物理");
 });
 
+test("Topics beyond the limit are gathered as other topics, not as unconnected papers", () => {
+	// Twelve cited pairs and one paper without a link. Ten pairs keep a topic of their own.
+	const nodes = Array.from({ length: 25 }, (_, id) => ({ id, title: "Subject" + (id >> 1) }));
+	const citation = Array.from({ length: 12 }, (_, pair) => ({ s: 2 * pair, t: 2 * pair + 1 }));
+	const { clusters, of } = page.CGAnalysis.clusters(nodes, { citation });
+	assert.deepEqual(Array.from(clusters, cluster => cluster.rest), [...Array(10).fill(false), true]);
+	assert.equal(clusters[10].label, "Other Topics");
+	assert.deepEqual([...clusters[10].ids], [20, 21, 22, 23, 24]);
+	assert.equal(of.get(24), clusters[10].index);
+
+	const few = page.CGAnalysis.clusters(nodes.slice(0, 5), { citation });
+	assert.deepEqual(Array.from(few.clusters, cluster => cluster.label), ["Subject0", "Subject1", "Unconnected"]);
+	assert.equal(few.clusters[2].rest, true);
+	const unlinked = page.CGAnalysis.clusters(nodes.slice(0, 2), {}).clusters;
+	assert.equal(unlinked.length, 1);
+	assert.equal(unlinked[0].rest, false, "papers without any relation still form a named topic");
+});
+
 test("Topic naming does bounded work per distinct word even in unrelated abstracts", () => {
 	const nodes = Array.from({ length: 250 }, (_, id) => ({
 		id, title: "Study", abstract: Array.from({ length: 20 }, (_, term) => "term" + id + "v" + term).join(" ")
