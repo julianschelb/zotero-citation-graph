@@ -82,7 +82,9 @@ async function scenario(dev) {
 				}
 			}
 			await wait(() => row()?.id === paper.id, "Native selection did not follow " + name);
-			check(generation === app.lastSequence && reader.displayed === paper.id, "Selection rebuilt the view or changed the PDF");
+			// The PDF follows the paper chosen in the drawing as it follows the list.
+			await wait(() => reader.displayed === paper.id, "PDF did not follow " + name);
+			check(generation === app.lastSequence, "Selection rebuilt the view");
 		}
 		await table.selectItem((await paper.getBestAttachment()).id);
 		await wait(() => selected(paper) && row()?.parentID === paper.id, "Attachment lost its selection");

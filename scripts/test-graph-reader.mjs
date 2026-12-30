@@ -55,12 +55,17 @@ class Preview extends NativeReader {
 function pane() {
 	const reader = Object.create(scope.CitationGraphReader.prototype);
 	const frames = [];
-	let task;
+	// The reader keeps several timers. Each test steps the one set last.
+	const tasks = new Map();
+	let timers = 0;
+	const element = () => ({ setAttribute(name, value) { this[name] = value; } });
 	const win = {
 		document: {
 			createXULElement() {
 				const frame = {
-					style: {}, setAttribute() {}, addEventListener() {},
+					style: {}, setAttribute() {}, listeners: new Map(),
+					addEventListener(type, fn) { this.listeners.set(type, fn); },
+					removeEventListener(type, fn) { if (this.listeners.get(type) === fn) this.listeners.delete(type); },
 					contentWindow: { wrappedJSObject: { createReader() {} } },
 					remove() { this.removed = true; }
 				};
@@ -68,16 +73,25 @@ function pane() {
 				return frame;
 			}
 		},
-		setTimeout(fn) { task = fn; },
+		setTimeout(fn) {
+			tasks.set(++timers, fn);
+			return timers;
+		},
 		removeEventListener() {},
-		clearTimeout() { task = null; }
+		clearTimeout(id) { tasks.delete(id); }
 	};
 	Object.assign(reader, {
-		win, title: {}, message: {}, open: {}, root: { append() {}, remove() {} },
+		win, title: {}, message: element(), notice: element(), open: {}, keep: element(),
+		root: { append() {}, remove() {} },
 		splitter: { remove() {} }, popupset: { replaceChildren() {} }, fitToolbar() {}, connectControls() {}
 	});
 	desk.attachment = attachment;
-	return { reader, frames, tick: () => task() };
+	const tick = () => {
+		const [id, task] = [...tasks].at(-1);
+		tasks.delete(id);
+		return task();
+	};
+	return { reader, frames, tick, tasks };
 }
 
 // A slow attachment lookup must never replace a more recent selection.
@@ -208,7 +222,7 @@ function pane() {
 	const removed = [];
 	reader.native.setAnnotations = items => added.push(...items);
 	reader.native.unsetAnnotations = keys => removed.push(...keys);
-	Zotero.Items = { get: () => ({ getAnnotations: () => [{ id: 1 }, { id: 2 }] }) };
+	Zotero.Items = { exists: () => true, get: () => ({ getAnnotations: () => [{ id: 1 }, { id: 2 }] }) };
 	await reader.notify("modify", [1, 2, 3], { 1: { instanceID: "embedded" } });
 	await reader.notify("delete", [2, 3], { 2: { key: "external" }, 3: { key: "unrelated" } });
 	assert.deepEqual(added, [{ id: 2 }]);
@@ -351,7 +365,12 @@ assert.deepEqual(errors, []);
 	assert.equal(native.closed, undefined);
 	assert.equal(reader.title.textContent, "Paper A");
 	assert.equal(reader.browser.style.visibility, "visible");
-	assert.equal(reader.open.disabled, true);
+	// The document is still the one on screen, with its header buttons.
+	assert.equal(reader.open.disabled, false);
+	assert.equal(reader.displayed, a.id);
+	reader.select([]);
+	await tick();
+	assert.equal(reader.native, native, "clearing the selection keeps the editor that could not save");
 	reader.select([a]);
 	await tick();
 	assert.equal(reader.native, native);
@@ -555,7 +574,7 @@ assert.deepEqual(errors, []);
 	const native = reader.native;
 	const order = [];
 	let finish;
-	Zotero.Items = { get: () => ({ getAnnotations: () => [{ id: 21, key: "external" }] }) };
+	Zotero.Items = { exists: () => true, get: () => ({ getAnnotations: () => [{ id: 21, key: "external" }] }) };
 	native.setAnnotations = () => new Promise(resolve => {
 		finish = () => { order.push("modify"); resolve(); };
 	});
@@ -584,7 +603,7 @@ assert.deepEqual(errors, []);
 	native.setAnnotations = () => {};
 	const pending = native._internalReader._annotationManager._unsavedAnnotations;
 	pending.set("gone", "editing");
-	Zotero.Items = { get: () => ({ getAnnotations: () => [{ id: 22, key: "new" }] }) };
+	Zotero.Items = { exists: () => true, get: () => ({ getAnnotations: () => [{ id: 22, key: "new" }] }) };
 	await reader.notify("add", [22]);
 	await reader.notify("delete", [21], { 21: { key: "gone" } });
 	assert.deepEqual(removed, ["gone"]);
@@ -598,7 +617,7 @@ assert.deepEqual(errors, []);
 	reader.select([a]);
 	await tick();
 	let stored = { parentID: 11 };
-	Zotero.Items = { get: () => ({ id: 11, libraryID: 1 }), getByLibraryAndKey: () => stored };
+	Zotero.Items = { exists: () => true, get: () => ({ id: 11, libraryID: 1 }), getByLibraryAndKey: () => stored };
 	reader.deleting = new Set(["annotation"]);
 	const count = openTabs.length;
 	const handoff = reader.openTab();
@@ -617,19 +636,20 @@ assert.deepEqual(errors, []);
 	const events = [];
 	Zotero.Notifier = { trigger: (...args) => events.push(args) };
 	const openPreview = Zotero.Reader.openPreview;
+	const activate = () => reader.select([a], null, undefined, true);
 	Zotero.Reader.openPreview = async id => {
 		Zotero.Reader.openPreview = openPreview;
-		reader.select([a]);
+		activate();
 		return openPreview(id);
 	};
-	reader.select([a]);
+	activate();
 	await tick();
 	await reader.loading;
 	assert.equal(reader.displayed, a.id);
 	assert.equal(frames.length, 1);
 	assert.deepEqual(events, [["open", "file", 11]]);
 
-	reader.select([a]);
+	activate();
 	await tick();
 	reader.destroy();
 	await scope.CitationGraphReader.flush();
@@ -683,7 +703,7 @@ assert.deepEqual(errors, []);
 		setAnnotations(items) { applied.push(...items.map(item => item.id)); },
 		unsetAnnotations(keys) { applied.push(...keys); }
 	});
-	Zotero.Items = { get: () => ({ getAnnotations: () => [{ id: 31, key: "first" }, { id: 32, key: "second" }] }) };
+	Zotero.Items = { exists: () => true, get: () => ({ getAnnotations: () => [{ id: 31, key: "first" }, { id: 32, key: "second" }] }) };
 	reader.select([a]);
 	const opening = tick();
 	await new Promise(setImmediate);
@@ -739,7 +759,7 @@ assert.deepEqual(errors, []);
 	native.setAnnotations = items => restored.push(...items);
 	native.unsetAnnotations = () => {};
 	native.annotationItemIDs = [41];
-	Zotero.Items = { get: () => ({ getAnnotations: () => [{ id: 41, key: "gone" }] }) };
+	Zotero.Items = { exists: () => true, get: () => ({ getAnnotations: () => [{ id: 41, key: "gone" }] }) };
 	await reader.notify("modify", [41]);
 	assert.deepEqual(restored, []);
 	await reader.notify("delete", [41], { 41: { key: "gone" } });
@@ -767,5 +787,219 @@ assert.deepEqual(errors, []);
 	assert.equal(reader.open.disabled, false);
 	await reader.openTab();
 	assert.deepEqual(openTabs.at(-1), [11, undefined]);
+	Zotero.Reader.openPreview = async id => new Preview(id);
+	errors.length = 0;
+}
+
+// Following a selection keeps the PDF on screen until the next one is ready,
+// and a paper that was only passed over is not reported to Zotero as read.
+{
+	const { reader, frames, tick, tasks } = pane();
+	reader.library = true;
+	const events = [];
+	Zotero.Notifier = { trigger: (...args) => events.push(args) };
+	const { READ_DELAY, FOLLOW_DELAY, OPEN_DELAY } = scope.CitationGraphReader;
+	assert.ok(FOLLOW_DELAY >= 200 && FOLLOW_DELAY > OPEN_DELAY && READ_DELAY >= 3000);
+	reader.select([a]);
+	await tick();
+	assert.equal(reader.displayed, a.id);
+	assert.deepEqual(events, [], "showing a file is not yet reading it");
+	assert.equal(tasks.size, 1, "one timer waits for the paper to count as read");
+
+	reader.select([b]);
+	assert.equal(reader.browser.style.visibility, "visible", "the old PDF stays while the next one waits");
+	assert.equal(reader.title.textContent, "Paper A");
+	assert.equal(reader.message["aria-live"], "off");
+	await tick();
+	assert.equal(reader.native.itemID, 12);
+	assert.equal(reader.title.textContent, "Paper B");
+	assert.deepEqual(events, [], "no open and no close for a paper that was passed over");
+	assert.equal(frames[0].listeners.has("wheel"), false);
+
+	// Staying on a paper marks it once. Scrolling or clicking does so at once.
+	await tick();
+	assert.deepEqual(events, [["open", "file", 12]]);
+	assert.equal(frames[1].listeners.has("wheel"), false);
+	reader.select([a]);
+	await tick();
+	assert.deepEqual(events.splice(0), [["open", "file", 12], ["close", "file", 12]]);
+	frames[2].listeners.get("wheel")();
+	assert.deepEqual(events, [["open", "file", 11]]);
+	assert.equal(tasks.size, 0);
+	reader.select([a]);
+	await tick();
+	assert.deepEqual(events, [["open", "file", 11]], "a repeated selection does not mark the paper again");
+
+	// Clearing the selection cancels a switch that has not started.
+	reader.select([b]);
+	reader.select([]);
+	await tick();
+	assert.equal(reader.native.itemID, 11);
+	reader.destroy();
+	await scope.CitationGraphReader.flush();
+	assert.deepEqual(events, [["open", "file", 11], ["close", "file", 11]]);
+	delete Zotero.Notifier;
+}
+
+// A paper without a PDF on this computer leaves the last readable one in
+// place under its own title, and one line explains why nothing changed.
+{
+	const { reader, frames, tick } = pane();
+	const missing = { id: 3, getField: () => "Paper C" };
+	const queued = { id: 4, getField: () => "" };
+	const files = { 3: null, 4: { id: 14, fileExists: async () => true } };
+	desk.attachment = id => id in files ? files[id] : attachment(id);
+	policy.needsDownload = file => file.id === 14;
+	reader.select([missing]);
+	await tick();
+	assert.equal(reader.message.textContent, "This paper has no PDF attachment.", "nothing to keep yet");
+	assert.equal(reader.title.textContent, "Paper C");
+	assert.equal(reader.notice.hidden, true);
+
+	reader.select([a]);
+	await tick();
+	const native = reader.native;
+	reader.select([missing]);
+	await tick();
+	assert.equal(reader.native, native);
+	assert.equal(native.closed, undefined);
+	assert.equal(reader.title.textContent, "Paper A");
+	assert.equal(reader.browser.style.visibility, "visible");
+	assert.equal(reader.notice.textContent, "“Paper C” has no PDF attachment.");
+	assert.equal(reader.notice.hidden, false);
+	assert.deepEqual([reader.displayed, reader.open.disabled, reader.keep.disabled], [a.id, false, false]);
+
+	// A repeated notification keeps the line. Clearing the selection removes it.
+	reader.select([missing]);
+	assert.equal(reader.notice.hidden, false);
+	await tick();
+	reader.select([]);
+	assert.equal(reader.notice.hidden, true);
+	await tick();
+	assert.equal(reader.native, native);
+	reader.select([queued]);
+	await tick();
+	assert.equal(reader.notice.textContent, "“This paper” has a newer PDF to download. Open it in Zotero first.");
+	assert.equal(reader.native, native);
+
+	// The paper on screen is different: once its own file is gone, so is the PDF.
+	const file = reader.attachment;
+	file.fileExists = async () => false;
+	reader.select([a], file);
+	await tick();
+	assert.equal(native.closed, 1);
+	assert.equal(reader.message.textContent, "The PDF is missing on this computer.");
+	assert.equal(reader.notice.hidden, true);
+	assert.equal(frames.length, 1);
+	policy.needsDownload = () => false;
+	desk.attachment = attachment;
+}
+
+// Keep This PDF holds the document against selection. A double-click, a
+// pinned page or the loss of the file end it.
+{
+	const { reader, tick, tasks } = pane();
+	reader.select([a]);
+	await tick();
+	const native = reader.native;
+	reader.showNotice("“Paper C” has no PDF attachment.", {});
+	reader.setKept(true);
+	assert.equal(reader.keep["aria-pressed"], "true");
+	assert.equal(reader.notice.hidden, true, "a kept PDF needs no line about the selected paper");
+	for (const selection of [[b], [], [a, b]]) {
+		reader.select(selection);
+		assert.equal(tasks.size, 0, "nothing is scheduled while the PDF is kept");
+	}
+	assert.equal(reader.native, native);
+	reader.select([b], null, { pageIndex: 3 }, true);
+	assert.equal(reader.keep["aria-pressed"], "false");
+	await tick();
+	assert.equal(reader.native.itemID, 12);
+	assert.equal(reader.native._internalReader._state.primaryViewStats.pageIndex, 3);
+
+	reader.setKept(true);
+	reader.attachment.deleted = true;
+	desk.attachment = async () => null;
+	reader.select([]);
+	assert.equal(reader.kept, false, "a file that left Zotero is not kept");
+	await tick();
+	assert.equal(reader.native, null);
+	desk.attachment = attachment;
+}
+
+// The selection notice that follows a double-click or a pinned page names the
+// same paper. It must not undo the page. A file opened from its own row stays
+// the file of its paper.
+{
+	const { reader, frames, tick } = pane();
+	const second = { id: 31, parentItemID: a.id, fileExists: async () => true };
+	const lookups = [];
+	desk.attachment = id => {
+		lookups.push(id);
+		return attachment(id);
+	};
+	reader.select([a], second, { pageIndex: 4 }, true);
+	reader.select([a]);
+	await tick();
+	assert.equal(reader.native.itemID, 31);
+	assert.equal(reader.native._internalReader._state.primaryViewStats.pageIndex, 4);
+	reader.select([a]);
+	await tick();
+	assert.equal(reader.native.itemID, 31);
+	assert.deepEqual(lookups, [], "the paper keeps the file that was chosen for it");
+	reader.select([b]);
+	await tick();
+	reader.select([a]);
+	await tick();
+	assert.equal(reader.native.itemID, 11, "another paper ends the choice");
+	assert.equal(frames.length, 3);
+	desk.attachment = attachment;
+}
+
+// The pane remembers where each PDF was left, for this session. It never
+// writes the position that a Zotero tab saved.
+{
+	const { reader, tick } = pane();
+	const { pages } = scope.CitationGraphNativeReader;
+	pages.clear();
+	reader.select([a]);
+	await tick();
+	assert.equal(reader.native._internalReader._state.primaryViewStats.pageIndex, 2, "Zotero's saved page the first time");
+	reader.native._setState({ pageIndex: 9 });
+	assert.equal(pages.size, 0, "the page is read when the document leaves, not from the reader's first reports");
+	reader.native._internalReader._state.primaryViewStats = { pageIndex: 7 };
+	reader.select([b]);
+	await tick();
+	assert.equal(JSON.stringify([...pages]), "[[11,7]]");
+
+	reader.select([a]);
+	await tick();
+	assert.equal(reader.native._internalReader._state.primaryViewStats.pageIndex, 7);
+	assert.equal(JSON.stringify([...pages]), "[[11,7],[12,2]]");
+
+	// A document that was replaced before anyone saw it, or before its view
+	// had gone to its place, keeps the page it was left at earlier.
+	reader.native._internalReader._state.primaryViewStats = { pageIndex: 0 };
+	reader.seen = false;
+	reader.rememberPage();
+	Object.assign(reader, { seen: true, settled: false });
+	reader.rememberPage();
+	assert.equal(pages.get(11), 7);
+	reader.select([b]);
+	await tick();
+	reader.select([a], attachment(a.id), { pageIndex: 0 }, true);
+	await tick();
+	assert.equal(reader.native._internalReader._state.primaryViewStats.pageIndex, 0, "a pinned page wins, page one included");
+	assert.equal(pages.get(11), 7, "a view that had not settled did not report its page");
+	for (const pageIndex of [-1, 1.5, undefined]) scope.CitationGraphNativeReader.rememberPage(11, pageIndex);
+	assert.equal(pages.get(11), 7);
+
+	// Only the papers read most recently are remembered.
+	const limit = scope.CitationGraphNativeReader.MAX_PAGES;
+	for (let id = 100; id < 100 + limit; id++) scope.CitationGraphNativeReader.rememberPage(id, 1);
+	assert.equal(pages.size, limit);
+	assert.equal(pages.has(11), false);
+	pages.clear();
 }
 console.log("ok - native reader selection, permissions, tab handoff, annotation sync, teardown and fallback");
+console.log("ok - following a selection, the kept PDF, read marking and the remembered page");

@@ -210,6 +210,14 @@
 	-moz-context-properties: fill; fill: currentColor;
 }
 
+/* One thin rule beside the PDF, as beside Zotero's item details. The rest of
+   the splitter overlaps its neighbour and only takes the pointer. */
+:is(.cg-library-reader, .citation-graph-workspace) > splitter {
+	min-width: var(--draggable-size, 5px);
+	margin-inline-start: calc(1px - var(--draggable-size, 5px));
+	border-inline-end: var(--material-panedivider);
+}
+
 /* The graph and PDF each have their own content browser. */
 .cg-reader {
 	position: relative;
@@ -265,6 +273,16 @@
 	text-align: center;
 	color: var(--fill-secondary);
 }
+/* One line above a PDF that stayed because the selected paper has none. */
+.cg-reader-notice {
+	padding: 5px 16px;
+	color: var(--fill-secondary);
+	background-color: var(--material-sidepane);
+	border-bottom: var(--material-panedivider);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	overflow: hidden;
+}
 .cg-reader > browser.reader {
 	min-width: 0;
 	min-height: 0;
@@ -281,10 +299,29 @@
 	background: transparent;
 	color: var(--fill-secondary);
 }
-.cg-reader .cg-reader-close, .cg-library-panel .cg-library-close { min-width: 28px; font-size: 19px; padding: 0; }
-.cg-reader .cg-reader-open, .cg-library-panel .cg-library-open { color: var(--accent-blue); white-space: nowrap; }
-.cg-reader .cg-reader-open:disabled { visibility: hidden; }
-:is(.cg-reader, .cg-library-panel) button:hover { background: var(--fill-quinary); }
+/* Header actions are Zotero's own toolbar icons at its button size. A mask
+   takes the button's text colour in both themes. */
+:is(.cg-reader, .cg-library-panel) button.cg-icon {
+	flex: none;
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+}
+:is(.cg-reader, .cg-library-panel) button.cg-icon::before {
+	content: "";
+	width: 16px;
+	height: 16px;
+	background-color: currentColor;
+	mask: var(--cg-icon) center / contain no-repeat;
+}
+.cg-reader-open, .cg-library-open { --cg-icon: url("chrome://zotero/skin/16/universal/new-tab.svg"); }
+.cg-reader-close, .cg-library-close { --cg-icon: url("chrome://zotero/skin/16/universal/x-8.svg"); }
+.cg-reader-keep { --cg-icon: url("chrome://zotero/skin/16/universal/pin.svg"); }
+.cg-reader button.cg-reader-keep[aria-pressed="true"] { color: var(--accent-blue); background-color: var(--fill-quinary); }
+.cg-reader button.cg-icon:disabled { visibility: hidden; }
+:is(.cg-reader, .cg-library-panel) button:hover { background-color: var(--fill-quinary); }
 :is(.cg-reader, .cg-library-panel) button:focus-visible { outline: 2px solid var(--color-focus-border); }
 
 @media (prefers-color-scheme: dark) {
@@ -293,7 +330,7 @@
 	:is(#zotero-items-pane-container, .zotero-items-pane-container):has(> :is(.cg-library-reader, .cg-library-grid)) {
 		background-color: var(--material-toolbar);
 	}
-	.cg-reader .cg-reader-open, .cg-library-panel .cg-library-open { color: var(--accent-azure); }
+	.cg-reader button.cg-reader-keep[aria-pressed="true"] { color: var(--accent-azure); }
 }
 
 /* Only the normal library list shares its space with this reader. The
@@ -304,7 +341,6 @@
 	min-height: 0;
 	background: var(--material-background);
 }
-.cg-library-reader > splitter { background-color: var(--material-sidepane); }
 .cg-library-reader > div {
 	min-width: 0;
 	min-height: 0;
@@ -336,22 +372,22 @@
 	--cg-pdf-size: 0px;
 	--cg-list-size: 40%;
 	grid-template-areas: "list split graph reader-split reader";
-	grid-template-columns: var(--cg-list-size) 6px minmax(0, 1fr) var(--cg-pdf-gap) var(--cg-pdf-size);
+	grid-template-columns: var(--cg-list-size) 1px minmax(0, 1fr) var(--cg-pdf-gap) var(--cg-pdf-size);
 	grid-template-rows: minmax(0, 1fr);
 }
-.cg-library-grid.cg-library-reader { --cg-pdf-gap: 6px; }
+.cg-library-grid.cg-library-reader { --cg-pdf-gap: 1px; }
 .cg-library-grid[data-cg-grid="below"] {
 	grid-template-areas:
 		"list  reader-split reader"
 		"split reader-split reader"
 		"graph reader-split reader";
 	grid-template-columns: minmax(0, 1fr) var(--cg-pdf-gap) var(--cg-pdf-size);
-	grid-template-rows: var(--cg-list-size) 6px minmax(0, 1fr);
+	grid-template-rows: var(--cg-list-size) 1px minmax(0, 1fr);
 }
 .cg-library-grid[data-cg-grid="narrow"] {
 	grid-template-areas: "list" "split" "graph" "reader-split" "reader";
 	grid-template-columns: minmax(0, 1fr);
-	grid-template-rows: var(--cg-list-size) 6px minmax(0, 1fr) var(--cg-pdf-gap) var(--cg-pdf-size);
+	grid-template-rows: var(--cg-list-size) 1px minmax(0, 1fr) var(--cg-pdf-gap) var(--cg-pdf-size);
 }
 .cg-library-grid > .cg-library-tree { grid-area: list; }
 .cg-library-grid > .cg-reader { grid-area: reader; }
@@ -362,21 +398,28 @@
 	min-width: 0;
 	min-height: 0;
 }
+/* One thin rule, as beside Zotero's item details. The pointer target reaches
+   three pixels to either side without taking space from the panes. */
 .cg-library-grid > .cg-library-divider {
 	grid-area: split;
+	position: relative;
+	z-index: 2;
 	cursor: col-resize;
 	touch-action: none;
 	user-select: none;
-	background-color: var(--material-sidepane);
-	border-inline: var(--material-panedivider);
+	background-color: var(--color-panedivider);
 }
-.cg-library-grid > .cg-library-divider[aria-orientation="horizontal"] {
-	cursor: row-resize;
-	border-inline: none;
-	border-block: var(--material-panedivider);
+.cg-library-grid > .cg-library-divider::after {
+	content: "";
+	position: absolute;
+	inset: 0 -3px;
 }
-.cg-library-grid > .cg-library-divider:is(:hover, :focus-visible, :active) {
-	background-color: color-mix(in srgb, var(--accent-blue) 40%, var(--material-sidepane));
+.cg-library-grid > .cg-library-divider[aria-orientation="horizontal"] { cursor: row-resize; }
+.cg-library-grid > .cg-library-divider[aria-orientation="horizontal"]::after { inset: -3px 0; }
+.cg-library-grid > .cg-library-divider:is(:focus-visible, :active) {
+	background-color: var(--color-focus-border);
+	box-shadow: 0 0 0 1px var(--color-focus-border);
+	outline: none;
 }
 .cg-library-grid > .cg-library-pdf-divider { grid-area: reader-split; }
 
@@ -400,7 +443,6 @@
 	padding-inline: 10px 6px;
 	min-height: max(36px, 2.3em);
 }
-.cg-library-panel .cg-library-open { padding-inline: 5px; }
 .cg-library-arrange {
 	display: flex;
 	padding: 2px;

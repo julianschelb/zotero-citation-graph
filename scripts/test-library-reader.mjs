@@ -242,4 +242,70 @@ embedded.destroy();
 assert.equal(activeReader.closed, true);
 assert.equal(layout.reader, null);
 assert.deepEqual(errors, []);
+
+// While the reader is open it follows the list: one paper or one PDF moves it,
+// anything else leaves the document alone. Nothing here reaches Zotero's viewer.
+{
+	delete prefs.openReaderInNewWindow;
+	const follow = new context.CitationGraphLibraryReader(plugin, win, view, tree, layout);
+	const selects = [], events = [];
+	context.CitationGraphReader = class {
+		select(items, file, location, explicit) { selects.push([Array.from(items, entry => entry.id), file?.id ?? null, !!explicit]); }
+		destroy() { this.closed = true; }
+	};
+	let selected = [];
+	const table = view.itemsView;
+	table.getSelectedItems = () => selected;
+	table.onSelect = {
+		addListener(fn) { events.push(fn); },
+		removeListener(fn) { events.splice(events.indexOf(fn), 1); }
+	};
+	const viewed = nativePages.length;
+	follow.followSelection();
+	assert.deepEqual(selects, [], "selection never opens a closed reader");
+	assert.equal(events.length, 0);
+
+	await follow.openPaper(paper);
+	assert.deepEqual(selects.splice(0), [[[1], 2, true]]);
+	assert.equal(events.length, 1, "the reader listens to the list while it is open");
+	const select = items => {
+		selected = items;
+		events[0]();
+		return selects.splice(0);
+	};
+	const note = { id: 5, isRegularItem: () => false, isPDFAttachment: () => false };
+	const bare = { id: 6, isRegularItem: () => true, getAttachments: () => [] };
+	assert.deepEqual(select([paper]), [[[1], null, false]]);
+	assert.deepEqual(select([pdf]), [[[2], 2, false]], "a PDF row shows that very file");
+	assert.deepEqual(select([bare]), [[[6], null, false]], "a paper without a file still explains itself");
+	for (const selection of [[], [paper, bare], [note], [{ ...paper, deleted: true }], [{ ...pdf, parentItem: { deleted: true } }]]) {
+		assert.deepEqual(select(selection), [[[], null, false]]);
+	}
+	table.viewMode = "duplicates";
+	assert.deepEqual(select([paper]), [[[], null, false]], "a duplicate group is not a paper to read");
+	assert.deepEqual(select([pdf]), [[[2], 2, false]]);
+	delete table.viewMode;
+
+	// Zotero's own settings can send PDFs elsewhere. Then nothing follows.
+	prefs["fileHandler.pdf"] = "system";
+	assert.deepEqual(select([paper]), []);
+	delete prefs["fileHandler.pdf"];
+	assert.equal(nativePages.length, viewed, "following never asks Zotero to view an item");
+
+	// The older tree sends the same event through addListener.
+	follow.close();
+	assert.equal(events.length, 0);
+	delete table.onSelect;
+	const legacy = [];
+	table.addListener = (name, fn) => legacy.push([name, fn]);
+	table.removeListener = (name, fn) => legacy.splice(legacy.findIndex(entry => entry[0] === name && entry[1] === fn), 1);
+	await follow.openPaper(paper);
+	assert.deepEqual(legacy.map(entry => entry[0]), ["select"]);
+	follow.destroy();
+	assert.equal(legacy.length, 0);
+	delete table.addListener;
+	delete table.removeListener;
+	delete table.getSelectedItems;
+}
 console.log("ok - library double-click routing, Desk pages, native fallback, stale activations and removal");
+console.log("ok - the library reader follows one selected paper or PDF and nothing else");

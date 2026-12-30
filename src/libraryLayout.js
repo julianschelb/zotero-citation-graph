@@ -4,6 +4,9 @@
 "use strict";
 
 var CitationGraphLibraryLayout = class {
+	// Zotero's own pane dividers are one pixel. The pointer target is wider.
+	static GAP = 1;
+
 	constructor(win, tree) {
 		this.win = win;
 		this.tree = tree;
@@ -31,10 +34,9 @@ var CitationGraphLibraryLayout = class {
 		return element;
 	}
 
-	button(name, label, action, text = "") {
+	button(name, label, action) {
 		const button = this.element("button", "cg-" + name, label);
 		button.type = "button";
-		button.textContent = text;
 		button.addEventListener("click", () => {
 			Promise.resolve().then(action).catch(error => Zotero.logError(error));
 		});
@@ -47,15 +49,15 @@ var CitationGraphLibraryLayout = class {
 		this.root = this.element("section", "cg-library-panel");
 		const bar = this.element("div", "cg-reader-bar");
 		this.title = this.element("span", "cg-reader-title");
-		this.setView("graph");
 		const split = this.element("div", "cg-library-arrange", "Position in library");
 		split.setAttribute("role", "group");
 		this.beside = this.button("beside", "Beside list", () => this.setLayout("beside"));
 		this.below = this.button("below", "Below list", () => this.setLayout("below"));
 		split.append(this.beside, this.below);
-		const open = this.button("library-open", "Open this view in a tab", onOpenTab, "Open in Tab");
-		const close = this.button("library-close", "Close this pane", onClose, "×");
-		bar.append(this.title, split, open, close);
+		this.openButton = this.button("library-open cg-icon", "", onOpenTab);
+		const close = this.button("library-close cg-icon", "Close this pane", onClose);
+		this.setView("graph");
+		bar.append(this.title, split, this.openButton, close);
 		this.root.append(bar, frame);
 
 		// A grid can share a column between two rows without moving the
@@ -76,6 +78,9 @@ var CitationGraphLibraryLayout = class {
 		const name = view === "timeline" ? "Timeline" : view === "desk" ? "Desk" : "Citation Graph";
 		this.title.textContent = name;
 		this.root.setAttribute("aria-label", name);
+		const open = `Open ${name} in a new tab`;
+		this.openButton.title = open;
+		this.openButton.setAttribute("aria-label", open);
 	}
 
 	setLayout(layout) {
@@ -107,16 +112,17 @@ var CitationGraphLibraryLayout = class {
 		this.host.setAttribute("data-cg-grid", narrow ? "narrow" : this.effectiveLayout);
 
 		// Reserve the PDF first. In the two-column layout it spans both rows.
+		const gap = CitationGraphLibraryLayout.GAP;
 		const pdf = this.reader ? this.readerSize(width, height, beside, narrow) : 0;
-		const area = (beside ? width : height) - (pdf && (beside || narrow) ? pdf + 6 : 0);
-		const list = this.allocate(this.listDivider, beside ? "list" : "rows", area - 6, beside ? 240 : 90, beside ? 320 : 190);
+		const area = (beside ? width : height) - (pdf && (beside || narrow) ? pdf + gap : 0);
+		const list = this.allocate(this.listDivider, beside ? "list" : "rows", area - gap, beside ? 240 : 90, beside ? 320 : 190);
 		this.pdfDivider.hidden = !this.reader;
 		this.host.style.setProperty("--cg-list-size", list + "px");
 		this.host.style.setProperty("--cg-pdf-size", pdf + "px");
 	}
 
 	readerSize(width, height, beside, narrow) {
-		const space = (narrow ? height : width) - 6;
+		const space = (narrow ? height : width) - CitationGraphLibraryLayout.GAP;
 		if (narrow) return space - this.allocate(this.pdfDivider, "top", space, 170, 200);
 		const before = this.allocate(this.pdfDivider, beside ? "wide" : "left", space, beside ? 574 : 320, 310);
 		return space - before;
@@ -188,6 +194,6 @@ var CitationGraphLibraryLayout = class {
 		this.pdfDivider.remove();
 		this.root.remove();
 		this.root = this.frame = this.observer = this.listDivider = this.pdfDivider = null;
-		this.beside = this.below = this.title = null;
+		this.beside = this.below = this.title = this.openButton = null;
 	}
 };

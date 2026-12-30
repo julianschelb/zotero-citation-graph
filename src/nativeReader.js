@@ -29,6 +29,23 @@ var CitationGraphPDFPolicy = {
 };
 
 var CitationGraphNativeReader = class {
+	// Where each PDF was left in an embedded reader, until Zotero quits.
+	static pages = new Map();
+	static MAX_PAGES = 500;
+
+	static lastPage(attachmentID) {
+		const pageIndex = this.pages.get(attachmentID);
+		return Number.isSafeInteger(pageIndex) ? { pageIndex } : undefined;
+	}
+
+	static rememberPage(attachmentID, pageIndex) {
+		if (!Number.isSafeInteger(pageIndex) || pageIndex < 0) return;
+		// Re-insert so that the papers read longest ago are forgotten first.
+		this.pages.delete(attachmentID);
+		this.pages.set(attachmentID, pageIndex);
+		if (this.pages.size > this.MAX_PAGES) this.pages.delete(this.pages.keys().next().value);
+	}
+
 	async mount(attachment, location) {
 		// Finish the check before the reader loads its annotation list.
 		await this.importOutsideAnnotations(attachment);
@@ -51,11 +68,36 @@ var CitationGraphNativeReader = class {
 		if (this.closed) return;
 		this.fitToolbar(browser.contentDocument);
 		this.connectControls(reader);
+		this.watchOpening(reader);
 
 		// Replay notifications that arrived during async document setup.
 		this.ready = true;
 		for (const change of this.duringOpen || []) await this.notify(...change);
 		this.duringOpen = null;
+	}
+
+	// The page counts once the view has gone to its saved or requested place.
+	// Before that the reader still reports the first page of every document.
+	watchOpening(reader) {
+		this.settled = false;
+		const settle = () => {
+			if (this.native === reader) this.settled = true;
+		};
+		Promise.resolve(reader._internalReader._primaryView?.initializedPromise).then(settle, () => {});
+	}
+
+	// Called while the document is still there. A PDF that was replaced before
+	// anyone saw it keeps the page it was left at earlier.
+	rememberPage() {
+		if (!this.seen || !this.settled || !this.native) return;
+		try {
+			const pageIndex = this.native._internalReader?._state?.primaryViewStats?.pageIndex;
+			CitationGraphNativeReader.rememberPage(this.native.itemID, pageIndex);
+		}
+		catch (error) {
+			// A closed tab can leave only dead objects of its frame behind.
+			Zotero.logError(error);
+		}
 	}
 
 	// Unlike a reader tab, openPreview does not import annotations made
@@ -113,7 +155,9 @@ var CitationGraphNativeReader = class {
 			_showContextPaneToggle: false,
 			_isReadOnly: base._isReadOnly,
 			_getState: base._getState,
-			// Don't overwrite the reading position of a separate Zotero tab.
+			// Don't overwrite the reading position of a separate Zotero tab. Its
+			// saved state also holds the zoom, which suits a full tab and not this
+			// pane. dispose() remembers the page for as long as Zotero runs.
 			_setState() {}
 		});
 	}
@@ -351,6 +395,8 @@ var CitationGraphNativeReader = class {
 	}
 
 	dispose() {
+		this.rememberPage();
+		this.seen = this.settled = false;
 		this.duringOpen = this.deleting = null;
 		try {
 			// A tab can already have been removed while the last edit saved.

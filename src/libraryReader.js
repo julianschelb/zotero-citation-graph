@@ -13,6 +13,7 @@ var CitationGraphLibraryReader = class {
 		this.host = tree.parentElement;
 		this.version = 0;
 		this.onDoubleClick = event => this.activate(event);
+		this.onSelect = () => this.followSelection();
 		tree.addEventListener("dblclick", this.onDoubleClick, true);
 	}
 
@@ -78,6 +79,44 @@ var CitationGraphLibraryReader = class {
 		await this.open(item, null, version, location);
 	}
 
+	// Follow the list for as long as the reader is open. The graph pane has a
+	// listener of its own, which skips events to avoid selection loops.
+	follow() {
+		const table = this.view.itemsView;
+		if (this.unfollow || !table) return;
+		// Newer trees expose event bindings. The older tree sends the same
+		// events through addListener.
+		const binding = table.onSelect;
+		if (binding?.addListener) {
+			binding.addListener(this.onSelect);
+			this.unfollow = () => binding.removeListener(this.onSelect);
+		}
+		else if (table.addListener) {
+			table.addListener("select", this.onSelect);
+			this.unfollow = () => table.removeListener("select", this.onSelect);
+		}
+	}
+
+	// Only one paper or one PDF moves the reader, and only to a file that is
+	// already on this computer. This path never reaches Zotero's own viewer,
+	// which may download, open a tab or start another program.
+	followSelection() {
+		const reader = this.reader, table = this.view.itemsView;
+		if (!reader || !table || !this.enabled()) return;
+		const items = table.getSelectedItems();
+		const item = items.length === 1 ? items[0] : null;
+		if (!this.follows(item, table)) reader.select([]);
+		else reader.select([item], item.isPDFAttachment?.() ? item : null);
+	}
+
+	// A paper without any attachment still explains why the PDF stays.
+	follows(item, table) {
+		if (!item || CitationGraphPDFPolicy.trashed(item)) return false;
+		if (item.isPDFAttachment?.()) return true;
+		const duplicates = table.viewMode === "duplicates" || table.collectionTreeRow?.isDuplicates?.();
+		return !duplicates && !!item.isRegularItem?.();
+	}
+
 	async localPDF(item) {
 		const attachment = item.isRegularItem() ? await item.getBestAttachment() : item;
 		if (!attachment || attachment.deleted || !attachment.isPDFAttachment()) return null;
@@ -99,7 +138,7 @@ var CitationGraphLibraryReader = class {
 		if (pdf && !pdf.deleted && this.enabled()) {
 			try {
 				if (!this.reader) this.mount();
-				this.reader.select([item], pdf, location);
+				this.reader.select([item], pdf, location, true);
 				return;
 			}
 			catch (error) {
@@ -121,10 +160,13 @@ var CitationGraphLibraryReader = class {
 		}, true);
 		this.host.classList.add("cg-library-reader");
 		this.layout?.setReader(this.reader);
+		this.follow();
 	}
 
 	close() {
 		this.version++;
+		this.unfollow?.();
+		this.unfollow = null;
 		if (!this.reader) return;
 		this.reader.destroy();
 		this.reader = null;

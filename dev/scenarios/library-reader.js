@@ -142,8 +142,27 @@ async function scenario(dev) {
 	};
 
 	const firstPDF = paper.getAttachments()[0];
+	await selectRow(paper);
+	await dev.wait(450);
+	if (panel()) throw Error("Selecting a row opened a closed reader");
 	await doubleClick(paper);
 	await checkPanel(paper, firstPDF);
+	// The header borrows three of Zotero's own icons. Each supported version must have them.
+	for (const name of ["new-tab", "pin", "x-8"]) {
+		const loaded = await new Promise(resolve => {
+			const image = new win.Image();
+			image.onload = () => resolve(image.naturalWidth > 0);
+			image.onerror = () => resolve(false);
+			image.src = "chrome://zotero/skin/16/universal/" + name + ".svg";
+		});
+		if (!loaded) throw Error("This Zotero has no " + name + " icon for the reader header");
+	}
+	for (const button of [panel().keep, panel().open, panel().closeButton]) {
+		const box = button.getBoundingClientRect();
+		if (box.width !== 28 || box.height !== 28 || !button.title || button.getAttribute("aria-label") === "") {
+			throw Error("Header button without its size or name: " + button.className);
+		}
+	}
 	await dev.shot("library-reader", { scale: 1 });
 	dev.ok("double-click a paper in the library");
 
@@ -210,12 +229,91 @@ async function scenario(dev) {
 	dev.ok("resize the library without replacing the PDF");
 
 	const firstBrowser = panel().browser;
-	await selectRow(other);
-	await dev.wait(200);
-	if (panel()?.native !== reader || page(reader) !== 1) throw Error("Selecting another row changed the PDF");
-	await doubleClick(other);
-	await checkPanel(other, other.getAttachments()[0]);
+	const otherPDF = other.getAttachments()[0];
+	const lastRead = id => Zotero.Items.get(id).attachmentLastRead || 0;
+	const shownFile = () => panel()?.displayed != null && panel().native?.itemID;
+	const table = view.itemsView;
+
+	// Moving through several rows loads one PDF, after the selection rests,
+	// and none of the papers passed on the way counts as read.
+	const openPreview = Zotero.Reader.openPreview;
+	let loads = 0;
+	Zotero.Reader.openPreview = function (...args) {
+		loads++;
+		return openPreview.apply(this, args);
+	};
+	// Only rows of this collection can be selected in its list.
+	const rows = table.getSortedItems().filter(item => item.isRegularItem() && ![paper.id, other.id].includes(item.id));
+	const passed = rows.filter(item => item.getAttachments().length);
+	if (passed.length < 2) throw Error("Expected two more papers with a PDF in this collection");
+	tree.querySelector(".virtualized-table, [tabindex]")?.focus();
+	const focused = win.document.activeElement;
+	try {
+		for (const item of [...passed, ...passed, other]) {
+			if (!await table.selectItem(item.id)) throw Error("Could not select row " + item.id);
+		}
+		if (panel().native !== reader || panel().browser.style.visibility !== "visible") throw Error("The reader went blank while the selection moved");
+		await waitFor("PDF of the row the selection rested on", () => shownFile() === otherPDF && Number.isInteger(page(panel().native)));
+	}
+	finally {
+		Zotero.Reader.openPreview = openPreview;
+	}
+	if (loads !== 1) throw Error("Expected one PDF load for " + (2 * passed.length + 1) + " selections, saw " + loads);
+	if (win.document.activeElement !== focused || panel().root.contains(focused)) {
+		throw Error("Following the selection moved keyboard focus to " + win.document.activeElement?.nodeName);
+	}
 	if (firstBrowser.isConnected) throw Error("The previous PDF is still attached");
+	if ([otherPDF, ...passed.map(item => item.getAttachments()[0])].some(lastRead)) throw Error("A paper that was only selected counts as read");
+
+	// Scrolling the PDF is reading it. So is staying on it for three seconds.
+	const inner = panel().browser.contentDocument.querySelector("iframe").contentWindow;
+	inner.document.body.dispatchEvent(new inner.WheelEvent("wheel", { bubbles: true, deltaY: 40 }));
+	await dev.until(() => lastRead(otherPDF) > 0, 1500, "read after scrolling");
+	if (passed.map(item => item.getAttachments()[0]).some(lastRead)) throw Error("Scrolling marked another paper");
+	await selectRow(passed[0]);
+	const passedPDF = passed[0].getAttachments()[0];
+	await waitFor("next followed PDF", () => shownFile() === passedPDF);
+	const shownAt = Date.now();
+	await dev.wait(1500);
+	if (lastRead(passedPDF)) throw Error("Marked as read after " + (Date.now() - shownAt) + " ms");
+	await dev.until(() => lastRead(passedPDF) > 0, 4000, "read after staying on the paper");
+
+	// Coming back resumes at the page where this PDF was left in the pane.
+	await selectRow(paper);
+	await waitFor("page two of the first paper again", () => shownFile() === firstPDF && page(panel().native) === 1);
+
+	// Clearing the selection, several rows or a paper without a file leave
+	// the PDF alone. The last case says why.
+	const shown = panel().native;
+	table.selection.clearSelection();
+	await dev.wait(450);
+	await table.selectItems([paper.id, other.id]);
+	await dev.wait(450);
+	if (panel().native !== shown || page(shown) !== 1 || !panel().notice.hidden) throw Error("Clearing or multiple selection changed the PDF");
+	const bare = rows.find(item => !item.getAttachments().length);
+	if (!bare) throw Error("Expected a paper without a PDF in this collection");
+	await selectRow(bare);
+	await waitFor("explanation for a paper without a PDF", () => !panel().notice.hidden);
+	if (panel().native !== shown || panel().title.textContent !== paper.getField("title")
+		|| !panel().notice.textContent.includes(bare.getField("title")) || tabs.numTabs !== tabCount) {
+		throw Error("A paper without a PDF replaced the reader: " + panel().notice.textContent);
+	}
+	await dev.wait(300);
+	await dev.shot("library-reader-no-pdf", { scale: 1 });
+
+	// Keep This PDF holds the document until a double-click.
+	panel().keep.click();
+	await selectRow(other);
+	await dev.wait(600);
+	if (panel().native !== shown || panel().keep.getAttribute("aria-pressed") !== "true" || !panel().notice.hidden) {
+		throw Error("Keep This PDF did not hold the document");
+	}
+	await dev.shot("library-reader-kept", { scale: 1 });
+	dev.ok("follow the selected paper");
+
+	await doubleClick(other);
+	await checkPanel(other, otherPDF);
+	if (panel().keep.getAttribute("aria-pressed") !== "false") throw Error("A double-click left Keep This PDF on");
 	await panel().native.navigate({ pageIndex: 1 });
 	await waitFor("second paper page two", () => page(panel().native) === 1);
 	const finalComment = "Compare the two editing systems.";
