@@ -94,7 +94,8 @@
 				button.onclick = () => this.board.app.goToPaper(paper.id);
 				links.append(button);
 			}
-			el.append(links);
+			// A paper that left the collection leaves no empty row behind.
+			if (links.firstElementChild) el.append(links);
 		}
 
 		// The saved card only holds the source keys. Fetch a fresh read-only
