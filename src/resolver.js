@@ -273,12 +273,12 @@ var CitationGraphResolver = {
 		// cancelled or fails keeps the answers it has. A service that gave up
 		// stays out for the remaining slices.
 		const total = pending.length;
-		const lookup = { cache, epoch, services: { openAlex: this.breaker(), semantic: this.breaker() } };
+		const services = { openAlex: this.breaker(), semantic: this.breaker() };
 		for (let done = 0; done < total; done += this.LOOKUP_SLICE) {
 			const slice = pending.slice(done, done + this.LOOKUP_SLICE);
-			const range = total > slice.length ? ` · papers ${done + 1}–${done + slice.length} of ${total}` : "";
-			lookup.report = (share, message) => progress?.((done + share * slice.length) / total, message + range);
-			const stored = await this.resolveSlice(slice, lookup);
+			const range = total > slice.length ? ` · items ${done + 1}–${done + slice.length} of ${total}` : "";
+			const report = (share, message) => progress?.((done + share * slice.length) / total, message + range);
+			const stored = await this.resolveSlice(slice, { cache, epoch, services, report });
 			result.resolved += stored.resolved;
 			result.incomplete += stored.incomplete;
 			result.throttled = stored.throttled;        // the shared breakers remember earlier slices

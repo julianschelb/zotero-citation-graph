@@ -188,8 +188,8 @@ const stored = ({ resolver, papers }) => papers.filter(paper => resolver.entry(p
 	assert.equal(new Set(fractions).size, 7, "two steps per slice and the end");
 	assert.equal(fractions[0], 0.25 * 200 / 450);
 	assert.equal(fractions.at(-1), 1);
-	assert.match(progress[0].text, /^OpenAlex: 40 of 200 DOIs looked up · papers 1–200 of 450$/);
-	assert.match(progress.at(-2).text, /papers 401–450 of 450$/);
+	assert.match(progress[0].text, /^OpenAlex: 40 of 200 DOIs looked up · items 1–200 of 450$/);
+	assert.match(progress.at(-2).text, /items 401–450 of 450$/);
 	assert.equal(progress.at(-1).text, "450 of 450 items found");
 
 	// A lookup that fits one slice reports as it always did.
