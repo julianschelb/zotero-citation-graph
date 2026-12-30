@@ -42,6 +42,30 @@ const scenarios = {
 		assert.equal(finished, true);
 	},
 
+	async "startup records each registration that fails"() {
+		const { plugin, context, zotero, resolver } = createHost();
+		let status;
+		context.PathUtils = { join: (...parts) => parts.join("/") };
+		context.IOUtils = { async makeDirectory() {}, async writeJSON(path, value) { status = value; } };
+		resolver.load = async () => {};
+		Object.assign(zotero, {
+			debug() {},
+			initializationPromise: Promise.resolve(),
+			uiReadyPromise: new Promise(() => {}),
+			getMainWindows: () => [],
+			MenuManager: { registerMenu: options => options.menuID, unregisterMenu() {} },
+			ItemPaneManager: { registerSection: options => options.paneID, unregisterSection() {} },
+			PreferencePanes: { async register() { throw new Error("The settings pane was rejected."); } },
+			Notifier: { registerObserver: () => "observer", unregisterObserver() {} }
+		});
+		await plugin.startup({ id: "citation-graph", version: "test", rootURI: "resource://test/" });
+		assert.deepEqual([...status.errors], ["preferences: The settings pane was rejected."]);
+		assert.equal(status.preferencePane, null);
+		assert.equal(status.menus, 3, "the other controls are registered all the same");
+		assert.deepEqual(errors.splice(0).map(error => error.message), ["The settings pane was rejected."]);
+		await plugin.shutdown();
+	},
+
 	async "cleanup failures leave other subscriptions and writes independent"() {
 		const { plugin, context, zotero, errors } = createHost();
 		const closed = [];

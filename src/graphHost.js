@@ -32,8 +32,8 @@ var CitationGraphHost = {
 
 			// Publish one consistent graph and summary after the lookup.
 			async fetch(force) {
-				const { items, name } = await plugin.collectForLookup(entry.scope, entry);
-				const summary = await plugin.fetchItems(items, { force: !!force, name, except });
+				const { items } = await plugin.collectForLookup(entry.scope, entry);
+				const summary = await plugin.fetchItems(items, { force: !!force, except });
 				return JSON.stringify({ summary, graph: await session.buildGraph() });
 			},
 			async fetchItems(ids) {

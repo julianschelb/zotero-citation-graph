@@ -513,18 +513,13 @@ var CitationGraph = {
 	},
 
 	async registerPrefPane() {
-		try {
-			this._prefPaneID = await Zotero.PreferencePanes.register({
-				pluginID: this.pluginID,
-				src: this.rootURI + "content/preferences.xhtml",
-				scripts: [this.rootURI + "content/preferences.js"],
-				image: this.rootURI + "content/icons/section20.svg",
-				label: "Citation Graph"
-			});
-		}
-		catch (e) {
-			Zotero.logError(e);
-		}
+		this._prefPaneID = await Zotero.PreferencePanes.register({
+			pluginID: this.pluginID,
+			src: this.rootURI + "content/preferences.xhtml",
+			scripts: [this.rootURI + "content/preferences.js"],
+			image: this.rootURI + "content/icons/section20.svg",
+			label: "Citation Graph"
+		});
 	},
 
 	registerNotifier() {
@@ -573,10 +568,6 @@ var CitationGraph = {
 		return CitationGraphModel.topLevel(items);
 	},
 
-	buildGraph(scope) {
-		return CitationGraphModel.build(scope);
-	},
-
 	// ------------------------------------------------------------------ fetching
 	// Zotero's menus and buttons do not consume rejected promises. A lookup reports its failures
 	// in the progress window. Log what a command throws without one: a missing scope before a
@@ -607,14 +598,14 @@ var CitationGraph = {
 		return data;
 	},
 
-	async fetchScope(scope, options = {}) {
+	async fetchScope(scope) {
 		if (!scope) return undefined;
-		const { items, name } = await this.collectForLookup(scope);
-		return this.fetchItems(items, Object.assign({ name }, options));
+		const { items } = await this.collectForLookup(scope);
+		return this.fetchItems(items);
 	},
 
-	async fetchForSelection(win = null, libraryView = null) {
-		return this.fetchScope(this.scopeForSelection(win, libraryView));
+	async fetchForSelection(win = null) {
+		return this.fetchScope(this.scopeForSelection(win));
 	},
 
 	/**
@@ -622,10 +613,9 @@ var CitationGraph = {
 	 * @param {Zotero.Item[]} items - attachments and notes stand for their parent item
 	 * @param {Object} [options]
 	 * @param {boolean} [options.force] - look up again what is already in the cache
-	 * @param {string} [options.name] - what is being looked up, for the progress window
 	 * @param {XULElement} [options.except] - a page that gets the new data as the answer to its own call
 	 */
-	async fetchItems(items, { force = false, name = null, except = null } = {}) {
+	async fetchItems(items, { force = false, except = null } = {}) {
 		items = CitationGraphModel.topLevel(items);
 		let summary = { attempted: 0, resolved: 0, incomplete: 0, throttled: [] };
 		if (!items.length) return summary;
