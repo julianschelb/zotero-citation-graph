@@ -64,10 +64,24 @@
 				if (warning?.message) this.saveAlert(warning.message, warning.retry);
 			}
 			catch (e) {
-				this.started = false;
 				host.log(`start failed: ${e} ${e && e.stack}`);
-				findElement("#boot").textContent = `The view could not be built: ${e}`;
+				this.showFailure(e);
 			}
+		},
+
+		/**
+		 * setData reveals the page before its view is mounted, which would hide the reason for a failure.
+		 * With no view or overview to keep, show the reason instead. Once the shell exists the tab keeps
+		 * listening, and the host's next refresh builds the view from scratch.
+		 */
+		showFailure(error) {
+			if (this.view || (this.picker && !this.picker.root.hidden)) return;
+			this.started = !!this.el;
+			this.signature = null;
+			findElement("#app").hidden = true;
+			const boot = findElement("#boot");
+			boot.hidden = false;
+			boot.textContent = `The view could not be built: ${error}`;
 		},
 
 		async refresh(mode) {
@@ -85,6 +99,7 @@
 				host.log(`refresh failed: ${e}`);
 				if (revision === this.revision) this.pendingFocus = null;
 				if (mode) host.showText("Could not switch views", e.message);
+				this.showFailure(e);
 			}
 		},
 
@@ -526,7 +541,15 @@
 			this.renderStatus();
 			// A restored selection can be well beyond the first page of virtual rows.
 			if (this.selected.size) this.paintList();
-			this.view.mount(this.el.stage, name);
+			try {
+				this.view.mount(this.el.stage, name);
+			}
+			catch (error) {
+				// Never keep a half-mounted view. The next refresh or view switch mounts a new one.
+				this.view = null;
+				this.views = {};
+				throw error;
+			}
 			if (!first) this.save();
 		},
 

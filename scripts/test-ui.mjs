@@ -4,21 +4,43 @@ import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 
-const elements = new Map();
-const document = { querySelector(selector) {
-	if (!elements.has(selector)) elements.set(selector, { hidden: false, setAttribute() {} });
-	return elements.get(selector);
-} };
-let receiveMessage;
-const window = {
-	addEventListener(type, handler) {
-		if (type === "message") receiveMessage = handler;
-	},
-	postMessage() {}
-};
-const context = vm.createContext({ window, document, console, setTimeout, clearTimeout });
-loadScript(context, "content/app.js");
-const app = window.CitationGraphPage.app;
+// Each page has its own document, so a test can start from an untouched tab.
+function loadPage() {
+	const elements = new Map();
+	const document = {
+		documentElement: { dataset: {}, style: { setProperty() {} } },
+		querySelector(selector) {
+			if (!elements.has(selector)) elements.set(selector, { hidden: false, setAttribute() {} });
+			return elements.get(selector);
+		}
+	};
+	const page = { elements, document };
+	page.window = {
+		addEventListener(type, handler) {
+			if (type === "message") page.receiveMessage = handler;
+		},
+		postMessage() {}
+	};
+	page.context = vm.createContext({ window: page.window, document, console, setTimeout, clearTimeout });
+	loadScript(page.context, "content/app.js");
+	page.app = page.window.CitationGraphPage.app;
+	return page;
+}
+
+// Answer host calls from a table. An Error is a failed call, anything unlisted returns null.
+function answerHost(page, replies) {
+	const calls = [];
+	page.window.postMessage = (message) => {
+		calls.push(message);
+		const reply = replies[message.method];
+		const outcome = reply instanceof Error ? { ok: false, error: reply.message } : { ok: true, result: reply ?? null };
+		page.receiveMessage({ data: { cgReply: message.id, ...outcome } });
+	};
+	return calls;
+}
+const settled = () => new Promise(resolve => setImmediate(resolve));
+
+const { elements, document, window, context, receiveMessage, app } = loadPage();
 const renderToolbarState = app.renderToolbarState;
 
 // Host requests can complete after switching the visible list or the theme.
@@ -302,3 +324,57 @@ assert.ok(app.refreshPending);
 	assert.equal(app.hidden.size, 0, "show all direct connections");
 }
 console.log("ok - expand straight into Graph from a saved Desk, overview or open Timeline");
+
+// The page is revealed before its view mounts. A failure must stay readable,
+// and the tab must keep listening so the next refresh can build the view.
+{
+	const page = loadPage();
+	const { app, elements } = page;
+	const graph = JSON.stringify({ nodes: [], relations: {}, groups: [] });
+	const calls = answerHost(page, { getSettings: {}, getGraph: graph, recoveryWarning: {} });
+	let mounts = 0;
+	page.context.CGGraphView = class {
+		mount() {
+			if (++mounts < 3) throw Error("no canvas");
+		}
+	};
+	app.build = () => {
+		app.el = { sidebar: { hidden: false }, toolbar: { querySelectorAll: () => [] }, stage: { replaceChildren() {} } };
+	};
+	app.renderSidebar = app.renderStatus = () => {};
+	const failureShown = () => {
+		assert.equal(elements.get("#app").hidden, true);
+		assert.equal(elements.get("#boot").hidden, false);
+		assert.match(elements.get("#boot").textContent, /could not be built.*no canvas/);
+		assert.equal(app.view, null, "a half-mounted view is never kept");
+	};
+	await app.start();
+	failureShown();
+	page.receiveMessage({ data: { cg: "refresh" } });
+	await settled();
+	assert.equal(mounts, 2, "a refresh after a failed start tries again");
+	failureShown();
+	page.receiveMessage({ data: { cg: "refresh" } });
+	await settled();
+	assert.equal(elements.get("#app").hidden, false);
+	assert.equal(elements.get("#boot").hidden, true);
+	assert.ok(app.view);
+	assert.equal(calls.filter(call => call.method === "getGraph").length, 3);
+}
+{
+	const page = loadPage();
+	const { app, elements } = page;
+	answerHost(page, {
+		getSettings: {}, getGraph: JSON.stringify({ nodes: [], relations: {}, groups: [] }), recoveryWarning: Error("host busy")
+	});
+	page.context.CGGraphView = class { mount() {} };
+	app.build = () => {
+		app.el = { sidebar: { hidden: false }, toolbar: { querySelectorAll: () => [] }, stage: { replaceChildren() {} } };
+	};
+	app.renderSidebar = app.renderStatus = () => {};
+	await app.start();
+	assert.equal(elements.get("#app").hidden, false, "a missing recovery notice leaves the working view alone");
+	assert.equal(elements.get("#boot").hidden, true);
+	assert.equal(app.started, true);
+}
+console.log("ok - a failed start stays visible and the next refresh builds the view");
