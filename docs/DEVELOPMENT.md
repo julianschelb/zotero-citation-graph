@@ -82,6 +82,8 @@ Only import the old layout when `desk.canvas` is absent. An empty saved Desk is 
 
 Use the `soak` scenario with `--xpi` for the two-hour endurance test. On Zotero 11, `zotero11-tabs` exercises multiple library tabs and windows.
 
+The [0.9.2 review](REVIEW-0.9.2.md) covers the function-by-function review of 0.9.1, the defects confirmed in Zotero and what is left open.
+
 The [0.8.0 review](REVIEW-0.8.0.md) covers the refactor, the second code review and the comparisons with 0.7.0.
 
 The [0.6.0 review](REVIEW-0.6.0.md) covers the upgrade, simulated user tasks and performance checks. See also the [large library tests](LARGE-COLLECTIONS.md#how-to-check-it), [0.4.0 review](PRODUCTION-REVIEW.md), [production readiness plan](PRODUCTION-READINESS.md) and [test matrix](READINESS-TEST-MATRIX.md).
@@ -94,8 +96,9 @@ The [architecture guide](ARCHITECTURE.md) explains how the page calls Zotero and
 
 | Task | Start in `src/` | Focused tests |
 |---|---|---|
-| Register controls, open tabs or disable the plugin | `plugin.js` and the window hooks in [bootstrap.js](../bootstrap.js) | `test-bootstrap.mjs`, `test-zotero11.mjs` |
-| Expose a host command | `graphBridge.js` checks messages, `graphHost.js` lists public calls | `test-module-contracts.mjs` |
+| Register controls, open tabs or disable the plugin | `plugin.js` and the window hooks in [bootstrap.js](../bootstrap.js) | `test-bootstrap.mjs`, `test-lifecycle-order.mjs`, `test-zotero11.mjs` |
+| Bring graph tabs back after a restart | `plugin.js` remembers the open graphs | `test-tab-session.mjs` |
+| Expose a host command | `graphBridge.js` checks messages, `graphHost.js` lists public calls | `test-module-contracts.mjs`, `test-bridge.mjs` |
 | Cancel an old request or refresh after an edit | `graphTabSession.js` owns the tab's requests, `libraryChanges.js` invalidates affected libraries | `test-host-lifecycle.mjs`, `test-overview-host.mjs` |
 | Check collection membership or filter a large library | `scopeMembership.js`, `scopeSearch.js` | `test-model-scale.mjs`, `test-data-scale.mjs` |
 | Assemble a graph or change a relation | `model.js`, `citationIndex.js` for citations, `graphRelations.js` for other layers | `test-model-scale.mjs`, `test-native-density-model.mjs` |
@@ -120,7 +123,7 @@ The [architecture guide](ARCHITECTURE.md) explains how the page calls Zotero and
 | Change which papers or links appear in Landmarks | `graphDensity.js` chooses when to simplify, `graphDetail.js` chooses what to draw, `landmarkMotion.js` handles zoom and fades | `test-graph-detail.mjs` |
 | Pan, zoom or fit the current view | `viewport.js` applies the bounds supplied by the view | `test-viewport-graph.mjs`, `test-views-scale.mjs` |
 | Diagnose a late PDF page | `canvaspdf.js` manages each card’s page and rendering requests, `deskPages.js` queues renders, `src/deskFiles.js` reads files on the host | `test-desk-cache.mjs`, `pdf-edges` in Zotero |
-| Move, resize, connect or undo changes on the [Desk](CANVAS.md) | `deskview.js` handles the tab lifecycle and selection, `deskcanvas.js` handles the cards and gestures | `desk-canvas` in Zotero |
+| Move, resize, connect or undo changes on the [Desk](CANVAS.md) | `deskview.js` handles the tab lifecycle and selection, `deskcanvas.js` handles the cards and gestures | `test-desk-board.mjs`, `desk-canvas` in Zotero |
 | Restore a saved Desk or import an older layout | `canvasState.js`, `viewState.js`, `src/deskState.js` | `test-canvas-state.mjs`, `upgrade` in Zotero |
 | Format a note or display an attached Zotero note | `desknotes.js` handles text formatting, `canvasnotes.js` handles editing and previews | `test-desk-notes.mjs`, `interaction` in Zotero |
 

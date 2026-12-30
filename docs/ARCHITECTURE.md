@@ -37,7 +37,7 @@ The page posts to its own window. The plugin listens on the page's `<browser>` e
 | `openSettings()`, `showText(title, text)`, `log(message)` | opens preferences, displays a message or writes to the plugin log |
 | `itemIcons(types)` | Zotero's item-type icons as data URLs |
 | `pdfVersion(id)`, `thumb(id, page, version)`, `saveThumb(id, page, bytes, version)`, `pdf(id)`, `pdfLib()`, `pdfFile(kind, name)` | read PDF bytes, the renderer, one of its decoders, character maps or fonts by name, and the Desk’s page images. A file version prevents an old render from overwriting a newer thumbnail |
-| `suggestions()`, `addWork(doi)` | list frequently cited works missing from the collection and add one with Zotero’s lookup |
+| `suggestions()`, `addWork(doi)` | list frequently cited works missing from the collection and add one with Zotero’s lookup. A work the library already holds is filed in the collection instead |
 | `makeCollection(name, ids)` | a subcollection from a topic |
 | `exportImage(name)`, `exportText(name, text)` | save a picture of the page or a CSV through a file dialog |
 
@@ -53,11 +53,11 @@ Collections without a selected paper use Zotero’s message pane. Each library v
 
 ### PDF reader
 
-`libraryReader.js` listens for double-clicks on each library tree. It leaves Zotero’s own handlers in place for modified clicks, external readers and Duplicate Items. The library passes the chosen attachment to `graphReader.js`. A graph tab passes its selection and lets the reader find the same PDF as Desk.
+`libraryReader.js` listens for double-clicks on each library tree. It leaves Zotero’s own handlers in place for modified clicks, external readers and Duplicate Items. The library passes the chosen attachment to `graphReader.js`. A graph tab passes its selection and lets the reader find the same PDF as Desk. The pane keeps the last single paper while nothing or several papers are selected.
 
 `nativeReader.js` checks whether the attachment is available locally or needs a download. It adapts a single temporary Zotero reader instance to show the usual annotation tools with Zotero's own permission checks. These internal interfaces can change between versions. Exercise both `library-reader` and `graph-reader` when updating Zotero.
 
-Embedded readers do not appear in Zotero’s list of reader tabs. The plugin forwards annotation changes in order, ignores edits from the same reader and flushes pending comments and deletions before changing documents. Closing the host window releases the instance and its observers.
+Embedded readers do not appear in Zotero’s list of reader tabs. The plugin forwards annotation changes in order, ignores edits from the same reader and flushes pending comments and deletions before changing documents. A closing tab removes the reader’s frame within the same turn, so the pane copies the edits still unsaved and writes them itself. Closing the host window releases the instance and its observers.
 
 ## Navigation and notes
 
@@ -103,11 +103,11 @@ The Constellation layout reads and writes `graph.positions` by Zotero item key. 
 
 ## Citation lookups and indexing
 
-`src/citationProviders.js` calls OpenAlex and Semantic Scholar outside the write queue. `src/resolver.js` records the title, normalized DOI and year before lookup. Once the batch reaches the queue, it rechecks all three fields and skips changed papers. An older response cannot replace a newer committed answer for the same paper. Reading an existing answer has a different rule. A matching DOI can still identify a work after a title correction.
+`src/citationProviders.js` calls OpenAlex and Semantic Scholar outside the write queue. `src/resolver.js` records the title, normalized DOI and year before lookup. Once the batch reaches the queue, it rechecks all three fields and skips changed papers. An older response cannot replace a newer committed answer for the same paper. Reading an existing answer has a different rule. A matching DOI can still identify a work after a title correction. A long lookup is stored every 200 papers. A paper that no catalogue knows is asked for again after 30 days, after a corrected title, DOI or year, or by a forced lookup.
 
 `src/citationCache.js` serializes changes from all tabs. Each write starts from the last committed data. The resolver publishes the revision only after the file write succeeds, so a failed update leaves the previous answers visible.
 
-`src/citationIndex.js` builds an identity index in batches. Concurrent readers share the build for one library revision. Above 500,000 stored references, the index keeps the most recent paper's neighbours on demand. The preview, Citations section and navigation menu can reuse that result. A new revision invalidates the old index.
+`src/citationIndex.js` builds an identity index in batches. Concurrent readers share the build for one library revision. Above 500,000 stored references, the index keeps the most recent paper's neighbours on demand. The preview, Citations section and navigation menu can reuse that result. A new revision invalidates the old index. A changed highlight, attachment or note does not.
 
 ## Scopes, groups and topics
 
@@ -117,9 +117,9 @@ A scope is a collection including its descendants, a library's top-level regular
 
 ## Large scopes
 
-The host opens a scope in automatic mode. Above 100 regular papers, the model returns an overview before computing relations or loading attachments. A paper jump, an explicitly opened subset or Show All requests detail. A tab that already shows detail keeps it if an import crosses the threshold.
+The host builds the graph of a scope directly. Overview and Filters is an explicit request: only then does the model answer with a `limited` response, which the page shows as the picker. A paper jump, an opened subset or Show All requests the graph again.
 
-`src/model.js` limits a full view to 2,500 papers, 30,000 computed relations and five million shared-reference pair visits. Exceeding any budget returns a `limited` response without a partial graph. For a graph that fits, the model loads papers in batches of 16. A closed tab or a newer request can stop further batches without interrupting other tabs' shared citation lookups.
+`src/model.js` limits a detailed view to 2,500 papers, 30,000 computed relations and five million shared-reference pair visits. Beyond any of these it builds a compact graph from the papers it has already read: every directed citation, shorter records, no attachments. The compact graph holds up to 10,000 papers and 200,000 citations. A denser set is halved by rank instead of returning partial links. For a graph that fits, the model loads papers in batches of 16. A closed tab or a newer request can stop further batches without interrupting other tabs' shared citation lookups.
 
 `content/scopepicker.js` requests 100 results per page. `src/scopeSearch.js` counts the text matches in each chart that pass the other two filters. Collection membership follows the same primary branch as Graph. The host retains numeric IDs and counts for the last query per tab. It sends visible rows and at most 500 matching IDs. Once the picker acknowledges a summary revision, later pages can omit unchanged chart counts.
 
