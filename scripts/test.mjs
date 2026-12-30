@@ -267,6 +267,17 @@ await test("resolveItems: a paper no catalogue knows is asked for again when for
 		R.entry(lone).updated = undated;
 		assert.equal(R.needsFetch(lone), true, "only a past lookup date postpones the next one");
 	}
+
+	// The catalogues were asked about this title, DOI and year. A correction is a new question.
+	R.entry(lone).updated = daysAgo(1);
+	assert.equal(R.needsFetch(lone), false);
+	for (const [field, value] of [["DOI", "10.1000/found"], ["date", "2019"], ["title", "An unrelated paper about something else, entirely"]]) {
+		const before = lone._fields[field];
+		lone._fields[field] = value;
+		assert.equal(R.needsFetch(lone), true, `a corrected ${field} is looked up at once`);
+		lone._fields[field] = before;
+	}
+	assert.equal(R.needsFetch(lone), false);
 });
 await test("resolveItems: a forced re-fetch that fails keeps what the cache had", async () => {
 	const before = JSON.stringify([R.entry(gector).openalex, R.entry(gector).s2]);

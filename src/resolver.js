@@ -184,13 +184,15 @@ var CitationGraphResolver = {
 
 	/** True if the item still needs a lookup: never looked up, or a service that is switched on did
 	 *  not answer the last time (as opposed to answering "unknown paper"). A paper that every service
-	 *  called unknown is asked for again once the catalogues had time to add it, or by a forced lookup. */
+	 *  called unknown is asked for again when its title, DOI or year was corrected, once the
+	 *  catalogues had time to add it, or by a forced lookup. */
 	needsFetch(item) {
 		const entry = this.entry(item);
 		if (!entry) return true;
 		const failed = entry.failed || {};
 		if (failed.openalex || (failed.s2 && this.pref("useSemanticScholar", true))) return true;
 		if (entry.openalex || entry.s2) return false;
+		if (!this.matchesIdentity(this.meta(item), entry)) return true;
 		const age = Date.now() - Date.parse(entry.updated);
 		return !(age >= 0 && age < this.NOT_FOUND_RETRY_DAYS * 86400000);
 	},
