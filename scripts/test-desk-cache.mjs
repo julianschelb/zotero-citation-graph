@@ -275,6 +275,33 @@ const canvas = await pages.render({
 assert.equal(canvas.height, 4096, "a tall scan cannot exhaust canvas memory");
 assert.equal(canvas.width, 1);
 
+// Reading on must not hold the decoded images of every page turned.
+{
+	const released = [];
+	const sheets = new Map();
+	const book = {
+		numPages: 3,
+		async getPage(number) {
+			if (!sheets.has(number)) {
+				sheets.set(number, {
+					getViewport: ({ scale }) => ({ width: 600 * scale, height: 800 * scale }),
+					render: () => ({ promise: Promise.resolve() }),
+					cleanup: number < 3 ? () => released.push(number) : undefined
+				});
+			}
+			return sheets.get(number);
+		}
+	};
+	await pages.render(book, 1, 512);
+	await pages.render(book, 1, 1024);
+	assert.deepEqual(released, [], "a sharper redraw reuses the page");
+	await pages.render(book, 2, 512);
+	assert.deepEqual(released, [1], "release the page a reader turned away from");
+	await pages.render(book, 3, 512);
+	await pages.render(book, 2, 512);
+	assert.deepEqual(released, [1, 2], "an older pdf.js without the call still turns pages");
+}
+
 const closed = [];
 host.pdf = async id => ({ version: id, bytes: id });
 pages.engine = async () => ({

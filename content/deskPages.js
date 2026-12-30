@@ -12,6 +12,7 @@
 			this.opening = new Map();   // share an in-flight PDF read between jobs
 			this.loading = new Set();   // pdf.js loading tasks still starting a worker
 			this.inUse = new Map();
+			this.drawn = new WeakMap(); // open PDF -> the page drawn last
 			this.queue = [];
 			this.running = 0;
 			this.closed = false;
@@ -136,6 +137,14 @@
 
 		async render(doc, page, width) {
 			const pdfPage = await doc.getPage(Math.max(1, Math.min(doc.numPages, page)));
+			// pdf.js keeps the drawing commands and decoded images of every page
+			// until told otherwise. Keep them for the page drawn last, which a
+			// selection or zoom draws again, and release the page turned away from.
+			const previous = this.drawn.get(doc);
+			if (previous !== pdfPage) {
+				previous?.cleanup?.();
+				this.drawn.set(doc, pdfPage);
+			}
 			const size = pdfPage.getViewport({ scale: 1 });
 			// An unusually tall scan must not allocate an unbounded canvas.
 			const scale = Math.min(width / size.width, 4096 / size.height);
