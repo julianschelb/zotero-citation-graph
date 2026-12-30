@@ -102,14 +102,14 @@ await test("isResolved", () => {
 	assert.equal(R.isResolved(gector), true);
 	assert.equal(R.isResolved(lone), false);
 });
-await test("edges: OpenAlex ID, S2 title, S2 DOI and related links", () => {
+await test("edges: OpenAlex ID, S2 title and S2 DOI, but no Related links", () => {
 	const edges = R.buildEdges([gector, pie, laser, lone]);
 	const key = e => `${e.source}>${e.target}:${e.via.join("+")}`;
 	const got = new Set(edges.map(key));
-	// GECToR cites PIE (OpenAlex ID) and LaserTagger (S2 title); LaserTagger cites PIE (S2 DOI);
-	// LaserTagger is "related" to GECToR -> older (2019) -> newer (2020)
+	// GECToR cites PIE (OpenAlex ID) and LaserTagger (S2 title); LaserTagger cites PIE (S2 DOI).
+	// That LaserTagger is "related" to GECToR in Zotero adds no evidence of a citation.
 	assert.ok(got.has("2>1:openalex"), "PIE -> GECToR via OpenAlex");
-	assert.ok(got.has("3>1:related+semanticscholar"), "LaserTagger -> GECToR via S2 title + related");
+	assert.ok(got.has("3>1:semanticscholar"), "LaserTagger -> GECToR via S2 title");
 	assert.ok(got.has("2>3:semanticscholar"), "PIE -> LaserTagger via S2 DOI");
 	assert.equal(edges.filter(e => e.source === "4" || e.target === "4" || e.source === 4 || e.target === 4).length, 0, "the unrelated item has no edges");
 	assert.equal(edges.length, 3);

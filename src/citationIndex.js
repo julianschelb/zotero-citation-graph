@@ -85,9 +85,9 @@ var CitationGraphIndex = {
 		}
 	},
 
-	itemIndex(items, related, snapshot = null) {
+	itemIndex(items, snapshot = null) {
 		const index = this.identityIndex();
-		const semantic = related || items.some(item => {
+		const semantic = items.some(item => {
 			const entry = snapshot ? snapshot.get(item.id).entry : this.entry(item);
 			return entry?.s2?.references?.length;
 		});
@@ -104,7 +104,7 @@ var CitationGraphIndex = {
 	},
 
 	async scopeIdentities(items, scope, { snapshot, shouldCancel } = {}) {
-		const index = this.itemIndex(items, false, snapshot);
+		const index = this.itemIndex(items, snapshot);
 		if (scope.type === "library") return index;
 		const duplicate = await this.duplicateWorks();
 		if (shouldCancel?.()) return null;
@@ -121,38 +121,13 @@ var CitationGraphIndex = {
 		if (items.length < 2) return [];
 		const index = await this.scopeIdentities(items, scope, { snapshot, shouldCancel });
 		if (!index || shouldCancel?.()) return null;
-		return this.buildEdges(items, { related: false, maxEdges, index, snapshot });
-	},
-
-	/** Legacy resolver callers orient Zotero Related links by publication
-	 * year. The graph model keeps its own undirected layer in numeric ID order. */
-	addRelatedCitations(items, index, add) {
-		const byKey = new Map(items.map(item => [item.key, item]));
-		for (const item of items) {
-			let related;
-			try {
-				related = item.relatedItems || [];
-			}
-			catch (error) {
-				continue; // Relations can still be unloaded.
-			}
-			for (const key of related) {
-				const other = byKey.get(key);
-				if (!other || other.id === item.id) continue;
-				const itemYear = index.metadata.get(item.id).year || 0;
-				const otherYear = index.metadata.get(other.id).year || 0;
-				const earlier = itemYear < otherYear || (itemYear === otherYear && item.id < other.id);
-				const accepted = earlier ? add(other.id, item.id, "related") : add(item.id, other.id, "related");
-				if (!accepted) return false;
-			}
-		}
-		return true;
+		return this.buildEdges(items, { maxEdges, index, snapshot });
 	},
 
 	/** Directed from the cited paper (source) to the citing one (target).
 	 * Return null when the view budget is exceeded, never a partial graph. */
-	buildEdges(items, { related = !!this.pref("includeRelated", true), maxEdges = Infinity, index, snapshot } = {}) {
-		index ||= this.itemIndex(items, related, snapshot);
+	buildEdges(items, { maxEdges = Infinity, index, snapshot } = {}) {
+		index ||= this.itemIndex(items, snapshot);
 		const inScope = new Set(items.map(item => item.id));
 		const edges = new Map();
 		const add = (citing, cited, via) => {
@@ -167,7 +142,6 @@ var CitationGraphIndex = {
 			this.visitCitations(index, item, (cited, via) => add(item.id, cited, via), entry);
 			if (edges.size > maxEdges) return null;
 		}
-		if (related && !this.addRelatedCitations(items, index, add)) return null;
 		return [...edges.values()].map(({ source, target, via }) => ({ source, target, via: [...via].sort() }));
 	},
 

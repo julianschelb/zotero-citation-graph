@@ -77,9 +77,9 @@ const first = item(1, "A", ["B"]), second = item(2, "B");
 items.set("1/A", first); items.set("1/B", second);
 resolver._cache = { version: 1, items: { "1/A": {}, "1/B": {} } };
 resolver._stamp++;
-assert.equal(resolver.buildEdges([first, second], { related: true }).length, 1);
+assert.equal(resolver.buildEdges([first, second]).length, 0);
 assert.equal((await resolver.libraryEdges(1)).cites.size, 0);
-console.log("ok - library citations exclude Zotero Related links");
+console.log("ok - scope and library citations exclude Zotero Related links");
 
 const previous = resolver._cache;
 io.writeJSON = async () => { throw new Error("storage unavailable"); };
