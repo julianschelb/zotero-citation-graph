@@ -103,6 +103,9 @@ await test("meta: DOI from field, prefix stripped and lower-cased", () => {
 });
 await test("meta: DOI from Extra", () => {
 	assert.equal(R.meta(pie).doi, "10.18653/v1/d19-1435");
+	const extra = text => R.meta(new MockItem({ id: 6, key: "AAAA0006", fields: { extra: text } })).doi;
+	assert.equal(extra("PMID: 1\n  doi: https://doi.org/10.1000/ABC \nPMCID: 2"), "10.1000/abc");
+	assert.equal(extra("DOI:\nPMID: 31234567"), "", "an empty line does not borrow the next field");
 });
 await test("isResolved", () => {
 	assert.equal(R.isResolved(gector), true);

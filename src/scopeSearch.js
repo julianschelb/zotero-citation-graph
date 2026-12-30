@@ -83,9 +83,8 @@ var CitationGraphSearch = {
 	matchesWords(item, words) {
 		if (!words.length) return true;
 		const names = item.getCreators().map(creator => [creator.firstName, creator.lastName].join(" "));
-		const doi = item.getField("DOI") || (item.getField("extra") || "").match(/^[ \t]*DOI:[ \t]*(\S+)/im)?.[1];
 		const text = this.normalizeQuery([item.getField("title"), item.getField("firstCreator"),
-			item.getField("date"), doi, item.key, ...names].join(" "));
+			item.getField("date"), CitationGraphResolver.itemDOI(item), item.key, ...names].join(" "));
 		return words.every(word => text.includes(word));
 	},
 

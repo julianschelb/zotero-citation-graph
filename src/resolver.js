@@ -226,7 +226,9 @@ var CitationGraphResolver = {
 		return !!actual && actual === expected && yearsMatch;
 	},
 
-	meta(item) {
+	/** The DOI as the user wrote it: the field, or a "DOI:" line in Extra for an item
+	 * type without one. An empty line must not take the name of the field below it. */
+	itemDOI(item) {
 		let doi = "";
 		try {
 			doi = item.getField("DOI") || "";
@@ -234,10 +236,10 @@ var CitationGraphResolver = {
 		catch (e) {
 			doi = "";
 		}
-		if (!doi) {
-			let m = (item.getField("extra") || "").match(/^\s*DOI:\s*(\S+)/im);
-			if (m) doi = m[1];
-		}
+		return doi || (item.getField("extra") || "").match(/^[ \t]*DOI:[ \t]*(\S+)/im)?.[1] || "";
+	},
+
+	meta(item) {
 		let year = null;
 		try {
 			let date = Zotero.Date.strToDate(item.getField("date"));
@@ -246,7 +248,7 @@ var CitationGraphResolver = {
 		catch (e) {
 			year = null;
 		}
-		return { title: item.getField("title") || "", doi: this.normDOI(doi), year };
+		return { title: item.getField("title") || "", doi: this.normDOI(this.itemDOI(item)), year };
 	},
 
 	/** Pending writes must still describe the exact paper requested. */
