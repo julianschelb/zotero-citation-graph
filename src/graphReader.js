@@ -74,7 +74,7 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 
 	showNotice(text, item = null) {
 		this.noticeFor = text ? item : null;
-		this.notice.textContent = text;
+		this.notice.textContent = this.notice.title = text;
 		this.notice.hidden = !text;
 	}
 
@@ -210,15 +210,16 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 	// its own title. One line says why the document did not change.
 	keepLast(item, attachment, availability) {
 		if (!item || !this.ready || this.displayed == null || this.shows(item)) return false;
-		const title = item.getField("title") || "This paper";
-		this.showNotice(`“${title}” ${this.unavailable(attachment, availability)}`, item);
+		// The reason comes first. A long title is cut off at the end of the line.
+		const title = `“${item.getField("title") || "this paper"}”`;
+		this.showNotice(`${this.unavailable(attachment, availability)} ${title}`, item);
 		this.paper = this.shown;
 		return true;
 	}
 
 	unavailable(attachment, availability) {
-		if (availability === "download") return "has a newer PDF to download. Open it in Zotero first.";
-		return attachment ? "has no PDF file on this computer." : "has no PDF attachment.";
+		if (availability === "download") return "Open in Zotero to download the PDF of";
+		return attachment ? "PDF file missing on this computer for" : "No PDF attached to";
 	}
 
 	displayPDF(attachment, request) {

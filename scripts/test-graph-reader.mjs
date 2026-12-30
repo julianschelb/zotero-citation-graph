@@ -865,7 +865,8 @@ assert.deepEqual(errors, []);
 	assert.equal(native.closed, undefined);
 	assert.equal(reader.title.textContent, "Paper A");
 	assert.equal(reader.browser.style.visibility, "visible");
-	assert.equal(reader.notice.textContent, "“Paper C” has no PDF attachment.");
+	assert.equal(reader.notice.textContent, "No PDF attached to “Paper C”");
+	assert.equal(reader.notice.title, reader.notice.textContent, "a line that is cut off can be read in full");
 	assert.equal(reader.notice.hidden, false);
 	assert.deepEqual([reader.displayed, reader.open.disabled, reader.keep.disabled], [a.id, false, false]);
 
@@ -879,7 +880,7 @@ assert.deepEqual(errors, []);
 	assert.equal(reader.native, native);
 	reader.select([queued]);
 	await tick();
-	assert.equal(reader.notice.textContent, "“This paper” has a newer PDF to download. Open it in Zotero first.");
+	assert.equal(reader.notice.textContent, "Open in Zotero to download the PDF of “this paper”");
 	assert.equal(reader.native, native);
 
 	// The paper on screen is different: once its own file is gone, so is the PDF.
@@ -902,7 +903,7 @@ assert.deepEqual(errors, []);
 	reader.select([a]);
 	await tick();
 	const native = reader.native;
-	reader.showNotice("“Paper C” has no PDF attachment.", {});
+	reader.showNotice("No PDF attached to “Paper C”", {});
 	reader.setKept(true);
 	assert.equal(reader.keep["aria-pressed"], "true");
 	assert.equal(reader.notice.hidden, true, "a kept PDF needs no line about the selected paper");

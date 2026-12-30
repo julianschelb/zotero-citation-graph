@@ -221,11 +221,33 @@ async function scenario(dev) {
 		await dev.call(tab, "command", "view", "graph");
 	});
 	await dev.step("unattached and missing papers, and a PDF kept without one selected paper", async () => {
-		for (const [paper, message] of [[bare, "no PDF"], [missing, "missing"]]) {
+		// A paper without a file here leaves the PDF being read in place, under
+		// its own title, and one line names the paper that was selected.
+		select(a);
+		await waitFor("reader before a paper without a PDF", () => ready(a));
+		const last = native();
+		for (const [paper, reason] of [[bare, "No PDF attached to"], [missing, "PDF file missing on this computer for"]]) {
 			select(paper);
-			await waitFor(message, () => entry.reader.message.textContent.includes(message) && !entry.reader.request);
-			if (!entry.reader.open.disabled || current() || native()) throw Error("A stale paper is still accessible");
+			const { notice, title } = entry.reader;
+			await waitFor(reason, () => !notice.hidden && notice.textContent.includes(reason) && !entry.reader.request);
+			if (!notice.textContent.includes(paper.getField("title")) || title.textContent !== a.getField("title")) {
+				throw Error("The line does not name the selected paper: " + notice.textContent);
+			}
+			if (native() !== last || entry.reader.displayed !== a.id || entry.reader.open.disabled
+				|| current().style.visibility === "hidden" || !entry.reader.message.hidden) {
+				throw Error("The last PDF did not stay: " + reason);
+			}
 			await waitFor("sidebar follows selection", () => showsItem(paper));
+		}
+		await dev.shot("graph-reader-no-pdf", { scale: 1 });
+
+		// With nothing to keep, the pane itself says what is missing.
+		for (const [paper, message] of [[bare, "no PDF"], [missing, "missing"]]) {
+			await plugin.setReader(entry, false);
+			select(paper);
+			await plugin.setReader(entry, true);
+			await waitFor(message, () => entry.reader?.message.textContent.includes(message) && !entry.reader.request);
+			if (!entry.reader.open.disabled || current() || native() || !entry.reader.notice.hidden) throw Error("A stale paper is still accessible");
 		}
 		// Clearing the selection or selecting several papers leaves the PDF being read in place.
 		select(a);

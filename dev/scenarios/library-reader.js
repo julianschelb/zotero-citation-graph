@@ -230,7 +230,15 @@ async function scenario(dev) {
 
 	const firstBrowser = panel().browser;
 	const otherPDF = other.getAttachments()[0];
-	const lastRead = id => Zotero.Items.get(id).attachmentLastRead || 0;
+	// Zotero records a PDF as read when it is told that the file was opened.
+	// Listen for that notice: Zotero 8 does not store the time on the attachment.
+	const read = new Set();
+	const readObserver = Zotero.Notifier.registerObserver({
+		notify(event, type, ids) {
+			if (event === "open") for (const id of ids) read.add(Number(id));
+		}
+	}, ["file"], "citation-graph-read-test");
+	const lastRead = id => read.has(id);
 	const shownFile = () => panel()?.displayed != null && panel().native?.itemID;
 	const table = view.itemsView;
 
@@ -268,7 +276,7 @@ async function scenario(dev) {
 	// Scrolling the PDF is reading it. So is staying on it for three seconds.
 	const inner = panel().browser.contentDocument.querySelector("iframe").contentWindow;
 	inner.document.body.dispatchEvent(new inner.WheelEvent("wheel", { bubbles: true, deltaY: 40 }));
-	await dev.until(() => lastRead(otherPDF) > 0, 1500, "read after scrolling");
+	await dev.until(() => lastRead(otherPDF), 1500, "read after scrolling");
 	if (passed.map(item => item.getAttachments()[0]).some(lastRead)) throw Error("Scrolling marked another paper");
 	await selectRow(passed[0]);
 	const passedPDF = passed[0].getAttachments()[0];
@@ -276,7 +284,8 @@ async function scenario(dev) {
 	const shownAt = Date.now();
 	await dev.wait(1500);
 	if (lastRead(passedPDF)) throw Error("Marked as read after " + (Date.now() - shownAt) + " ms");
-	await dev.until(() => lastRead(passedPDF) > 0, 4000, "read after staying on the paper");
+	await dev.until(() => lastRead(passedPDF), 4000, "read after staying on the paper");
+	Zotero.Notifier.unregisterObserver(readObserver);
 
 	// Coming back resumes at the page where this PDF was left in the pane.
 	await selectRow(paper);
