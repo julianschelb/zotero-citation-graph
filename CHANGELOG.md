@@ -6,6 +6,7 @@
 - A paper without a PDF on this computer leaves the last PDF in place and says why, in the library and beside a graph. Keep This PDF in the PDF header holds a document while you select other papers.
 - The pane remembers the page of each PDF until you quit Zotero.
 - The pane headers use Zotero’s own icons, and the dividers are one thin rule as beside Zotero’s item details.
+- Graph, Timeline and Desk are drawn on Zotero’s plain background with its toolbar, sidebar, search field and focus colours, in the library and in full tabs. The tinted gradients are gone. Switching between light and dark repaints open views in place.
 
 ## 0.9.2 - 2026-12-30
 
