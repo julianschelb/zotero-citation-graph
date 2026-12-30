@@ -111,6 +111,14 @@ assert.throws(() => storage.restore(), /Unsupported/);
 app.state = { desk: { canvas: { ...canvas, cards: [{ ...image, src: "file:///test" }], links: [] } } };
 assert.throws(() => storage.restore(), /Invalid Desk image/);
 
+// An older note can keep formatting ranges after its text was cleared.
+const cleared = { notes: [{ id: "n3", x: 4, y: 8, marks: [{ start: 0, end: 4, style: "b" }] }] };
+validate({ desk: cleared });
+app.state = { desk: structuredClone(cleared) };
+assert.deepEqual(snapshot(storage.restore().cards), [
+	{ kind: "note", id: 1, x: 4, y: 8, w: 180, h: 157, text: "", legacyNoteID: "n3" }
+], "a note without text opens empty");
+
 // The limit on new cards must not truncate an older board on import.
 const count = 15000;
 app.state = { desk: {

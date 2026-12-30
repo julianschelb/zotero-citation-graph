@@ -18,18 +18,18 @@
 		return k > 0 && k <= 4 ? { x, y, k } : null;
 	}
 
-	function copyMarks(note) {
-		if (!Array.isArray(note.marks)) return;
-		const marks = [];
+	function copyMarks(marks, text) {
+		if (!Array.isArray(marks)) return;
+		const copies = [];
 		let offset = 0;
-		for (const mark of note.marks) {
+		for (const mark of marks) {
 			if (!mark || typeof mark.style !== "string" || !/^[bius]{1,4}$/.test(mark.style)) continue;
 			const { start, end, style } = mark;
-			if (!Number.isInteger(start) || !Number.isInteger(end) || start < offset || start >= end || end > note.text.length) continue;
-			marks.push({ start, end, style });
+			if (!Number.isInteger(start) || !Number.isInteger(end) || start < offset || start >= end || end > text.length) continue;
+			copies.push({ start, end, style });
 			offset = end;
 		}
-		return marks.length ? marks : undefined;
+		return copies.length ? copies : undefined;
 	}
 
 	// Zotero notes are references. Fetch their current text from the paper
@@ -42,8 +42,9 @@
 		if (typeof note.size === "string") fields.size = note.size;
 		if (typeof note.zoteroKey === "string" && note.zoteroKey) fields.zoteroKey = note.zoteroKey;
 		else {
-			fields.text = note.text || "";
-			const marks = copyMarks(note);
+			// An older note can have formatting ranges and no text at all.
+			fields.text = typeof note.text === "string" ? note.text : "";
+			const marks = copyMarks(note.marks, fields.text);
 			if (marks) fields.marks = marks;
 		}
 		return fields;
