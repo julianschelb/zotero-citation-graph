@@ -536,10 +536,19 @@ assert.equal(graph.links[1]._p._emphasis, "in", "multi-selection preserves arrow
 app.select([]);
 assert.ok(graph.links.every(link => !link._p._emphasis), "clearing selection restores all links");
 
+// The rings shown while the first arrangement is computed are provisional.
+// A drag must neither end the computation nor save them as the Constellation.
 firstForce(1500);
+const provisional = [node(2).x, node(2).y];
 drag(node(2));
-assert.equal(graph._layoutJob, null, "a manual placement supersedes pending physics");
+assert.ok(graph._layoutJob, "a drag does not interrupt the first arrangement");
+assert.deepEqual([node(2).x, node(2).y], provisional);
+assert.equal(Object.keys(app.state.graph.positions).length, 0, "a provisional position is never saved");
+await arranged();
 assert.equal(Object.keys(app.state.graph.positions).length, 1500);
+const settled = node(2).x;
+drag(node(2));
+assert.ok(Math.abs(node(2).x - settled - 50 / graph.viewport.t.k) < .001, "papers can be placed by hand again");
 const dragged = [...app.state.graph.positions.KEY2];
 await app.command("layout", "pathways");
 await app.command("layout", "force");

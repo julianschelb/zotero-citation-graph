@@ -237,8 +237,7 @@
 				if (!press.dragged && Math.hypot(dx, dy) < 4) return;
 				press.dragged = true;
 				this.app.hideTip();
-				if (this.layoutName !== "force") return;
-				this.cancelLayout();
+				if (!this.placeable) return;
 				paper.x = press.nx + dx / this.viewport.t.k;
 				paper.y = press.ny + dy / this.viewport.t.k;
 				paper.moved = true;
@@ -253,7 +252,7 @@
 				press = null;
 				this.pressed = null;
 				if (dragged) {
-					if (this.layoutName === "force") this.finishDrag();
+					if (this.placeable) this.finishDrag();
 					this.thinSoon();
 				}
 				else {
@@ -262,7 +261,7 @@
 				}
 			});
 			const cancelPress = () => {
-				if (press?.dragged && this.layoutName === "force" && this.nodes) this.finishDrag();
+				if (press?.dragged && this.nodes && this.placeable) this.finishDrag();
 				press = null;
 				if (this.pressed === paper) this.pressed = null;
 			};
@@ -281,6 +280,12 @@
 				}, 450);
 			});
 			group.addEventListener("pointerleave", () => this.setHover(null));
+		}
+
+		/** Papers can be placed by hand in Constellation, but not while "Arranging papers…"
+		 * shows: a drag would save the provisional positions in place of the result. */
+		get placeable() {
+			return this.layoutName === "force" && !this._layoutJob;
 		}
 
 		finishDrag() {
