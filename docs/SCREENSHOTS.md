@@ -56,13 +56,13 @@ The preview shows the selected paper with up to five references and five citing 
 | --- | --- |
 | [![Sidebar graph of GECToR with three references on the left and five of six citing papers on the right, in light mode](screenshot-paper-preview.png)](screenshot-paper-preview.png) | [![Sidebar graph of GECToR with three references on the left and five of six citing papers on the right, in dark mode](screenshot-paper-preview-dark.png)](screenshot-paper-preview-dark.png) |
 
-If there are more than five papers on either side, click the remaining count on that side to open the full graph. Clear the selection or select several items to return to Zotero’s item count.
+If there are more than five papers on either side, click the remaining count on that side to open the full graph. Select several items to return to Zotero’s item count. So does clearing the selection while no PDF is open.
 
-Clearing the selection leaves the panel and the PDF open. Only the small graph in the right sidebar disappears.
+Clearing the selection leaves the panel and the PDF open. The item pane stays on the paper of that PDF, with its small graph.
 
 | Light | Dark |
 | --- | --- |
-| [![Library with no selected paper: the graph and the last PDF stay, and the sidebar shows Zotero’s item count, in light mode](screenshot-collection-preview.png)](screenshot-collection-preview.png) | [![Library with no selected paper: the graph and the last PDF stay, and the sidebar shows Zotero’s item count, in dark mode](screenshot-collection-preview-dark.png)](screenshot-collection-preview-dark.png) |
+| [![Library with no selected paper: the graph and the PDF stay, and the item pane stays on the paper of that PDF, in light mode](screenshot-collection-preview.png)](screenshot-collection-preview.png) | [![Library with no selected paper: the graph and the PDF stay, and the item pane stays on the paper of that PDF, in dark mode](screenshot-collection-preview-dark.png)](screenshot-collection-preview-dark.png) |
 
 ## Items
 

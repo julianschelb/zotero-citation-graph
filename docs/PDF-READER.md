@@ -2,27 +2,31 @@
 
 ## Library
 
-Double-click a paper in Zotero’s item list to open its primary PDF beside the list. If the paper has several PDFs, expand the row and double-click the attachment you want.
+Click the PDF button in the toolbar above the item list, beside the Citation Graph button. The PDF of the selected paper opens beside the list. Click the button again to close it. A double-click on a paper opens its primary PDF there too. If the paper has several PDFs, expand the row and double-click the attachment you want.
 
 ![Zotero library with a paper selected, its PDF in the middle and Info on the right.](screenshot-library.png)
 
 While the reader is open it follows the paper you select. Move down the list with the arrow keys and the PDF changes once you stop on a row. Keyboard focus stays in the list. Coming back to a paper returns to the page where you left it, until you quit Zotero. Selecting a row never opens a reader that you have closed.
 
-The PDF stays as it is when you clear the selection, select several items or select a note. A paper without a PDF on this computer also leaves it in place. One line above the page then names the selected paper and says why the document did not change. Nothing is downloaded and no other window opens.
+The PDF stays as it is when you clear the selection, select several items or select a note. With nothing selected, Zotero’s item pane stays on the paper of the PDF too, so the two show the same paper. This holds when you clear the selection in the graph, in the list or by choosing another collection.
 
-To hold one document while you look at other papers, click the pin in the PDF header (Keep This PDF). Selection then leaves the reader alone. Double-clicking a paper still opens it and releases the pin.
+A paper without a PDF on this computer takes the place of the last PDF. The pane is headed with its title and says that the paper has no PDF, that the file is missing on this computer or that it has to be downloaded in Zotero first. Nothing is downloaded and no other window opens.
+
+A card on a canvas can show a paper that the current list does not hold. Selecting such a card moves the PDF and the item pane to that paper, while the list keeps its row. Click that row, or select another one, to return to the list.
+
+To hold one document while you look at other papers, click the pin in the PDF header (Keep This PDF). Selection then leaves the reader alone, and the item pane follows your selection. Double-clicking a paper still opens it and releases the pin.
 
 A paper you only pass on the way does not count as read. Zotero records a PDF as read after it has been in the pane for three seconds, or as soon as you scroll or click in it.
 
 Drag the divider to adjust the width. If the list area is too narrow for both, the reader moves below it. The icon beside × opens the PDF at the current page in a full Zotero reader tab. Click × to give the list its full width again. Pressing Enter on a selected item still uses Zotero’s usual action.
 
-This behavior is on by default for local PDFs when you use Zotero’s built-in reader in tabs. If you prefer a separate reader window or an external PDF app, Zotero keeps your choice. Notes, other file types and files that need downloading keep their usual Zotero actions. You can turn the side reader off in Settings → Citation Graph by clearing “Open PDFs beside the library list on double-click”.
+This behavior is on by default for local PDFs when you use Zotero’s built-in reader in tabs. If you prefer a separate reader window or an external PDF app, Zotero keeps your choice. Notes, other file types and files that need downloading keep their usual Zotero actions. You can turn the side reader off in Settings → Citation Graph by clearing “Open PDFs beside the library list on double-click”. The PDF button opens the side reader either way.
 
 [Dark appearance](screenshot-library-dark.png) · [Narrow library](screenshot-library-narrow.png)
 
 ## Graph and canvas tabs
 
-Click PDF in a graph tab or a canvas tab and select a paper. Its PDF opens between the graph and Zotero’s item pane. The PDF stays open when you clear the selection or select several papers. It changes when you select another paper that has a PDF on this computer. For a paper without one, the last PDF stays and a line above it says why. The pin in the header keeps one PDF while you select other papers. Drag either divider to adjust the layout. Click × to close just the PDF.
+Click PDF in a graph tab or a canvas tab and select a paper. Its PDF opens between the graph and Zotero’s item pane. The PDF stays open when you clear the selection or select several papers. With nothing selected, the item pane stays on the paper of the PDF. Both change when you select another paper. For a paper without a PDF on this computer, the pane says why there is nothing to read. The pin in the header keeps one PDF while you select other papers. Drag either divider to adjust the layout. Click × to close just the PDF.
 
 ![A graph with the selected paper open in Zotero's PDF reader.](screenshot-reader.png)
 

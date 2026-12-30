@@ -15,7 +15,7 @@ The graph runs in a `<browser type="content">` with ordinary web page permission
 
 ## Views in the library
 
-The library toolbar toggles one [pane](../src/libraryPane.js) for the originating item tree. Zotero still owns search, sorting, selection, the collections and the item details. [Library layout](../src/libraryLayout.js) positions the list, view and optional PDF without moving any of them to another DOM parent. This matters because reparenting a browser can destroy a focused annotation editor.
+The library toolbar has two buttons for the originating item tree. One toggles the [pane](../src/libraryPane.js) with the graph and the canvas, the other the [PDF of the selected paper](#pdf-reader). Zotero still owns search, sorting, selection, the collections and the item details. [Library layout](../src/libraryLayout.js) positions the list, view and optional PDF without moving any of them to another DOM parent. This matters because reparenting a browser can destroy a focused annotation editor.
 
 The pane intersects Zotero’s current results with the scope before building each graph. Attachments and notes point to their parent paper. Selection changes travel as item IDs without starting another layout. The [embedded page](../content/libraryView.js) supplies the graph’s colour and relation menus. [Library colours](../src/libraryColours.js) paints the optional column in the correct tree, including rows that appear during scrolling.
 
@@ -88,13 +88,13 @@ Menus are built by the plugin as native `<menupopup>`s from a plain description,
 
 ### Sidebar previews
 
-The native Citation Graph and Citations sections share a pending neighbour lookup for the selected paper. Zotero controls when the item pane is visible. With no selection or several rows selected, the library shows Zotero’s own message. The plugin leaves that pane untouched and skips the collection lookup.
+The native Citation Graph and Citations sections share a pending neighbour lookup for the selected paper. Zotero controls when the item pane is visible. With several rows selected, or with nothing selected and no PDF open, the library shows Zotero’s own message. The plugin skips the collection lookup then. Beside an open PDF the pane shows [the paper of that PDF](#pdf-reader) where the list names no row for it.
 
 `src/preview.js` samples up to five papers on each side across publication years. The SVG paths and the HTML buttons share a coordinate system so the lines stay attached to their dots as the sidebar resizes. Each side reports its own remaining count. The count buttons, centre paper and Open full graph action open the selected paper with all its direct neighbours.
 
 ### PDF reader
 
-`libraryReader.js` listens for double-clicks on each library tree. It leaves Zotero’s own handlers in place for modified clicks, external readers and Duplicate Items. The library passes the chosen attachment to `graphReader.js`. A graph tab passes its selection and lets the reader find the same PDF as a canvas card.
+`libraryReader.js` listens for double-clicks on each library tree, and the PDF button of the toolbar toggles its pane. For a double-click it leaves Zotero’s own handlers in place for modified clicks, external readers and Duplicate Items. The button opens the pane whatever a double-click is set to do. The library passes the chosen attachment to `graphReader.js`. A graph tab passes its selection and lets the reader find the same PDF as a canvas card.
 
 While its reader is open, `libraryReader.js` also follows the selection of its tree. One paper or one PDF row moves the reader; anything else leaves the document alone. A selection differs from an explicit open in four ways, all in `graphReader.js`:
 
@@ -103,7 +103,9 @@ While its reader is open, `libraryReader.js` also follows the selection of its t
 - It does not undo a pending explicit open of the same paper, such as a pinned page.
 - It reports the file to Zotero as opened only after three seconds or the first scroll, click or key press in it. Zotero answers that notice by saving a last-read time on the attachment.
 
-A paper without a local PDF leaves the last readable one in place and names the paper in one line above it. Keep This PDF makes the reader ignore selections until an explicit open or until the file leaves Zotero. `nativeReader.js` remembers the page of each PDF when a document that was seen leaves the pane, for the session only. It does not write Zotero’s saved reader state, which also holds the zoom of a full tab.
+A paper without a local PDF takes the place of the last one. The pane releases the document, is headed with the paper’s title and says why there is nothing to read. So the pane always has one subject: the paper it shows or explains. Keep This PDF makes the reader ignore selections until an explicit open or until the file leaves Zotero.
+
+Zotero’s item pane shows the selected row. While a PDF pane is open, `libraryReader.js` puts a `render` method of its own on that one `<item-pane>` element. It hands Zotero the subject of the PDF pane in place of an empty selection, and in place of the selected rows after a paper was chosen where the list has no row for it, such as a canvas card of another collection. Zotero still draws the pane, and the element gets its own method back when the PDF closes. This relies on `data` and `render()` of that element, which Zotero 8 to 11 share. The `current-paper` scenario walks through every case in each of them. A graph tab has its own `<item-details>`, which stays on the subject of its PDF pane in the same way. `nativeReader.js` remembers the page of each PDF when a document that was seen leaves the pane, for the session only. It does not write Zotero’s saved reader state, which also holds the zoom of a full tab.
 
 `libraryChanges.js` does not refresh the graphs when an attachment is saved and looks to the views as it did before: same parent, same file, still there. That is what Zotero’s last-read time amounts to.
 

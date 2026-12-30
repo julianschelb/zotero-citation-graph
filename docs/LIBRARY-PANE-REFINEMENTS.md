@@ -2,6 +2,8 @@
 
 Plan and record for `feature/library-graph-pane`, with the 0.9.2 release as its base. This revises the [first experiment](LIBRARY-GRAPH-PLAN.md), particularly what happens when someone selects a different paper. The branch was merged into `main` and released as 0.10.0 on 2026-12-30.
 
+0.11.0 changed decision 3 after use: a paper without a local PDF now takes the place of the last PDF and says why, so that the PDF and Zotero’s item pane always show the same paper. With nothing selected, the item pane stays on the paper of the open PDF. The sections below record 0.10.0 as it was built.
+
 ## Status
 
 | Part | State |

@@ -15,13 +15,17 @@ The panel has two tabs.
 
 The two icons in the panel header place it beside the list or below it. Drag a divider to resize, or focus it and use the arrow keys. In a narrow window the panel moves below the list by itself. The icon beside × opens what the tab shows in a Zotero tab of its own, with the same papers, selection and settings. Click × or the toolbar button again to close the panel.
 
-Double-click a paper to read its PDF between the list and Zotero’s item details. [The PDF then follows the paper you select](#read-and-annotate-a-pdf).
+Click the PDF button beside it, or double-click a paper, to read its PDF between the list and Zotero’s item details. [The PDF then follows the paper you select](#read-and-annotate-a-pdf).
+
+When papers have no citation data yet, the status line of the panel says how many need a lookup. Click Look Up there. The line shows the progress and then what was found. Click Details to read what is left.
+
+A graph or a canvas can be open in the panel and in a tab at once, also in two windows. The one in front edits. The others show the change when you return to them.
 
 ## Start with a collection
 
 To open a graph in a tab directly, right-click a Zotero collection and choose Show Citation Graph. To compare a few papers instead, select them, right-click and choose Show Citation Graph of Selected Items.
 
-Choose Look Up Citations to fetch reference lists, or press Escape to work with local data. You can run a lookup later from the toolbar. [What does a lookup send?](#privacy)
+Choose Look Up Citations to fetch reference lists, or press Escape to work with local data. You can run a lookup later from the toolbar. The status bar shows its progress and what it found, with the rest under Details. [What does a lookup send?](#privacy)
 
 The collection opens directly. [Very large collections](LARGE-COLLECTIONS.md#when-a-collection-exceeds-10000-papers) start with up to 10,000 papers. To search the entire collection, choose Display → Overview and Filters.
 
@@ -51,9 +55,9 @@ The Citations pane lists matches across your library. The provider total also in
 
 ## Read and annotate a PDF
 
-In a graph tab or a canvas tab, choose PDF and select a paper with a local PDF. The PDF stays open until you select another paper. In a [large collection](LARGE-COLLECTIONS.md#when-only-citations-are-loaded), Zotero finds the PDF when you select the paper.
+In a graph tab or a canvas tab, choose PDF and select a paper with a local PDF. The PDF and the item pane stay on that paper until you select another one. In a [large collection](LARGE-COLLECTIONS.md#when-only-citations-are-loaded), Zotero finds the PDF when you select the paper.
 
-In the library, double-click a paper or a particular PDF attachment to open it beside the list. The reader then follows the paper you select. A paper without a PDF on this computer leaves the last PDF in place and says why. Click the pin in the PDF header to keep one document while you select other papers.
+In the library, click the PDF button in the toolbar, or double-click a paper or a particular PDF attachment. The PDF opens beside the list and then follows the paper you select in the list, in the graph or on a canvas. Zotero’s item pane shows the paper whose PDF is open. When you clear the selection, both stay on that paper until you select another one. A paper without a PDF on this computer takes the place of the last PDF, and the pane says why there is nothing to read. Click the pin in the PDF header to keep one document while you select other papers. The item pane then follows your selection.
 
 Highlights and comments are shared with Zotero’s regular reader. The new-tab icon continues at the same page in a Zotero reader tab. Click × to close the panel. To change the double-click behavior or try the sample library, see the [reader guide](PDF-READER.md).
 

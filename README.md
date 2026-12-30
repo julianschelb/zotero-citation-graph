@@ -19,9 +19,9 @@
 
 1. Download [Citation Graph 0.10.2 (.xpi)](https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.10.2/citation-graph-0.10.2.xpi) for Zotero 8 through 11.
 2. In Zotero, open Tools → Plugins. Click the gear, choose Install Plugin From File… and select the downloaded file.
-3. Select a collection and click the Citation Graph button in Zotero’s toolbar, beside New Note. When prompted, choose Look Up Citations or press Escape to work offline.
+3. Select a collection and click the Citation Graph button in Zotero’s toolbar, beside New Note. Click Look Up in the status line of the panel to fetch citations, or work offline with what Zotero knows.
 
-To try the view above, choose Below list in the panel and double-click a paper with a local PDF.
+To try the view above, choose Below list in the panel, select a paper with a local PDF and click the PDF button beside the Citation Graph button.
 
 The panel has two tabs. Citation Graph shows your item list as a Graph or a Timeline, and Canvas holds a board that you arrange yourself. [See both in use](docs/SCREENSHOTS.md#library-panel).
 

@@ -72,6 +72,8 @@ Run `native-colours` once with `CG_TEST_THEME=light` and once with `dark`. It co
 
 Run `desk-canvas` to place papers, pin two pages, format a note, add a local image, connect cards and resize them on a canvas tab. The scenario reads the board’s file independently, opens a graph tab beside it that must save to another file, then closes and reopens the board to check the cards, connections, zoom and pan. Run `desk-scopes` for two boards that keep separate cards for the same paper. Run `readiness` for edits made immediately before closing a canvas tab and `lifecycle` for changes made while disabling the plugin with a graph tab and a canvas tab open.
 
+Run `current-paper` to check that the list, the graph, the PDF and the item pane agree on one paper: a row, a dot, a cleared selection, a paper without a PDF, several papers, a kept PDF, another collection, a canvas card that the list does not hold, the PDF button and a graph tab. Run `lookup-notice` to see what a lookup shows while it runs, for unknown papers, limited requests and a failure, in the status bar of a graph and in Zotero’s progress window. It makes no request and fails on a dialog or on a window that grows.
+
 Run `shared-editing` to edit one graph, one Timeline and one canvas in the library pane and in a tab in turn, with a tab that opened behind the library and with papers that Zotero hands to the canvas. It fails when a page reports a failed save, shows an old view or leaves a conflict copy. On Zotero 11, `zotero11-tabs` does the same with two library tabs and two windows.
 
 In scenarios, `dev.openCanvas(items, name)` makes a board, opens it in a tab and lets it show the given papers. `dev.paneCanvas(panel, board)` shows a board in the Canvas tab of the library pane.
@@ -145,7 +147,8 @@ The [architecture guide](ARCHITECTURE.md) explains how the page calls Zotero and
 | Import a missing reference | `referenceImport.js` checks duplicates and the destination | `test-reference-import.mjs` |
 | Show the item pane, citation list or preview | `graphPane.js`, `citations.js`, `preview.js` | `test-citations.mjs`, `test-preview.mjs` |
 | Follow a paper or return to the original graph | `graphNavigation.js` | `test-navigation.mjs`, `test-host-lifecycle.mjs` |
-| Open a PDF, follow the selection or preserve annotations | `libraryReader.js` handles double-clicks and decides what follows a selection, `graphReader.js` owns the panel, the kept PDF and when a file counts as read, `nativeReader.js` adapts Zotero's Reader | `test-library-reader.mjs`, `test-graph-reader.mjs`, `library-reader` in Zotero |
+| Open a PDF, follow the selection or preserve annotations | `libraryReader.js` handles double-clicks and the PDF button, decides what follows a selection and what Zotero’s item pane shows beside the PDF, `graphReader.js` owns the panel, the kept PDF, the paper without one and when a file counts as read, `nativeReader.js` adapts Zotero's Reader | `test-library-reader.mjs`, `test-graph-reader.mjs`, `library-reader` and `current-paper` in Zotero |
+| Say what a lookup does | `lookupReport.js` reports in the page in front or in Zotero’s progress window, `content/notice.js` draws the line in the status bar | `test.mjs`, `test-notice.mjs`, `lookup-notice` in Zotero |
 | Recover a saved view or a canvas after closing or a failed save | `deskState.js` validates the snapshot, `desk.js` serializes file access for both folders | `test-desk-close.mjs`, `test-desk-cache.mjs` |
 
 ### Inside a graph or canvas page
