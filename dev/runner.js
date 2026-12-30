@@ -14,7 +14,6 @@
  */
 
 /* global Zotero, Services, IOUtils, PathUtils, Components, CitationGraph, CitationGraphResolver */
-/* eslint no-unused-vars: ["warn", { "varsIgnorePattern": "^CitationGraphDev$", "args": "none", "caughtErrors": "none" }] */
 
 "use strict";
 
@@ -253,7 +252,7 @@ var CitationGraphDev = {
 			try {
 				if (details.scrollToPane) await details.scrollToPane(this.plugin._paneID, "instant");   // a section renders once it is in view
 			}
-			catch (e) {
+			catch {
 				// not every item-details is visible
 			}
 		}
@@ -296,7 +295,7 @@ var CitationGraphDev = {
 					try {
 						if (value) item.setField(field, value);
 					}
-					catch (e) {
+					catch {
 						// not a field of this item type
 					}
 				};
