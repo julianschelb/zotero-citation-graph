@@ -181,6 +181,10 @@ try {
 		renameSync(join(folder, "status.json"), join(folder, "baseline-status.json"));
 		const upgraded = await launch(manifest.version, name, filename);
 		if (upgraded.upgrade.from !== previous) throw Error("Restored the wrong baseline");
+		// Going back, the earlier release must find its own files as it left them.
+		renameSync(join(folder, "dev/report.json"), join(folder, "dev/upgraded.json"));
+		renameSync(join(folder, "status.json"), join(folder, "upgraded-status.json"));
+		await launch(previous, "upgrade-back", "citation-graph-" + previous + ".xpi");
 	}
 	else await launch(manifest.version, name, filename);
 }

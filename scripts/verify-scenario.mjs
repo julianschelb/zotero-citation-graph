@@ -112,6 +112,7 @@ const expected = {
 	scale: ["narrow a large scope", "limited scope reopens safely", "navigate a windowed list"],
 	"upgrade-seed": ["seed both scopes", "desk, tags and attachments"],
 	upgrade: ["restore both scopes", "desk, tags and attachments"],
+	"upgrade-back": ["graphs of the earlier version", "Desk as before the upgrade"],
 	"zotero10-toolbar": ["library toolbar opens the selected collection"],
 	"zotero11-tabs": ["toolbar in each library tab", "graph and item selection in another window"],
 	lookup: ["lookup", "graph"]
@@ -122,7 +123,9 @@ export function verify(status, report, scenario, version = manifest.version, maj
 	assert.deepEqual(status.errors, [], "startup errors");
 	assert.ok(status.section && status.preview && status.preferencePane, "missing startup registrations");
 	assert.equal(status.menus, 3, "missing native menu");
-	if (scenario !== "upgrade-seed") {
+	// The release an upgrade starts from, and returns to, may not record its menu keys.
+	const earlier = scenario === "upgrade-seed" || scenario === "upgrade-back";
+	if (!earlier) {
 		assert.deepEqual([...status.menuKeys].sort(), ["citation-graph-collection", "citation-graph-item", "citation-graph-tools"]);
 		assert.equal(status.menuIDs.length, 3);
 		assert.equal(new Set(status.menuIDs.filter(Boolean)).size, 3, "duplicate native menu");
@@ -138,7 +141,7 @@ export function verify(status, report, scenario, version = manifest.version, maj
 	assert.ok(Date.parse(status.started) <= Date.parse(deadline), "stale report");
 	assert.ok(Date.parse(report.finished) >= Date.parse(report.started), "incomplete report");
 	const script = report.scenario.split(/[\\/]/).at(-1).replace(/\.js$/, "");
-	assert.equal(script, scenario === "upgrade-seed" ? "upgrade" : scenario);
+	assert.equal(script, earlier ? "upgrade" : scenario);
 	assert.ok(Object.hasOwn(expected, scenario), "unknown scenario");
 	for (const [index, step] of report.steps.entries()) {
 		// An uncaught driver error is reported as "scenario". Include the action
