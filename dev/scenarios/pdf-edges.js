@@ -1,9 +1,9 @@
-/* Offline Desk checks. Only change linked copies made inside the disposable runner's output directory. */
+/* Offline checks of PDFs on a canvas. Only change linked copies made inside the disposable runner's output directory. */
 /* global Zotero, IOUtils, PathUtils */
 /* exported scenario */
 async function scenario(dev) {
 	const { plugin, win } = dev;
-	const { collection, items } = await dev.seed({ limit: 6 });
+	const { items } = await dev.seed({ limit: 6 });
 	const [missing, damaged, bare, ...readable] = items;
 	const [target] = readable;
 	const pdf = await IOUtils.readUTF8(PathUtils.join(plugin.pref("devPDFs", ""), "1.pdf"));
@@ -18,15 +18,16 @@ async function scenario(dev) {
 	await IOUtils.writeUTF8(file(damaged), "%PDF-1.4\ntruncated\n");
 
 	await dev.resize(1440, 900);
-	const open = async () => {
-		const id = await plugin.openGraph({ type: "collection", id: collection.id });
+	// All six papers go onto one canvas, so reopening its tab shows them again.
+	let tab = await dev.openCanvas(items, "PDF edges");
+	const { board } = tab;
+	const reopen = async () => {
+		const id = await plugin.openCanvas(board, { win });
 		return dev.until(() => {
-			const tab = dev.tab();
-			return tab.id === id && tab.page?.CitationGraphPage?.app?.view && tab;
-		}, 15000, "interactive tab");
+			const open = dev.tab();
+			return open.id === id && open.page?.CitationGraphPage?.app?.view?.canvas && open;
+		}, 15000, "canvas tab again");
 	};
-	let tab = await open();
-	await dev.call(tab, "command", "view", "desk");
 	const app = () => tab.page.CitationGraphPage.app;
 	for (const item of items) app().view.canvas.addPaper(app().byID.get(String(item.id)));
 	app().view.fit(false);
@@ -94,7 +95,8 @@ async function scenario(dev) {
 	});
 	await dev.step("reopen with the replacement thumbnail", async () => {
 		win.Zotero_Tabs.close(tab.id);
-		tab = await open();
+		tab = await reopen();
+		if (app().nodes.length !== items.length) throw Error("The canvas lost papers of its cards");
 		const node = tab.page.CitationGraphPage.app.byID.get(String(target.id));
 		if (node.pdf?.key !== attachments.get(target)) throw Error("Attachment changed");
 		await dev.until(() => displayed(target, 1, 1, true) && idle(), 15000, "restored landscape page");
