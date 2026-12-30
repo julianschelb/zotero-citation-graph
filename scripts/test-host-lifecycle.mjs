@@ -58,7 +58,7 @@ const scenarios = {
 			PreferencePanes: { async register() { throw new Error("The settings pane was rejected."); } },
 			Notifier: { registerObserver: () => "observer", unregisterObserver() {} }
 		});
-		await plugin.startup({ id: "citation-graph", version: "test", rootURI: "resource://test/" });
+		await plugin.startup({ version: "test", rootURI: "resource://test/" });
 		assert.deepEqual([...status.errors], ["preferences: The settings pane was rejected."]);
 		assert.equal(status.preferencePane, null);
 		assert.equal(status.menus, 3, "the other controls are registered all the same");

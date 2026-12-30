@@ -51,7 +51,7 @@ function startup(data) {
 	return inTurn(() => startPlugin(data));
 }
 
-async function startPlugin({ id, version, rootURI }) {
+async function startPlugin({ version, rootURI }) {
 	log(`starting ${version}`);
 	// resource://citationgraph/… serves the pages. A resource: document gets an ordinary content
 	// principal (a chrome: one would be system-privileged, where innerHTML is sanitised), so the
@@ -70,7 +70,7 @@ async function startPlugin({ id, version, rootURI }) {
 			allowUnsafeURL: true
 		});
 	}
-	await CitationGraph.startup({ id, version, rootURI });
+	await CitationGraph.startup({ version, rootURI });
 }
 
 function onMainWindowLoad({ window }) {

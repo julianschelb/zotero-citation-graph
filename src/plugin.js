@@ -25,7 +25,6 @@ var CitationGraph = {
 	STYLE_ID: "citation-graph-style",
 	BUTTON_ID: "citation-graph-tb",
 
-	id: null,
 	version: null,
 	rootURI: null,
 	_menuIDs: [],
@@ -75,8 +74,7 @@ var CitationGraph = {
 	},
 
 	// ------------------------------------------------------------------ lifecycle
-	async startup({ id, version, rootURI }) {
-		this.id = id;
+	async startup({ version, rootURI }) {
 		this.version = version;
 		this.rootURI = rootURI;
 		this._shuttingDown = false;
