@@ -439,7 +439,8 @@ svg.graph.panel:focus-visible { outline: none; }
 }
 .tl-lane span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-inline-end: 6px; border-radius: 50%; background: var(--lane-color); }
 .timeline.panel .band { fill: color-mix(in srgb, var(--lane-color) 7%, transparent); }
-.timeline.panel .node .lab text { font-size: var(--font-size); }
+/* A line of the selection can run along a row. The wider outline lets it pass behind the text. */
+.timeline.panel .node .lab text { font-size: var(--font-size); stroke-width: 5px; }
 .timeline.panel .node .lab text.main { font-weight: 400; }
 /* Rows cannot collide, so a paper outside the selection keeps a label that can still be read. */
 .timeline.panel .node.dim { opacity: 1; }
