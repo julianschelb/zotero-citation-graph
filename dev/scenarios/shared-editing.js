@@ -2,7 +2,7 @@
  * library pane and in a tab, with Graph and with Timeline, and one canvas in the
  * pane and in its tab. Whichever page is used edits. No page may lose an edit,
  * show a stale view or report that another window saved. */
-/* global CitationGraphEditors, IOUtils, PathUtils, Zotero */
+/* global IOUtils, PathUtils, Zotero */
 /* exported scenario */
 async function scenario(dev) {
 	const { plugin, win } = dev;
@@ -148,7 +148,7 @@ async function scenario(dev) {
 		await plugin.addToBoard(board, [second], win);
 		await wait(() => paneCards().length === 3 && paneCards().some(card => card.text === "Written in the tab"),
 			"the note of the tab and the paper from Zotero in the pane").catch(error => {
-			const state = entry => ({ rests: !!entry.suspended, edits: CitationGraphEditors.edits(entry), waiting: entry.pendingDrops?.length || 0 });
+			const state = entry => ({ rests: !!entry.suspended, edits: plugin.editors.edits(entry), waiting: entry.pendingDrops?.length || 0 });
 			throw Error(error.message + " " + JSON.stringify({ selected: tabs.selectedID, pane: paneCards().length, tab: tabCards().length,
 				paneEntry: state(panel.canvas), tabEntry: state(plugin._tabs.get(canvasTab)) }));
 		});

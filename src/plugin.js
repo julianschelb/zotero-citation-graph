@@ -43,6 +43,7 @@ var CitationGraph = {
 	libraryColours: CitationGraphLibraryColours,
 	nativeColours: CitationGraphNativeColours,
 	boards: CitationGraphBoards,
+	editors: CitationGraphEditors,
 	_neighbourRequests: new WeakMap(),
 	_prefPaneID: null,
 	_notifierID: null,

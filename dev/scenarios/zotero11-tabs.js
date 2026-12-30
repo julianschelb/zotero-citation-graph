@@ -1,5 +1,5 @@
 /* Test Zotero 11's separate library tabs in a throwaway data directory. */
-/* global Zotero, CitationGraph, CitationGraphEditors, IOUtils, PathUtils */
+/* global Zotero, CitationGraph, IOUtils, PathUtils */
 /* exported scenario */
 
 async function scenario(dev) {
@@ -137,9 +137,11 @@ async function scenario(dev) {
 
 		// A second window shows it too. The window in use edits, and the other one follows.
 		const other = Zotero.openMainWindow();
-		const inFront = CitationGraphEditors.inFront;
+		// The plugin exposes its registry of editors as it does its boards. An installed build has no other way in.
+		const editors = plugin.editors;
+		const inFront = editors.inFront;
 		let front = other;
-		CitationGraphEditors.inFront = shown => shown === front;
+		editors.inFront = shown => shown === front;
 		try {
 			const view = await dev.until(() => {
 				const libraryView = other.ZoteroPane?.libraryView;
@@ -150,14 +152,14 @@ async function scenario(dev) {
 			buttonFor(view).dispatchEvent(new other.Event("command"));
 			const paneC = await openPane(view, collection.id);
 			other.dispatchEvent(new other.Event("activate"));
-			await wait(() => ready(paneC) && CitationGraphEditors.edits(paneC.entry) && !paneC.entry.suspended, "the second window takes the turn");
+			await wait(() => ready(paneC) && editors.edits(paneC.entry) && !paneC.entry.suspended, "the second window takes the turn");
 			if (!paneB.entry.suspended) throw Error("Two windows edit one file");
 			const inC = await toggle(paneC, "related", "edit in the second window");
 			await wait(() => ready(paneB) && layer(paneB, "related") === inC, "the first window shows the edit of the second without coming to the front");
-			if (CitationGraphEditors.edits(paneB.entry)) throw Error("The window that follows took the turn");
+			if (editors.edits(paneB.entry)) throw Error("The window that follows took the turn");
 			front = win;
 			win.dispatchEvent(new win.Event("activate"));
-			await wait(() => ready(paneB) && CitationGraphEditors.edits(paneB.entry) && !paneB.entry.suspended, "the first window takes the turn back");
+			await wait(() => ready(paneB) && editors.edits(paneB.entry) && !paneB.entry.suspended, "the first window takes the turn back");
 			const back = await toggle(paneB, "manual", "edit in the first window");
 			await wait(() => ready(paneC) && layer(paneC, "manual") === back, "the second window shows the edit of the first");
 			if (layer(paneC, "related") !== inC || layer(paneB, "related") !== inC) throw Error("An edit was lost between the windows");
@@ -165,7 +167,7 @@ async function scenario(dev) {
 			await quiet("two windows");
 		}
 		finally {
-			CitationGraphEditors.inFront = inFront;
+			editors.inFront = inFront;
 			other.close();
 		}
 		win.Zotero_Tabs.close(secondID);
