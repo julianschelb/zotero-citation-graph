@@ -273,7 +273,10 @@ async function scenario(dev) {
 			return row && yearOf(row) === year && app.selected.has(String(row.id)) && row;
 		}, "The first row of the list selected in Zotero");
 		await dev.wait(400);
-		check(doc().querySelector(".tl-list") === list && doc().activeElement === list, "Selecting a row closed the list or moved the focus");
+		const within = doc().activeElement, outside = win.document.activeElement;
+		check(doc().querySelector(".tl-list") === list && within === list, "Selecting a row closed the list or moved the focus: list open "
+			+ (doc().querySelector(".tl-list") === list) + ", focus in the page on <" + within?.localName + " class=" + within?.getAttribute?.("class")
+			+ ">, in the window on <" + outside?.localName + " id=" + outside?.id + ">");
 		check(list.querySelector('[aria-selected="true"]')?.dataset.item === String(picked.id), "The selected row in the list");
 		check(chip.classList.contains("selected") && / 1 selected/.test(chip.getAttribute("aria-label")), "The count does not show the selection");
 		await dev.shot("timeline-count-list", { scale: 1 });

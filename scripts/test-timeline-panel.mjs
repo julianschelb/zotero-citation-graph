@@ -572,13 +572,13 @@ const inPane = (view, id) => {
 	assert.equal(list.rows.children.at(-1).attributes["aria-posinset"], "40");
 	assert.equal(new Set(list.papers).size, 40, "every paper of the year is in its list");
 
-	// Zotero's list follows the selection and can take the focus with it. The
-	// list then keeps the keyboard. Once the selection has rested, leaving closes it.
-	document.activeElement = null;
+	// Zotero's list follows the selection and can take the focus with it. Focus
+	// that leaves the page keeps the list. Focus on another part of the page, or a
+	// selection outside the year, closes it.
 	list.blurred({ relatedTarget: null });
-	assert.equal(panel.list, list, "a selection made in the list does not close it");
-	await wait(20);
-	assert.equal(document.activeElement, list.root, "the list takes the keyboard back");
+	list.blurred({ relatedTarget: busy });
+	list.blurred({ relatedTarget: list.rows.children[0] });
+	assert.equal(panel.list, list, "leaving the page, the count or a row keeps the list");
 	key("Escape");
 	assert.equal(panel.list, null);
 	assert.deepEqual([document.activeElement, busy.attributes["aria-expanded"]], [busy, "false"], "Escape returns to the count");

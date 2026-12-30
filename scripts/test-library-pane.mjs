@@ -37,6 +37,7 @@ const view = {
 	getSelectedLibraryID() { assert.fail("asked Zotero for one selected library"); }
 };
 const win = {
+	document: { activeElement: null },
 	focus() {},
 	Zotero_Tabs: {
 		selectedID: view.tabID,
@@ -55,6 +56,8 @@ context.CitationGraphNativeColours.read = () => null;
 plugin.createFrame = () => ({
 	ownerDocument,
 	getBoundingClientRect: () => ({ left: 300, top: 80 }),
+	isConnected: true,
+	focus() { win.document.activeElement = this; },
 	addEventListener() {}, removeEventListener() {},
 	contentWindow: Object.assign(new EventTarget(), {
 		Event, postMessage: message => messages.push(structuredClone(message)),
@@ -102,6 +105,24 @@ await host.select(["1"]);
 assert.equal(table.selected[0], note);
 await host.select(["2"]);
 assert.equal(table.selected[0], second);
+
+// Some versions of Zotero give their list the focus with a selection. A
+// selection that was made in the panel leaves the keyboard in the panel.
+{
+	const selectItems = table.selectItems;
+	table.selectItems = function (...args) {
+		win.document.activeElement = tree;
+		return selectItems.apply(this, args);
+	};
+	entry.iframe.focus();
+	await host.select(["3"]);
+	assert.equal(win.document.activeElement, entry.iframe, "the panel keeps the keyboard");
+	win.document.activeElement = null;
+	await host.select(["2"]);
+	assert.equal(win.document.activeElement, tree, "a selection from elsewhere takes no focus for the panel");
+	table.selectItems = selectItems;
+	win.document.activeElement = null;
+}
 table.rows.reverse();
 pane.refresh();
 assert.deepEqual(messages, []);

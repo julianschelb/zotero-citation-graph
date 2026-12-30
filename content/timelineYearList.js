@@ -111,6 +111,11 @@
 		/** Mirror the selection, wherever it was made. */
 		sync() {
 			const selected = this.app.selected;
+			// A paper of another year was selected, in Zotero's list or in the pane.
+			if (selected.size && !this.papers.some(paper => selected.has(paper.id))) {
+				this.panel.closeList();
+				return;
+			}
 			for (const row of this.rows.children) {
 				const chosen = String(selected.has(row.dataset.item));
 				if (row.getAttribute("aria-selected") !== chosen) row.setAttribute("aria-selected", chosen);
@@ -131,10 +136,6 @@
 		/** Selecting a row selects the paper, as in Zotero's item list. */
 		choose(index, add = false) {
 			this.active = index;
-			// Zotero's list follows this selection. Where it takes the focus with
-			// it, the list keeps the keyboard: the user is still moving through it.
-			clearTimeout(this.choosing);
-			this.choosing = setTimeout(() => { this.choosing = null; }, 300);
 			this.app.select([this.papers[index].id], { add });
 			this.show(index);
 		}
@@ -166,16 +167,14 @@
 		blurred(event) {
 			const next = event.relatedTarget;
 			if (next === this.chip || (next && this.root.contains(next))) return;
-			if (this.choosing && this.root.isConnected) {
-				requestAnimationFrame(() => this.root.isConnected && this.root.focus({ preventScroll: true }));
-				return;
-			}
+			// Focus that leaves the page altogether keeps the list: Zotero's own list can
+			// take the focus with a selection that was made here. The list then closes
+			// when the selection moves to a paper outside it.
+			if (!next) return;
 			this.panel.closeList();
 		}
 
 		close(returnFocus) {
-			clearTimeout(this.choosing);
-			this.choosing = null;
 			this.root.remove();
 			this.chip.setAttribute("aria-expanded", "false");
 			if (returnFocus && this.chip.isConnected) this.chip.focus({ preventScroll: true });

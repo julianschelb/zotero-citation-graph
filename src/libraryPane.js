@@ -316,8 +316,17 @@ var CitationGraphLibraryPane = class {
 		// otherwise switch tabs or discard an active search.
 		if (!ids.length) this.table.selection.clearSelection();
 		// Do not let Zotero clear a quick search when results change mid-click.
-		else await this.table.selectItems(ids, true);
+		else await this.selectKeepingFocus(entry, ids);
 		if (entry === this.entry) this.syncSelection();
+	}
+
+	// Some versions of Zotero give their list the focus with a selection. A
+	// selection that was made in the panel leaves the keyboard in the panel.
+	async selectKeepingFocus(entry, ids) {
+		const doc = this.win.document;
+		const inPanel = doc.activeElement === entry.iframe;
+		await this.table.selectItems(ids, true);
+		if (inPanel && doc.activeElement !== entry.iframe && entry.iframe.isConnected) entry.iframe.focus();
 	}
 
 	/** A card can show a paper from any collection. The list follows where it
@@ -328,7 +337,7 @@ var CitationGraphLibraryPane = class {
 		const listed = this.entry?.resultIDs;
 		const rows = ids.filter(id => listed?.has(id));
 		if (rows.length && rows.length === ids.length && rows.join() !== this.selectedPapers().join()) {
-			await this.table.selectItems(rows, true);
+			await this.selectKeepingFocus(entry, rows);
 		}
 		if (entry !== this.canvas || ids.length !== 1 || rows.length) return;
 		const reader = this.plugin._libraryReaders.get(this.view)?.reader;
