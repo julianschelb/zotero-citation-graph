@@ -32,6 +32,10 @@ const expected = {
 		"full tab has Zotero's colours", "full-tab views", "theme change repaints the full tab in place",
 		"theme change repaints the embedded page in place", "a hidden tab follows the theme"
 	],
+	"timeline-panel": [
+		"lanes beside the list", "packed rows below the list", "scrolling stays within the years", "selection from the list",
+		"counts in a small pane", "empty, one paper and no year", "the tab keeps its camera", "3,000 papers"
+	],
 	"library-reader": [
 		"double-click a paper in the library", "open page two in a tab and sync comments both ways",
 		"share annotations with an independent graph reader", "resize the library without replacing the PDF",
