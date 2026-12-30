@@ -280,8 +280,6 @@ svg.graph:not(.timeline, .dense) .node circle.body { filter: drop-shadow(0 1px 2
 .node.unresolved circle.body { fill-opacity: .3; stroke: var(--c); stroke-dasharray: 2.5 2; }
 .node circle.sel { fill: none; stroke: var(--accent-blue); stroke-width: 2.5px; opacity: 0; }
 .node.selected circle.sel { opacity: 1; }
-.node.focus circle.sel { opacity: 1; stroke-dasharray: 3 2.5; }
-.node.selected.focus circle.sel { stroke-dasharray: none; }
 .node .lab text { text-anchor: middle; fill: var(--fill-primary); paint-order: stroke; stroke: var(--material-background); stroke-width: 3px; stroke-linejoin: round; font-size: 12px; pointer-events: visible; }
 .node .lab.right text { text-anchor: start; }
 .node .lab.left text { text-anchor: end; }

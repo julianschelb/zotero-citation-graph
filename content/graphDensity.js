@@ -110,7 +110,6 @@
 			if (frame.width < 5 || frame.height < 5) return;
 			view._k = frame.k;
 			view._z = 1;
-			view.world.setAttribute("transform", "translate(0 0)");
 			this.pinPapers();
 			this.current = window.CGGraphDetail.landmarks(this.model, frame);
 			this.camera.render(this.current, frame, settle);

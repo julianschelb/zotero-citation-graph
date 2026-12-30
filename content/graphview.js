@@ -240,7 +240,6 @@
 				if (!this.placeable) return;
 				paper.x = press.nx + dx / this.viewport.t.k;
 				paper.y = press.ny + dy / this.viewport.t.k;
-				paper.moved = true;
 				if (this.density) return this.density.camera.drag(paper);
 				const k = this.viewport.t.k;
 				group.setAttribute("transform", `translate(${paper.x * k},${paper.y * k}) scale(${this._z})`);
@@ -712,8 +711,7 @@
 				el("rect", { x: 8, y: top, width: width - 16, height, rx: 9 }, lane);
 				el("rect", { class: "stripe", x: 10, y: top + 8, width: 3, height: height - 16, rx: 1.5 }, lane);
 				const heading = el("rect", { class: "heading", x: 15, y: top + 3, height: 22, rx: 11 }, lane);
-				const dot = el("circle", { cx: 22, cy: top + 14, r: 5 }, lane);
-				if (group.colour) dot.style.setProperty("--c", colour);
+				el("circle", { cx: 22, cy: top + 14, r: 5 }, lane);
 				const text = el("text", { x: 34, y: top + 18 }, lane);
 				text.textContent = short(group.name, Math.floor((width - 64) / 12));
 				return { heading, text };
@@ -943,12 +941,13 @@
 		}
 
 		// ---------------------------------------------------------------- view
-		bounds(nodes = this.nodes) {
-			if (this.mode === "timeline" && this.box && nodes === this.nodes) return this.box;
-			if (this.structure?.arcs && nodes === this.nodes) {
+		bounds() {
+			if (this.mode === "timeline" && this.box) return this.box;
+			if (this.structure?.arcs) {
 				const r = this.structure.radius;
 				return { x0: -r, x1: r, y0: -r, y1: r };
 			}
+			const nodes = this.nodes;
 			if (!nodes.length) return { x0: -200, y0: -150, x1: 200, y1: 150 };
 			return { x0: d3.min(nodes, n => n.x), x1: d3.max(nodes, n => n.x), y0: d3.min(nodes, n => n.y), y1: d3.max(nodes, n => n.y) };
 		}

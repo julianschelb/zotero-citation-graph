@@ -177,7 +177,7 @@
 			const ids = nodes.filter((n, i) => comm[i] === c).map(n => n.id);
 			if (ids.length) clusters.push({ index: c, ids, label: "", rest: c === rest && keep.length > 0 });
 		}
-		const labels = analysis.labels(nodes, comm, clusters.length);
+		const labels = analysis.labels(nodes, comm);
 		const restLabel = topics.length > keep.length ? "Other Topics" : "Unconnected";
 		clusters.forEach((cl) => {
 			cl.label = cl.rest ? restLabel : labels[cl.index] || `Topic ${cl.index + 1}`;
@@ -187,7 +187,7 @@
 
 	/** Count each term once per paper, giving title words triple weight.
 	 * Keeping coverage with the score avoids rescanning every abstract for every term. */
-	analysis.labels = function (papers, clusterByPaperIndex, count) {
+	analysis.labels = function (papers, clusterByPaperIndex) {
 		const clusters = new Map();
 		const documentFrequency = new Map();
 		for (const [index, paper] of papers.entries()) {
@@ -207,9 +207,7 @@
 		// Once global frequencies are known we can distinguish shared vocabulary
 		// from words that characterize a single cluster.
 		const labels = [];
-		for (const [index, group] of clusters) {
-			if (index <= count) labels[index] = nameCluster(group, documentFrequency, papers.length);
-		}
+		for (const [index, group] of clusters) labels[index] = nameCluster(group, documentFrequency, papers.length);
 		return labels;
 	};
 
@@ -338,22 +336,6 @@
 		}
 		return { at, w, h: y + rowH };
 	}
-
-	/** One column per key (a year, a depth), the cards of a column stacked; columns left to right. */
-	analysis.columns = function (columns, { w = 160, h = 268, gap = 18, head = 52, wrap = 6 } = {}) {
-		const positions = new Map(), labels = [];
-		let x = 0;
-		for (const col of columns) {
-			if (!col.ids.length) continue;
-			const lanes = Math.ceil(col.ids.length / wrap);
-			labels.push({ title: col.title, x, y: 0, w: lanes * (w + gap) - gap });
-			col.ids.forEach((id, i) => {
-				positions.set(id, { x: x + Math.floor(i / wrap) * (w + gap), y: head + (i % wrap) * (h + gap) });
-			});
-			x += lanes * (w + gap) + gap * 2;
-		}
-		return { positions, labels };
-	};
 
 	if (typeof module !== "undefined" && module.exports) module.exports = analysis;
 	else root.CGAnalysis = analysis;
