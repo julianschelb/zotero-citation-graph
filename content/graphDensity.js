@@ -77,11 +77,7 @@
 			const view = this.view;
 			view.app.setZoom(camera.k);
 			view.app.hideTip();
-			clearTimeout(view._remember);
-			view._remember = setTimeout(() => {
-				view.remember();
-				view.app.save();
-			}, 400);
+			view.rememberSoon();
 			this.camera.move(camera);
 		}
 

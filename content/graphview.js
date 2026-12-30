@@ -115,6 +115,15 @@
 			store[key] = this.viewport.moved ? [Math.round(t.x), Math.round(t.y), t.k] : null;
 		}
 
+		/** Save the camera once a pan or zoom has paused. */
+		rememberSoon() {
+			clearTimeout(this._remember);
+			this._remember = setTimeout(() => {
+				this.remember();
+				this.app.save();
+			}, 400);
+		}
+
 		setLayout(layout, anchor = null) {
 			if (this.mode !== "graph") return;
 			const graph = this.app.state.graph;
@@ -829,11 +838,7 @@
 				});
 			}
 			this.thinSoon();
-			clearTimeout(this._remember);
-			this._remember = setTimeout(() => {
-				this.remember();
-				this.app.save();
-			}, 400);
+			this.rememberSoon();
 		}
 
 		thinSoon() {
