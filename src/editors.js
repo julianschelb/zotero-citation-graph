@@ -103,15 +103,24 @@ var CitationGraphEditors = {
 		// The host checks this flag during the synchronous snapshot event.
 		// A change of editor is an ordinary save. Only a closing page gets a final save.
 		if (closing) entry.closed = true;
-		if (entry.suspended) return;
-		try {
-			const page = entry.iframe.contentWindow;
-			if (page) page.dispatchEvent(new page.Event("citation-graph-flush"));
+		if (!entry.suspended) {
+			try {
+				const page = entry.iframe.contentWindow;
+				if (page) page.dispatchEvent(new page.Event("citation-graph-flush"));
+			}
+			catch (error) {
+				// A window can lose its content browser before its unload callback.
+				Zotero.logError(error);
+			}
 		}
-		catch (error) {
-			// A window can lose its content browser before its unload callback.
-			Zotero.logError(error);
-		}
+		if (closing) this.left(entry);
+	},
+
+	/** A page has closed. Its file is free for the next page that asks, and nothing here keeps the page alive. */
+	left(entry) {
+		const file = this.file(entry);
+		if (file && this.editors.get(file) === entry) this.editors.delete(file);
+		if (this.shown.get(entry.win) === entry) this.shown.delete(entry.win);
 	},
 
 	// True when the file holds work that this page has not read. A selection or

@@ -916,6 +916,7 @@ var CitationGraph = {
 		catch (error) {
 			Zotero.logError(error);
 		}
+		CitationGraphEditors.left(entry);
 		try {
 			entry.reader?.destroy();
 		}

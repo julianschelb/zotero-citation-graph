@@ -202,10 +202,23 @@ console.log("ok - the page in front edits, a page behind it rests, and a page lo
 	editors.changed(plugin, win);
 	await settle();
 	assert.deepEqual(took(), ["canvas in the pane flushes", "store flushed", "drops to canvas tab"]);
+	assert.deepEqual([editors.editors.get(file), editors.shown.get(win)], [tab, tab]);
 	editors.flush(tab, true);
 	assert.deepEqual([tab.closed, took()], [true, ["canvas tab flushes"]], "a closing page gets its final save");
+	assert.deepEqual([editors.editors.has(file), editors.shown.has(win)], [false, false], "and nothing keeps it alive afterwards");
 	editors.flush(tab, true);
 	assert.deepEqual(took(), [], "once");
+	// A resting page that closes sends nothing, and leaves the editor of its file alone.
+	const later = page("later tab", win, file, { tabID: "tab-3" });
+	win.Zotero_Tabs.selectedID = "tab-3";
+	later.board = board;
+	later.read();
+	const resting = page("resting tab", win, file, { tabID: "tab-4" }).read();
+	assert.deepEqual([editors.edits(later), resting.suspended], [true, true]);
+	editors.flush(resting, true);
+	assert.deepEqual([took(), editors.edits(later)], [[], true]);
+	editors.left(later);
+	assert.equal(editors.editors.has(file), false, "a tab that Zotero closes frees its file too");
 	console.log("ok - a page is flushed before it rests, and a page that wakes takes the papers Zotero gave it");
 }
 
