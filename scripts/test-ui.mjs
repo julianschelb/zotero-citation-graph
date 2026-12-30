@@ -525,3 +525,41 @@ console.log("ok - rebuilding the sidebar keeps both scroll positions and the foc
 	assert.deepEqual(stops(), [-1, -1, 0], "and stays with the row that has focus");
 }
 console.log("ok - the paper list is one tab stop that follows focus and selection");
+
+// A suggested work offers its menu to the keyboard as well as to a right-click.
+{
+	const page = loadPage();
+	const { app, elements } = page;
+	const replies = { menu: null, addWork: 1 };
+	const calls = answerHost(page, replies);
+	const work = { id: "https://openalex.org/W1", doi: "10.1000/missing", title: "Missing <work>", authors: ["Ada Lovelace"], count: 2, citedBy: ["1", "2"] };
+	const row = { dataset: { i: "0" }, getBoundingClientRect: () => ({ left: 12, bottom: 90 }) };
+	const box = { querySelectorAll: () => app.suggestions.length ? [row] : [] };
+	elements.set("#missing", box);
+	app.data = { missing: 1 };
+	app.suggestions = [work];
+	app.renderMissing();
+	assert.match(box.innerHTML, /<button class="r two missing"[^>]*>[^]*Missing &lt;work&gt;[^]*<\/button>/);
+	const press = (key, modifiers = {}) => {
+		let claimed = false;
+		row.onkeydown({ key, ...modifiers, preventDefault() { claimed = true; } });
+		return claimed;
+	};
+	assert.equal(press("ArrowDown"), false);
+	assert.equal(press("F10"), false);
+	assert.equal(calls.length, 0, "other keys stay with the page");
+	assert.equal(press("ContextMenu"), true);
+	assert.equal(press("F10", { shiftKey: true }), true);
+	await settled();
+	assert.deepEqual(calls.map(call => call.method), ["menu", "menu"]);
+	assert.deepEqual([...calls[0].args].slice(1), [12, 90], "the menu opens at the row");
+	calls.length = 0;
+	replies.menu = "add";
+	assert.equal(press("Enter"), true);
+	await settled();
+	assert.deepEqual(calls.map(call => call.method), ["menu", "addWork"]);
+	assert.equal(calls[0].args[0][0].label, "Add to This Collection");
+	assert.equal(calls[1].args[0], work.doi);
+	assert.equal(app.suggestions.length, 0, "an added work leaves the list");
+}
+console.log("ok - suggested works open their menu with Enter or the Menu key");

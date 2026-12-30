@@ -4,6 +4,7 @@
 
 	const findElement = (sel, root = document) => root.querySelector(sel);
 	const escapeHTML = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+	const isMenuKey = event => event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
 	const PALETTE = ["--tag-blue", "--tag-orange", "--tag-green", "--tag-red", "--tag-purple", "--tag-yellow", "--tag-teal", "--tag-magenta", "--tag-gray", "--tag-plum", "--tag-indigo"];
 
 	// Icons: 20 × 20, drawn with the line weight of Zotero's toolbar icons
@@ -79,5 +80,5 @@
 		unconnected: "Unconnected"
 	};
 
-	window.CGPageTools = { findElement, escapeHTML, PALETTE, icon, SHORTCUTS, strings };
+	window.CGPageTools = { findElement, escapeHTML, isMenuKey, PALETTE, icon, SHORTCUTS, strings };
 })();

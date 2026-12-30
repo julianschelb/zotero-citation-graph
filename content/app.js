@@ -11,7 +11,7 @@
 (function () {
 	"use strict";
 
-	const { findElement, escapeHTML, PALETTE, icon, strings } = window.CGPageTools;
+	const { findElement, escapeHTML, isMenuKey, PALETTE, icon, strings } = window.CGPageTools;
 	const bridge = new window.CGPageBridge();
 	const host = bridge.host;
 	const App = {
@@ -675,35 +675,46 @@
 				findElement("#missing-load").onclick = event => this.loadSuggestions(box, event.currentTarget);
 				return;
 			}
-			box.innerHTML = `<div class="rowlist">${this.suggestions.map((work, i) => `<div class="r two missing" data-i="${i}" title="Show the ${work.count} papers in this view that cite this work">
+			box.innerHTML = `<div class="rowlist">${this.suggestions.map((work, i) => `<button class="r two missing" data-i="${i}" title="Show the ${work.count} papers in this view that cite this work">
 				${this.typeIcon({ type: work.itemType })}
 				<span class="main-text"><span class="ttl">${escapeHTML(work.title)}</span><span class="sub">${escapeHTML([(work.authors || []).map(a => a.split(" ").pop()).join(", ") + (work.more ? " et al." : ""), work.year].filter(Boolean).join(" · "))}</span></span>
-				<span class="n">${work.count}</span></div>`).join("")}</div><div class="hint">The number says how many items here cite the work. Right-click a work to add it.</div>`;
+				<span class="n">${work.count}</span></button>`).join("")}</div><div class="hint">The number says how many items here cite the work. Right-click a work to add it.</div>`;
 			for (const row of box.querySelectorAll(".missing")) {
 				const work = this.suggestions[+row.dataset.i];
 				row.onclick = () => this.select(work.citedBy);
-				row.oncontextmenu = async (event) => {
+				row.oncontextmenu = (event) => {
 					event.preventDefault();
-					const id = await host.menu([
-						{ id: "add", label: "Add to This Collection", disabled: !work.doi },
-						{ id: "open", label: work.doi ? "Open in Browser" : "Open in OpenAlex" },
-						{ id: "citing", label: `Select the ${work.count} Items That Cite It` }
-					], event.clientX, event.clientY);
-					if (id === "add") {
-						try {
-							await host.addWork(work.doi);
-							if (!this.suggestions) return;
-							this.suggestions = this.suggestions.filter(x => x !== work);
-							this.renderMissing();
-						}
-						catch (err) {
-							host.showText("Could not add this work", err.message);
-						}
-					}
-					else if (id === "open") host.openURL(work.doi ? `https://doi.org/${work.doi}` : work.id);
-					else if (id === "citing") this.select(work.citedBy);
+					this.suggestionMenu(work, event.clientX, event.clientY);
+				};
+				// Without a mouse, Enter and the Menu key open the same menu below the row.
+				row.onkeydown = (event) => {
+					if (event.key !== "Enter" && !isMenuKey(event)) return;
+					event.preventDefault();
+					const bounds = row.getBoundingClientRect();
+					this.suggestionMenu(work, bounds.left, bounds.bottom);
 				};
 			}
+		},
+
+		async suggestionMenu(work, x, y) {
+			const id = await host.menu([
+				{ id: "add", label: "Add to This Collection", disabled: !work.doi },
+				{ id: "open", label: work.doi ? "Open in Browser" : "Open in OpenAlex" },
+				{ id: "citing", label: `Select the ${work.count} Items That Cite It` }
+			], x, y);
+			if (id === "add") {
+				try {
+					await host.addWork(work.doi);
+					if (!this.suggestions) return;
+					this.suggestions = this.suggestions.filter(x => x !== work);
+					this.renderMissing();
+				}
+				catch (err) {
+					host.showText("Could not add this work", err.message);
+				}
+			}
+			else if (id === "open") host.openURL(work.doi ? `https://doi.org/${work.doi}` : work.id);
+			else if (id === "citing") this.select(work.citedBy);
 		},
 
 		async loadSuggestions(box, button) {
