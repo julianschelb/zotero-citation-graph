@@ -1,19 +1,23 @@
 /* global IOUtils, PathUtils */
-/* Offline integration checks with the demo library and a generated image. */
+/* Offline integration checks of a canvas in a tab of its own, with the demo library and a generated image. */
 /* exported scenario */
 async function scenario(dev) {
 	const { plugin } = dev;
 	const { collection, items } = await dev.seed({ pdfDir: plugin.pref("devPDFs", ""), limit: 32 });
 	await dev.resize(1440, 900);
 	const scope = { type: "collection", id: collection.id };
-	const saved = PathUtils.join(plugin.resolver().dir, "desks", collection.libraryID + "-C" + collection.key + ".json");
-	await plugin.openGraph(scope);
-	const tab = await dev.until(() => dev.tab()?.page?.CitationGraphPage?.app?.view && dev.tab());
-	const app = tab.page.CitationGraphPage.app;
+	// The canvas may show every seeded paper. Its board has a file of its own.
+	const tab = await dev.openCanvas(items, "Reading notes");
+	const { app, board: named } = tab;
+	const saved = plugin.boards.boardFile(named);
+	const graphFile = PathUtils.join(plugin.resolver().dir, "desks", collection.libraryID + "-C" + collection.key + ".json");
 	const find = selector => tab.doc.querySelector(selector);
 	const click = selector => find(selector).click();
 	const tool = id => click('[data-tool="' + id + '"]');
-	const changeView = name => dev.call(tab, "command", "view", name);
+	const pageOf = (id, label) => dev.until(() => {
+		const open = dev.tab();
+		return open?.id === id && open.page?.CitationGraphPage?.app?.view && open;
+	}, 15000, label);
 	const check = (condition, name) => {
 		if (!condition) throw Error(name);
 	};
@@ -29,12 +33,11 @@ async function scenario(dev) {
 		pointer("pointermove", to);
 		pointer("pointerup", to);
 	};
-	await changeView("desk");
 	const desk = app.view;
 	const source = app.nodes.find(n => n.pdf && n.label.includes("Malmi")) || app.nodes.find(n => n.pdf);
 	await dev.call(tab, "select", [source.id]);
 	const board = desk.canvas;
-	check(!board.cards.length && !find("#tb-canvas") && !find('[data-tool="close"]'), "Expected a new blank Desk");
+	check(!board.cards.length && !find("#tb-canvas") && !find('[data-tool="close"]'), "Expected a new blank canvas");
 	const page = find(".scratch-pin input");
 	page.value = 0;
 	tool("page");
@@ -211,13 +214,24 @@ async function scenario(dev) {
 		const image = canvas.cards.find(card => card.kind === "image");
 		check(image.src.startsWith("data:image/") && image.title === "Iterations.png", "Lost image");
 	};
-	await dev.until(() => app.saved === app.edit || app.failedSave, 15000, "automatic Desk save");
-	check(!app.failedSave, "Failed to write Desk");
+	await dev.until(() => app.saved === app.edit || app.failedSave, 15000, "automatic canvas save");
+	check(!app.failedSave, "Failed to write the canvas");
 	verify((await IOUtils.readJSON(saved)).desk.canvas);
-	await changeView("graph");
-	check(!find(".scratch"), "Desk controls leaked into Graph");
-	await changeView("desk");
-	check(find(".scratch-note .note-text")?.textContent === note && find(".scratch-note b"), "View switch cleared notes");
+	// The graph of the collection opens beside the canvas. It has no canvas
+	// tools and saves to another file. Returning finds the canvas as it was.
+	const graph = await pageOf(await plugin.openGraph(scope), "graph beside the canvas");
+	check(plugin._tabs.size === 2 && plugin._tabs.has(tab.id), "The graph replaced the canvas tab");
+	check(!graph.doc.querySelector(".scratch") && graph.doc.querySelectorAll(".views [data-view]").length === 2, "Canvas controls leaked into Graph");
+	await dev.call(graph, "command", "view", "timeline");
+	const graphApp = graph.page.CitationGraphPage.app;
+	await dev.until(() => graphApp.saved === graphApp.edit || graphApp.failedSave, 15000, "saved graph view");
+	const graphState = await IOUtils.readJSON(graphFile);
+	check(graphState.view === "timeline" && !graphState.desk?.canvas?.cards?.length, "The graph saved a canvas");
+	dev.win.Zotero_Tabs.select(tab.id);
+	dev.win.Zotero_Tabs.close(graph.id);
+	await dev.until(() => plugin._tabs.size === 1 && dev.win.Zotero_Tabs.selectedID === tab.id, 5000, "canvas tab alone");
+	verify((await IOUtils.readJSON(saved)).desk.canvas);
+	check(find(".scratch-note .note-text")?.textContent === note && find(".scratch-note b"), "Leaving the canvas tab cleared notes");
 	await read(1);
 
 	// Change the camera and close before the regular autosave timer runs.
@@ -225,12 +239,9 @@ async function scenario(dev) {
 	viewport.set(dev.into(tab, { x: 91, y: 128, k: 0.85 }));
 	viewport.moved = true;
 	dev.win.Zotero_Tabs.close(tab.id);
-	const reopened = await plugin.openGraph(scope);
-	const restored = await dev.until(() => {
-		const frame = dev.tab();
-		return frame?.id === reopened && frame.page?.CitationGraphPage?.app?.view?.canvas && frame;
-	}, 15000, "restored Desk");
+	const restored = await pageOf(await plugin.openCanvas(named), "restored canvas");
 	const pageApp = restored.page.CitationGraphPage.app;
+	check(pageApp.view.canvas && pageApp.state.view === "desk", "The canvas tab did not return to its board");
 	verify(pageApp.state.desk.canvas);
 	const { x, y, k } = pageApp.view.viewport.t;
 	check(x === 91 && y === 128 && k === 0.85, "Saved zoom or pan changed");
@@ -239,11 +250,14 @@ async function scenario(dev) {
 		15000, "restored image, paper and both PDF pins");
 	check(restored.doc.querySelector(".scratch-note b")?.textContent === "Which edits", "Bold text not restored");
 	check(restored.doc.querySelectorAll(".scratch .links g path").length === 5, "Connections missing on reopen");
-	dev.ok("autosave and reopen the complete Desk");
+	dev.ok("autosave and reopen the complete canvas");
 
 	// The seventh sample paper is a scan: one bitonal image, black in its middle third.
-	// pdf.js decodes it with a file that only the host can read.
-	pageApp.view.canvas.addPaper(pageApp.byKey.get(items[6].key));
+	// pdf.js decodes it with a file that only the host can read. The reopened canvas
+	// knows only the paper on its board, so the scan comes from Zotero's Add to Canvas.
+	check(pageApp.nodes.length === 1 && !pageApp.byKey.has(items[6].key), "The canvas knows papers that are not on its board");
+	await plugin.addToBoard(named, [items[6]], dev.win);
+	await dev.until(() => pageApp.view.canvas.cards.some(card => card.kind === "paper" && card.key === items[6].key), 10000, "the scan on the canvas");
 	const blackShare = () => {
 		const page = [...restored.doc.querySelectorAll(".scratch-paper canvas")]
 			.find(canvas => canvas.getAttribute("aria-label")?.endsWith("page 1 of 1"));
