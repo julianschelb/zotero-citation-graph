@@ -52,7 +52,7 @@ export default [
 		rules: { "no-redeclare": noRedeclare, "no-unused-vars": ["warn", { args: "after-used", varsIgnorePattern: "^scenario$" }] }
 	},
 	{
-		files: ["scripts/**/*.mjs", "dev/**/*.mjs", "eslint.config.js"],
+		files: ["scripts/**/*.mjs", "dev/**/*.mjs", "experiments/**/*.mjs", "eslint.config.js"],
 		languageOptions: { sourceType: "module", globals: globals.node }
 	}
 ];
