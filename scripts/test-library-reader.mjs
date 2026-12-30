@@ -265,14 +265,23 @@ assert.deepEqual(errors, []);
 	assert.deepEqual(selects, [], "selection never opens a closed reader");
 	assert.equal(events.length, 0);
 
+	// A PDF is opened from a card while another row is selected. Zotero announces
+	// that row again when it draws its list anew, and the PDF must stay.
+	const row = { id: 9, isRegularItem: () => true, isPDFAttachment: () => false };
+	selected = [row];
 	await follow.openPaper(paper);
 	assert.deepEqual(selects.splice(0), [[[1], 2, true]]);
 	assert.equal(events.length, 1, "the reader listens to the list while it is open");
+	events[0]();
+	events[0]();
+	assert.deepEqual(selects, [], "the same selection again takes no PDF away");
 	const select = items => {
 		selected = items;
 		events[0]();
 		return selects.splice(0);
 	};
+	assert.deepEqual(select([]), [[[], null, false]]);
+	assert.deepEqual(select([]), [], "an unchanged empty selection is not announced twice");
 	const note = { id: 5, isRegularItem: () => false, isPDFAttachment: () => false };
 	const bare = { id: 6, isRegularItem: () => true, getAttachments: () => [] };
 	assert.deepEqual(select([paper]), [[[1], null, false]]);

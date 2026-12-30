@@ -84,6 +84,7 @@ var CitationGraphLibraryReader = class {
 	follow() {
 		const table = this.view.itemsView;
 		if (this.unfollow || !table) return;
+		this.followed = table.getSelectedItems?.().map(entry => entry.id).join() ?? "";
 		// Newer trees expose event bindings. The older tree sends the same
 		// events through addListener.
 		const binding = table.onSelect;
@@ -104,6 +105,12 @@ var CitationGraphLibraryReader = class {
 		const reader = this.reader, table = this.view.itemsView;
 		if (!reader || !table || !this.enabled()) return;
 		const items = table.getSelectedItems();
+		// Zotero announces the same selection again after it has drawn its list
+		// anew. Only a selection that changed may take a PDF away, such as one
+		// that was opened from a card or a dot while another row was selected.
+		const selection = items.map(entry => entry.id).join();
+		if (selection === this.followed) return;
+		this.followed = selection;
 		const item = items.length === 1 ? items[0] : null;
 		if (!this.follows(item, table)) reader.select([]);
 		else reader.select([item], item.isPDFAttachment?.() ? item : null);
