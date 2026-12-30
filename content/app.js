@@ -19,11 +19,13 @@
 		...window.CGPaperList,
 		...window.CGPageCommands,
 		...window.CGShortcuts,
+		...window.CGLibraryView,
 		host,
 		data: null,
 		settings: {},
 		state: null,
 		nodes: [],
+		groups: [],
 		byID: new Map(),
 		byKey: new Map(),
 		links: {},             // layer -> [{ s, t, source, target, kind, … }]
@@ -44,17 +46,14 @@
 			this.started = true;
 			try {
 				const [settings, stored, graph] = await Promise.all([host.getSettings(), host.getState(), host.getGraph()]);
-				this.settings = settings || {};
-				this.state = this.restoreState(stored ? JSON.parse(stored) : {});
-				document.documentElement.style.setProperty("--font-size", this.settings.fontSize || "13px");
-				if (this.settings.fontFamily) document.body.style.fontFamily = this.settings.fontFamily;
-				document.documentElement.dataset.density = this.settings.density || "comfortable";
-				this.build();
-				if (!this.pendingGraph && !this.pendingFocus) {
-					if (this.settings.graphOnly) this.expandGraph(this.settings.focus);
-					else this.pendingFocus = this.settings.focus;
+				this.preparePage(settings, stored);
+				// A tab can be reused before its first graph has finished loading.
+				// Skip that result if the library already supplied a different list.
+				if (this.awaitingLibraryResults) {
+					this.refreshPending = false;
+					await this.refresh("detail");
 				}
-				this.setData(JSON.parse(graph), { first: true });
+				else this.setData(JSON.parse(graph), { first: true });
 				if (this.refreshPending) {
 					this.refreshPending = false;
 					await this.refresh();
@@ -70,6 +69,25 @@
 			}
 		},
 
+		preparePage(settings, stored) {
+			this.settings = settings || {};
+			this.pendingLibraryView ??= this.settings.initialView;
+			this.pendingLibrarySelection ??= this.settings.initialSelection;
+			if (this.pendingLibraryView) this.settings.libraryResults = true;
+			if (this.settings.embedded) {
+				document.documentElement.classList.add("library-mode");
+				this.pendingLibrarySelection ??= [];
+			}
+			this.state = this.restoreState(stored ? JSON.parse(stored) : {});
+			document.documentElement.style.setProperty("--font-size", this.settings.fontSize || "13px");
+			if (this.settings.fontFamily) document.body.style.fontFamily = this.settings.fontFamily;
+			document.documentElement.dataset.density = this.settings.density || "comfortable";
+			this.build();
+			if (this.settings.embedded || this.pendingGraph || this.pendingFocus || this.pendingLibraryView) return;
+			if (this.settings.graphOnly) this.expandGraph(this.settings.focus);
+			else this.pendingFocus = this.settings.focus;
+		},
+
 		async refresh(mode) {
 			if (!this.started) return;
 			if (!this.state || !this.el) {
@@ -79,11 +97,16 @@
 			const revision = ++this.revision;
 			try {
 				const data = await host.getGraph(mode, this.pendingFocus);
-				if (revision === this.revision) this.setData(JSON.parse(data));
+				if (revision === this.revision) this.setData(JSON.parse(data), { first: !this.view });
 			}
 			catch (e) {
 				host.log(`refresh failed: ${e}`);
-				if (revision === this.revision) this.pendingFocus = null;
+				if (revision === this.revision) {
+					this.pendingFocus = null;
+					this.awaitingLibraryResults = false;
+					this.pendingLibraryView = null;
+					this.pendingLibrarySelection = null;
+				}
 				if (mode) host.showText("Could not switch views", e.message);
 			}
 		},
@@ -148,7 +171,7 @@
 			this.topics = null;
 			this.topicInputs = null;
 			this.el.stage.replaceChildren();
-			this.el.sections.replaceChildren();
+			this.el.sections?.replaceChildren();
 			this.el.tip.hidden = true;
 			this.data = null;
 			this.suggestions = null;
@@ -184,26 +207,48 @@
 			this.topicInputs = null;
 			this.topics = null;
 			this.updatePapers(data.nodes, same);
-			if (first) this.selected = new Set(this.state.selected.map(k => this.byKey.get(k)).filter(Boolean).map(n => n.id));
-			else this.selected = new Set([...this.selected].filter(id => this.byID.has(id)));
+			this.restorePaperSelection(first);
 			this.derive();
-			findElement("#app").hidden = false;
-			findElement("#boot").hidden = true;
-			this.renderToolbarState();
-			// Mounting a view already builds the list and the selection controls.
-			if (first || !this.view) this.setView(this.state.view, { first: true });
-			else {
-				this.renderSidebar();
-				this.renderStatus();
-				if (same) this.view.restyle();
-				else this.view.setData();
-			}
-			if (first && this.selected.size) host.select([...this.selected]);
+			this.displayData(first, same);
 			this.loadIcons(this.nodes.map(n => n.type));
 			if (this.pendingFocus) {
 				this.goToPaper(this.pendingFocus);
 				this.pendingFocus = null;
 			}
+		},
+
+		// Native IDs may refer to a paper that only exists in the newest result.
+		// Resolve them after rebuilding the index, before mounting the target view.
+		restorePaperSelection(first) {
+			if (Array.isArray(this.pendingLibrarySelection)) {
+				this.selected = new Set(this.pendingLibrarySelection.map(String).filter(id => this.byID.has(id)));
+				this.state.selected = [...this.selected].map(id => this.byID.get(id).key);
+				this.pendingLibrarySelection = null;
+			}
+			else if (first) this.selected = new Set(this.state.selected.map(k => this.byKey.get(k)).filter(Boolean).map(n => n.id));
+			else this.selected = new Set([...this.selected].filter(id => this.byID.has(id)));
+		},
+
+		displayData(first, sameLayout) {
+			const destination = Object.hasOwn(strings.views, this.pendingLibraryView) ? this.pendingLibraryView : this.state.view;
+			const handoff = this.awaitingLibraryResults;
+			this.pendingLibraryView = null;
+			this.awaitingLibraryResults = false;
+			findElement("#app").hidden = false;
+			findElement("#boot").hidden = true;
+			this.renderToolbarState();
+			// Mounting a view already builds the list and the selection controls.
+			if (first || !this.view || destination !== this.state.view) this.setView(destination, { first: true });
+			else {
+				this.renderSidebar();
+				this.renderStatus();
+				if (sameLayout) this.view.restyle();
+				else this.view.setData();
+				if (handoff) this.view.selection();
+			}
+			if (this.settings.embedded) host.libraryReady(this.state.view);
+			else if (handoff || (first && this.selected.size)) host.select([...this.selected]);
+			if (handoff && this.selected.size === 1) this.view.centre(this.selected.values().next().value);
 		},
 
 		/** Keep object identity while the layout holds references to the displayed nodes. */
@@ -309,9 +354,16 @@
 				node.c = `var(${group.colour})`;
 			}
 			this.groups = [...groups.values()].filter(g => g.count > 0);
-			const known = new Set(this.groups.map(g => g.key));
-			this.state.hidden = this.state.hidden.filter(k => known.has(k));
-			this.hidden = new Set(this.state.hidden);
+			this.updateHiddenGroups();
+			if (this.settings?.embedded) this.publishLibraryColours(groups);
+		},
+
+		// A temporary library search can remove every paper in a group.
+		// Keep its saved preference until the user clears that search.
+		updateHiddenGroups() {
+			const known = new Set(this.groups.map(group => group.key));
+			this.hidden = new Set(this.state.hidden.filter(key => known.has(key)));
+			if (!this.settings?.libraryResults && !this.settings?.embedded) this.state.hidden = [...this.hidden];
 		},
 
 		isVisible(n) {
@@ -343,14 +395,21 @@
 		},
 
 		// ---------------------------------------------------------------- selection
+		// A native selection update must leave an unfinished note and its caret intact.
+		releaseSelectedNote(notify) {
+			if (!this.view?.selectedNoteID?.()) return;
+			if (!notify && this.view.canvas?.notes?.current) return;
+			this.view.pick(null, { keepPapers: true });
+		},
+
 		/**
 		 * @param {string[]} ids - item IDs
-		 * @param {Object} [options] - centre: bring the paper into view; add: toggle within the selection; record: keep the previous paper in history
+		 * @param {Object} [options] - centre: bring the paper into view; add: toggle within the selection; record: keep the previous paper in history; notify: select the same rows in Zotero
 		 */
-		select(ids, { centre = false, add = false, record = true } = {}) {
+		select(ids, { centre = false, add = false, record = true, notify = true } = {}) {
 			ids = ids.map(String).filter(id => this.byID.has(id));
 			if (record && !add && ids.length === 1) this.navigation.remember({ paper: ids[0] });
-			if (ids.length && this.view?.selectedNoteID?.()) this.view.pick(null, { keepPapers: true });
+			if (ids.length) this.releaseSelectedNote(notify);
 			if (add) {
 				for (const id of ids) {
 					if (this.selected.has(id)) this.selected.delete(id);
@@ -361,14 +420,15 @@
 				this.selected = new Set(ids);
 			}
 			this.state.selected = [...this.selected].map(id => this.byID.get(id).key);
-			host.select([...this.selected]);
+			if (notify) host.select([...this.selected]);
 			this.paintList();
 			this.renderStatus();
 			if (this.view) {
 				this.view.selection();
 				if (centre && ids.length) this.view.centre(ids[0]);
 			}
-			this.save();
+			// Walking through Zotero's rows should not rewrite a saved Desk.
+			if (notify) this.save();
 		},
 
 		goToPaper(id) {
@@ -393,10 +453,11 @@
 			this.iconTheme.addEventListener("change", () => this.refreshIcons());
 			this.el = { toolbar: findElement("#toolbar"), sidebar: findElement("#sidebar"), stage: findElement("#stage"), status: findElement("#statusbar") };
 			this.buildToolbar();
-			this.buildSidebar();
+			if (this.settings.embedded) this.bindLibraryControls();
+			else this.buildSidebar();
 			this.buildStatusBar();
 			this.bindToolbar();
-			this.bindSearch();
+			if (!this.settings.embedded) this.bindSearch();
 			this.bindWindow();
 			this.fitSidebar();
 		},
@@ -408,6 +469,7 @@
 				<button class="tb text" id="tb-overview" aria-label="Overview and Filters" title="Filter by collection, publication year or item type" hidden>${icon("sort")}<span>Overview</span></button>
 				<span class="grow"></span>
 				<button class="tb text" id="tb-reader" title="Show or hide the selected paper’s PDF" aria-label="PDF reader" aria-pressed="${!!this.settings.readerOpen}" ${this.settings.readerAvailable ? "" : "hidden"}>${icon("pane")}<span>PDF</span></button>
+				${this.settings.embedded ? this.libraryControls() : ""}
 				<button class="tb text only-graph" id="tb-layout" aria-haspopup="menu" aria-label="${strings.layout}">${icon("arrange")}<span>${strings.layout}</span>${icon("caret", "caret")}</button>
 				<button class="tb" id="tb-display" title="${strings.display}" aria-label="${strings.display}" aria-haspopup="menu">${icon("sliders")}${icon("caret", "caret")}</button>
 				<button class="tb text" id="tb-lookup" aria-label="${strings.lookup}" hidden>${icon("lookup")}<span class="lookup-text">${strings.lookup}</span><span class="badge"></span></button>
@@ -485,6 +547,7 @@
 				clearTimeout(this._resize);
 				this._resize = setTimeout(() => {
 					this.fitSidebar();
+					this.frameLibraryView();
 					if (this.view) this.view.resized();
 					if (this.settings.readerOpen && this.view && this.view === this.views.graph && this.selected.size === 1) {
 						// Opening or widening the PDF can push a zoomed paper outside the stage.
@@ -496,6 +559,10 @@
 
 		/** The sidebar needs room: on a narrow page it steps aside by itself and comes back when there is space. */
 		fitSidebar() {
+			if (this.settings.embedded) {
+				this.el.sidebar.hidden = true;
+				return;
+			}
 			const narrow = window.innerWidth < (this.settings.readerOpen ? 700 : 600);
 			if (narrow !== this._narrow) {
 				this._narrow = narrow;
@@ -526,7 +593,11 @@
 			// A restored selection can be well beyond the first page of virtual rows.
 			if (this.selected.size) this.paintList();
 			this.view.mount(this.el.stage, name);
-			if (!first) this.save();
+			this.frameLibraryView();
+			if (!first) {
+				this.save();
+				if (this.settings.embedded) host.libraryReady(name);
+			}
 		},
 
 		renderToolbarState() {
@@ -546,7 +617,7 @@
 
 		// ---------------------------------------------------------------- sidebar
 		renderSidebar() {
-			if (!this.data) return;
+			if (!this.data || this.settings.embedded) return;
 			const open = this.state.sidebar.sections;
 			const sectionHTML = (id, title, body, { count = "", extra = "", hint = "" } = {}) => `
 				<section class="sec ${id}" data-sec="${id}" data-open="${open[id] !== false}">
@@ -717,6 +788,7 @@
 			this.navigation.update();
 			const msg = findElement("#status-msg");
 			if (!msg || !this.data) return;
+			if (this.settings.embedded) return this.renderLibraryStatus(msg);
 			const cites = (this.links.citation || []).length;
 			const query = this.query;
 			let html;
@@ -805,6 +877,7 @@
 			const selected = this.selected.size === 1 ? this.byID.get([...this.selected][0]) : null;
 			const anchor = layout === "pathways" && selected && this.isVisible(selected) ? selected.key : null;
 			this.view.setLayout(layout, anchor);
+			this.frameLibraryView();
 			this.renderToolbarState();
 			this.save();
 		},
@@ -812,7 +885,10 @@
 		displayMenu() {
 			const state = this.state;
 			return [
-				{ id: "overview", label: "Overview and Filters", disabled: this.nodes.length < 2 },
+				...(this.settings.embedded ? [
+					{ id: "lookup", label: strings.lookup },
+					{ label: strings.export, items: this.exportMenu() }
+				] : [{ id: "overview", label: "Overview and Filters", disabled: this.nodes.length < 2 }]),
 				{ separator: true },
 				{ id: "size:local", label: "Size: Cited by Items Here", type: "radio", group: "size", checked: state.sizeBy === "local" },
 				{ id: "size:global", label: "Size: Citations Overall", type: "radio", group: "size", checked: state.sizeBy === "global" },
@@ -957,8 +1033,12 @@
 		},
 
 		setHidden(keys) {
-			this.state.hidden = keys;
-			this.hidden = new Set(keys);
+			const hidden = new Set(keys);
+			for (const key of this.state.hidden) {
+				if (!this.hidden.has(key)) hidden.add(key);
+			}
+			this.state.hidden = [...hidden];
+			this.updateHiddenGroups();
 			this.renderSidebar();
 			this.renderStatus();
 			if (this.view) this.view.setData();

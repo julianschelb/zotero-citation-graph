@@ -8,6 +8,7 @@
 
 /* global Zotero, Services, IOUtils, PathUtils, Localization, CitationGraphResolver, CitationGraphModel, CitationGraphDesk */
 /* global CitationGraphSection, CitationGraphPreview, CitationGraphCollectionPreview, CitationGraphReader, CitationGraphLibraryReader */
+/* global CitationGraphLibraryLayout, CitationGraphLibraryPane, CitationGraphLibraryColours, CitationGraphLibraryTabs */
 /* global CitationGraphBridge, CitationGraphPane, CitationGraphNavigation, CitationGraphReferenceImport, CitationGraphLibraryChanges */
 
 "use strict";
@@ -35,6 +36,8 @@ var CitationGraph = {
 	_previewPaneID: null,
 	_collectionPreviews: new Map(),
 	_libraryReaders: new Map(),
+	_libraryPanes: new Map(),
+	libraryColours: CitationGraphLibraryColours,
 	_neighbourRequests: new WeakMap(),
 	_prefPaneID: null,
 	_notifierID: null,
@@ -100,6 +103,7 @@ var CitationGraph = {
 		await step("section", () => this.registerSection());
 		await step("preferences", () => this.registerPrefPane());
 		await step("notifier", () => this.registerNotifier());
+		await step("graph colour column", () => this.libraryColours.register(this.pluginID));
 		for (const win of Zotero.getMainWindows()) {
 			this.onMainWindowLoad(win);
 		}
@@ -182,6 +186,7 @@ var CitationGraph = {
 
 		this.unregisterControls(release);
 		for (const win of this._windows) release(() => this.onMainWindowUnload(win));
+		release(() => this.libraryColours.unregister());
 		delete Zotero.CitationGraph;
 
 		// A disabled plugin can immediately start again in the same scope.
@@ -240,7 +245,8 @@ var CitationGraph = {
 	},
 
 	onMainWindowUnload(win) {
-		for (const [view, library] of this._libraryReaders) {
+		CitationGraphLibraryTabs.active.delete(win);
+		for (const [view, library] of this._libraryPanes) {
 			if (library.win === win) this.stopWatchingLibrary(view);
 		}
 		for (const [view, preview] of this._collectionPreviews) {
@@ -306,7 +312,11 @@ var CitationGraph = {
 		button.className = `zotero-tb-button ${this.BUTTON_ID}`;
 		button.setAttribute("tabindex", "-1");
 		button.setAttribute("data-l10n-id", "citation-graph-toolbar-open");
-		button.addEventListener("command", () => this.openGraphForSelection(win, libraryView));
+		button.addEventListener("command", () => {
+			const pane = this._libraryPanes.get(libraryView || win.ZoteroPane);
+			if (pane) return pane.toggle();
+			return this.openGraphForSelection(win, libraryView);
+		});
 		const after = libraryView ? libraryView.getElement("zotero-tb-note-add") : doc.getElementById("zotero-tb-note-add");
 		if (after && after.parentNode === toolbar) after.after(button);
 		else toolbar.appendChild(button);
@@ -417,14 +427,24 @@ var CitationGraph = {
 	},
 
 	watchLibrary(win, view) {
-		if (!view || this._libraryReaders.has(view) || !Zotero.Reader?.openPreview) return;
+		if (!view || this._libraryPanes.has(view)) return;
 		const tree = view === win.ZoteroPane
 			? win.document.getElementById("zotero-items-tree")
 			: view.getElement("zotero-items-tree");
-		if (tree) this._libraryReaders.set(view, new CitationGraphLibraryReader(this, win, view, tree));
+		if (!tree) return;
+
+		// The native list and both optional neighbours belong to one library tab.
+		const layout = new CitationGraphLibraryLayout(win, tree);
+		const pane = new CitationGraphLibraryPane(this, win, view, tree, layout);
+		this._libraryPanes.set(view, pane);
+		if (Zotero.Reader?.openPreview) {
+			this._libraryReaders.set(view, new CitationGraphLibraryReader(this, win, view, tree, layout));
+		}
 	},
 
 	stopWatchingLibrary(view) {
+		this._libraryPanes.get(view)?.close();
+		this._libraryPanes.delete(view);
 		this._libraryReaders.get(view)?.destroy();
 		this._libraryReaders.delete(view);
 	},
@@ -510,7 +530,7 @@ var CitationGraph = {
 
 	registerNotifier() {
 		const observer = new CitationGraphLibraryChanges(this);
-		const changes = ["item", "collection-item", "item-tag", "collection"];
+		const changes = ["item", "collection-item", "item-tag", "collection", "tab"];
 		this._notifierID = Zotero.Notifier.registerObserver(observer, changes, "citationgraph");
 	},
 
@@ -765,9 +785,10 @@ var CitationGraph = {
 	 * @param {boolean} [options.select] - bring the tab to the front (default true)
 	 * @param {string} [options.focus] - an item to select and centre in the view
 	 * @param {boolean} [options.detail] - open a deliberate subset directly
+	 * @param {object} [options.handoff] - native results, active view and selection from the library
 	 * @param {boolean} [options.graphOnly] - expand a sidebar preview in Graph
 	 */
-	async openGraph(scope, { select = true, focus = null, win = null, detail = false, graphOnly = false } = {}) {
+	async openGraph(scope, { select = true, focus = null, win = null, detail = false, graphOnly = false, handoff = null } = {}) {
 		if (!scope || this._shuttingDown) {
 			return null;
 		}
@@ -775,7 +796,7 @@ var CitationGraph = {
 		// A second request waits for the first tab to finish opening, then reuses it.
 		if (this._opening.has(key)) {
 			await this._opening.get(key);
-			return this.openGraph(scope, { select, focus, win, detail, graphOnly });
+			return this.openGraph(scope, { select, focus, win, detail, graphOnly, handoff });
 		}
 		for (const [tabID, open] of this._tabs) {
 			if (open.key !== key || (win && open.win !== win)) {
@@ -785,23 +806,10 @@ var CitationGraph = {
 				open.win.Zotero_Tabs.select(tabID);
 				open.win.focus();
 			}
-			if (graphOnly) {
-				if (open.iframe._cgReady) this.post(open.iframe, { cg: "expandGraph", focus });
-				else {
-					open.graphOnly = true;
-					open.focus = focus;
-				}
-			}
-			else if (focus) {
-				this.post(open.iframe, { cg: "select", ids: [focus], centre: true });
-			}
-			else if (detail && !open.detail) {
-				open.detail = true;
-				this.post(open.iframe, { cg: "refresh" });
-			}
+			this.reuseGraph(open, { focus, detail, graphOnly, handoff });
 			return tabID;
 		}
-		const opening = this.createGraphTab(scope, key, { select, focus, win, detail, graphOnly });
+		const opening = this.createGraphTab(scope, key, { select, focus, win, detail, graphOnly, handoff });
 		this._opening.set(key, opening);
 		try {
 			return await opening;
@@ -811,7 +819,43 @@ var CitationGraph = {
 		}
 	},
 
-	async createGraphTab(scope, key, { select, focus, win = null, detail, graphOnly }) {
+	// An expanded library pane has a snapshot of the native search results.
+	// Opening the collection directly again removes that restriction.
+	reuseGraph(open, { focus, detail, graphOnly, handoff }) {
+		const previous = open.resultIDs;
+		const next = handoff?.resultIDs;
+		const changed = previous?.size !== next?.size || (next && [...next].some(id => !previous.has(id)));
+		if (changed) open.overviewIndex = null;
+		open.resultIDs = next;
+		open.groupOrder = handoff?.groupOrder;
+		open.initialView = handoff?.initialView;
+		open.initialSelection = handoff?.initialSelection;
+		if (handoff) {
+			open.selected = handoff.initialSelection.slice();
+			open.detail = true;
+			this.post(open.iframe, {
+				cg: "libraryView", view: handoff.initialView, ids: handoff.initialSelection, refresh: changed
+			});
+			return;
+		}
+		if (changed) this.post(open.iframe, { cg: "refresh" });
+		if (graphOnly) {
+			if (open.iframe._cgReady) this.post(open.iframe, { cg: "expandGraph", focus });
+			else {
+				open.graphOnly = true;
+				open.focus = focus;
+			}
+		}
+		else if (focus) {
+			this.post(open.iframe, { cg: "select", ids: [focus], centre: true });
+		}
+		else if (detail && !open.detail) {
+			open.detail = true;
+			this.post(open.iframe, { cg: "refresh" });
+		}
+	},
+
+	async createGraphTab(scope, key, { select, focus, win = null, detail, graphOnly, handoff }) {
 		win = win || Zotero.getMainWindow();
 		const name = await CitationGraphModel.scopeName(scope);
 		if (this._shuttingDown || win.closed) return null;
@@ -834,10 +878,19 @@ var CitationGraph = {
 		entry.key = key;
 		entry.focus = focus;
 		entry.graphOnly = graphOnly;
+		if (handoff) {
+			entry.initialView = handoff.initialView;
+			entry.initialSelection = handoff.initialSelection;
+			entry.resultIDs = handoff.resultIDs;
+			entry.groupOrder = handoff.groupOrder;
+			entry.selected = handoff.initialSelection.slice();
+		}
 		// Explicit destinations should open directly even when reusing an existing tab.
 		if (detail || (focus && !graphOnly)) entry.detail = true;
 		this._tabs.set(tab.id, entry);
 		this.attachHost(entry.iframe, this.makeHost(tab.id, entry));
+		// Zotero can announce a selected tab before it has returned its ID.
+		if (select) CitationGraphLibraryTabs.changed(this, win);
 		this.rememberTabs();
 		return tab.id;
 	},
@@ -884,6 +937,14 @@ var CitationGraph = {
 		for (const preview of this._collectionPreviews.values()) {
 			if (!libraries || !preview.libraryID || libraries.has(preview.libraryID)) preview.schedule();
 		}
+		this.refreshItemSections(libraries);
+		for (const pane of this._libraryPanes.values()) pane.refreshLibrary(except, libraries);
+		for (const frame of this.frames(libraries)) {
+			if (frame !== except && frame._cgHost) this.post(frame, { cg: "refresh" });
+		}
+	},
+
+	refreshItemSections(libraries) {
 		for (const [body, refresh] of this._sections) {
 			if (!body.isConnected) continue;
 			const libraryID = body._cgSection?.item?.libraryID;
@@ -895,9 +956,6 @@ var CitationGraph = {
 			catch (error) {
 				Zotero.logError(error);
 			}
-		}
-		for (const frame of this.frames(libraries)) {
-			if (frame !== except && frame._cgHost) this.post(frame, { cg: "refresh" });
 		}
 	},
 

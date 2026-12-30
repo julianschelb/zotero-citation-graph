@@ -240,7 +240,7 @@ var CitationGraphModel = {
 
 	// The compact response keeps all directed citations. Pair analysis,
 	// bibliography suggestions and attachment scans belong to smaller scopes.
-	async buildCitations(scope, items, shouldCancel, preferred) {
+	async buildCitations(scope, items, shouldCancel, preferred, identities = scope) {
 		const snapshot = await this.citationPapers(items, shouldCancel, preferred);
 		if (!snapshot) return null;
 		const total = items.length;
@@ -249,7 +249,7 @@ var CitationGraphModel = {
 			// A subset of a library must resolve ambiguous citations against
 			// the whole library, just like a hand-picked selection.
 			if (snapshot.size < items.length) items = items.filter(item => snapshot.has(item.id));
-			const identityScope = items.length < total ? { type: "items" } : scope;
+			const identityScope = items.length < total ? { type: "items" } : identities;
 			relations = await this.citationLayer(items, identityScope, snapshot, shouldCancel);
 			if (!relations || shouldCancel?.()) return null;
 			// Reduce a pathologically dense set instead of returning partial
@@ -263,19 +263,26 @@ var CitationGraphModel = {
 	},
 
 	/** Build the graph directly. Only an explicit overview opens the picker. */
-	async build(scope, { mode = "detail", shouldCancel = null, preferred = new Set() } = {}) {
+	async build(scope, { mode = "detail", shouldCancel = null, preferred = new Set(), resultIDs } = {}) {
 		if (shouldCancel?.()) return null;
-		const items = await this.scopeItems(scope);
+		// Native search and tag filters define membership. Keep the collection
+		// as the grouping root and Desk key even while the list is filtered.
+		const items = await this.scopeItems(scope, resultIDs);
 		if (shouldCancel?.()) return null;
 		if (mode === "overview" && items.length > 1) return this.limitedScope(scope, items.length, "overview");
-		if (items.length > this.MAX_ITEMS) return this.buildCitations(scope, items, shouldCancel, preferred);
+		const identities = resultIDs && scope.type === "library" ? { type: "items" } : scope;
+		return this.buildDetail(scope, items, { shouldCancel, preferred, identities });
+	},
+
+	async buildDetail(scope, items, { shouldCancel, preferred, identities }) {
+		if (items.length > this.MAX_ITEMS) return this.buildCitations(scope, items, shouldCancel, preferred, identities);
 
 		const context = await this.collect(scope, items);
 		if (shouldCancel?.()) return null;
 		const snapshot = new Map(items.map(item => [item.id, this.readPaper(item)]));
-		const relations = await this.buildRelations(items, scope, snapshot, shouldCancel);
+		const relations = await this.buildRelations(items, identities, snapshot, shouldCancel);
 		if (shouldCancel?.()) return null;
-		if (!relations) return this.buildCitations(scope, items, shouldCancel, preferred);
+		if (!relations) return this.buildCitations(scope, items, shouldCancel, preferred, identities);
 
 		const nodes = await this.loadNodes(items, context.groupOf, snapshot, shouldCancel);
 		if (!nodes || shouldCancel?.()) return null;

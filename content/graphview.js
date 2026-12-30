@@ -108,10 +108,15 @@
 		}
 
 		remember() {
-			if (!this.viewport) return;
+			if (!this.viewport) return false;
 			const [store, key] = this.camera();
 			const t = this.viewport.t;
-			store[key] = this.viewport.moved ? [Math.round(t.x), Math.round(t.y), t.k] : null;
+			const next = this.viewport.moved ? [Math.round(t.x), Math.round(t.y), t.k] : null;
+			const previous = store[key];
+			if (!next && previous == null) return false;
+			if (next?.every((value, index) => value === previous?.[index])) return false;
+			store[key] = next;
+			return true;
 		}
 
 		setLayout(layout, anchor = null) {
@@ -301,7 +306,7 @@
 		// Negative results can change the lookup prompt without changing geometry.
 		refreshNotice() {
 			if (!this.nodes.length) return this.showNotice("none");
-			const canLookup = !this.app.state.lookupDismissed && !this.links.length
+			const canLookup = !this.app.settings?.embedded && !this.app.state.lookupDismissed && !this.links.length
 				&& this.app.nodes.every(paper => !paper.resolved && !paper.notFound);
 			if (!this.notice.hidden && this.showingLookup && canLookup && this.lookupCount === this.app.nodes.length) return;
 			this.lookupCount = this.app.nodes.length;
@@ -313,7 +318,9 @@
 			this.notice.hidden = !kind;
 			this.showingLookup = kind === "nodata";
 			if (kind === "none") {
-				this.notice.innerHTML = `<h2>No Items</h2><p>${app.hidden.size ? "Every group is hidden. Click a group in the sidebar to show it again." : "This collection has no items yet."}</p>`;
+				const empty = app.settings?.embedded ? "No papers match the library list." : "This collection has no items yet.";
+				const hidden = app.settings?.embedded ? "Use Colour to show a group." : "Every group is hidden. Click a group in the sidebar to show it again.";
+				this.notice.innerHTML = `<h2>No Items</h2><p>${app.hidden.size ? hidden : empty}</p>`;
 			}
 			else if (kind === "nodata") {
 				const count = app.nodes.length === 1 ? "this item" : `all ${app.nodes.length} items`;
@@ -821,8 +828,9 @@
 			this.thinSoon();
 			clearTimeout(this._remember);
 			this._remember = setTimeout(() => {
-				this.remember();
-				this.app.save();
+				// Mounting a second view also draws its saved camera. Only a
+				// changed position should queue a write to the collection.
+				if (this.remember()) this.app.save();
 			}, 400);
 		}
 
@@ -946,14 +954,17 @@
 		}
 
 		fitPadding(size) {
+			if (this.app.settings?.embedded) return Math.max(28, Math.min(74, size * 0.15));
 			return Math.max(64, Math.min(100, size * 0.13));
 		}
 
 		fit(animate) {
 			if (this.scaled) {
-				// The timeline is laid out for the width of the window: shown at full size from its top
+				// Fit modest timelines into a stacked pane. Long timelines still
+				// start at the top so the year labels remain legible.
 				const r = this.svg.getBoundingClientRect(), b = this.bounds();
-				const k = Math.min(1, r.width / (b.x1 - b.x0));
+				const heightScale = this.app.settings?.embedded ? Math.max(0.5, r.height / (b.y1 - b.y0)) : 1;
+				const k = Math.min(1, heightScale, r.width / (b.x1 - b.x0));
 				const t = { x: (r.width - k * (b.x1 - b.x0)) / 2, y: 0, k };
 				this.viewport.moved = false;
 				if (animate) this.viewport.animate(t);

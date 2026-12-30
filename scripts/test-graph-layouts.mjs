@@ -43,9 +43,11 @@ const document = {
 	createElementNS: (_, tag) => new Element(tag),
 	querySelector: () => new Element()
 };
+let receiveReply;
 const context = vm.createContext({
 	document, setTimeout, clearTimeout, setInterval, clearInterval, performance,
-	addEventListener() {}, postMessage() {}, cancelAnimationFrame: clearTimeout, requestAnimationFrame: handler => setTimeout(handler, 15),
+	addEventListener(name, listener) { if (name === "message") receiveReply = listener; },
+	postMessage() {}, cancelAnimationFrame: clearTimeout, requestAnimationFrame: handler => setTimeout(handler, 15),
 	getComputedStyle: () => ({ fontFamily: "sans-serif" })
 });
 context.window = context;
@@ -489,3 +491,120 @@ graph.unmount();
 assert.equal(finalNode._g, null);
 assert.equal(finalLink._p, null);
 console.log("ok - graph layouts, grouping, focal papers, bundled edges and saved positions");
+
+// Mount the real graph at the minimum pane size after toolbar and status bar.
+// Native selection can arrive before data, or on every arrow-key press.
+async function testLibraryViews() {
+	const bounds = { left: 0, top: 0, width: 320, height: 162 };
+	const originalBounds = Element.prototype.getBoundingClientRect;
+	Element.prototype.getBoundingClientRect = () => ({ ...bounds });
+	const messages = [];
+	context.postMessage = message => messages.push(message);
+	const calls = method => messages.filter(message => message.method === method);
+	const bridge = new context.CGPageBridge();
+	const selectRows = ids => bridge.handleCommand(app, { cg: "librarySelection", ids });
+	app.settings = { embedded: true };
+	app.view = null;
+	delete app.el.search;
+	app.state = app.restoreState({ graph: { transform: [900, 450, 1.3] }, selected: ["KEY2"] });
+	selectRows(["1"]);
+	app.setData(structuredClone(data), { first: true });
+	assert.deepEqual([...app.selected], ["1"], "the native selection supersedes saved rows");
+	assert.equal(calls("libraryReady")[0].args[0], "graph");
+	assert.equal(graph.viewport.moved, false, "fit when the previous full tab's size is unknown");
+	const colours = JSON.parse(calls("libraryColours")[0].args[0]);
+	assert.equal(colours.length, data.nodes.length);
+	assert.deepEqual(colours[0], ["1", "A", "--tag-blue"]);
+
+	const originalZoom = zoom(), originalLayouts = graph.layouts;
+	let saves = 0;
+	app.save = () => saves++;
+	for (let i = 0; i < 100; i++) selectRows([String(i % 6 + 1)]);
+	selectRows(["1", "3", "999"]);
+	assert.deepEqual([...app.selected], ["1", "3"]);
+	selectRows([]);
+	assert.equal(app.selected.size, 0);
+	assert.equal(calls("select").length, 0, "native rows do not echo back to Zotero");
+	assert.equal(saves, 0, "walking through rows should not rewrite a Desk");
+	assert.equal(graph.layouts, originalLayouts);
+	assert.deepEqual(zoom(), originalZoom);
+	app.select(["2"]);
+	assert.equal(calls("select").length, 1);
+	await app.command("open", "2");
+	assert.equal(calls("openPDF").at(-1).args[0], "2", "the library resolves missing PDF metadata");
+
+	// The collection controls stay available without the plugin's sidebar.
+	await app.command("group", "g:A");
+	assert.equal(app.libraryColourMenu().find(item => item.id === "group:g:A").checked, false);
+	await app.command("show-groups");
+	assert.equal(app.hidden.size, 0);
+	await app.command("colour", "topic");
+	assert.equal(calls("libraryColours").length, 2);
+	await app.command("layer", "coauthor");
+	assert.equal(app.libraryRelationsMenu().find(item => item.id === "layer:coauthor").checked, true);
+
+	graph.viewport.set({ x: 120, y: 120, k: 1.5 });
+	graph.viewport.moved = true;
+	const centre = () => graph.viewport.toWorld(bounds.width / 2, bounds.height / 2);
+	const point = centre();
+	Object.assign(bounds, { width: 670, height: 380 });
+	app.frameLibraryView();
+	assert.deepEqual(centre(), point, "changing split preserves the point under the centre");
+	for (const layout of ["wheel", "neighborhoods", "pathways", "force"]) {
+		await app.command("layout", layout);
+		assert.equal(graph.layoutName, layout);
+	}
+	app.setView("timeline");
+	assert.equal(calls("libraryReady").at(-1).args[0], "timeline");
+	app.settings = { embedded: false, libraryResults: true };
+	const beforeHandoff = saves;
+	bridge.handleCommand(app, { cg: "libraryView", view: "graph", ids: ["3"] });
+	assert.equal(app.state.view, "graph");
+	assert.deepEqual([...app.selected], ["3"]);
+	assert.equal(calls("libraryReady").at(-1).args[0], "timeline", "full tabs do not publish pane events");
+	assert.equal(saves, beforeHandoff, "a handoff does not overwrite the source pane's save");
+	await testFilteredHandoff(bridge, calls);
+	graph.unmount();
+	Element.prototype.getBoundingClientRect = originalBounds;
+}
+
+async function testFilteredHandoff(bridge, calls) {
+	// Filtering to A must preserve the preference for B, even after the
+	// visible group is toggled and restored while the search is active.
+	await app.command("colour", "group");
+	app.setHidden(["g:B"]);
+	const filtered = structuredClone(data);
+	filtered.nodes = filtered.nodes.filter(node => node.group === "A");
+	app.setData(filtered);
+	assert.equal(app.hidden.size, 0);
+	await app.command("group", "g:A");
+	await app.command("show-groups");
+	assert.deepEqual([...app.state.hidden], ["g:B"]);
+
+	// Delay both host replies until the reused tab has requested a new
+	// paper missing from the old index. The earlier request must lose.
+	app.started = true;
+	const request = ids => bridge.handleCommand(app, { cg: "libraryView", view: "timeline", ids, refresh: true });
+	const reply = (call, result) => receiveReply({ data: { cgReply: call.id, ok: true, result: JSON.stringify(result) } });
+	const stale = request(["4"]);
+	const current = request(["6"]);
+	const refreshes = calls("getGraph");
+	assert.equal(refreshes.length, 2);
+	assert.equal(app.state.view, "graph");
+	assert.deepEqual([...app.selected], ["3"]);
+	reply(refreshes[0], filtered);
+	await stale;
+	assert.equal(app.state.view, "graph");
+	assert.deepEqual([...app.selected], ["3"]);
+	reply(refreshes[1], data);
+	await current;
+	assert.equal(app.state.view, "timeline");
+	assert.equal(graph.layoutName, "timeline");
+	assert.deepEqual([...app.selected], ["6"]);
+	assert.ok(graph.nodes.includes(node(6)), "the newly selected paper is displayed");
+	assert.deepEqual([...calls("select").at(-1).args[0]], ["6"]);
+	assert.ok(app.hidden.has("g:B"), "the hidden group returns when search is cleared");
+}
+
+await testLibraryViews();
+console.log("ok - native selections, grouping, layout controls, split resizing and full tab handoff");

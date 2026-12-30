@@ -403,3 +403,31 @@ svg.graph:focus-visible { box-shadow: none; outline: 2px solid var(--color-focus
     pointer-events: none;
   }
 }
+/* The library already supplies the list and the reader. Keep all three views
+   reachable even when the native paper list and PDF are both open. */
+.library-mode .toolbar { height: max(37px, 2.3em); gap: 2px; padding: 0 6px; }
+.library-mode .toolbar :is(#tb-sidebar, #tb-reader, #tb-overview, #tb-export, #tb-lookup),
+.library-mode[data-view="desk"] #tb-relations { display: none; }
+.library-mode .views button { padding: 0 7px; gap: 4px; }
+.library-mode .toolbar .tb { padding: 0 4px; gap: 3px; color: var(--fill-secondary); }
+.library-mode .toolbar .tb .i:not(.caret) { width: 18px; height: 18px; }
+.library-mode .statusbar { padding: 0 6px; gap: 3px; min-height: 26px; }
+.library-mode .statusbar:has(.msg button) { flex-wrap: nowrap; padding-block: 0; }
+.library-mode .statusbar .msg:has(button) { flex-basis: auto; order: 0; white-space: nowrap; }
+.library-mode .tip { max-width: min(340px, calc(100vw - 20px)); max-height: 75vh; overflow: hidden; }
+
+@media (min-width: 400px) {
+  .library-mode .views button span { display: inline; }
+}
+@media (max-width: 560px) {
+  .library-mode .toolbar .tb span { display: none; }
+}
+@media (max-width: 415px) {
+  .library-mode .toolbar .tb .caret { display: none; }
+  .library-mode .toolbar .tb { min-width: 30px; }
+  .library-mode .statusbar .paper-navigation { gap: 0; }
+  .library-mode .statusbar .paper-navigation #paper-go { padding: 0 4px; }
+}
+@media (max-height: 350px) {
+  .library-mode .tip .ab { display: none; }
+}

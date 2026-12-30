@@ -4,11 +4,12 @@
 "use strict";
 
 var CitationGraphLibraryReader = class {
-	constructor(plugin, win, view, tree) {
+	constructor(plugin, win, view, tree, layout = null) {
 		this.plugin = plugin;
 		this.win = win;
 		this.view = view;
 		this.tree = tree;
+		this.layout = layout;
 		this.host = tree.parentElement;
 		this.version = 0;
 		this.onDoubleClick = event => this.activate(event);
@@ -40,7 +41,7 @@ var CitationGraphLibraryReader = class {
 		if (item.isPDFAttachment?.()) return true;
 
 		// In Duplicate Items the parent row selects a group for merging.
-		if (table.viewMode === "duplicates" || table.collectionTreeRow?.isDuplicates?.()) return false;
+		if (!table || table.viewMode === "duplicates" || table.collectionTreeRow?.isDuplicates?.()) return false;
 		return item.isRegularItem?.() && item.getAttachments().length > 0;
 	}
 
@@ -62,6 +63,21 @@ var CitationGraphLibraryReader = class {
 		this.open(item, event, version).catch(error => Zotero.logError(error));
 	}
 
+	// A paper activated inside the graph uses the very same attachment
+	// policy as a library double-click, including Zotero's own fallback.
+	async openPaper(item, pageIndex = null) {
+		const version = ++this.version;
+		if (!item || item.deleted || item.parentItem?.deleted || !this.tree.isConnected || this.win.closed) return;
+
+		// Desk passes a zero-based PDF page index. Ordinary activations
+		// should resume at the reader's saved position.
+		const location = Number.isSafeInteger(pageIndex) && pageIndex >= 0 ? { pageIndex } : undefined;
+		if (!this.enabled() || !Zotero.Reader?.openPreview || !this.acceptsItem(item, this.view.itemsView)) {
+			return this.win.ZoteroPane.viewItems([item], null, { location });
+		}
+		await this.open(item, null, version, location);
+	}
+
 	async localPDF(item) {
 		const attachment = item.isRegularItem() ? await item.getBestAttachment() : item;
 		if (!attachment || attachment.deleted || !attachment.isPDFAttachment()) return null;
@@ -69,7 +85,7 @@ var CitationGraphLibraryReader = class {
 		return attachment;
 	}
 
-	async open(item, event, version) {
+	async open(item, event, version, location) {
 		const current = () => version === this.version && this.tree.isConnected && !this.win.closed
 			&& !item.deleted && !item.parentItem?.deleted;
 		let pdf = null;
@@ -88,7 +104,7 @@ var CitationGraphLibraryReader = class {
 		if (pdf && !pdf.deleted && this.enabled()) {
 			try {
 				if (!this.reader) this.mount();
-				this.reader.select([item], pdf);
+				this.reader.select([item], pdf, location);
 				return;
 			}
 			catch (error) {
@@ -96,18 +112,20 @@ var CitationGraphLibraryReader = class {
 				Zotero.logError(error);
 			}
 		}
-		await this.win.ZoteroPane.viewItems([item], event);
+		await this.win.ZoteroPane.viewItems([item], event, { location });
 	}
 
 	mount() {
 		// Leave Zotero's toolbar, virtualized tree and item pane in place.
 		// The splitter can write a pixel width to its preceding sibling.
 		this.originalWidth = this.tree.style.width;
-		this.reader = new CitationGraphReader(this.win, this.tree, async () => {
+		const anchor = this.layout?.pdfDivider || this.tree;
+		this.reader = new CitationGraphReader(this.win, anchor, async () => {
 			const reader = this.reader;
 			if (reader && await reader.canClose() && this.reader === reader) this.close();
 		}, true);
 		this.host.classList.add("cg-library-reader");
+		this.layout?.setReader(this.reader);
 	}
 
 	close() {
@@ -117,6 +135,7 @@ var CitationGraphLibraryReader = class {
 		this.reader = null;
 		this.host.classList.remove("cg-library-reader");
 		this.tree.style.width = this.originalWidth;
+		this.layout?.setReader(null);
 	}
 
 	destroy() {

@@ -7,6 +7,7 @@
 var CitationGraphHost = {
 	create(plugin, entry) {
 		const session = new CitationGraphTabSession(plugin, entry);
+		entry.session = session;
 		return {
 			...this.dataCommands(session),
 			...this.navigationCommands(session),
@@ -49,21 +50,32 @@ var CitationGraphHost = {
 	navigationCommands(session) {
 		const { entry, plugin } = session;
 		return {
-			select: ids => plugin.showSelection(entry, session.paperIDs(ids)),
+			select(ids) {
+				const selected = session.paperIDs(ids);
+				if (entry.libraryPane) return entry.libraryPane.selectRows(entry, selected);
+				return plugin.showSelection(entry, selected);
+			},
+			libraryReady: view => entry.libraryPane?.ready(entry, view),
+			libraryColours: json => entry.libraryPane?.colours(entry, json),
 			navigation: (itemID, section) => plugin.navigation(entry, itemID, section),
 			navigate: (sourceID, kind, targetID, preferLocal) => plugin.navigate(entry, sourceID, kind, targetID, preferLocal),
 			showInLibrary(itemID) {
 				const paper = plugin.sourcePaper(entry, itemID);
+				if (entry.libraryPane) return entry.libraryPane.selectRows(entry, [paper.id]);
 				return plugin.showFromGraph(entry, paper.id, paper.id);
 			},
 			setReader(open) {
-				if (typeof Zotero.Reader?.openPreview === "function") return plugin.setReader(entry, !!open);
+				if (!entry.libraryPane && typeof Zotero.Reader?.openPreview === "function") return plugin.setReader(entry, !!open);
 			},
-			togglePane: (open = null) => plugin.togglePane(entry, open),
+			togglePane: (open = null) => !entry.libraryPane && plugin.togglePane(entry, open),
 			openURL(url) {
 				plugin.openURL(url);
 			},
-			openPDF: (itemID, pageIndex) => plugin.openPDF(session.paperID(itemID), pageIndex, entry.iframe.ownerDocument.defaultView),
+			openPDF(itemID, pageIndex) {
+				const id = session.paperID(itemID);
+				if (entry.libraryPane) return entry.libraryPane.openPDF(id, pageIndex);
+				return plugin.openPDF(id, pageIndex, entry.iframe.ownerDocument.defaultView);
+			},
 			itemIcons: types => plugin.itemIcons([].concat(types || []))
 		};
 	},

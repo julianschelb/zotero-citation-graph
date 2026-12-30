@@ -32,7 +32,7 @@ var CitationGraphTabSession = class {
 		const preferred = this.focus ? new Set([Number(this.focus)]) : new Set(this.selection || entry.selected?.map(Number));
 		const display = entry.detail === false ? "overview" : "detail";
 		const shouldCancel = () => this.closed || sequence !== this.sequence;
-		const data = await CitationGraphModel.build(entry.scope, { mode: display, shouldCancel, preferred });
+		const data = await CitationGraphModel.build(entry.scope, { mode: display, shouldCancel, preferred, resultIDs: entry.resultIDs });
 		if (!data || shouldCancel()) return null;
 
 		// A PDF can veto closing while its annotations are being saved.
@@ -56,6 +56,12 @@ var CitationGraphTabSession = class {
 	updateScope(data) {
 		const { entry } = this;
 		entry.overviewIndex = null;
+		// Native filtering must not reassign the colours of remaining groups.
+		if (entry.resultIDs && data.groups) {
+			entry.groupOrder ||= new Set();
+			for (const name of data.groups) entry.groupOrder.add(name);
+			data.groups = [...entry.groupOrder];
+		}
 		if (data.limited) {
 			this.selection ||= entry.selected?.map(Number);
 			data.ranked = entry.ranked || data.total > data.limit;
@@ -90,18 +96,20 @@ var CitationGraphTabSession = class {
 		const index = entry.overviewIndex ||= {};
 		const shouldCancel = () => this.closed || request !== this.searchRequest || index !== entry.overviewIndex || !entry.limited;
 		return CitationGraphModel.searchScope(entry.scope, String(query), {
-			offset, limit, filters, index, summaryRevision, shouldCancel
+			offset, limit, filters, index, summaryRevision, shouldCancel, resultIDs: entry.resultIDs
 		});
 	}
 
 	async openSubset(ids, focus = false) {
 		const { entry, plugin } = this;
+		const results = entry.resultIDs;
 		if (!entry.limited || !Array.isArray(ids) || ids.length > CitationGraphModel.MAX_SUBSET ||
+			(results && ids.some(id => !results.has(Number(id)))) ||
 			!await CitationGraphModel.checkIDsInScope(entry.scope, ids)) {
 			throw new Error("The selection changed. Clear it and select papers again.");
 		}
 		const subset = plugin.scopeForItems(Zotero.Items.get(ids.map(Number)));
-		if (this.closed || !entry.limited || !subset || subset.libraryID !== entry.libraryID || subset.itemIDs.length >= entry.count) {
+		if (this.closed || results !== entry.resultIDs || !entry.limited || !subset || subset.libraryID !== entry.libraryID || subset.itemIDs.length >= entry.count) {
 			throw new Error("Please select fewer papers to draw this graph.");
 		}
 		return plugin.openGraph(subset, {
@@ -143,7 +151,11 @@ var CitationGraphTabSession = class {
 			fontFamily: style.fontFamily,
 			density: root.getAttribute("zoteroUIDensity") || "comfortable",
 			platform: Zotero.isMac ? "mac" : Zotero.isWin ? "win" : "linux",
-			paneOpen: !entry.pane.collapsed,
+			embedded: !!entry.libraryPane,
+			libraryResults: !!entry.resultIDs,
+			initialView: entry.initialView,
+			initialSelection: entry.initialSelection,
+			paneOpen: !entry.pane?.collapsed,
 			readerAvailable: typeof Zotero.Reader?.openPreview === "function",
 			readerOpen: !!entry.reader,
 			focus, graphOnly
@@ -151,6 +163,10 @@ var CitationGraphTabSession = class {
 	}
 
 	loadState() {
+		if (this.reloading) {
+			this.reloading = false;
+			this.entry.suspended = false;
+		}
 		this.desk ||= CitationGraphDesk.session(CitationGraphModel.scopeKey(this.entry.scope));
 		this.lastEdit = 0;
 		return this.desk.load();
@@ -167,7 +183,7 @@ var CitationGraphTabSession = class {
 	// When closing, the page sends a final synchronous snapshot after the tab
 	// is marked closed. A delayed autosave must never replace that snapshot.
 	async saveState(json, edit, closing = false) {
-		if (edit < this.lastEdit) return;
+		if (this.entry.suspended || edit < this.lastEdit) return;
 		if (Number.isSafeInteger(edit)) this.lastEdit = edit;
 		await this.desk.save(json, closing);
 	}

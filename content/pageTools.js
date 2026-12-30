@@ -8,6 +8,12 @@
 
 	// Icons: 20 × 20, drawn with the line weight of Zotero's toolbar icons
 	const ICONS = {
+		pin: "<path d='M9 3h7v3l-2 2 1 4H5l2-4 2-2zM10 12v5'/>",
+		image: "<rect x='2.5' y='3' width='15' height='14' rx='2'/><circle cx='7' cy='7.5' r='1.5'/><path d='m3 15 5-4 2 2 3-4 4 5'/>",
+		trash: "<path d='M3 5h14m-9 0V3h4v2m-7 0 1 12h8l1-12M8.5 8v6m3-6v6'/>",
+		arrange: "<rect x='3' y='3' width='5.5' height='5.5' rx='1'/><rect x='11.5' y='3' width='5.5' height='5.5' rx='1'/><rect x='3' y='11.5' width='5.5' height='5.5' rx='1'/><rect x='11.5' y='11.5' width='5.5' height='5.5' rx='1'/>",
+		colour: "<circle cx='10' cy='6' r='4' style='fill:var(--tag-blue);stroke:none'/><circle cx='5.5' cy='13.5' r='4' style='fill:var(--tag-green);stroke:none'/><circle cx='14.5' cy='13.5' r='4' style='fill:var(--tag-orange);stroke:none'/>",
+		relations: "<circle cx='4' cy='10' r='2.3'/><circle cx='16' cy='5' r='2.3'/><circle cx='16' cy='15' r='2.3'/><path d='m6 9 8-3M6 11l8 3'/>",
 		graph: "<circle cx='10' cy='4.5' r='2.6'/><circle cx='4.5' cy='15' r='2.6'/><circle cx='15.5' cy='15' r='2.6'/><path d='M8.8 7 5.7 12.5M11.2 7l3.1 5.5M7.2 15h5.6'/>",
 		timeline: "<path d='M2 5h9M6 10h12M2 15h6'/><circle cx='14' cy='5' r='2'/><circle cx='4' cy='10' r='2'/><circle cx='10' cy='15' r='2'/>",
 		desk: "<rect x='2.5' y='3' width='6.2' height='9.5' rx='1'/><rect x='11.4' y='7.5' width='6.1' height='9.5' rx='1'/><path d='M3 16h5m4-12h5'/>",

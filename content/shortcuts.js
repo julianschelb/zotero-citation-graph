@@ -2,6 +2,11 @@
 (function () {
 	"use strict";
 
+	function isSearchShortcut(app, event) {
+		if (app.settings?.embedded || !(app.view || app.picker)) return false;
+		return (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f";
+	}
+
 	function focusSearch(app) {
 		if (app.view && app.el.sidebar.hidden) app.command("sidebar");
 		const input = app.view ? app.el.search : app.picker.input;
@@ -49,7 +54,7 @@
 	window.CGShortcuts = {
 		key(event) {
 			if (event.defaultPrevented) return;
-			if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f" && (this.view || this.picker)) {
+			if (isSearchShortcut(this, event)) {
 				event.preventDefault();
 				focusSearch(this);
 				return;

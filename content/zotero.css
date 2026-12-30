@@ -259,7 +259,7 @@
 	min-height: 0;
 	flex: 1;
 }
-.cg-reader button {
+:is(.cg-reader, .cg-library-panel) button {
 	appearance: none;
 	font: inherit;
 	border: none;
@@ -270,19 +270,19 @@
 	background: transparent;
 	color: var(--fill-secondary);
 }
-.cg-reader .cg-reader-close { min-width: 28px; font-size: 19px; padding: 0; }
-.cg-reader .cg-reader-open { color: var(--accent-blue); white-space: nowrap; }
+.cg-reader .cg-reader-close, .cg-library-panel .cg-library-close { min-width: 28px; font-size: 19px; padding: 0; }
+.cg-reader .cg-reader-open, .cg-library-panel .cg-library-open { color: var(--accent-blue); white-space: nowrap; }
 .cg-reader .cg-reader-open:disabled { visibility: hidden; }
-.cg-reader button:hover { background: var(--fill-quinary); }
-.cg-reader button:focus-visible { outline: 2px solid var(--color-focus-border); }
+:is(.cg-reader, .cg-library-panel) button:hover { background: var(--fill-quinary); }
+:is(.cg-reader, .cg-library-panel) button:focus-visible { outline: 2px solid var(--color-focus-border); }
 
 @media (prefers-color-scheme: dark) {
 	/* Zotero fades the whole search toolbar in inactive windows. Give it
 	   a matching backing so only the controls dim, even over a light window. */
-	:is(#zotero-items-pane-container, .zotero-items-pane-container):has(> .cg-library-reader) {
+	:is(#zotero-items-pane-container, .zotero-items-pane-container):has(> :is(.cg-library-reader, .cg-library-grid)) {
 		background-color: var(--material-toolbar);
 	}
-	.cg-reader .cg-reader-open { color: var(--accent-azure); }
+	.cg-reader .cg-reader-open, .cg-library-panel .cg-library-open { color: var(--accent-azure); }
 }
 
 /* Only the normal library list shares its space with this reader. The
@@ -298,7 +298,7 @@
 	min-width: 0;
 	min-height: 0;
 }
-.cg-library-reader > .cg-reader {
+.cg-library-reader:not(.cg-library-grid) > .cg-reader {
 	width: min(55%, 900px);
 	min-width: 300px;
 	max-width: calc(100% - 330px);
@@ -307,11 +307,117 @@
    sliver of space while the library becomes narrower. */
 @container cg-library (max-width: 649px) {
 	.cg-library-reader > splitter { display: none; }
-	.cg-library-reader > div { flex-basis: 100%; height: 40%; }
-	.cg-library-reader > .cg-reader {
+	.cg-library-reader:not(.cg-library-grid) > div { flex-basis: 100%; height: 40%; }
+	.cg-library-reader:not(.cg-library-grid) > .cg-reader {
 		flex: 0 0 100%;
 		max-width: none;
 		height: 60%;
 		border-top: var(--material-panedivider);
 	}
+}
+
+/* The item tree stays in its native host. Track names are shared between the
+   two orientations so switching does not recreate either content browser. */
+.virtualized-table-container.cg-library-grid {
+	display: grid;
+	min-height: 0;
+	--cg-pdf-gap: 0px;
+	--cg-pdf-size: 0px;
+	--cg-list-size: 40%;
+	grid-template-areas: "list split graph reader-split reader";
+	grid-template-columns: var(--cg-list-size) 6px minmax(0, 1fr) var(--cg-pdf-gap) var(--cg-pdf-size);
+	grid-template-rows: minmax(0, 1fr);
+}
+.cg-library-grid.cg-library-reader { --cg-pdf-gap: 6px; }
+.cg-library-grid[data-cg-grid="below"] {
+	grid-template-areas:
+		"list  reader-split reader"
+		"split reader-split reader"
+		"graph reader-split reader";
+	grid-template-columns: minmax(0, 1fr) var(--cg-pdf-gap) var(--cg-pdf-size);
+	grid-template-rows: var(--cg-list-size) 6px minmax(0, 1fr);
+}
+.cg-library-grid[data-cg-grid="narrow"] {
+	grid-template-areas: "list" "split" "graph" "reader-split" "reader";
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: var(--cg-list-size) 6px minmax(0, 1fr) var(--cg-pdf-gap) var(--cg-pdf-size);
+}
+.cg-library-grid > .cg-library-tree { grid-area: list; }
+.cg-library-grid > .cg-reader { grid-area: reader; }
+.cg-library-grid > splitter { display: none; }
+.cg-library-grid > :is(.cg-library-tree, .cg-reader) {
+	/* The PDF-only splitter can leave inline widths on both sides. */
+	width: auto !important;
+	min-width: 0;
+	min-height: 0;
+}
+.cg-library-grid > .cg-library-divider {
+	grid-area: split;
+	cursor: col-resize;
+	touch-action: none;
+	user-select: none;
+	background-color: var(--material-sidepane);
+	border-inline: var(--material-panedivider);
+}
+.cg-library-grid > .cg-library-divider[aria-orientation="horizontal"] {
+	cursor: row-resize;
+	border-inline: none;
+	border-block: var(--material-panedivider);
+}
+.cg-library-grid > .cg-library-divider:is(:hover, :focus-visible, :active) {
+	background-color: color-mix(in srgb, var(--accent-blue) 40%, var(--material-sidepane));
+}
+.cg-library-grid > .cg-library-pdf-divider { grid-area: reader-split; }
+
+.cg-library-panel {
+	grid-area: graph;
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	overflow: hidden;
+	background: var(--material-background);
+	color: var(--fill-primary);
+}
+.cg-library-panel > browser {
+	flex: 1;
+	min-height: 0;
+	min-width: 0;
+}
+.cg-library-panel .cg-reader-bar {
+	gap: 5px;
+	padding-inline: 10px 6px;
+	min-height: max(36px, 2.3em);
+}
+.cg-library-panel .cg-library-open { padding-inline: 5px; }
+.cg-library-arrange {
+	display: flex;
+	padding: 2px;
+	border-radius: 6px;
+	background: var(--fill-quinary);
+}
+.cg-library-arrange button {
+	display: grid;
+	place-items: center;
+	min-height: 23px;
+	width: 27px;
+	padding: 0;
+	border-radius: 4px;
+}
+.cg-library-arrange button[aria-pressed="true"] {
+	background: var(--material-background);
+	color: var(--accent-blue);
+	box-shadow: 0 1px 2px rgb(0 0 0 / .17);
+}
+.cg-library-arrange button:disabled { opacity: .42; }
+.cg-library-arrange button::before {
+	content: "";
+	width: 13px;
+	height: 11px;
+	border: 1.4px solid currentColor;
+	border-radius: 2px;
+	background: linear-gradient(90deg, transparent 44%, currentColor 44% 56%, transparent 56%);
+}
+.cg-library-arrange .cg-below::before {
+	background: linear-gradient(transparent 44%, currentColor 44% 56%, transparent 56%);
 }

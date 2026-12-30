@@ -115,7 +115,9 @@
 
 		selection() {
 			const ids = this.app.selected;
-			if (!this.canvas.notes.current && ids.size === 1) this.canvas.selectPaper(ids.values().next().value);
+			if (!this.canvas.notes.current && (ids.size === 1 || this.app.settings?.embedded)) {
+				this.canvas.selectPaper(ids.size === 1 ? ids.values().next().value : null);
+			}
 			this.updateControls();
 		}
 

@@ -10,11 +10,11 @@ export const prerequisites = {
 	"src/model.js": ["scopeMembership", "scopeSearch", "graphRelations"],
 	"src/desk.js": ["deskState", "deskFiles"],
 	"src/graphReader.js": ["nativeReader"],
-	"src/libraryReader.js": ["nativeReader"],
-	"src/plugin.js": ["graphPane", "graphBridge", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "libraryChanges"],
+	"src/libraryReader.js": ["nativeReader", "libraryLayout"],
+	"src/plugin.js": ["graphPane", "graphBridge", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "libraryChanges", "libraryColours", "libraryTabs", "libraryPane"],
 	"content/graphview.js": ["timelineLayout", "graphLabels", "graphDetail", "landmarkMotion", "graphDensity"],
 	"content/deskview.js": ["deskPages", "canvasState", "canvasnotes", "canvaspdf", "deskcanvas"],
-	"content/app.js": ["pageTools", "pageBridge", "viewState", "paperList", "pageCommands", "shortcuts"]
+	"content/app.js": ["pageTools", "pageBridge", "viewState", "paperList", "pageCommands", "shortcuts", "libraryView"]
 };
 
 // Keep this list explicit. Local screenshots, scratch files, test hooks and

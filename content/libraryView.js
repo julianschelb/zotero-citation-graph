@@ -1,0 +1,144 @@
+/* Zotero owns the item list, search and reader in the library. Keep the
+ * graph's selection and colour controls in sync with that native list. */
+(function () {
+	"use strict";
+
+	const { findElement, icon, strings } = window.CGPageTools;
+
+	function menuButton(name, label) {
+		return `<button class="tb text" id="tb-${name}" title="${label}" aria-label="${label}" aria-haspopup="menu">
+			${icon(name)}<span>${label}</span>${icon("caret", "caret")}</button>`;
+	}
+
+	window.CGLibraryView = {
+		libraryControls() {
+			return menuButton("colour", "Colour") + menuButton("relations", strings.relations);
+		},
+
+		bindLibraryControls() {
+			findElement("#tb-colour").onclick = event => this.menu(event.currentTarget, this.libraryColourMenu());
+			findElement("#tb-relations").onclick = event => this.menu(event.currentTarget, this.libraryRelationsMenu());
+		},
+
+		libraryColourMenu() {
+			const choices = Object.entries(strings.colourBy).map(([key, label]) => ({
+				id: "colour:" + key, label, type: "radio", checked: this.state.colorBy === key
+			}));
+			if (this.groups.length) choices.push({ separator: true });
+			if (this.hidden.size) choices.push({ id: "show-groups", label: "Show All Groups" });
+			for (const group of this.groups) {
+				choices.push({
+					id: "group:" + group.key, label: `${group.name} (${group.count})`,
+					type: "checkbox", checked: !this.hidden.has(group.key)
+				});
+			}
+			return choices;
+		},
+
+		libraryRelationsMenu() {
+			return Object.entries(strings.layers).map(([key, label]) => {
+				const count = this.links[key]?.length || 0;
+				return {
+					id: "layer:" + key, label: `${label} (${count})`, type: "checkbox",
+					checked: this.state.layers[key], disabled: !count
+				};
+			});
+		},
+
+		// Send the same palette tokens the graph uses, including hidden rows.
+		publishLibraryColours(groups) {
+			const colours = this.nodes.map(node => {
+				const group = groups.get(node.g);
+				return [node.id, group.name, group.colour];
+			});
+			this.host.libraryColours(JSON.stringify(colours));
+		},
+
+		// The native tree can change while the initial graph is still loading.
+		// Mirror its latest selection without stealing focus, panning or echoing.
+		applyLibrarySelection(ids) {
+			if (!Array.isArray(ids)) return;
+			if (!this.view) {
+				this.pendingLibrarySelection = ids;
+				return;
+			}
+			if (!this.settings.embedded) return;
+			const selected = ids.map(String).filter(id => this.byID.has(id));
+			if (selected.length === this.selected.size && selected.every(id => this.selected.has(id))) return;
+			this.select(selected, { record: false, notify: false });
+		},
+
+		dropLibraryPapers(ids, x, y) {
+			if (!this.settings.embedded || !this.view?.canvas?.active || !Array.isArray(ids)) return;
+			if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+			const canvas = this.view.canvas;
+			canvas.addLibraryPapers(ids, canvas.point({ clientX: x, clientY: y }));
+		},
+
+		// Open in Tab may reuse a matching tab that is still starting up.
+		openLibraryView(view, ids, refresh = false) {
+			if (!Object.hasOwn(strings.views, view) || !Array.isArray(ids)) return;
+			this.settings.libraryResults = true;
+			this.pendingGraph = this.pendingFocus = null;
+			if (refresh || this.awaitingLibraryResults || !this.view) {
+				this.pendingLibraryView = view;
+				this.pendingLibrarySelection = ids;
+				if (refresh || (this.picker && !this.picker.root.hidden)) {
+					this.awaitingLibraryResults = true;
+					return this.refresh("detail");
+				}
+				return;
+			}
+
+			// The source pane has already saved this choice. Keep the reused
+			// tab's details pane in sync without queuing a duplicate save.
+			if (this.state.view !== view) this.setView(view, { first: true });
+			this.select(ids, { centre: ids.length === 1, record: false, notify: false });
+			this.host.select([...this.selected]);
+		},
+
+		// A saved translation is in screen pixels. Changing split, opening a
+		// PDF or moving to a full tab must leave the same world point centred.
+		frameLibraryView() {
+			if (!this.settings.embedded && !this.settings.initialView) return;
+			const viewport = this.view?.viewport;
+			if (!viewport) return;
+			const { width, height } = this.el.stage.getBoundingClientRect();
+			if (!width || !height) return;
+			const key = this.view.layoutName || this.state.view;
+			const frames = this.state.libraryFrames;
+			const previous = frames?.[key];
+			this.state.libraryFrames = { ...frames, [key]: [width, height] };
+			if (!viewport.moved) return;
+			if (!Array.isArray(previous) || previous.length !== 2 || !previous.every(n => Number.isFinite(n) && n > 0)) {
+				// Old full tabs have no recorded size. Their offsets can place
+				// the entire collection outside the much smaller library pane.
+				if (this.settings.embedded) this.view.fit(false);
+				return;
+			}
+			const [oldWidth, oldHeight] = previous;
+			if (oldWidth === width && oldHeight === height) return;
+			const { x, y, k } = viewport.t;
+			viewport.set({ x: x + (width - oldWidth) / 2, y: y + (height - oldHeight) / 2, k });
+		},
+
+		renderLibraryStatus(message) {
+			const count = this.nodes.length;
+			const total = this.data.total;
+			const items = total > count ? `${count} of ${total} items` : count === 1 ? "1 item" : `${count} items`;
+			const paper = this.selected.size === 1 && this.byID.get(this.selected.values().next().value);
+			const summary = paper ? paper.label : this.selected.size ? `${this.selected.size} selected` : "";
+			message.textContent = message.title = summary ? items + " · " + summary : items;
+			if (!paper || !this.hidden.has(paper.g)) return;
+
+			// A row can be selected in Zotero even when its group is hidden here.
+			const reveal = document.createElement("button");
+			reveal.id = "reveal-group";
+			reveal.className = "link";
+			reveal.textContent = "Show group";
+			reveal.title = "Show the group containing " + paper.label;
+			reveal.onclick = () => this.command("group", paper.g);
+			message.prepend(reveal, " · ");
+		}
+	};
+})();

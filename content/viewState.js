@@ -16,7 +16,7 @@
 				hidden: [],
 				sort: "cited",
 				sidebar: {
-					open: window.innerWidth >= 760,
+					open: !!this.settings?.embedded || window.innerWidth >= 760,
 					sections: { papers: true, colour: true, relations: true, missing: false },
 					itemDisplay: "titleFirst", showYear: true, showCounts: true
 				},

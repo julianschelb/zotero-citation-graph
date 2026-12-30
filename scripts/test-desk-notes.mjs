@@ -114,7 +114,7 @@ function fixture(desk = {}) {
 		for (const card of board.cards) board.renderCard(card);
 	};
 	board.render();
-	return { app, page, papers, view, board, elements, saved: () => desk.canvas.cards };
+	return { app, context, page, papers, view, board, elements, saved: () => desk.canvas.cards };
 }
 
 function press(editor, key) {
@@ -393,4 +393,55 @@ test("Outlines select the source paper and redraw keeps a pending link on the bo
 	board.drawLinks();
 	assert.equal(board.lines.children.length, 0);
 	assert.equal(board.links.length, 0);
+});
+
+test("A library drop places distinct papers in one undo step and mirrors native row selection", () => {
+	const { app, context, page, view, board, saved } = fixture();
+	for (const file of ["pageTools", "pageBridge", "libraryView"]) loadScript(context, "content/" + file + ".js");
+	Object.assign(app, page.CGLibraryView);
+	app.settings = { embedded: true };
+	app.hidden = new Set();
+	board.viewport.fit = () => {};
+	const bridge = new page.CGPageBridge();
+	const drop = { cg: "libraryDrop", ids: ["1", "2", "2", "999"], x: 350, y: 97 };
+	bridge.handleCommand(app, { ...drop, x: NaN });
+	assert.equal(board.cards.length, 0);
+	// The panel toolbar occupies the first 37 px inside the frame.
+	board.point = event => event ? { x: event.clientX, y: event.clientY - 37 } : { x: 100, y: 120 };
+	bridge.handleCommand(app, drop);
+	const [first, second] = board.cards;
+	assert.equal(board.cards.length, 2);
+	assert.equal(saved().length, 2);
+	assert.equal(board.history.length, 1);
+	assert.equal(first.x + first.w / 2, 350);
+	assert.equal(first.y + first.h / 2, 60);
+	assert.ok(first.x + first.w <= second.x, "neighbouring papers do not overlap");
+
+	app.select(["2"]);
+	view.selection();
+	assert.equal(board.selection, second.id);
+	app.select([]);
+	view.selection();
+	assert.equal(board.selection, null);
+	board.undo();
+	assert.equal(saved().length, 0);
+	board.undo(true);
+	assert.equal(saved().length, 2);
+
+	app.select(["1"]);
+	board.bindTools();
+	board.root.onclick({ target: { dataset: { tool: "paper" } } });
+	assert.equal(board.cards.length, 3);
+	assert.equal(saved().at(-1).key, "PAPER1");
+});
+
+test("An oversized library drop leaves the Desk and its undo history untouched", () => {
+	const { board } = fixture();
+	board.cards = Array.from({ length: 499 }, (_, id) => ({ id: id + 1, kind: "paper", key: "PAPER1" }));
+	let feedback;
+	board.message = text => { feedback = text; };
+	board.addLibraryPapers(["1", "2"]);
+	assert.match(feedback, /500/);
+	assert.equal(board.cards.length, 499);
+	assert.equal(board.history.length, 0);
 });

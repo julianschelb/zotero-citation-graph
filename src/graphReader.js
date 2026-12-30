@@ -61,7 +61,7 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 		if (!this.win.closed) Zotero.alert(this.win, "PDF reader", error.message);
 	}
 
-	select(items, attachment = null) {
+	select(items, attachment = null, location) {
 		if (this.closed) return;
 		const item = items.length === 1 ? items[0] : null;
 		this.title.title = this.title.textContent = item?.getField("title") || "PDF reader";
@@ -71,7 +71,7 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 			this.status(item ? "Loading PDF…" : "Select one paper to see its PDF.");
 		}
 		this.win.clearTimeout(this.timer);
-		this.request = { item, attachment };
+		this.request = { item, attachment, location };
 		this.timer = this.win.setTimeout(() => this.load(), 90);
 	}
 
@@ -87,7 +87,7 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 	}
 
 	async loadSelection(request) {
-		const { item } = request;
+		const { item, location } = request;
 		let local = null;
 		try {
 			const attachment = item && !item.deleted && (request.attachment || await CitationGraphDesk.attachment(item.id));
@@ -100,6 +100,8 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 			if (request !== this.request) return;
 			if (local && this.native?.itemID === local.id && this.fileVersion === version) {
 				this.displayPDF(local);
+				// A second Desk card can point to another page in this same PDF.
+				if (location) await this.native.navigate(location);
 				return;
 			}
 
@@ -109,7 +111,7 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 				this.explainUnavailablePDF(attachment, availability);
 				return;
 			}
-			await this.mount(local);
+			await this.mount(local, location);
 			this.fileVersion = version;
 			if (request !== this.request) return;
 			this.displayPDF(local);

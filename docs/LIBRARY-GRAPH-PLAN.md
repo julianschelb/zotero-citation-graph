@@ -1,6 +1,6 @@
 # Citation graph in the Zotero library
 
-Proposed experiment for the library tab, based on Citation Graph 0.9.1. [Compare the two layouts in a browser](library-graph-layout.html). The sketch uses the five papers in the example and illustrates how selection would work.
+Local experiment for the library tab, based on Citation Graph 0.9.1. The branch includes Graph, Timeline and Desk in both arrangements. [Try the demo or run the checks](DEVELOPMENT.md#try-the-library-pane). [Compare the two layouts in a browser](library-graph-layout.html). The sketch uses the five papers in the example and illustrates how selection would work.
 
 ## One list, two layouts
 
@@ -32,11 +32,11 @@ Use **Beside list** when there is enough room. **Below list** gives long titles 
 | Choose Open in Tab in the graph header | Open the existing full graph in the same window, preserving the paper set, selection, layout, colour, relations and point of interest. Fit the new viewport around that point. Return to the library with its list, pane and PDF intact. |
 | Close one pane | Give its space back immediately. Leave the other pane and the native details sidebar usable. |
 
-The full graph tab keeps its existing sidebar, Desk and Timeline. A separate **Open in Tab** in the PDF header continues to open just the PDF. In the library, keep the graph compact with only the drawing and its controls.
+Both arrangements include Graph, Timeline and Desk. The full tab keeps its existing sidebar. A separate **Open in Tab** in the PDF header continues to open just the PDF. In the library, keep the graph compact with only the drawing and its controls.
 
 ## Controls and scope
 
-- Start with the experiment off. In the experiment, clicking the existing graph toolbar button toggles the pane. Its menu also offers the full tab directly. Preserve the existing context-menu commands.
+- Start with the experiment off. In the experiment, clicking the existing graph toolbar button toggles the pane. Open in Tab expands the current view. Tools and collection menus still open a full tab directly. Preserve the existing context-menu commands.
 - Put Colour, Relations and Layout in the graph header, with Open in Tab and Close at the right. Move less used choices into a menu at narrow widths. Leave the tag selector alone so the graph controls are available even when tags are hidden.
 - Offer an optional **Graph colour** column in Zotero’s column picker. Use a small dot beside the title, with the same group and colour as the graph. Use the existing Collections and Topics modes. Honouring a user’s column order and visibility takes priority over automatically showing or hiding the column. Clear stale values when the graph closes.
 - Use all matching top-level papers in the current result set, including rows scrolled out of view. Respect library, collection, subcollection settings, saved search, quick search and tag filters. Deduplicate parents. A sort change does not change membership. Exclude unsupported views such as Trash and Duplicate Items from the experiment and leave their native controls alone.

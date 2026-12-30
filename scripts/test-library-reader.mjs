@@ -168,5 +168,24 @@ await new Promise(setImmediate);
 assert.equal(handler, null);
 assert.equal(library.reader, null);
 assert.equal(opened.length, 2);
+
+// The Desk can request page zero or a later page. For ordinary selections
+// Zotero should keep its saved position, even when it opens the PDF itself.
+const embeddedPages = [], nativePages = [];
+const embedded = new context.CitationGraphLibraryReader(plugin, win, view, tree);
+embedded.reader = { select(items, file, location) { embeddedPages.push(location?.pageIndex); } };
+context.Zotero.Reader.openPreview = () => {};
+context.Zotero.Reader.triggerAnnotationsImportCheck = async () => {};
+win.ZoteroPane.viewItems = (items, event, options) => nativePages.push(options?.location?.pageIndex);
+for (const index of [0, 3, null, -1, 0.5]) await embedded.openPaper(paper, index);
+await embedded.openPaper(paper);
+assert.deepEqual(embeddedPages, [0, 3, undefined, undefined, undefined, undefined]);
+await embedded.openPaper(missing, 3);
+prefs.openReaderInNewWindow = true;
+await embedded.openPaper(paper, 0);
+await embedded.openPaper(paper);
+assert.deepEqual(nativePages, [3, 0, undefined]);
+embedded.reader = null;
+embedded.destroy();
 assert.deepEqual(errors, []);
-console.log("ok - library double-click routing, native fallback, stale activations and removal");
+console.log("ok - library double-click routing, Desk pages, native fallback, stale activations and removal");

@@ -48,6 +48,9 @@
 			switch (message.cg) {
 				case "start": app.start(); break;
 				case "refresh": app.refresh(); break;
+				case "librarySelection": app.applyLibrarySelection(message.ids); break;
+				case "libraryDrop": app.dropLibraryPapers(message.ids, message.x, message.y); break;
+				case "libraryView": return app.openLibraryView(message.view, message.ids, message.refresh);
 				case "expandGraph": app.expandGraph(message.focus); break;
 				case "notice": this.host.showText("Citation Graph", message.message); break;
 				case "reader":

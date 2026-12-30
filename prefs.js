@@ -16,5 +16,6 @@ pref("extensions.zotero.citationgraph.openTabs", "[]");      // the views that w
 pref("extensions.zotero.citationgraph.sectionSort", "oldest");
 pref("extensions.zotero.citationgraph.collectionPreview", true);
 pref("extensions.zotero.citationgraph.libraryReader", true);
+pref("extensions.zotero.citationgraph.libraryLayout", "");
 pref("extensions.zotero.citationgraph.paneOpen", true);
 pref("extensions.zotero.citationgraph.paneWidth", 360);

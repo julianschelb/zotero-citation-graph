@@ -29,6 +29,7 @@
 		},
 		"item-display": (app, choice) => app.setItemDisplay(choice),
 		colour: (app, mode) => app.changeColourMode(mode),
+		"show-groups": app => app.setHidden([]),
 		group(app, group) {
 			const hidden = app.state.hidden;
 			app.setHidden(app.hidden.has(group) ? hidden.filter(key => key !== group) : [...hidden, group]);
@@ -93,6 +94,7 @@
 			this.state.colorBy = mode;
 			this.state.hidden = [];
 			this.derive();
+			if (this.settings?.embedded) this.renderStatus();
 			this.renderSidebar();
 			this.view?.setData();
 			this.save();
@@ -113,7 +115,7 @@
 		openPaper(paperID) {
 			const paper = this.byID.get(String(paperID));
 			if (!paper) return;
-			if (!paper.pdf) return this.host.showInLibrary(paper.id);
+			if (!paper.pdf && !this.settings?.embedded) return this.host.showInLibrary(paper.id);
 			// A canvas may show several independent pages of the same PDF.
 			const board = this.view?.canvas;
 			const page = board?.active ? board.pageOf(paper) : null;

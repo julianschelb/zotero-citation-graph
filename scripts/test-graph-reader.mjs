@@ -32,7 +32,7 @@ class NativeReader {
 	async _open(options) {
 		assert.equal(options.preview, false);
 		this._internalReader = {
-			_state: { primaryViewStats: this._getState(), readOnly: this._isReadOnly() },
+			_state: { primaryViewStats: options.location || this._getState(), readOnly: this._isReadOnly() },
 			_annotationManager: { _unsavedAnnotations: new Map(), async _triggerSaving() {} }
 		};
 		return true;
@@ -102,6 +102,24 @@ function pane() {
 	await tick();
 	assert.equal(reader.native, null);
 	assert.equal(frames[0].removed, true);
+}
+
+// Open a Desk page directly, then reuse the same editor for another page.
+// A normal activation should leave the current page alone.
+{
+	const { reader, frames, tick } = pane();
+	const pdf = attachment(a.id);
+	reader.select([a], pdf, { pageIndex: 0 });
+	await tick();
+	const state = reader.native._internalReader._state;
+	assert.equal(state.primaryViewStats.pageIndex, 0);
+	reader.native.navigate = location => { state.primaryViewStats = location; };
+	reader.select([a], pdf, { pageIndex: 5 });
+	await tick();
+	reader.select([a], pdf);
+	await tick();
+	assert.equal(state.primaryViewStats.pageIndex, 5);
+	assert.equal(frames.length, 1);
 }
 
 // Only the embedded instance uses normal permissions and the saved page.

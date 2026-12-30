@@ -58,7 +58,7 @@
 			this.bindTools();
 			this.render();
 			if (!this.camera && this.cards.length) this.fit(false);
-			this.root.focus({ preventScroll: true });
+			if (!this.app.settings?.embedded) this.root.focus({ preventScroll: true });
 		}
 
 		createRoot() {
@@ -81,10 +81,23 @@
 				'<button class="tb text" data-tool="redo">Redo</button>',
 				'</div><div class="scratch-feedback" role="status"></div>'
 			].join("");
+			if (this.app.settings?.embedded) this.compactTools(root);
 			this.desk.stage.append(root);
 			this.world = root.querySelector(".world");
 			this.lines = root.querySelector("g");
 			this.pieces = root.querySelector(".pieces");
+		}
+
+		compactTools(root) {
+			root.querySelector(".scratch-hint").textContent = "Drag a paper here from Zotero, or select one and choose Add Paper.";
+			const icons = { page: "pin", image: "image", note: "note", remove: "trash", undo: "undo", redo: "undo" };
+			for (const button of root.querySelectorAll("[data-tool]")) {
+				const name = icons[button.dataset.tool];
+				if (!name) continue;
+				button.title = button.textContent;
+				button.setAttribute("aria-label", button.title);
+				button.innerHTML = window.CGPageTools.icon(name, "i16") + "<span>" + button.title + "</span>";
+			}
 		}
 
 		bindViewport() {
@@ -132,10 +145,13 @@
 						this.viewport.centre(hit.x + hit.w / 2, hit.y + hit.h / 2, { minZoom: .75 });
 					}
 				}
-				switch (event.target.dataset.tool) {
+				switch (event.target.dataset.tool || event.target.closest?.("[data-tool]")?.dataset.tool) {
 					case "note": this.addNote(); break;
 					case "image": input.click(); break;
-					case "paper": this.addPaper(this.selectedPaper()); break;
+					case "paper":
+						if (this.app.settings?.embedded) this.addLibraryPapers(this.app.selected);
+						else this.addPaper(this.selectedPaper());
+						break;
 					case "page": this.pinPage(); break;
 					case "undo": this.undo(); break;
 					case "redo": this.undo(true); break;
@@ -221,8 +237,13 @@
 		}
 
 		selectPaper(id) {
-			const card = this.paperCard(id);
+			const card = id && this.paperCard(id);
 			if (card && this.selection !== card.id) this.pick(card.id);
+			else if (!card && this.app.settings?.embedded && this.selection) {
+				// Clearing the list selection should leave notes and images alone.
+				const active = this.cards.find(item => item.id === this.selection);
+				if (active?.key) this.pick(null);
+			}
 		}
 
 		findPaper(id) {
@@ -278,7 +299,7 @@
 
 		updateTools() {
 			const paper = this.selectedPaper();
-			this.root.querySelector('[data-tool="paper"]').disabled = !paper;
+			this.root.querySelector('[data-tool="paper"]').disabled = this.app.settings?.embedded ? !this.app.selected.size : !paper;
 			const pin = this.root.querySelector('[data-tool="page"]');
 			const page = this.root.querySelector(".scratch-pin input");
 			pin.disabled = page.disabled = !paper?.pdf;
@@ -370,6 +391,18 @@
 				this.message("Remove cards to bring this Desk below 500 before adding another.");
 				return;
 			}
+			const card = this.makeCard(kind, fields, at);
+			this.checkpoint();
+			this.cards.push(card);
+			this.save({ cardsChanged: true });
+			const el = this.renderCard(card);
+			this.pick(card.id);
+			this.root.focus({ preventScroll: true });
+			if (!at && !this.viewport.shows({ x0: card.x, y0: card.y, x1: card.x + card.w, y1: card.y + card.h }, 72)) this.fit(false);
+			return el;
+		}
+
+		makeCard(kind, fields, at) {
 			const centre = at || this.point();
 			const card = { kind, id: this.nextID++, w: cardWidth, h: sizes[kind], ...fields };
 			card.x = Math.round(centre.x - card.w / 2);
@@ -383,14 +416,7 @@
 				if (next) Object.assign(card, next);
 				else card.x = Math.max(...this.cards.map(c => c.x + c.w)) + 48;
 			}
-			this.checkpoint();
-			this.cards.push(card);
-			this.save({ cardsChanged: true });
-			const el = this.renderCard(card);
-			this.pick(card.id);
-			this.root.focus({ preventScroll: true });
-			if (!at && !this.viewport.shows({ x0: card.x, y0: card.y, x1: card.x + card.w, y1: card.y + card.h }, 72)) this.fit(false);
-			return el;
+			return card;
 		}
 
 		pinPage() {
@@ -410,6 +436,10 @@
 
 		addPaper(paper, pin = false, at) {
 			if (!paper || (pin && !paper.pdf)) return;
+			this.add(pin ? "page" : "paper", this.paperFields(paper, pin), at);
+		}
+
+		paperFields(paper, pin) {
 			const fields = { key: paper.key };
 			if (paper.pdf) {
 				fields.attachment = paper.pdf.key;
@@ -417,7 +447,41 @@
 				fields.page = pin ? (sourcePage ?? this.desk.pageOf(paper.id)) + 1 : 1;
 				if (!pin) Object.assign(fields, { w: 276, h: 414 });
 			}
-			this.add(pin ? "page" : "paper", fields, at);
+			return fields;
+		}
+
+		// Treat a native multi-row drag as one edit. Reject oversized drops
+		// before changing the board so one Undo always restores the prior Desk.
+		addLibraryPapers(ids, at) {
+			const papers = [...new Set(ids)].map(id => this.app.byID.get(String(id))).filter(Boolean);
+			if (!papers.length) return;
+			if (papers.length === 1) {
+				this.addPaper(papers[0], false, at);
+				// The first PDF can be taller than a stacked Desk.
+				if (at && this.cards.length === 1) this.fit(false);
+				return;
+			}
+			if (this.cards.length + papers.length > 500) {
+				this.message("Choose fewer papers. The Desk holds up to 500 cards.");
+				return;
+			}
+			this.notes.finish();
+			this.checkpoint();
+			const columns = Math.ceil(Math.sqrt(papers.length));
+			const start = at || this.point();
+			if (!at && this.cards.length) start.x = Math.max(...this.cards.map(card => card.x + card.w)) + 180;
+			const fields = papers.map(paper => this.paperFields(paper, false));
+			const width = Math.max(...fields.map(card => card.w || cardWidth)) + 48;
+			const height = Math.max(...fields.map(card => card.h || sizes.paper)) + 40;
+			for (const [index, paper] of fields.entries()) {
+				const x = start.x + (index % columns) * width;
+				const y = start.y + Math.floor(index / columns) * height;
+				this.cards.push(this.makeCard("paper", paper, { x, y }));
+			}
+			this.pick(null);
+			this.fit(false);
+			this.updateVisibleCards();
+			this.save({ cardsChanged: true });
 		}
 
 		addNote(paper) {
@@ -644,6 +708,7 @@
 					if (event.target.closest("button,input")) return;
 					const view = this.pdfViews.get(el);
 					if (view) view.open();
+					else if (this.app.settings?.embedded) this.app.command("open", paper.id);
 					else this.app.host.showInLibrary(paper.id).catch(error => {
 						if (el.isConnected) this.message(error.message);
 					});
@@ -843,7 +908,7 @@
 				y0: Math.min(...this.cards.map(c => c.y)),
 				x1: Math.max(...this.cards.map(c => c.x + c.w)),
 				y1: Math.max(...this.cards.map(c => c.y + c.h))
-			}, { animate, padding: 78, extendMin: true });
+			}, { animate, padding: this.app.settings?.embedded ? 44 : 78, extendMin: true });
 		}
 
 		turnPage(key) {

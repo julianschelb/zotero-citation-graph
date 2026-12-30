@@ -13,6 +13,14 @@ The plugin has two parts. Zotero hosts the library, native Reader and item pane.
 
 The graph runs in a `<browser type="content">` with ordinary web page permissions. It has no direct access to Zotero or local files. The host handles catalogue requests, file operations and native menus. The page can parse a PDF for a Desk card without gaining access to its path. See [Desk page rendering](#desk-page-rendering) for how this differs from the native Reader.
 
+## Views in the library
+
+The library toolbar toggles one [pane](../src/libraryPane.js) for the originating item tree. Zotero still owns search, sorting, selection, the collections and the item details. [Library layout](../src/libraryLayout.js) positions the list, view and optional PDF without moving any of them to another DOM parent. This matters because reparenting a browser can destroy a focused annotation editor.
+
+The pane intersects Zotero’s current results with the scope before building each graph. Attachments and notes point to their parent paper. Selection changes travel as item IDs without starting another layout. The [embedded page](../content/libraryView.js) supplies the graph’s colour and relation menus. [Library colours](../src/libraryColours.js) paints the optional column in the correct tree, including rows that appear during scrolling.
+
+The pane and full tab share the same saved Desk per collection. [Library tabs](../src/libraryTabs.js) flushes the departing editor before suspending writes from its page. A late unload cannot overwrite the visible Desk. On return, reload only if the saved revision changed. A filtered result stays a snapshot in the expanded tab until the user expands again. Opening the collection from the standard menu clears that restriction.
+
 ## The host API
 
 The page posts to its own window. The plugin listens on the page's `<browser>` element in the capture phase so it receives events across reloads. When the page sends `{cg:"ready"}`, the plugin waits for a host and replies with `{cg:"start"}`. Each `{cg:"call", id, method, args}` gets a `{cgReply:id, ok, result|error}` reply. The plugin sends `{cg:"refresh"}` after lookups and library changes. Selecting a paper in the tab's *Citations* section sends `{cg:"select", ids}` if the paper is in the view.
@@ -26,6 +34,8 @@ The page posts to its own window. The plugin listens on the page's `<browser>` e
 | `getSettings()` | font, density, platform, pane and Reader settings, and any initial paper to focus |
 | `getState()`, `recoveryWarning()`, `saveState(json, edit, closing)` | load the view, report recovery options or queue a save. Only the final snapshot sets `closing` |
 | `fetch(force)` / `fetchItems(ids)` | looks up citations with a progress window and returns the summary and the new graph |
+| `libraryReady(view)` | report the active view to the native library header |
+| `libraryColours(json)` | update group markers in the owning library tree for the current graph |
 | `select(ids)` | shows the selection in the tab's item pane |
 | `navigation(id, section)` | lists references, citing papers, child notes and collection paths for a paper in the tab. The notes shortcut skips citation lookup |
 | `deskNote(id, noteKey)` | returns a single attached note as plain text after checking the parent, library and current graph membership |

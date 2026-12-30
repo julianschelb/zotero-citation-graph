@@ -67,6 +67,7 @@
 		// Share the exact row height with the virtual scroller. Changing the
 		// number of lines should keep the same paper at the top of the list.
 		drawPaperList() {
+			if (this.settings?.embedded) return;
 			const rows = findElement("#papers");
 			const scroller = rows.parentElement;
 			const style = getComputedStyle(rows);
@@ -194,6 +195,7 @@
 		},
 
 		paintList() {
+			if (this.settings?.embedded) return;
 			if (this.rowHeight && this.selected.size) {
 				const index = this.paperList.findIndex(n => this.selected.has(n.id));
 				if (index >= 0 && (index < this.rowStart || index >= this.rowStart + findElement("#papers").childElementCount)) this.renderRows(index);

@@ -43,6 +43,7 @@ var CitationGraphScopes = {
 			for (const id of current.getChildItems(true, false)) {
 				if (!requested || requested.has(id)) out.add(id);
 			}
+			if (requested && requested.size === out.size) return out;
 			const children = current.getChildCollections();
 			for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
 		}
@@ -173,6 +174,7 @@ var CitationGraphScopes = {
 	// A tab can hold just a ranked subset. Intersect its numeric IDs with
 	// current membership before loading item objects or bibliographies.
 	async scopeItems(scope, requested = null) {
+		if (requested?.size === 0) return [];
 		if (scope.type === "collection") {
 			const collection = Zotero.Collections.get(scope.id);
 			if (!collection || collection.deleted) throw new Error("The collection no longer exists.");

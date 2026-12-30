@@ -5,7 +5,13 @@
 async function scenario(dev) {
 	const win = dev.win;
 	const { collection, items } = await dev.seed();
+	Zotero.Prefs.set("recursiveCollections", true);
 	const first = win.ZoteroPane.libraryView;
+	const openPane = async (view, id) => {
+		const pane = dev.plugin._libraryPanes.get(view);
+		await dev.until(() => pane?.entry?.activeView && pane.entry.scope.id === id, 10000, "graph in originating library");
+		return pane;
+	};
 	const child = collection.getChildCollections()[0];
 	const buttonFor = view => view.getElement("zotero-items-toolbar").querySelector(".citation-graph-tb");
 
@@ -20,11 +26,12 @@ async function scenario(dev) {
 		if (second === first || buttonFor(first) === buttonFor(second)) throw new Error("library views share a toolbar button");
 		await second.collectionsView.selectCollection(child.id);
 		buttonFor(second).dispatchEvent(new win.Event("command"));
-		const childTab = await dev.until(() => [...dev.plugin._tabs.values()].find(tab => tab.scope.type === "collection" && tab.scope.id === child.id), 10000, "graph for second library collection");
-		if (childTab.win !== win) throw new Error("graph opened in a different window");
+		const childPane = await openPane(second, child.id);
+		if (childPane.win !== win || win.Zotero_Tabs.selectedID !== secondID) throw new Error("graph opened outside the second tab");
 		win.Zotero_Tabs.select(first.tabID);
 		buttonFor(first).dispatchEvent(new win.Event("command"));
-		await dev.until(() => [...dev.plugin._tabs.values()].find(tab => tab.scope.type === "collection" && tab.scope.id === collection.id), 10000, "graph for first library collection");
+		const parentPane = await openPane(first, collection.id);
+		if (parentPane === childPane || childPane.entry.scope.id !== child.id) throw Error("Library panes share a scope");
 		win.Zotero_Tabs.select(secondID);
 		await dev.plugin.selectItem(items[0].id, win);
 		if (!win.Zotero_Tabs.selectedIsLibrary) throw new Error("show item did not select a library tab");
@@ -43,6 +50,8 @@ async function scenario(dev) {
 			const scope = dev.plugin.scopeForSelection(secondWindow, view);
 			if (!scope) throw new Error("second window has no selected scope");
 			buttonFor(view).dispatchEvent(new secondWindow.Event("command"));
+			const pane = await openPane(view, collection.id);
+			pane.layout.root.querySelector(".cg-library-open").click();
 			const graph = await dev.until(() => [...dev.plugin._tabs.values()].find(tab =>
 				tab.win === secondWindow && JSON.stringify(tab.scope) === JSON.stringify(scope)
 				&& tab.itemIDs?.has(String(items[0].id))),

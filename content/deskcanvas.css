@@ -221,3 +221,23 @@
 	pointer-events: none;
 }
 .scratch-card.dim { opacity: .25; }
+/* Leave room for the cards when the Desk shares a pane with the list. */
+.library-mode .scratch-tools {
+	bottom: 6px;
+	max-width: calc(100% - 8px);
+	padding: 3px;
+	gap: 1px;
+	border-radius: 9px;
+}
+.library-mode .scratch-tools .tb { padding: 0 5px; }
+.library-mode .scratch-tools [data-tool="redo"] svg { transform: scaleX(-1); }
+.library-mode .scratch-pin { margin-right: 1px; }
+.library-mode .scratch-pin input { width: 46px; }
+.library-mode .scratch-hint { top: calc(50% - 22px); transform: translate(-50%, -50%); max-width: 330px; }
+.library-mode .scratch-feedback:not(:empty) { bottom: 48px; }
+@media (max-width: 625px) {
+	.library-mode .scratch-tools :is([data-tool="undo"], [data-tool="redo"], [data-tool="remove"]) span { display: none; }
+}
+@media (max-width: 495px) {
+	.library-mode .scratch-tools .tb span { display: none; }
+}

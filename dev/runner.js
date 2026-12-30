@@ -220,6 +220,38 @@ var CitationGraphDev = {
 		await this.wait(600);
 	},
 
+	// Set up an isolated library with Zotero's own column picker and tree.
+	async openLibraryPane(collection, paper) {
+		Zotero.Prefs.set("recursiveCollections", true);
+		await this.resize(1800, 960);
+		await this.selectCollection(collection);
+		const view = this.win.ZoteroPane.libraryView || this.win.ZoteroPane;
+		const panel = this.plugin._libraryPanes.get(view);
+		if (!panel) throw Error("No library pane registered");
+		const columns = view.itemsView.tree._columns;
+		const all = columns.getAsArray();
+		const at = all.findIndex(column => column.dataKey === this.plugin.libraryColours.key);
+		if (at < 0) throw Error("Graph colour column not registered");
+		if (all[at].hidden) columns.toggleHidden(at);
+		if (at > 1) columns.setOrder(at, 1);
+		await view.itemsView.selectItem(paper.id);
+		panel.open();
+		if (!panel.entry) throw Error("Missing library graph");
+		const frame = this.frame(panel.entry.iframe);
+		const app = await this.until(() => {
+			const page = frame.page?.CitationGraphPage?.app;
+			return page?.view && panel.entry.activeView && page;
+		}, 15000, "library graph");
+		const library = this.plugin._libraryReaders.get(view);
+		await library.openPaper(paper);
+		await this.until(() => {
+			const reader = library.reader;
+			return reader?.displayed === paper.id && Number.isInteger(reader.native?._internalReader?._state.primaryViewStats?.pageIndex);
+		}, 15000, "library PDF");
+		await this.wait(500);
+		return { view, panel, frame, app, library };
+	},
+
 	async selectItem(item) {
 		await this.plugin.selectItem(item.id);
 		await this.wait(1200);

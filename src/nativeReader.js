@@ -23,7 +23,7 @@ var CitationGraphPDFPolicy = {
 };
 
 var CitationGraphNativeReader = class {
-	async mount(attachment) {
+	async mount(attachment, location) {
 		const browser = await this.createBrowser();
 		if (this.closed) return;
 		const reader = this.native = await Zotero.Reader.openPreview(attachment.id, browser);
@@ -32,7 +32,7 @@ var CitationGraphNativeReader = class {
 
 		// Let the reader show password prompts and file errors before page one.
 		browser.addEventListener("contextmenu", reader._handleReaderTextboxContextMenuOpen);
-		if (!await this.base._open.call(reader, { preview: false })) {
+		if (!await this.base._open.call(reader, { preview: false, location })) {
 			throw Error("Zotero could not initialize the PDF reader");
 		}
 		const manager = reader._internalReader?._annotationManager;

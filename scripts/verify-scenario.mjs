@@ -17,6 +17,8 @@ const expected = {
 	"small-motion": ["small graph", "label fade", "link fade", "same layout"],
 	"density-baseline": [1, 4, 50, 100, 150, 250, 350, 500, 700, 999, 1250].map(count => "density " + count),
 	demo: ["sample library", "open collection"],
+	"library-load": ["large library", "virtual selection", "views and search"],
+	"library-pane": ["library graph", "views and layouts", "linked selection", "Desk transfer", "collection change", "close and reopen"],
 	"library-reader": [
 		"double-click a paper in the library", "open page two in a tab and sync comments both ways",
 		"share annotations with an independent graph reader", "resize the library without replacing the PDF",
@@ -122,7 +124,9 @@ export function verify(status, report, scenario, version = manifest.version, maj
 		assert.equal(report.upgrade.to, version);
 	}
 	if (major) assert.equal(status.zotero.split(".")[0], String(major), "unexpected Zotero version");
-	const deadline = scenario === "lifecycle" ? report.finished : report.started;
+	// These scenarios deliberately re-register the plugin after the test starts.
+	const restart = scenario === "lifecycle" || (scenario === "library-pane" && report.restarted);
+	const deadline = restart ? report.finished : report.started;
 	assert.ok(Date.parse(status.started) <= Date.parse(deadline), "stale report");
 	assert.ok(Date.parse(report.finished) >= Date.parse(report.started), "incomplete report");
 	const script = report.scenario.split(/[\\/]/).at(-1).replace(/\.js$/, "");
