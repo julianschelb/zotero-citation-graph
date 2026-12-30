@@ -1,17 +1,52 @@
 # Citation Graph screenshots
 
-[README](../README.md) · [Sidebar](#sidebar-graphs) · [Items](#items) · [Graph layouts](#graph-layouts) · [Timeline and Desk](#timeline-and-desk) · [Large collections](#large-collections) · [Follow a paper](#follow-a-paper) · [Shortcuts](#keyboard-shortcuts)
+[README](../README.md) · [Library panel](#library-panel) · [PDF reader](#pdf-reader) · [Sidebar](#sidebar-graphs) · [Items](#items) · [Graph layouts](#graph-layouts) · [Timeline and Canvas](#timeline-and-canvas) · [Large collections](#large-collections) · [Follow a paper](#follow-a-paper) · [Shortcuts](#keyboard-shortcuts)
 
-The reader screenshots show Citation Graph 0.7.0 in Zotero 10 and 11 on macOS. The other views were captured with 0.6.0. Click any screenshot to open it at full size.
+Most screenshots and the recordings show Citation Graph 0.10 in Zotero 10 on macOS with the [sample collection](../dev/sample-library.json). [One command takes them again](DEVELOPMENT.md#retake-the-pictures). The Items list, the Citations pane and Overview were captured with 0.6.0. Click any screenshot to open it at full size.
 
-## PDF reader
+## Library panel
 
-Double-click a paper in the library, or choose PDF in a graph tab. [Read about annotations and opening a separate tab](PDF-READER.md).
+Click the Citation Graph button in Zotero’s toolbar. The panel opens beside your item list and shows the papers of that list. Its Citation Graph tab draws them as a Graph or a Timeline. Its Canvas tab holds a [canvas](#canvas) of the library. Selecting a paper in the list selects it in the panel, and the other way round.
 
 | Light | Dark |
 | --- | --- |
-| [![PDF beside the library list](screenshot-library.png)](screenshot-library.png) | [![PDF beside the list in dark mode](screenshot-library-dark.png)](screenshot-library-dark.png) |
-| [![Graph with a PDF and annotation](screenshot-annotations.png)](screenshot-annotations.png) | [![Graph with a PDF and annotation in dark mode](screenshot-annotations-dark.png)](screenshot-annotations-dark.png) |
+| [![Graph in the panel beside the item list, with the selected paper’s citations in the sidebar, in light mode](screenshot-library-graph.png)](screenshot-library-graph.png) | [![Graph in the panel beside the item list, with the selected paper’s citations in the sidebar, in dark mode](screenshot-library-graph-dark.png)](screenshot-library-graph-dark.png) |
+
+The two icons in the panel header place it beside the list or below it. Below the list, a PDF has more room. Here the list, the graph, the PDF of the selected paper and its sidebar graph are open together.
+
+| Light | Dark |
+| --- | --- |
+| [![Graph in the panel below the item list, the PDF of the selected paper in the middle and its citations in the sidebar, in light mode](screenshot-library-graph-below.png)](screenshot-library-graph-below.png) | [![Graph in the panel below the item list, the PDF of the selected paper in the middle and its citations in the sidebar, in dark mode](citation-graph.png)](citation-graph.png) |
+
+The recordings step through one action per frame. An orange ring marks the control that the next frame uses. Click a picture to play its recording.
+
+[![Still from the recording: FELIX is selected in the list, its links are highlighted in Graph, and the PDF and the sidebar show the same paper](demo-follow.png)](demo-follow.webp)
+
+Select FELIX in the list, click Levenshtein Transformer among its references in Graph and click the background to clear the selection: the PDF and the sidebar follow each paper, and the PDF stays when nothing is selected.
+
+[![Still from the recording: Timeline in the panel below the item list, scrolled to its last years](demo-layouts.png)](demo-layouts.webp)
+
+Move the panel below the list, switch to Timeline, scroll sideways to its last year, switch back to Graph, open the graph in a tab of its own and return to the library.
+
+## PDF reader
+
+Double-click a paper in the library, or choose PDF in a graph tab or a canvas tab. In the library the PDF then follows the paper you select, also while the panel is closed. [Read about annotations and opening a separate tab](PDF-READER.md).
+
+| Light | Dark |
+| --- | --- |
+| [![PDF of the selected paper between the item list and Info, in light mode](screenshot-library.png)](screenshot-library.png) | [![PDF of the selected paper between the item list and Info, in dark mode](screenshot-library-dark.png)](screenshot-library-dark.png) |
+
+A paper without a PDF on this computer leaves the last PDF in place. The line under the PDF’s title names the selected paper and says why.
+
+| Light | Dark |
+| --- | --- |
+| [![A paper without a PDF is selected, the previous PDF stays and a line above it reads “No PDF attached to”, in light mode](screenshot-pdf-notice.png)](screenshot-pdf-notice.png) | [![A paper without a PDF is selected, the previous PDF stays and a line above it reads “No PDF attached to”, in dark mode](screenshot-pdf-notice-dark.png)](screenshot-pdf-notice-dark.png) |
+
+In a graph tab, the PDF opens between the graph and Zotero’s item pane. Its own sidebar lists your annotations.
+
+| Light | Dark |
+| --- | --- |
+| [![Graph tab with a PDF, a highlight with a comment in the PDF’s sidebar and the Citations pane, in light mode](screenshot-annotations.png)](screenshot-annotations.png) | [![Graph tab with a PDF, a highlight with a comment in the PDF’s sidebar and the Citations pane, in dark mode](screenshot-annotations-dark.png)](screenshot-annotations-dark.png) |
 
 ## Sidebar graphs
 
@@ -19,15 +54,15 @@ The preview shows the selected paper with up to five references and five citing 
 
 | Light | Dark |
 | --- | --- |
-| [![Paper citation preview in light mode](screenshot-paper-preview.png)](screenshot-paper-preview.png) | [![Paper citation preview in dark mode](screenshot-paper-preview-dark.png)](screenshot-paper-preview-dark.png) |
+| [![Sidebar graph of GECToR with three references on the left and five of six citing papers on the right, in light mode](screenshot-paper-preview.png)](screenshot-paper-preview.png) | [![Sidebar graph of GECToR with three references on the left and five of six citing papers on the right, in dark mode](screenshot-paper-preview-dark.png)](screenshot-paper-preview-dark.png) |
 
 If there are more than five papers on either side, click the remaining count on that side to open the full graph. Clear the selection or select several items to return to Zotero’s item count.
 
-In the experimental library panel, clearing the selection leaves the main graph and PDF open. Only the small graph in the right sidebar disappears.
+Clearing the selection leaves the panel and the PDF open. Only the small graph in the right sidebar disappears.
 
 | Light | Dark |
 | --- | --- |
-| [![Library with no selected paper in light mode](screenshot-collection-preview.png)](screenshot-collection-preview.png) | [![Library with no selected paper in dark mode](screenshot-collection-preview-dark.png)](screenshot-collection-preview-dark.png) |
+| [![Library with no selected paper: the graph and the last PDF stay, and the sidebar shows Zotero’s item count, in light mode](screenshot-collection-preview.png)](screenshot-collection-preview.png) | [![Library with no selected paper: the graph and the last PDF stay, and the sidebar shows Zotero’s item count, in dark mode](screenshot-collection-preview-dark.png)](screenshot-collection-preview-dark.png) |
 
 ## Items
 
@@ -37,7 +72,7 @@ The default list puts the title above the author and year. The number on the rig
 | --- | --- |
 | [![Titles above authors in the Items list in light mode](screenshot-items.png)](screenshot-items.png) | [![Titles above authors in the Items list in dark mode](screenshot-items-dark.png)](screenshot-items-dark.png) |
 
-To put authors first, click the list icon beside Most Cited Here and choose Author First. You can also show a single line, hide years or hide citation counts. Graph, Timeline and Desk share this setting.
+To put authors first, click the list icon beside Most Cited Here and choose Author First. You can also show a single line, hide years or hide citation counts. Graph and Timeline share this setting.
 
 | Light | Dark |
 | --- | --- |
@@ -45,7 +80,7 @@ To put authors first, click the list icon beside Most Cited Here and choose Auth
 
 ## Graph layouts
 
-These four layouts show 32 papers and 70 citation links from the [sample collection](../dev/sample-library.json). Choose Layout in Graph to switch between them. Under Colour, choose collections or topics. Click a group to hide it and click again to bring it back.
+These four layouts show 32 papers and 70 citation links from the [sample collection](../dev/sample-library.json), in a graph tab. To open one, click the icon beside × in the panel header, or right-click a collection and choose Show Citation Graph. Choose Layout in Graph to switch between them. Under Colour, choose collections or topics. Click a group to hide it and click again to bring it back.
 
 ### Constellation
 
@@ -79,31 +114,59 @@ Malmi 2019 is the focal paper on the left. The next column holds directly connec
 | --- | --- |
 | [![Citation Pathways for Malmi 2019 in light mode](screenshot-pathways.png)](screenshot-pathways.png) | [![Citation Pathways for Malmi 2019 in dark mode](screenshot-pathways-dark.png)](screenshot-pathways-dark.png) |
 
-## Timeline and Desk
+## Timeline and Canvas
 
 ### Timeline
 
-Each band represents a subcollection. Dotted gaps mark years with no papers. Papers without dates appear under No year, below the bands.
+In the panel, Timeline keeps Zotero’s row height and scrolls sideways through the years. Beside the list it has the height for one lane per subcollection. Select a paper to see its references in orange and the papers that cite it in blue.
 
 | Light | Dark |
 | --- | --- |
-| [![Timeline with seven subcollections grouped by year in light mode](screenshot-timeline.png)](screenshot-timeline.png) | [![Timeline with seven subcollections grouped by year in dark mode](screenshot-timeline-dark.png)](screenshot-timeline-dark.png) |
+| [![Timeline in the panel beside the item list with one lane per subcollection and the links of the selected paper, in light mode](screenshot-timeline.png)](screenshot-timeline.png) | [![Timeline in the panel beside the item list with one lane per subcollection and the links of the selected paper, in dark mode](screenshot-timeline-dark.png)](screenshot-timeline-dark.png) |
 
-### Desk
-
-Desk opens a [canvas](CANVAS.md) that saves automatically for each collection. Here two pages of a sample PDF sit next to the paper, a note and an image.
+A lower pane fills each year from top to bottom and keeps the group colours.
 
 | Light | Dark |
 | --- | --- |
-| [![Desk with pinned pages, a note and an image in light mode](screenshot-desk.png)](screenshot-desk.png) | [![Desk with pinned pages, a note and an image in dark mode](screenshot-desk-dark.png)](screenshot-desk-dark.png) |
+| [![Timeline in the panel below the item list with the papers of each year in rows, in light mode](screenshot-timeline-below.png)](screenshot-timeline-below.png) | [![Timeline in the panel below the item list with the papers of each year in rows, in dark mode](screenshot-timeline-below-dark.png)](screenshot-timeline-below-dark.png) |
 
-Drag a paper from Items, or select it and choose Add Paper. Drag the lower right corner to resize it. Choose Pin on the card to keep a page in view while you turn to another one. Drag a round handle to connect two cards.
+The icon beside × opens Timeline in a graph tab with pan and zoom. [See it with a selected paper](#follow-a-paper).
 
-### Notes on the Desk
+### Canvas
 
-Press N to write a note. Double-click the text to edit it, select a passage to format it and use the note’s menu to change its colour or text size. For a shortcut back to a paper, select it and choose Go To → Add Linked Desk Note.
+A [canvas](CANVAS.md) is a named board for papers, single pages, notes and images. Find the canvases of a library under Canvases below the collection tree, and click one to open it in the Canvas tab of the panel.
 
-To display a note from your library, right-click its paper and choose Add Zotero Note to Desk. Click Zotero note on the card to edit the original.
+| Light | Dark |
+| --- | --- |
+| [![Canvases list below Zotero’s collection tree with two canvases, the open one marked, in light mode](screenshot-canvases.png)](screenshot-canvases.png) | [![Canvases list below Zotero’s collection tree with two canvases, the open one marked, in dark mode](screenshot-canvases-dark.png)](screenshot-canvases-dark.png) |
+
+Here three papers sit beside the first page of one of them and a note that two papers are connected to.
+
+| Light | Dark |
+| --- | --- |
+| [![Canvas in the panel beside the item list with three papers, a pinned page and a connected note, in light mode](screenshot-canvas.png)](screenshot-canvas.png) | [![Canvas in the panel beside the item list with three papers, a pinned page and a connected note, in dark mode](screenshot-canvas-dark.png)](screenshot-canvas-dark.png) |
+| [![The same canvas in the panel below the item list, in light mode](screenshot-canvas-below.png)](screenshot-canvas-below.png) | [![The same canvas in the panel below the item list, in dark mode](screenshot-canvas-below-dark.png)](screenshot-canvas-below-dark.png) |
+
+Drag papers from Zotero’s list, or select them and choose Add Paper. Drag the lower right corner of a card to resize it. Choose Pin on the card to keep a page in view while you turn to another one. Drag a round handle to connect two cards.
+
+[![Still from the recording: the canvas Literature review in the panel with three papers, a pinned page and a note](demo-canvas.png)](demo-canvas.webp)
+
+Open the canvas Literature review from the Canvases list, select Levenshtein Transformer in the item list and choose Add Paper, pin its first page, write a note and connect two papers to it, open the canvas in a tab beside the graph tab, switch between the two tabs and return to the library, where the panel shows the same canvas.
+
+### Canvas and graph tabs
+
+The icon beside × in the panel header opens what the panel shows in a Zotero tab of its own. A graph tab and a canvas tab stay open side by side. Each has its own icon and is named after its collection or canvas.
+
+| Light | Dark |
+| --- | --- |
+| [![Zotero’s tab bar with the library, a graph tab and a canvas tab, in light mode](screenshot-tabs.png)](screenshot-tabs.png) | [![Zotero’s tab bar with the library, a graph tab and a canvas tab, in dark mode](screenshot-tabs-dark.png)](screenshot-tabs-dark.png) |
+| [![Canvas tab with its papers listed on the left and the Citations pane of the selected paper on the right, in light mode](screenshot-canvas-tab.png)](screenshot-canvas-tab.png) | [![Canvas tab with its papers listed on the left and the Citations pane of the selected paper on the right, in dark mode](screenshot-canvas-tab-dark.png)](screenshot-canvas-tab-dark.png) |
+
+### Notes on a canvas
+
+Press N to write a note. Double-click the text to edit it, select a passage to format it and use the note’s menu to change its colour or text size. For a shortcut back to a paper, select it and choose Go To → Add Linked Note.
+
+To display a note from your library, select its paper and choose Go To → Add Zotero Note to Canvas. Click Zotero note on the card to edit the original.
 
 ## Large collections
 
@@ -129,11 +192,11 @@ Show All opens the full set in the current tab. For [very large collections](LAR
 
 ## Follow a paper
 
-Selecting Omelianchuk 2020 highlights three references in orange and six citing papers in blue. Use Go To at the bottom left to follow a reference or open a note.
+In a graph tab, Timeline has pan and zoom. Selecting Omelianchuk 2020 highlights three references in orange and six citing papers in blue. Use Go To at the bottom left to follow a reference or open a note.
 
 | Light | Dark |
 | --- | --- |
-| [![Timeline focused on Omelianchuk 2020 with the Citations pane open in light mode](screenshot-timeline-selected.png)](screenshot-timeline-selected.png) | [![Timeline focused on Omelianchuk 2020 with the Citations pane open in dark mode](screenshot-timeline-selected-dark.png)](screenshot-timeline-selected-dark.png) |
+| [![Timeline in a graph tab focused on Omelianchuk 2020 with the Citations pane open in light mode](screenshot-timeline-selected.png)](screenshot-timeline-selected.png) | [![Timeline in a graph tab focused on Omelianchuk 2020 with the Citations pane open in dark mode](screenshot-timeline-selected-dark.png)](screenshot-timeline-selected-dark.png) |
 
 The Citations section covers the whole library. Under References you’ll find the papers Omelianchuk et al. cited. Under Cited by you’ll find papers that cite their work. The totals below the divider come from the catalogue.
 
@@ -155,4 +218,4 @@ To find works cited by several papers in this collection, open Often Cited, Not 
 
 ## Keyboard shortcuts
 
-Press 1, 2 or 3 for Graph, Timeline or Desk. Use the arrow keys to select a paper and M to open its menu. Alt+Left and Alt+Right go back and forward. For the full list, choose Display → Keyboard Shortcuts.
+Press 1 or 2 for Graph or Timeline. Use the arrow keys to select a paper and M to open its menu. Alt+Left and Alt+Right go back and forward. For the full list, choose Display → Keyboard Shortcuts.

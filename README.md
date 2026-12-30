@@ -13,36 +13,38 @@
   <a href="https://zoteroplugins.org/p/zotero-citation-graph--julianschelb"><img src="https://zoteroplugins.org/badge/zotero-citation-graph--julianschelb.svg" alt="Zotero Plugins grade"></a>
 </p>
 
-[![Citation Graph in dark mode with the graph on the left, a PDF in the middle and the paper’s citations on the right](docs/citation-graph.png)](docs/PDF-READER.md)
+[![Zotero in dark mode with the item list, the graph of the collection below it, the PDF of the selected paper and its citations in the sidebar](docs/citation-graph.png)](docs/SCREENSHOTS.md#library-panel)
 
 ## Install
 
 1. Download [Citation Graph 0.9.2 (.xpi)](https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.9.2/citation-graph-0.9.2.xpi) for Zotero 8 through 11.
 2. In Zotero, open Tools → Plugins. Click the gear, choose Install Plugin From File… and select the downloaded file.
-3. Right-click a collection and choose Show Citation Graph. When prompted, choose Look Up Citations or press Escape to work offline.
+3. Select a collection and click the Citation Graph button in Zotero’s toolbar, beside New Note. When prompted, choose Look Up Citations or press Escape to work offline.
 
-To try the view above, choose Layout → Bundled Citation Wheel, click PDF and select a paper with a local PDF.
+To try the view above, choose Below list in the panel and double-click a paper with a local PDF.
+
+The panel has two tabs. Citation Graph shows your item list as a Graph or a Timeline, and Canvas holds a board that you arrange yourself. [See both in use](docs/SCREENSHOTS.md#library-panel).
 
 ## Three views of your collection
 
-[![Zoom in on Malmi et al. (2019) and follow its citations in a collection of 32 papers](docs/constellation.webp)](docs/SCREENSHOTS.md#graph-layouts)
+[![Zoom in on Malmi et al. (2019), select it to see its citations and zoom out again in a collection of 32 papers](docs/constellation.webp)](docs/SCREENSHOTS.md#graph-layouts)
 
 <table>
 <thead><tr><th align="left">View</th><th align="left">Preview</th></tr></thead>
 <tbody>
 <tr>
 <td width="56%"><a href="docs/SCREENSHOTS.md#graph-layouts">Graph</a><br>Follow a paper’s references and see who cited it. Choose from four layouts.</td>
-<td><a href="docs/screenshot-wheel-dark.png"><img src="docs/screenshot-wheel-dark.png" width="320" alt="Papers grouped by collection in the citation wheel"></a></td>
-</tr>
-<tr>
-<td width="56%"><a href="docs/SCREENSHOTS.md#desk">Desk</a><br>Resize papers, pin PDF pages and connect notes and images on a <a href="docs/CANVAS.md">canvas</a> that saves automatically for each collection.</td>
-<td><a href="docs/screenshot-desk-dark.png"><img src="docs/screenshot-desk-dark.png" width="320" alt="PDF cards and notes arranged on the Desk"></a></td>
+<td><a href="docs/screenshot-wheel-dark.png"><img src="docs/screenshot-wheel-dark.png" width="320" alt="Papers grouped by collection in the citation wheel, in a graph tab"></a></td>
 </tr>
 <tr>
 <td width="56%"><a href="docs/SCREENSHOTS.md#timeline">Timeline</a><br>Trace an idea by year. Select a paper to highlight its references and the later papers that cite it.</td>
-<td><a href="docs/screenshot-timeline-selected-dark.png"><img src="docs/screenshot-timeline-selected-dark.png" width="320" alt="Papers arranged by year with the selected paper’s citations highlighted"></a></td>
+<td><a href="docs/screenshot-timeline-dark.png"><img src="docs/screenshot-timeline-dark.png" width="320" alt="Papers by year in the panel beside the item list, with the selected paper’s citations highlighted"></a></td>
+</tr>
+<tr>
+<td width="56%"><a href="docs/SCREENSHOTS.md#canvas">Canvas</a><br>Put papers from any collection on a named <a href="docs/CANVAS.md">canvas</a>. Pin PDF pages and connect notes and images. Each canvas saves automatically.</td>
+<td><a href="docs/screenshot-canvas-tab-dark.png"><img src="docs/screenshot-canvas-tab-dark.png" width="320" alt="Three papers, a pinned page and a connected note on a canvas in its own tab"></a></td>
 </tr>
 </tbody>
 </table>
 
-[User guide](docs/USER-GUIDE.md) · [PDF reader](docs/PDF-READER.md) · [Screenshots and shortcuts](docs/SCREENSHOTS.md) · [Privacy](docs/USER-GUIDE.md#privacy) · [Changelog](CHANGELOG.md) · [Development](docs/DEVELOPMENT.md) · [License](LICENSE)
+[User guide](docs/USER-GUIDE.md) · [PDF reader](docs/PDF-READER.md) · [Canvases](docs/CANVAS.md) · [Screenshots and shortcuts](docs/SCREENSHOTS.md) · [Privacy](docs/USER-GUIDE.md#privacy) · [Changelog](CHANGELOG.md) · [Development](docs/DEVELOPMENT.md) · [License](LICENSE)
