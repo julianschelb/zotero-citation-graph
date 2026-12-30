@@ -42,12 +42,7 @@ var CitationGraphDev = {
 		let scope = { Zotero, Services, IOUtils, PathUtils, CitationGraph, CitationGraphResolver };
 		let url = scenarioPath ? Services.io.newFileURI(Zotero.File.pathToFile(scenarioPath)).spec : plugin.rootURI + "dev/scenarios/selftest.js";
 		try {
-			if (Services.scriptloader.loadSubScriptWithOptions) {
-				Services.scriptloader.loadSubScriptWithOptions(url, { target: scope, allowUnsafeURL: true });
-			}
-			else {
-				Services.scriptloader.loadSubScript(url, scope);
-			}
+			Services.scriptloader.loadSubScriptWithOptions(url, { target: scope, allowUnsafeURL: true });
 			await this.wait(2500);
 			await this.until(() => this.win?.ZoteroPane && this.win.Zotero_Tabs, 20000, "main window");
 			await scope.scenario(this);
@@ -242,7 +237,7 @@ var CitationGraphDev = {
 	 * Creates the sample collection of dev/sample-library.json (or another file of that shape):
 	 * a collection with one subcollection per group, the items, their tags, the cache entries
 	 * (so no lookup is needed) and, from pdfDir, "<index>.pdf" as the attachment of item <index>.
-	 * @returns {{ collection: Zotero.Collection, items: Zotero.Item[], sample: object }}
+	 * @returns {{ collection: Zotero.Collection, items: Zotero.Item[], sample: object, pdfs: number }}
 	 */
 	async seed({ path = null, pdfDir = null, cache = true, name = null, limit = 0 } = {}) {
 		let sample = path ? await IOUtils.readJSON(path) : JSON.parse(await Zotero.File.getContentsFromURLAsync(this.plugin.rootURI + "dev/sample-library.json"));
