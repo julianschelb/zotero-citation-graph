@@ -60,17 +60,19 @@ The self-test runs from the checkout. With `--xpi`, a separate driver runs the s
 
 ### Try the library pane
 
-Run `CG_TEST_THEME=dark node scripts/zotero-test.mjs "$ZOTERO" demo --interactive` for a disposable library with 32 papers, 12 generated reading sheets, a highlight and a Desk with two papers. Use `CG_DEMO_TAB=1` for the older demo that starts in a separate graph tab.
+Run `CG_TEST_THEME=dark node scripts/zotero-test.mjs "$ZOTERO" demo --interactive` for a disposable library with 32 papers, 12 generated reading sheets, a highlight and a canvas named Method comparison with two papers. Use `CG_DEMO_TAB=1` for the older demo that starts in a separate graph tab.
 
-Switch between Graph, Timeline and Desk. Use the two icons beside the new-tab icon to place the view beside the list or below it. Drag the divider or focus it and use the arrow keys. The reader stays open while you select papers. Double-click to change the PDF. Drag selected rows to Desk or choose Add Paper.
+Switch between the Citation Graph tab, with Graph and Timeline, and the Canvas tab. Use the two icons beside the new-tab icon to place the panel beside the list or below it. Drag a divider or focus it and use the arrow keys. The reader follows the paper you select. Drag selected rows onto the canvas or choose Add Paper.
 
 The demo enables the Graph colour column. In another profile, right-click Zotero’s column headings to enable it. Colours appear while the pane is open. The toolbar button toggles the pane. The new-tab icon expands the current view with the current results. The library pane closes for Trash, Duplicate Items or selections across different libraries.
 
 Run `native-colours` once with `CG_TEST_THEME=light` and once with `dark`. It compares the page’s background, toolbar, dividers and search field with Zotero’s own panes, embedded and in a full tab, and changes the theme under open pages. Run `timeline-panel` for Timeline in the pane: lanes, packed rows and counts at different pane sizes, scrolling through the years, following the list and 3,000 papers. Run `canvas-boards` for named canvases: the list below the collection tree, papers from two collections on one board, a canvas tab beside a graph tab, one board edited in the pane and in its tab, renaming, deleting and restoring. Run `library-pane` to test both layouts, the two panel tabs, the PDF, native filtering, selection and tab changes. With `--xpi` it also restarts the plugin. Run `library-load` for 3,000 synthetic papers without a PDF, including fast changes of search text and selection outside the first screen.
 
-### Check a saved Desk
+### Check a saved canvas
 
-Run `desk-canvas` to place papers, pin two pages, format a note, add a local image, connect cards and resize them. The scenario reads the saved file independently, then closes and reopens the same collection to check the cards, connections, zoom and pan. Run `readiness` for edits made immediately before closing a tab and `lifecycle` for changes made while disabling the plugin.
+Run `desk-canvas` to place papers, pin two pages, format a note, add a local image, connect cards and resize them on a canvas tab. The scenario reads the board’s file independently, opens a graph tab beside it that must save to another file, then closes and reopens the board to check the cards, connections, zoom and pan. Run `desk-scopes` for two boards that keep separate cards for the same paper. Run `readiness` for edits made immediately before closing a canvas tab and `lifecycle` for changes made while disabling the plugin with a graph tab and a canvas tab open.
+
+In scenarios, `dev.openCanvas(items, name)` makes a board, opens it in a tab and lets it show the given papers. `dev.paneCanvas(panel, board)` shows a board in the Canvas tab of the library pane.
 
 The page keeps the board in `state.desk.canvas` with a version number, cards and links. Links refer to card IDs because a single paper can appear several times. A paper card points to a Zotero item by key. Each pinned page also identifies its attachment. For attached notes, save the source keys and fetch the preview from Zotero when rendering. Keep the camera in `state.desk.transform`.
 
