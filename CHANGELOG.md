@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.10.2 - not yet released
+## 0.10.2 - 2026-12-30
 
 - Zoom to Fit in a Timeline tab shows every lane, as long as the labels stay readable at that size. A much longer Timeline still starts at the top at full size.
 - Beside an open PDF, the status line of a selected paper gets a row of its own under the zoom controls. A narrow graph leaves out the overall citation count there, so the line seldom needs a second row.
