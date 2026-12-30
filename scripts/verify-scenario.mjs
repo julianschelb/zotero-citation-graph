@@ -22,6 +22,11 @@ const expected = {
 		"papers from two collections on one canvas", "a canvas tab beside a graph tab",
 		"one board in the panel and in its tab", "rename and delete", "restore both kinds of tab"
 	],
+	"docs-media": [
+		"sample library", "panel below the list with a PDF", "panel beside the list, layouts and Timeline",
+		"a named canvas in the panel and in its tab", "PDF beside the list",
+		"graph layouts, Timeline and the PDF in a tab", "list of pictures"
+	],
 	"library-load": ["large library", "virtual selection", "views and search"],
 	"library-pane": [
 		"library graph", "independent paper preview", "views and layouts", "linked selection",
