@@ -22,7 +22,12 @@ var CitationGraphPrefs = {
 		if (!plugin) {
 			return;
 		}
-		await plugin.clearCache();
-		this.updateCacheInfo();
+		// A clear that fails part-way has still removed data. Show what is left.
+		try {
+			await plugin.clearCache();
+		}
+		finally {
+			this.updateCacheInfo();
+		}
 	}
 };
