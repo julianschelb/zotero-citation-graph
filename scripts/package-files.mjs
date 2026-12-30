@@ -31,7 +31,7 @@ export const files = [
 		"graphlayouts.js", "graphview.js", "preferences.js", "preferences.xhtml",
 		"scopepicker.js", "viewport.js", "zotero.css", "lib/LICENSE-d3.txt", "lib/d3.min.js",
 		"icons/canvas16.svg", "icons/fetch16.svg", "icons/glyph16.svg", "icons/glyph20.svg", "icons/icon.svg",
-		"icons/icon48.png", "icons/icon96.png", "icons/open16.svg", "icons/preview.svg", "icons/section16-dark.svg",
+		"icons/icon48.png", "icons/icon96.png", "icons/open16.svg", "icons/pdf20.svg", "icons/preview.svg", "icons/section16-dark.svg",
 		"icons/section16.svg", "icons/section20-dark.svg", "icons/section20.svg"
 	].map(path => "content/" + path)
 ].sort();

@@ -431,6 +431,49 @@ console.log("ok - the library reader follows one selected paper or PDF and nothi
 	assert.equal(Object.hasOwn(itemPane, "render"), false, "Zotero's own method is back");
 	assert.deepEqual(itemPane.drawn, [[]], "and draws the selection once more");
 
+	// The button in the toolbar opens the pane for what is selected and closes it again.
+	{
+		const button = { attributes: new Set(), setAttribute(name) { this.attributes.add(name); }, removeAttribute(name) { this.attributes.delete(name); } };
+		tree.ownerDocument = { getElementById: id => id === "citation-graph-tb-pdf-library" ? button : null };
+		plugin.PDF_BUTTON_ID = "citation-graph-tb-pdf";
+		view.tabID = "library";
+		const before = shown.length;
+		prefs["fileHandler.pdf"] = "system";
+		selected = [two];
+		await beside.toggle();
+		delete prefs["fileHandler.pdf"];
+		assert.ok(beside.reader, "the button opens the pane whatever a double-click would do");
+		assert.deepEqual([shown.slice(before), button.attributes.has("checked")], [[[7]], true], "for the paper that is selected");
+		assert.equal(Object.hasOwn(itemPane, "render"), true);
+		let closable = false;
+		beside.reader.canClose = async () => closable;
+		await beside.toggle();
+		assert.ok(beside.reader, "a comment that could not be saved keeps the pane open");
+		closable = true;
+		await beside.toggle();
+		assert.deepEqual([beside.reader, button.attributes.has("checked")], [null, false]);
+		// Nothing selected, or several rows: the pane opens and asks for one paper.
+		for (const rows of [[], [one, two]]) {
+			selected = rows;
+			await beside.toggle();
+			assert.deepEqual(shown.at(-1), [], "the pane asks for one paper");
+			beside.close();
+		}
+		// A pane that cannot start leaves no button pressed.
+		const Reader = context.CitationGraphReader;
+		context.CitationGraphReader = class { constructor() { throw Error("No reader"); } };
+		await beside.toggle();
+		assert.equal(errors.pop().message, "No reader");
+		assert.deepEqual([beside.reader, button.attributes.has("checked")], [null, false]);
+		context.CitationGraphReader = Reader;
+		tree.isConnected = false;
+		await beside.toggle();
+		assert.equal(beside.reader, null, "a list that has left the window opens nothing");
+		tree.isConnected = true;
+		delete view.tabID;
+		delete tree.ownerDocument;
+	}
+
 	// A pane that something else watches already is left alone, and so is a window without one.
 	itemPane.render = () => "another watcher";
 	const taken = itemPane.render;

@@ -39,6 +39,17 @@ async function scenario(dev) {
 		await second.collectionsView.selectCollection(child.id);
 		const childPane = await press(second, child.id);
 		if (childPane.win !== win || win.Zotero_Tabs.selectedID !== secondID) throw new Error("graph opened outside the second tab");
+		// Each library tab has its own button for the PDF of the selected paper, and its own pane.
+		const pdfButton = view => view.getElement("zotero-items-toolbar").querySelector(".citation-graph-tb-pdf");
+		const pdfPane = view => dev.plugin._libraryReaders.get(view)?.reader;
+		if (!pdfButton(first) || !pdfButton(second) || pdfButton(first) === pdfButton(second)) throw Error("library views share a PDF button");
+		pdfButton(second).dispatchEvent(new win.Event("command"));
+		await dev.until(() => pdfPane(second), 10000, "PDF pane of the second library tab");
+		if (pdfPane(first) || pdfButton(first).hasAttribute("checked") || pdfButton(second).getAttribute("checked") !== "true") {
+			throw Error("The PDF button of one library tab reached another");
+		}
+		pdfButton(second).dispatchEvent(new win.Event("command"));
+		await dev.until(() => !pdfPane(second) && !pdfButton(second).hasAttribute("checked"), 10000, "PDF pane closed again");
 		win.Zotero_Tabs.select(first.tabID);
 		const parentPane = await press(first, collection.id);
 		if (parentPane === childPane || childPane.entry.scope.id !== child.id) throw Error("Library panes share a scope");

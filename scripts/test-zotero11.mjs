@@ -15,6 +15,7 @@ function makeWindow() {
 				ownerDocument: document,
 				setAttribute() {},
 				addEventListener(name, callback) { this[name] = callback; },
+				after(node) { this.toolbar.appendChild(node); },
 				remove() { this.removed = true; }
 			};
 		}
@@ -25,7 +26,11 @@ function makeView(win, tabID, collectionID) {
 	const toolbar = {
 		children: [],
 		querySelector() { return this.children.find(button => !button.removed) || null; },
-		appendChild(button) { this.children.push(button); }
+		querySelectorAll() { return this.children.filter(button => !button.removed); },
+		appendChild(button) {
+			button.toolbar = this;
+			this.children.push(button);
+		}
 	};
 	return {
 		loaded: true,
@@ -53,6 +58,32 @@ assert.equal(opened.options.win, win, "graph opens in the originating window");
 plugin.onLibraryViewUnload(win, secondView);
 assert.equal(secondView.toolbar.children[0].removed, true);
 assert.equal(firstView.toolbar.children[0].removed, undefined);
+
+// Where Zotero can show a PDF in a side pane, each view also gets a button for
+// the PDF of the selected paper. It toggles the pane of its own library view.
+{
+	context.Zotero.Reader = { openPreview() {} };
+	const third = makeView(win, "third", 30), fourth = makeView(win, "fourth", 40);
+	const toggled = [];
+	plugin.onLibraryViewLoad(win, third);
+	plugin.onLibraryViewLoad(win, fourth);
+	plugin.onLibraryViewLoad(win, third);
+	assert.deepEqual(third.toolbar.children.map(button => button.id), ["citation-graph-tb-third", "citation-graph-tb-pdf-third"],
+		"the two buttons, once");
+	assert.deepEqual(third.toolbar.children.map(button => button.className), ["zotero-tb-button citation-graph-tb", "zotero-tb-button citation-graph-tb-pdf"]);
+	for (const view of [third, fourth]) plugin._libraryReaders.set(view, { toggle: () => toggled.push(view.tabID), destroy() {} });
+	fourth.toolbar.children[1].command();
+	third.toolbar.children[1].command();
+	assert.deepEqual(toggled, ["fourth", "third"]);
+	plugin._libraryReaders.delete(third);
+	third.toolbar.children[1].command();
+	assert.deepEqual(toggled, ["fourth", "third"], "a view without a list to read beside does nothing");
+	plugin.onLibraryViewUnload(win, third);
+	assert.deepEqual(third.toolbar.children.map(button => button.removed), [true, true], "both go with their view");
+	assert.equal(fourth.toolbar.children.some(button => button.removed), false);
+	plugin.onLibraryViewUnload(win, fourth);
+	delete context.Zotero.Reader;
+}
 
 let selected;
 const window11 = {

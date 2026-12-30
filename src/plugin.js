@@ -27,6 +27,7 @@ var CitationGraph = {
 	PAGE: "resource://citationgraph/graph.html",
 	STYLE_ID: "citation-graph-style",
 	BUTTON_ID: "citation-graph-tb",
+	PDF_BUTTON_ID: "citation-graph-tb-pdf",
 
 	version: null,
 	rootURI: null,
@@ -317,31 +318,39 @@ var CitationGraph = {
 		this.stopWatchingLibrary(libraryView);
 		this.clearGraphReturn(libraryView);
 		const toolbar = libraryView && libraryView.getElement("zotero-items-toolbar");
-		const button = toolbar && toolbar.querySelector(`.${this.BUTTON_ID}`);
-		if (button) {
+		for (const button of toolbar?.querySelectorAll(`.${this.BUTTON_ID}, .${this.PDF_BUTTON_ID}`) || []) {
 			button.remove();
 			this._toolbarButtons.delete(button);
 		}
 	},
 
+	/** Two buttons above the item list: the panel with the graph and the canvas, and the PDF of the selected paper. */
 	addToolbarButton(win, libraryView = null) {
 		const doc = win.document;
 		const toolbar = libraryView ? libraryView.getElement("zotero-items-toolbar") : doc.getElementById("zotero-items-toolbar");
 		if (!toolbar || toolbar.querySelector(`.${this.BUTTON_ID}`)) return;
-		const button = doc.createXULElement("toolbarbutton");
-		button.id = libraryView ? `${this.BUTTON_ID}-${libraryView.tabID}` : this.BUTTON_ID;
-		button.className = `zotero-tb-button ${this.BUTTON_ID}`;
-		button.setAttribute("tabindex", "-1");
-		button.setAttribute("data-l10n-id", "citation-graph-toolbar-open");
-		button.addEventListener("command", () => this.runFetchCommand(() => {
-			const pane = this._libraryPanes.get(libraryView || win.ZoteroPane);
+		const view = libraryView || win.ZoteroPane;
+		const make = (name, l10n, action) => {
+			const button = doc.createXULElement("toolbarbutton");
+			button.id = libraryView ? `${name}-${libraryView.tabID}` : name;
+			button.className = `zotero-tb-button ${name}`;
+			button.setAttribute("tabindex", "-1");
+			button.setAttribute("data-l10n-id", l10n);
+			button.addEventListener("command", () => this.runFetchCommand(action));
+			this._toolbarButtons.add(button);
+			return button;
+		};
+		const graph = make(this.BUTTON_ID, "citation-graph-toolbar-open", () => {
+			const pane = this._libraryPanes.get(view);
 			if (pane) return pane.toggle();
 			return this.openGraphForSelection(win, libraryView);
-		}));
+		});
 		const after = libraryView ? libraryView.getElement("zotero-tb-note-add") : doc.getElementById("zotero-tb-note-add");
-		if (after && after.parentNode === toolbar) after.after(button);
-		else toolbar.appendChild(button);
-		this._toolbarButtons.add(button);
+		if (after && after.parentNode === toolbar) after.after(graph);
+		else toolbar.appendChild(graph);
+		// Without Zotero's reader for a side pane there is nothing to toggle.
+		if (typeof Zotero.Reader?.openPreview !== "function") return;
+		graph.after(make(this.PDF_BUTTON_ID, "citation-graph-toolbar-pdf", () => this._libraryReaders.get(view)?.toggle()));
 	},
 
 	scrubSessionState() {

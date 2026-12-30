@@ -22,7 +22,8 @@ async function scenario(dev) {
 		const { view, panel, library } = await dev.openLibraryPane(collection, paper);
 		const table = view.itemsView;
 		const frame = () => dev.frame(panel.entry.iframe);
-		const app = () => frame().page.CitationGraphPage.app;
+		// Null while the panel is closed.
+		const app = () => panel.entry && frame().page?.CitationGraphPage?.app;
 		const reader = () => library.reader;
 		const itemPane = view.getElement ? view.getElement("zotero-item-pane") : win.document.getElementById("zotero-item-pane");
 		const details = itemPane.querySelector("item-details");
@@ -188,6 +189,55 @@ async function scenario(dev) {
 		await expect("and follows the list", { rows: [third.id], sidebar: third.id });
 		check(!library.reader, "Selecting a row opened the PDF pane again");
 		dev.ok("closing the PDF");
+
+		// ------------------------------------------------------------ the button in the toolbar
+		const toolbar = view.getElement ? view.getElement("zotero-items-toolbar") : win.document.getElementById("zotero-items-toolbar");
+		const graphButton = toolbar.querySelector(".citation-graph-tb"), pdfButton = toolbar.querySelector(".citation-graph-tb-pdf");
+		check(pdfButton && graphButton.nextElementSibling === pdfButton, "The PDF button is not beside the button of the panel");
+		const size = pdfButton.getBoundingClientRect(), beside = graphButton.getBoundingClientRect();
+		check(size.width === beside.width && size.height === beside.height && size.top === beside.top, "The two buttons differ in size or place");
+		check(win.getComputedStyle(pdfButton).listStyleImage.includes("pdf20.svg"), "The PDF button has no icon of its own");
+		check(pdfButton.getAttribute("aria-label") === "Toggle PDF" && pdfButton.getAttribute("tooltiptext")?.includes("PDF of the selected paper"),
+			"The PDF button is not named: " + pdfButton.getAttribute("aria-label"));
+		check(graphButton.getAttribute("checked") === "true" && !pdfButton.hasAttribute("checked"), "A button is pressed for a pane that is closed");
+		const press = () => pdfButton.dispatchEvent(new win.Event("command"));
+		press();
+		await expect("the button opens the PDF of the selected paper", { rows: [third.id], pdf: third.id, about: third.id, sidebar: third.id });
+		check(pdfButton.getAttribute("checked") === "true", "The button is not pressed while the PDF is open");
+		await dev.wait(400);
+		await dev.shot("current-paper-buttons", { scale: 3, element: toolbar });
+		press();
+		await dev.until(() => !library.reader, 10000, "the button closes the PDF");
+		check(!pdfButton.hasAttribute("checked"), "The button stayed pressed");
+		// With nothing selected the pane asks for one paper, and follows the next row.
+		table.selection.clearSelection();
+		await expect("nothing selected", { rows: [] });
+		press();
+		await dev.until(() => library.reader && !library.reader.message.hidden && library.reader.message.textContent.includes("Select one paper"),
+			10000, "an empty PDF pane that asks for a paper");
+		await expect("Zotero's own item pane beside an empty PDF pane", { rows: [], pdf: null, about: null, sidebar: "message" });
+		await dev.shot("current-paper-empty-pane", { scale: 1 });
+		await table.selectItem(next.id);
+		await expect("a row moves the pane that the button opened", { rows: [next.id], pdf: next.id, sidebar: next.id });
+		// The pane's own close button lets the toolbar button go.
+		reader().closeButton.click();
+		await dev.until(() => !library.reader, 10000, "the PDF pane closes");
+		check(!pdfButton.hasAttribute("checked"), "The button stayed pressed after the pane was closed");
+		// Hiding the panel leaves the PDF button and its pane alone.
+		press();
+		await expect("the PDF again", { pdf: next.id });
+		graphButton.dispatchEvent(new win.Event("command"));
+		await dev.until(() => !panel.table, 10000, "the panel closes");
+		check(library.reader && pdfButton.getAttribute("checked") === "true" && !graphButton.hasAttribute("checked"), "Closing the panel changed the PDF button");
+		await table.selectItem(third.id);
+		await expect("the PDF follows the list without the panel", { pdf: third.id, sidebar: third.id });
+		table.selection.clearSelection();
+		await expect("and the item pane stays on its paper", { rows: [], pdf: third.id, sidebar: third.id });
+		press();
+		await dev.until(() => !library.reader, 10000, "the PDF pane closes");
+		graphButton.dispatchEvent(new win.Event("command"));
+		await dev.until(() => panel.table && panel.entry?.activeView, 10000, "the panel opens again");
+		dev.ok("the button in the toolbar");
 
 		// ------------------------------------------------------------ the same in a graph tab
 		panel.layout.tabs.buttons.graph.click();

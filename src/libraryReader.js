@@ -246,6 +246,32 @@ var CitationGraphLibraryReader = class {
 		this.chosen(paper);
 	}
 
+	/** The button in the toolbar: opens the pane for what is selected, or closes it. */
+	async toggle() {
+		const reader = this.reader;
+		if (reader) {
+			// A comment that could not be saved keeps the pane open.
+			if (await reader.canClose() && this.reader === reader) this.close();
+			return;
+		}
+		if (!this.tree.isConnected || this.win.closed || !this.view.itemsView) return;
+		try {
+			this.mount();
+			// One selected paper shows its PDF, or says that it has none. Anything else asks for one paper.
+			this.followed = null;
+			this.followSelection();
+		}
+		catch (error) {
+			this.close();
+			Zotero.logError(error);
+		}
+	}
+
+	get button() {
+		const { plugin, view } = this;
+		return this.tree.ownerDocument?.getElementById(view.tabID ? plugin.PDF_BUTTON_ID + "-" + view.tabID : plugin.PDF_BUTTON_ID);
+	}
+
 	mount() {
 		// Leave Zotero's toolbar, virtualized tree and item pane in place.
 		// The splitter can write a pixel width to its preceding sibling.
@@ -259,6 +285,7 @@ var CitationGraphLibraryReader = class {
 		this.layout?.setReader(this.reader);
 		this.follow();
 		this.watchItemPane();
+		this.button?.setAttribute("checked", "true");
 	}
 
 	close() {
@@ -268,6 +295,7 @@ var CitationGraphLibraryReader = class {
 		if (!this.reader) return;
 		this.reader.destroy();
 		this.reader = null;
+		this.button?.removeAttribute("checked");
 		this.releaseItemPane();
 		this.host.classList.remove("cg-library-reader");
 		this.tree.style.width = this.originalWidth;

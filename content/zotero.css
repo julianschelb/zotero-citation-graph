@@ -17,6 +17,12 @@
 	-moz-context-properties: fill, fill-opacity;
 	fill: currentColor;
 }
+/* Its neighbour shows the PDF of the selected paper beside the list. */
+.citation-graph-tb-pdf {
+	list-style-image: url("icons/pdf20.svg");
+	-moz-context-properties: fill, fill-opacity;
+	fill: currentColor;
+}
 .citation-graph-back {
 	list-style-image: url("chrome://zotero/skin/20/universal/arrow-left.svg");
 	-moz-context-properties: fill;
