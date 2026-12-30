@@ -9,8 +9,8 @@ const HTML = "http://www.w3.org/1999/xhtml";
 // The README is about 880 pixels wide. A wider window makes its text too small there.
 const WINDOW = [1500, 900];
 const STILL = 1.5, FRAME = 1, ZOOM = .62;
-// The sample papers that get a generated two-page PDF, as in the demo.
-const SHEETS = [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 19, 21];
+// The launcher writes a generated two-page PDF for this many sample papers, as for the demo.
+const SHEETS = 12;
 
 async function scenario(dev) {
 	const { plugin, win } = dev;
@@ -31,11 +31,11 @@ async function scenario(dev) {
 	activate();
 	const shots = recorder(dev, activate);
 	try {
-		const { collection, items, pdfs } = await sampleLibrary(dev);
+		const { collection, items, pdfs } = await dev.seed({ pdfDir: plugin.pref("devPDFs", ""), limit: 32 });
 		const by = start => items.find(item => item.getField("title").startsWith(start));
 		const gector = by("GECToR"), felix = by("FELIX"), malmi = by("Encode, Tag, Realize");
 		const levenshtein = by("Levenshtein Transformer"), bryant = by("Automatic Annotation");
-		check(items.length === 32 && pdfs === SHEETS.length && gector && felix && malmi && levenshtein && bryant, "Incomplete sample library");
+		check(items.length === 32 && pdfs === SHEETS && gector && felix && malmi && levenshtein && bryant, "Incomplete sample library");
 		check(!bryant.getAttachments().length && [gector, felix, levenshtein].every(item => item.getAttachments().length), "Unexpected sample PDFs");
 		await highlight(gector);
 		dev.ok("sample library", { items: items.length, pdfs });
@@ -556,26 +556,6 @@ async function scenario(dev) {
 		await dev.shot("failure", { scale: 1 });
 		throw Error(error.message + " " + error.stack);
 	}
-}
-
-/** The sample collection with a reading sheet for some papers. The launcher writes
- * those sheets for a few scenarios by name. Make them here with the same generator. */
-async function sampleLibrary(dev) {
-	const root = PathUtils.parent(dev.report.scenario, 3);
-	const sheets = PathUtils.join(PathUtils.parent(Zotero.DataDirectory.dir), "sheets");
-	await IOUtils.makeDirectory(sheets, { ignoreExisting: true });
-	// The generator is a module for Node. Without its exports it loads as a plain script.
-	const source = await IOUtils.readUTF8(PathUtils.join(root, "scripts", "fixture-pdf.mjs"));
-	const script = PathUtils.join(sheets, "fixture-pdf.js");
-	await IOUtils.writeUTF8(script, source.replace(/^export /gm, ""));
-	const tools = {};
-	Services.scriptloader.loadSubScriptWithOptions(PathUtils.toFileURI(script), { target: tools, allowUnsafeURL: true });
-	await IOUtils.remove(script);
-	const sample = await IOUtils.readJSON(PathUtils.join(root, "dev", "sample-library.json"));
-	for (const index of SHEETS) {
-		await IOUtils.writeUTF8(PathUtils.join(sheets, index + ".pdf"), tools.makeReadingSheet(sample.items[index]));
-	}
-	return dev.seed({ pdfDir: sheets, limit: 32 });
 }
 
 // One real Zotero highlight with a comment on the first page, as in the demo.
