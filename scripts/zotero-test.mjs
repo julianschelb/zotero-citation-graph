@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { filename, manifest, root } from "./package-files.mjs";
-import { makePDF, makeReadingSheet } from "./fixture-pdf.mjs";
+import { makePDF, makeReadingSheet, makeScan } from "./fixture-pdf.mjs";
 import { verify } from "./verify-scenario.mjs";
 
 const [binary, name = "selftest", mode] = process.argv.slice(2);
@@ -67,6 +67,7 @@ if (name === "demo" || name === "desk-canvas" || name === "graph-reader" || name
 		for (const i of [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 19, 21]) {
 			writeFileSync(join(pdfs, i + ".pdf"), makeReadingSheet(items[i]));
 		}
+		if (name === "desk-canvas") writeFileSync(join(pdfs, "6.pdf"), makeScan());
 	}
 }
 else {

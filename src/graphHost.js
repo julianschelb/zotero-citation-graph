@@ -77,7 +77,8 @@ var CitationGraphHost = {
 			saveThumb: (itemID, page, bytes, version) => CitationGraphDesk.saveThumb(session.paperID(itemID), page, bytes, version),
 			pdfVersion: itemID => CitationGraphDesk.pdfVersion(session.paperID(itemID)),
 			pdf: itemID => CitationGraphDesk.pdf(session.paperID(itemID)),
-			pdfLib: () => CitationGraphDesk.pdfLib()
+			pdfLib: () => CitationGraphDesk.pdfLib(),
+			pdfFile: (kind, name) => CitationGraphDesk.pdfFile(kind, name)
 		};
 	},
 

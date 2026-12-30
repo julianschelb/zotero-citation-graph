@@ -9,7 +9,7 @@ const expected = {
 	"desk-canvas": [
 		"independent page pins", "turn, jump and pin pages independently", "format, recolour and cancel a note",
 		"paper, note and local image", "move and connect", "resize and redo at canvas zoom",
-		"remove and undo", "autosave and reopen the complete Desk"
+		"remove and undo", "autosave and reopen the complete Desk", "scanned page"
 	],
 	"landmark-tour": ["overview", "paper", "return"],
 	"landmark-motion": ["zoom in", "pan", "zoom out"],

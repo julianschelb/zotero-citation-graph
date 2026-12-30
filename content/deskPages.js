@@ -9,6 +9,15 @@
 	class DeskPages {
 		constructor(host) {
 			this.host = host;
+			// pdf.js asks for its decoders of scanned pages, character maps and standard
+			// fonts by name. Without them a scan is a blank page.
+			this.files = class {
+				async fetch({ kind, filename }) {
+					const bytes = await host.pdfFile(kind, filename);
+					if (!bytes) throw new Error("Zotero has no " + filename);
+					return bytes;
+				}
+			};
 			this.urls = new Map();      // file version + page -> thumbnail
 			this.docs = new Map();      // file version -> open PDF
 			this.opening = new Map();   // share an in-flight PDF read between jobs
@@ -244,7 +253,7 @@
 			if (this.closed) throw new Error("Desk closed");
 			const pdf = await this.host.pdf(id);
 			if (!pdf || this.closed || pdf.version !== version) throw new Error("PDF changed while opening");
-			const source = { data: pdf.bytes, isEvalSupported: false };
+			const source = { data: pdf.bytes, isEvalSupported: false, BinaryDataFactory: this.files };
 			const worker = this.sharedWorker(lib);
 			if (worker) source.worker = worker;
 			const task = lib.getDocument(source);

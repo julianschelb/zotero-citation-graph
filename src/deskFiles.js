@@ -103,6 +103,21 @@ var CitationGraphDeskFiles = {
 		return this._lib;
 	},
 
+	/** One of the files pdf.js reads only when a document needs it: the decoders for scanned
+	 *  pages, character maps and the standard fonts. Like the library, the page cannot fetch
+	 *  them itself. Null when this Zotero has no such file. */
+	async pdfFile(kind, name) {
+		const folders = { wasmUrl: "wasm", cMapUrl: "cmaps", standardFontDataUrl: "standard_fonts" };
+		if (!Object.hasOwn(folders, kind) || !/^[\w-]+(\.[\w-]+)*$/.test(String(name))) return null;
+		const url = `resource://zotero/reader/pdf/web/${folders[kind]}/${name}`;
+		this._files ||= new Map();
+		if (!this._files.has(url)) {
+			this._files.set(url, Zotero.HTTP.request("GET", url, { responseType: "arraybuffer" })
+				.then(request => new Uint8Array(request.response), () => null));
+		}
+		return this._files.get(url);
+	},
+
 	async clearThumbs() {
 		try {
 			await IOUtils.remove(this.thumbDir, { recursive: true, ignoreAbsent: true });

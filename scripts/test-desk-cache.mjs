@@ -68,6 +68,30 @@ attachment.getFilePathAsync = async () => null;
 assert.equal(await desk.pdf(1), null, "missing linked PDF");
 console.log("ok - PDF and JPEG bounds, missing file and concurrent replacement");
 
+// pdf.js names the decoder, character map or font it needs. Only a plain file
+// name in one of those three folders is read, and each file once.
+{
+	const requested = [];
+	context.Zotero.HTTP = { async request(method, url, options) {
+		requested.push(url);
+		assert.deepEqual([method, options.responseType], ["GET", "arraybuffer"]);
+		if (url.endsWith("/missing.wasm")) throw Error("Not found");
+		return { response: new Uint8Array([7, 8]).buffer };
+	} };
+	assert.deepEqual([...await desk.pdfFile("wasmUrl", "jbig2.wasm")], [7, 8]);
+	await desk.pdfFile("wasmUrl", "jbig2.wasm");
+	await desk.pdfFile("cMapUrl", "Adobe-Japan1-UCS2.bcmap");
+	await desk.pdfFile("standardFontDataUrl", "LiberationSans-Regular.ttf");
+	assert.equal(await desk.pdfFile("wasmUrl", "missing.wasm"), null, "this Zotero has no such file");
+	for (const [kind, name] of [["wasmUrl", "../build/pdf.mjs"], ["wasmUrl", "cmaps/78-H.bcmap"], ["wasmUrl", ".."],
+		["wasmUrl", "a..wasm"], ["wasmUrl", ""], ["constructor", "jbig2.wasm"], ["iccUrl", "profile.icc"]]) {
+		assert.equal(await desk.pdfFile(kind, name), null, kind + " " + name);
+	}
+	assert.deepEqual(requested, ["wasm/jbig2.wasm", "cmaps/Adobe-Japan1-UCS2.bcmap", "standard_fonts/LiberationSans-Regular.ttf", "wasm/missing.wasm"]
+		.map(path => "resource://zotero/reader/pdf/web/" + path));
+}
+console.log("ok - pdf.js decoders, character maps and fonts by plain file name only");
+
 // The same queue handles saves and a tab reopening with a save still in flight.
 IOUtils.readUTF8 = async path => files.get(path);
 IOUtils.writeUTF8 = async (path, json, { tmpPath }) => {
@@ -538,6 +562,30 @@ console.log("ok - late PDF renders, pinned pages and shorter replacement documen
 	queue.destroy();
 }
 console.log("ok - one shared PDF worker and a bounded store of drawn pages");
+
+// pdf.js cannot fetch its decoders from the page. Each request goes to the host,
+// and a file this Zotero lacks is an error pdf.js already expects.
+{
+	const asked = [];
+	const queue = new preview.window.CGDeskPages({
+		pdf: async id => ({ version: id, bytes: id }),
+		pdfFile: async (kind, name) => {
+			asked.push([kind, name]);
+			return name === "jbig2.wasm" ? "decoder" : null;
+		}
+	});
+	let files;
+	queue.engine = async () => ({ getDocument({ BinaryDataFactory }) {
+		files = new BinaryDataFactory({ wasmUrl: null });
+		return { promise: Promise.resolve({ destroy: async () => {} }) };
+	} });
+	await queue.withDocument("A", "A", () => 1);
+	assert.equal(await files.fetch({ kind: "wasmUrl", filename: "jbig2.wasm" }), "decoder");
+	await assert.rejects(files.fetch({ kind: "cMapUrl", filename: "Unknown.bcmap" }), /Zotero has no Unknown\.bcmap/);
+	assert.deepEqual(asked, [["wasmUrl", "jbig2.wasm"], ["cMapUrl", "Unknown.bcmap"]]);
+	queue.destroy();
+}
+console.log("ok - scanned pages get their decoder through the host");
 
 {
 	const tab = desk.session("failed-close");

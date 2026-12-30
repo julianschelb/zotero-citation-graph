@@ -3,7 +3,7 @@
 /* exported scenario */
 async function scenario(dev) {
 	const { plugin } = dev;
-	const { collection } = await dev.seed({ pdfDir: plugin.pref("devPDFs", ""), limit: 32 });
+	const { collection, items } = await dev.seed({ pdfDir: plugin.pref("devPDFs", ""), limit: 32 });
 	await dev.resize(1440, 900);
 	const scope = { type: "collection", id: collection.id };
 	const saved = PathUtils.join(plugin.resolver().dir, "desks", collection.libraryID + "-C" + collection.key + ".json");
@@ -240,4 +240,18 @@ async function scenario(dev) {
 	check(restored.doc.querySelector(".scratch-note b")?.textContent === "Which edits", "Bold text not restored");
 	check(restored.doc.querySelectorAll(".scratch .links g path").length === 5, "Connections missing on reopen");
 	dev.ok("autosave and reopen the complete Desk");
+
+	// The seventh sample paper is a scan: one bitonal image, black in its middle third.
+	// pdf.js decodes it with a file that only the host can read.
+	pageApp.view.canvas.addPaper(pageApp.byKey.get(items[6].key));
+	const blackShare = () => {
+		const page = [...restored.doc.querySelectorAll(".scratch-paper canvas")]
+			.find(canvas => canvas.getAttribute("aria-label")?.endsWith("page 1 of 1"));
+		const pixels = page.getContext("2d").getImageData(0, 0, page.width, page.height).data;
+		let black = 0;
+		for (let i = 0; i < pixels.length; i += 4) if (pixels[i] < 128) black++;
+		return black / (pixels.length / 4);
+	};
+	await dev.until(() => blackShare() > 0.25 && blackShare() < 0.4, 15000, "a decoded scanned page");
+	dev.ok("scanned page");
 }

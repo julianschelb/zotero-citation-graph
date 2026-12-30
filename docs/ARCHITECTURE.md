@@ -24,7 +24,7 @@ The page posts to its own window. The plugin listens on the page's `<browser>` e
 | `getGraph(mode)` | the papers and relations, or the reason to show an overview, as a JSON string. Superseded requests return JSON null |
 | `searchScope(query, offset, limit, filters, summaryRevision)` and `openSubset(ids, focus)` | count collections, years and item types, page through matches and validate a selection before opening its own tab |
 | `getSettings()` | font, density, platform, pane and Reader settings, and any initial paper to focus |
-| `getState()`, `recoveryWarning()`, `saveState(json, edit, closing)` | load the view, report recovery options or queue a save. Only the final snapshot sets `closing` |
+| `getState()`, `recoveryWarning()`, `saveState(json, edit)` | load the view, report recovery options or queue a save. The final snapshot of a closing tab goes to the host directly, not through this call |
 | `fetch(force)` / `fetchItems(ids)` | looks up citations with a progress window and returns the summary and the new graph |
 | `select(ids)` | shows the selection in the tab's item pane |
 | `navigation(id, section)` | lists references, citing papers, child notes and collection paths for a paper in the tab. The notes shortcut skips citation lookup |
@@ -36,7 +36,7 @@ The page posts to its own window. The plugin listens on the page's `<browser>` e
 | `setReader(open)` | toggles the native reader alongside the current graph |
 | `openSettings()`, `showText(title, text)`, `log(message)` | opens preferences, displays a message or writes to the plugin log |
 | `itemIcons(types)` | Zotero's item-type icons as data URLs |
-| `pdfVersion(id)`, `thumb(id, page, version)`, `saveThumb(id, page, bytes, version)`, `pdf(id)`, `pdfLib()` | read PDF bytes, the renderer and the Desk’s page images. A file version prevents an old render from overwriting a newer thumbnail |
+| `pdfVersion(id)`, `thumb(id, page, version)`, `saveThumb(id, page, bytes, version)`, `pdf(id)`, `pdfLib()`, `pdfFile(kind, name)` | read PDF bytes, the renderer, one of its decoders, character maps or fonts by name, and the Desk’s page images. A file version prevents an old render from overwriting a newer thumbnail |
 | `suggestions()`, `addWork(doi)` | list frequently cited works missing from the collection and add one with Zotero’s lookup |
 | `makeCollection(name, ids)` | a subcollection from a topic |
 | `exportImage(name)`, `exportText(name, text)` | save a picture of the page or a CSV through a file dialog |
