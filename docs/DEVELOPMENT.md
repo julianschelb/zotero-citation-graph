@@ -26,7 +26,7 @@ To load the checkout directly in a development profile, create `extensions/citat
 
 Run these commands from the repository root. Set ZOTERO to your local executable. The example uses its default path on macOS.
 
-Each command creates a new profile and an empty data directory with sync disabled. It prints the temporary path so you can inspect `data/citation-graph/dev/report.json` and the screenshots. These scenarios create items and change tags. Keep them separate from everyday libraries.
+Each command creates a new profile and an empty data directory with sync disabled. It prints the temporary path so you can inspect `data/citation-graph/dev/report.json` and the screenshots. After a passing run only that `data/citation-graph` folder remains. A failed run keeps its profile and library. Set `CG_TEST_KEEP=1` to keep them every time. An ordinary scenario that hangs ends after ten minutes with a failed step and a screenshot. The scale and soak scenarios get longer. These scenarios create items and change tags. Keep them separate from everyday libraries.
 
 ```sh
 ZOTERO=/Applications/Zotero.app/Contents/MacOS/zotero

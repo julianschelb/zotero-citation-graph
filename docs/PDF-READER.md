@@ -16,7 +16,7 @@ This behavior is on by default for local PDFs when you use Zotero’s built-in r
 
 ## Graph, Timeline and Desk
 
-Click PDF in Graph, Timeline or Desk and select a paper. Its PDF opens between the graph and Zotero’s item pane. Drag either divider to adjust the layout. Click × to close just the PDF.
+Click PDF in Graph, Timeline or Desk and select a paper. Its PDF opens between the graph and Zotero’s item pane. The PDF stays open when you clear the selection or select several papers. It changes when you select another paper. Drag either divider to adjust the layout. Click × to close just the PDF.
 
 ![A graph with the selected paper open in Zotero's PDF reader.](screenshot-reader.png)
 
@@ -40,7 +40,7 @@ node scripts/zotero-test.mjs /Applications/Zotero.app/Contents/MacOS/zotero demo
 
 ## Scope
 
-In graph tabs, the reader follows one selected item and uses the same primary PDF as Desk. The file must be available locally. Zotero controls editing permissions. With a read-only library, you can still read and search the PDF.
+In graph tabs, the reader follows the paper you selected last on its own and uses the same primary PDF as Desk. A comment you type just before closing the tab is saved. The file must be available locally. Zotero controls editing permissions. With a read-only library, you can still read and search the PDF.
 
 In graph tabs the PDF closes when you open Overview or make the Zotero window narrower than 700 pixels. Opening and closing it leaves your item pane width, visibility and pinned section alone. The PDF’s own sidebar lists annotations, thumbnails and the outline. Use Open in Tab for the regular reader’s context pane and note editor.
 
