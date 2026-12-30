@@ -17,9 +17,11 @@ async function scenario(dev) {
 	};
 	// A click on the button counts once its library tab shows the collection, as for a user.
 	const press = async (view, id) => {
-		// Zotero 11 lists the rows of its collection tree that the item list shows.
-		const shown = () => (view.itemsView?.collectionTreeRows || [view.itemsView?.collectionTreeRow]).map(row => row?.ref?.id);
-		await dev.until(() => win.Zotero_Tabs.selectedID === view.tabID && shown().length === 1 && shown()[0] === id,
+		// Zotero 11 lists the rows of its collection tree that the item list shows. A library
+		// and a collection can have the same number, so the row has to be a collection.
+		const rows = () => view.itemsView?.collectionTreeRows || [view.itemsView?.collectionTreeRow];
+		const shown = () => rows().map(row => (row?.isCollection?.() ? "C" : "L") + row?.ref?.id);
+		await dev.until(() => win.Zotero_Tabs.selectedID === view.tabID && shown().length === 1 && shown()[0] === "C" + id,
 			10000, "collection " + id + " in its library tab").catch(error => { throw Error(error.message + ": " + JSON.stringify(shown())); });
 		buttonFor(view).dispatchEvent(new win.Event("command"));
 		return openPane(view, id);

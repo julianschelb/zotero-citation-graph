@@ -114,7 +114,9 @@ async function scenario(dev) {
 			const b = await toggle(full, "coauthor", "Timeline tab, round " + round);
 			tabs.select(libraryTab);
 			await wait(() => ready(paneApp) && layer(paneApp, "coauthor") === b, "Timeline round " + round + ": the pane shows the tab's edit");
-			check(panel.entry.activeView === "timeline", "The pane left Timeline");
+			// A page that was loaded again tells the host its view a moment after it has drawn it.
+			check(paneApp().state.view === "timeline", "The pane left Timeline for " + paneApp().state.view);
+			await wait(() => panel.entry.activeView === "timeline", "Timeline round " + round + ": the pane reports Timeline");
 			const a = await toggle(paneApp, "coupling", "Timeline pane, round " + round);
 			tabs.select(tabID);
 			await wait(() => ready(full) && layer(full, "coupling") === a, "Timeline round " + round + ": the tab shows the pane's edit");
