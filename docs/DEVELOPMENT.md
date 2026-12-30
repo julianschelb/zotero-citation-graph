@@ -90,6 +90,8 @@ CG_UPGRADE_FROM=0.8.0 node scripts/zotero-test.mjs "$ZOTERO" upgrade --xpi
 
 The first launch opens a collection and a selection in version 0.8, changes a Desk and checks the file on disk. The next launch installs the new plugin in the same temporary profile. It checks both restored tabs, the paper positions, link endpoints, tag, PDFs and original note shortcut. It also edits the imported note and confirms that the saved file retains both the new text and the 0.8 data.
 
+Run it a second time from the newest release, for example with `CG_UPGRADE_FROM=0.9.2` and `build/citation-graph-0.9.2.xpi`. Releases from 0.9 on save the Desk as a canvas. For those the first launch puts two papers, a note and a labelled connection on the Desk and leaves the collection tab there. The next launch checks the cards, the connection and the note, edits the note and reads it back from the file.
+
 Only import the old layout when `desk.canvas` is absent. An empty saved Desk is intentional. Compare `dev/baseline.json` and `dev/report.json` under the temporary `data/citation-graph/` directory.
 
 Use the `soak` scenario with `--xpi` for the two-hour endurance test. On Zotero 11, `zotero11-tabs` exercises multiple library tabs and windows.
