@@ -433,8 +433,10 @@ svg.graph.panel:focus-visible { outline: none; }
 }
 .tl-gap { position: absolute; top: 0; width: 18px; line-height: var(--row); text-align: center; color: var(--fill-tertiary); pointer-events: auto; }
 .tl-lane { position: absolute; left: 0; right: 0; height: var(--row); }
+/* A line of the selection that crosses the row of a heading passes behind it, in the colour of its band. */
 .tl-lane span {
-  position: sticky; left: 8px; display: block; width: max-content; line-height: var(--row); pointer-events: auto;
+  position: sticky; left: 2px; display: block; width: max-content; margin-top: 3px; padding: 0 6px; border-radius: 4px; pointer-events: auto;
+  line-height: calc(var(--row) - 6px); background: color-mix(in srgb, var(--lane-color) 7%, var(--material-background));
   font-size: calc(var(--font-size) - 1px); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .tl-lane span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-inline-end: 6px; border-radius: 50%; background: var(--lane-color); }
