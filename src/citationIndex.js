@@ -4,6 +4,8 @@
 "use strict";
 
 var CitationGraphIndex = {
+	STALE_INDEX_PAUSE: 250,              // ms before a library index that changed during its scan is built again
+
 	// ------------------------------------------------------------------ edges
 	/** null marks an ambiguous identifier. Never pick whichever duplicate
 	 * Zotero returned last, including for two different editions of a title. */
@@ -83,9 +85,9 @@ var CitationGraphIndex = {
 		}
 	},
 
-	itemIndex(items, related, snapshot = null) {
+	itemIndex(items, snapshot = null) {
 		const index = this.identityIndex();
-		const semantic = related || items.some(item => {
+		const semantic = items.some(item => {
 			const entry = snapshot ? snapshot.get(item.id).entry : this.entry(item);
 			return entry?.s2?.references?.length;
 		});
@@ -102,7 +104,7 @@ var CitationGraphIndex = {
 	},
 
 	async scopeIdentities(items, scope, { snapshot, shouldCancel } = {}) {
-		const index = this.itemIndex(items, false, snapshot);
+		const index = this.itemIndex(items, snapshot);
 		if (scope.type === "library") return index;
 		const duplicate = await this.duplicateWorks();
 		if (shouldCancel?.()) return null;
@@ -119,38 +121,13 @@ var CitationGraphIndex = {
 		if (items.length < 2) return [];
 		const index = await this.scopeIdentities(items, scope, { snapshot, shouldCancel });
 		if (!index || shouldCancel?.()) return null;
-		return this.buildEdges(items, { related: false, maxEdges, index, snapshot });
-	},
-
-	/** Legacy resolver callers orient Zotero Related links by publication
-	 * year. The graph model keeps its own undirected layer in numeric ID order. */
-	addRelatedCitations(items, index, add) {
-		const byKey = new Map(items.map(item => [item.key, item]));
-		for (const item of items) {
-			let related;
-			try {
-				related = item.relatedItems || [];
-			}
-			catch (error) {
-				continue; // Relations can still be unloaded.
-			}
-			for (const key of related) {
-				const other = byKey.get(key);
-				if (!other || other.id === item.id) continue;
-				const itemYear = index.metadata.get(item.id).year || 0;
-				const otherYear = index.metadata.get(other.id).year || 0;
-				const earlier = itemYear < otherYear || (itemYear === otherYear && item.id < other.id);
-				const accepted = earlier ? add(other.id, item.id, "related") : add(item.id, other.id, "related");
-				if (!accepted) return false;
-			}
-		}
-		return true;
+		return this.buildEdges(items, { maxEdges, index, snapshot });
 	},
 
 	/** Directed from the cited paper (source) to the citing one (target).
 	 * Return null when the view budget is exceeded, never a partial graph. */
-	buildEdges(items, { related = !!this.pref("includeRelated", true), maxEdges = Infinity, index, snapshot } = {}) {
-		index ||= this.itemIndex(items, related, snapshot);
+	buildEdges(items, { maxEdges = Infinity, index, snapshot } = {}) {
+		index ||= this.itemIndex(items, snapshot);
 		const inScope = new Set(items.map(item => item.id));
 		const edges = new Map();
 		const add = (citing, cited, via) => {
@@ -165,7 +142,6 @@ var CitationGraphIndex = {
 			this.visitCitations(index, item, (cited, via) => add(item.id, cited, via), entry);
 			if (edges.size > maxEdges) return null;
 		}
-		if (related && !this.addRelatedCitations(items, index, add)) return null;
 		return [...edges.values()].map(({ source, target, via }) => ({ source, target, via: [...via].sort() }));
 	},
 
@@ -184,6 +160,9 @@ var CitationGraphIndex = {
 				}
 				const state = this._libraryIndex.get(info.libraryID);
 				if (!state) continue;
+				// Only regular items are indexed. A highlight, attachment or
+				// note that still exists leaves every identity as it was.
+				if (Zotero.Items.get(id)?.isRegularItem?.() === false) continue;
 				if (event === "add" && !this._cache?.items[this.idOf(info)]) {
 					// Before getAll starts it will already include this item.
 					// OpenAlex-only lists never consult uncached items.
@@ -214,15 +193,19 @@ var CitationGraphIndex = {
 			}
 			try {
 				await index.ready;
-				if (!index.isCurrent()) continue;
-				if (identitiesOnly) return index.identities;
-				const result = await index.readLists(itemID);
-				if (index.isCurrent()) return result;
+				if (index.isCurrent()) {
+					if (identitiesOnly) return index.identities;
+					const result = await index.readLists(itemID);
+					if (index.isCurrent()) return result;
+				}
 			}
 			catch (error) {
 				if (index.isCurrent()) this._libraryIndex.delete(libraryID);
 				throw error;
 			}
+			// An import or a lookup changes the library many times in a row.
+			// Let the burst pass instead of starting one scan per change.
+			await this.sleep(this.STALE_INDEX_PAUSE);
 		}
 	},
 
@@ -236,18 +219,11 @@ var CitationGraphIndex = {
 			this.identities = resolver.identityIndex();
 			this.sources = [];
 			this.byID = new Map();
-			this.lastYield = Date.now();
+			this.yieldIfBusy = resolver.yieldClock();
 		}
 
 		isCurrent() {
 			return this.resolver._libraryIndex.get(this.libraryID) === this && this.stamp === this.resolver._stamp;
-		}
-
-		async yieldIfBusy() {
-			// setTimeout(0) is expensive in Zotero. Yield based on elapsed time.
-			if (Date.now() - this.lastYield < 12) return;
-			await this.resolver.sleep(0);
-			this.lastYield = Date.now();
 		}
 
 		countReferences(entry) {

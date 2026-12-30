@@ -83,9 +83,8 @@ var CitationGraphSearch = {
 	matchesWords(item, words) {
 		if (!words.length) return true;
 		const names = item.getCreators().map(creator => [creator.firstName, creator.lastName].join(" "));
-		const doi = item.getField("DOI") || (item.getField("extra") || "").match(/^[ \t]*DOI:[ \t]*(\S+)/im)?.[1];
 		const text = this.normalizeQuery([item.getField("title"), item.getField("firstCreator"),
-			item.getField("date"), doi, item.key, ...names].join(" "));
+			item.getField("date"), CitationGraphResolver.itemDOI(item), item.key, ...names].join(" "));
 		return words.every(word => text.includes(word));
 	},
 
@@ -157,12 +156,9 @@ var CitationGraphSearch = {
 			// Simple unfiltered requests can load just the visible rows.
 			const filtered = this.words.length > 0 || !!this.facets;
 			const pool = filtered ? all : all.slice(this.start, this.start + this.size);
-			let lastYield = Date.now();
+			const yieldIfBusy = CitationGraphResolver.yieldClock();
 			for (let offset = 0; offset < pool.length; offset += 512) {
-				if (Date.now() - lastYield >= 12) {
-					await CitationGraphResolver.sleep(0);
-					lastYield = Date.now();
-				}
+				await yieldIfBusy();
 				if (shouldCancel?.()) return false;
 				const chunk = pool.slice(offset, offset + 512);
 				await Zotero.Items.loadDataTypes(chunk, fields);

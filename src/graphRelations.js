@@ -31,7 +31,7 @@ var CitationGraphRelations = {
 		if (!index || shouldCancel?.()) return null;
 		const citation = [];
 		const targets = new Map();
-		let lastYield = Date.now();
+		const yieldIfBusy = resolver.yieldClock();
 		for (const item of items) {
 			const { id, entry } = snapshot.get(item.id);
 			targets.clear();
@@ -52,10 +52,7 @@ var CitationGraphRelations = {
 				else if (!prior.via.includes(via)) prior.via.push(via);
 			}, entry);
 			if (overflow) return { overflow };
-			if (Date.now() - lastYield < 12) continue;
-			await resolver.sleep(0);
-			if (shouldCancel?.()) return null;
-			lastYield = Date.now();
+			if (await yieldIfBusy() && shouldCancel?.()) return null;
 		}
 		return { citation, coauthor: [], coupling: [], related: [] };
 	},

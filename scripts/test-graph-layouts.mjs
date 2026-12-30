@@ -17,12 +17,31 @@ class Element {
 		remove: name => this.classes.delete(name)
 	};
 
+	animations = [];
+
 	constructor(tag) { this.tag = tag; }
+	get firstChild() { return this.children[0]; }
 	append(child) { this.appendChild(child); }
 	removeAttribute(key) { delete this.attributes[key]; }
-	appendChild(child) { this.children.push(child); child.parent = this; }
+	appendChild(child) { this.insertBefore(child); }
+	insertBefore(child, next) {
+		child.remove();
+		this.children.splice(next ? this.children.indexOf(next) : this.children.length, 0, child);
+		child.parent = this;
+	}
+	cloneNode() { return new Element(this.tag); }
 	replaceChildren() { this.children = []; }
-	remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); }
+	remove() {
+		const index = this.parent ? this.parent.children.indexOf(this) : -1;
+		if (index >= 0) this.parent.children.splice(index, 1);
+		this.parent = null;
+	}
+	// Record each fade, so a test can finish it without waiting for a frame.
+	animate(keyframes) {
+		const animation = { keyframes };
+		this.animations.push(animation);
+		return animation;
+	}
 	setAttribute(key, value) {
 		this.attributes[key] = String(value);
 		if (key === "data-item") this.dataset.item = value;
@@ -167,6 +186,18 @@ for (const where of ["left", "right", "above", "below"]) {
 	assert.equal(subtitle.textContent, paper._subtitle);
 	paper._subtitle = original;
 	app.selected.clear();
+}
+
+// A tab opened in the background has no size yet. Its labels wait for
+// one instead of all counting as clipped by the edge of the window.
+{
+	const hidden = () => graph.nodes.filter(n => n._g.classes.has("nolabel")).length;
+	const before = hidden();
+	assert.ok(before < graph.nodes.length);
+	graph.svg.getBoundingClientRect = () => ({ width: 0, height: 0 });
+	graph.thin();
+	assert.equal(hidden(), before);
+	delete graph.svg.getBoundingClientRect;
 }
 
 function guides(tag) {
@@ -362,6 +393,12 @@ const firstForce = count => {
 	assert.ok(graph._layoutJob && !graph.progress.hidden);
 	checkDrawing();
 };
+const until = async (done, message) => {
+	const deadline = performance.now() + 10000;
+	while (!done() && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+	assert.ok(done(), message);
+};
+const arranged = () => until(() => !graph._layoutJob, "the asynchronous layout must complete");
 // Exercise the projected nodes first, then isolate the original renderer
 // for its existing full-SVG, drag and cancellation regression tests.
 const useDensity = context.CGGraphDensity.large;
@@ -389,11 +426,77 @@ assert.ok(records.some(({ element }) => (element._opacity ?? 1) === 1), "promine
 density.camera.compress(1);
 assert.ok(records.every(({ element }) => (element._opacity ?? 1) === 1));
 
-const draggedLandmark = records[0].point.paper;
+// A pause after zooming out replaces the crowded landmarks. Marks that
+// leave fade in a layer of their own, and those that stay keep their element.
+await arranged();
+const paused = () => until(() => !density.camera.moving, "the detail follows a pause in the gesture");
+const landmark = id => density.elements.get(id)?.element;
+const hub = landmark("1"), crowded = density.elements.size, arrows = [...graph.gLinks.children];
+graph.viewport.zoomAt(450, 260, .5);
+await paused();
+assert.ok(density.elements.size < crowded);
+assert.equal(landmark("1"), hub, "a retained landmark keeps its element");
+assert.equal(graph.gNodes.children.length, density.elements.size);
+assert.equal(graph.gLinks.children.length, density.camera.paths.size);
+const [retiring] = density.camera.fading.keys();
+const retired = retiring.children.filter(element => element.attributes.class === "node");
+assert.ok(retired.length >= crowded - density.elements.size, "retired marks fade in a copy of the old drawing");
+const fadingArrows = arrows.filter(path => path.parent === retiring.firstChild);
+assert.equal(fadingArrows.length, arrows.length - arrows.filter(path => path.parent === graph.gLinks).length, "their arrows fade underneath");
+assert.ok(fadingArrows.length > 0);
+const layers = graph.world.children;
+assert.ok(layers.indexOf(retiring) < layers.indexOf(graph.gNodes), "current labels stay above a fading mark");
+retiring.animations[0].onfinish();
+assert.equal(density.camera.fading.size, 0);
+assert.ok(!layers.includes(retiring), "a finished fade leaves nothing behind");
+const remaining = new Set(graph.gNodes.children.concat(graph.gLinks.children));
+graph.viewport.zoomAt(450, 260, 2);
+await paused();
+const arrivals = graph.gNodes.children.concat(graph.gLinks.children).filter(element => !remaining.has(element));
+assert.ok(arrivals.length);
+assert.ok(arrivals.every(element => element.animations[0]?.keyframes[0].opacity === 0), "new marks and arrows fade in");
+assert.equal(hub.animations.length, 0, "a mark in view does not flash");
+
+const draggedLandmark = density.elements.values().next().value.point.paper;
 const startX = draggedLandmark.x;
 drag(draggedLandmark);
-assert.ok(Math.abs(draggedLandmark.x - startX - 50 / before.k) < .001);
+assert.ok(Math.abs(draggedLandmark.x - startX - 50 / graph.viewport.t.k) < .001);
 assert.equal(graph.pressed, null);
+
+// Tidy Up computes for a moment. Until the new arrangement is ready,
+// the dots of the old one stay behind its landmarks.
+const backdrop = graph.gLanes.children.length;
+assert.ok(backdrop > 0);
+graph.relayout();
+assert.ok(graph._layoutJob);
+assert.equal(graph.gLanes.children.length, backdrop);
+await arranged();
+assert.equal(graph.gLanes.children.length, backdrop);
+
+// Only a selected paper that is on screen is a focus. One in a hidden
+// group must not dim the landmarks and arrows of every other paper.
+{
+	const regrouped = fixtures(350);
+	regrouped.groups.push("B");
+	for (const paper of regrouped.nodes.slice(300)) paper.group = "B";
+	app.setData(regrouped);
+	const marks = () => [...density.elements.values()].map(({ element }) => element);
+	const edges = () => [...density.camera.paths.values()].map(edge => edge._p._emphasis);
+	app.select(["350"]);
+	assert.ok(marks().some(element => element.classes.has("dim")));
+	assert.deepEqual(edges(), ["in"], "a focus shows the arrows of the selected paper");
+	app.setHidden(["g:B"]);
+	assert.ok(marks().length > 1 && !marks().some(element => element.classes.has("dim")), "a hidden selection dims no landmark");
+	assert.ok(edges().length > 1 && edges().every(emphasis => !emphasis), "a hidden selection dims no arrow");
+	app.el.search = { value: "Paper 29" };
+	graph.selection();
+	assert.ok(edges().length > 8, "the eight promoted search results do not narrow the arrows to their own");
+	app.el.search.value = "";
+	app.setHidden([]);
+	assert.ok(marks().some(element => element.classes.has("dim")));
+	assert.deepEqual(edges(), ["in"], "the selection is a focus again");
+	app.select([]);
+}
 graph.viewport.zoomAt(450, 260, 1.25);
 context.CGGraphDensity.large = () => false;
 firstForce(299);
@@ -425,9 +528,7 @@ checkDrawing();
 
 firstForce(301);
 assert.equal(graph.svg.classes.has("dense"), true);
-const deadline = performance.now() + 10000;
-while (graph._layoutJob && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
-assert.equal(graph._layoutJob, null, "the asynchronous layout must complete");
+await arranged();
 assert.equal(Object.keys(app.state.graph.positions).length, 301);
 assert.ok(graph.progress.hidden);
 checkDrawing();
@@ -459,10 +560,19 @@ assert.equal(graph.links[1]._p._emphasis, "in", "multi-selection preserves arrow
 app.select([]);
 assert.ok(graph.links.every(link => !link._p._emphasis), "clearing selection restores all links");
 
+// The rings shown while the first arrangement is computed are provisional.
+// A drag must neither end the computation nor save them as the Constellation.
 firstForce(1500);
+const provisional = [node(2).x, node(2).y];
 drag(node(2));
-assert.equal(graph._layoutJob, null, "a manual placement supersedes pending physics");
+assert.ok(graph._layoutJob, "a drag does not interrupt the first arrangement");
+assert.deepEqual([node(2).x, node(2).y], provisional);
+assert.equal(Object.keys(app.state.graph.positions).length, 0, "a provisional position is never saved");
+await arranged();
 assert.equal(Object.keys(app.state.graph.positions).length, 1500);
+const settled = node(2).x;
+drag(node(2));
+assert.ok(Math.abs(node(2).x - settled - 50 / graph.viewport.t.k) < .001, "papers can be placed by hand again");
 const dragged = [...app.state.graph.positions.KEY2];
 await app.command("layout", "pathways");
 await app.command("layout", "force");
@@ -473,6 +583,19 @@ app.setHidden(["g:A"]);
 assert.equal(hiddenNode._g, null, "release the hidden SVG node");
 assert.equal(hiddenEdge._p, null, "release the hidden SVG path");
 app.setHidden([]);
+
+// A selection of more papers than Constellation ever draws in full keeps to
+// the landmark budget. One that it could draw shows every arrow of its papers.
+{
+	const marks = () => [...graph.density.elements.values()].map(({ element }) => element);
+	app.select(app.nodes.map(n => n.id));
+	assert.ok(marks().length < 400, "selecting a collection does not make every paper a landmark");
+	assert.ok(marks().every(element => element.classes.has("selected") && !element.classes.has("dim")));
+	assert.ok(graph.density.camera.paths.size <= marks().length);
+	app.select(app.nodes.slice(0, 300).map(n => n.id));
+	assert.equal(graph.density.camera.paths.size, 1499, "all citations of the selected hub");
+	app.select([]);
+}
 const small = fixtures(3);
 small.nodes[0].first_author = "研究".repeat(200);
 small.nodes[1].title = "";
@@ -486,6 +609,36 @@ node(1).x = node(2).x + 1;
 node(1).y = node(2).y;
 graph.draw();
 assert.equal(graph.links[0]._p.getAttribute("d"), "", "touching dots must never show an arrow pointing backwards");
+
+// Ten topics have a colour of their own. The rest share a grey group
+// that is named for the topics it holds, not for papers without links.
+{
+	const pairs = fixtures(25);
+	pairs.relations.citation = Array.from({ length: 12 }, (_, pair) => ({ s: String(2 * pair + 1), t: String(2 * pair + 2) }));
+	app.state = app.merge(app.defaults(), { colorBy: "topic" });
+	app.setData(structuredClone(pairs), { first: true });
+	assert.equal(app.groups.length, 11);
+	const { name, colour, count } = app.groups.at(-1);
+	assert.deepEqual([name, colour, count], ["Other Topics", "--tag-gray", 5]);
+
+	// Naming topics reads every abstract. A refresh that changes neither
+	// the text nor the relations of a paper keeps the topics it has.
+	const clusters = context.CGAnalysis.clusters;
+	let runs = 0;
+	context.CGAnalysis.clusters = (...inputs) => {
+		runs++;
+		return clusters(...inputs);
+	};
+	const topics = app.topics;
+	pairs.nodes[0].tags = ["survey"];
+	app.setData(structuredClone(pairs));
+	assert.equal(runs, 0, "a new tag leaves the topics alone");
+	assert.equal(app.topicClusters(), topics);
+	pairs.nodes[0].title = "Another subject";
+	app.setData(structuredClone(pairs));
+	assert.equal(runs, 1, "a new title names the topics again");
+	context.CGAnalysis.clusters = clusters;
+}
 const finalNode = node(1), finalLink = graph.links[0];
 graph.unmount();
 assert.equal(finalNode._g, null);

@@ -149,8 +149,33 @@ test("Topic ranking keeps title weights, Unicode, duplicate terms and empty clus
 		{ title: "", abstract: "adaptive decoding" }, { title: "", abstract: null }
 	].map((paper, id) => ({ ...paper, id }));
 	const analysis = page.CGAnalysis;
-	assert.deepEqual([...analysis.labels(papers, [0, 0, 1, 1, 2, 2], 3)], ["Optical Spectra · Gravity", "量子 物理", ""]);
+	assert.deepEqual([...analysis.labels(papers, [0, 0, 1, 1, 2, 2])], ["Optical Spectra · Gravity", "量子 物理", ""]);
 	assert.equal(analysis.clusters(papers, {}).clusters[0].label, "Optical Spectra · 量子 物理");
+
+	// A capital belongs at the start of a word, in any alphabet.
+	const named = title => analysis.labels([{ title }, { title }], [0, 0])[0];
+	assert.equal(named("Größe der Straße"), "Der Straße · Große");
+	assert.equal(named("Łódź"), "Łodz");
+	assert.equal(named("машинное обучение"), "Машинное Обучение");
+	assert.equal(named("2nd order"), "2nd Order");
+});
+
+test("Topics beyond the limit are gathered as other topics, not as unconnected papers", () => {
+	// Twelve cited pairs and one paper without a link. Ten pairs keep a topic of their own.
+	const nodes = Array.from({ length: 25 }, (_, id) => ({ id, title: "Subject" + (id >> 1) }));
+	const citation = Array.from({ length: 12 }, (_, pair) => ({ s: 2 * pair, t: 2 * pair + 1 }));
+	const { clusters, of } = page.CGAnalysis.clusters(nodes, { citation });
+	assert.deepEqual(Array.from(clusters, cluster => cluster.rest), [...Array(10).fill(false), true]);
+	assert.equal(clusters[10].label, "Other Topics");
+	assert.deepEqual([...clusters[10].ids], [20, 21, 22, 23, 24]);
+	assert.equal(of.get(24), clusters[10].index);
+
+	const few = page.CGAnalysis.clusters(nodes.slice(0, 5), { citation });
+	assert.deepEqual(Array.from(few.clusters, cluster => cluster.label), ["Subject0", "Subject1", "Unconnected"]);
+	assert.equal(few.clusters[2].rest, true);
+	const unlinked = page.CGAnalysis.clusters(nodes.slice(0, 2), {}).clusters;
+	assert.equal(unlinked.length, 1);
+	assert.equal(unlinked[0].rest, false, "papers without any relation still form a named topic");
 });
 
 test("Topic naming does bounded work per distinct word even in unrelated abstracts", () => {

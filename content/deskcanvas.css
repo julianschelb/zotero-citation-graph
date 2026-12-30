@@ -30,10 +30,10 @@
 	display: flex;
 	align-items: center;
 	gap: 1px;
-	margin-right: 4px;
 }
 .scratch-pin input {
 	width: 56px;
+	margin-right: 4px;
 	background: var(--color-background);
 	color: var(--fill-primary);
 	border: var(--material-panedivider);

@@ -12,8 +12,7 @@
 		&& p.x <= frame.width + margin && p.y <= frame.height + margin;
 
 	function project(paper, { x, y, k }) {
-		return { id: paper.id, paper, x: paper.x * k + x, y: paper.y * k + y,
-			color: paper.c, r: paper._r * dotScale(k), count: 1 };
+		return { id: paper.id, paper, x: paper.x * k + x, y: paper.y * k + y, r: paper._r * dotScale(k) };
 	}
 
 	// Choose the most cited paper in each crowded area before promoting

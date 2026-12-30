@@ -40,13 +40,16 @@ async function scenario(dev) {
 	for (let i = 0; i < 5; i++) samples.push(await openAndClose());
 	dev.ok("close five populated tabs", samples.length);
 	await dev.step("release closed graph objects", async () => {
-		// Native selection and scrolling can finish after the tab is detached.
-		for (let i = 0; i < 2; i++) {
-			await dev.wait(2500);
-			await new Promise(resolve => memory.minimizeMemoryUsage(resolve));
-		}
-		const remaining = samples.flatMap(sample =>
+		const retained = () => samples.flatMap(sample =>
 			Object.keys(sample).filter(key => sample[key].get()));
-		if (remaining.length) throw Error("Retained objects: " + remaining.join(", "));
+		// Native selection and scrolling can finish after the tab is detached.
+		// Collect until nothing is left: a released object never comes back.
+		const released = async () => {
+			await new Promise(resolve => memory.minimizeMemoryUsage(resolve));
+			return !retained().length;
+		};
+		await dev.until(released, 15000, "released graph objects").catch(() => {
+			throw Error("Retained objects: " + retained().join(", "));
+		});
 	});
 }

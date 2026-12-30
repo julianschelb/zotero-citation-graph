@@ -34,7 +34,7 @@ The Citations pane lists matches across your library. The provider total also in
 
 ## Read and annotate a PDF
 
-Choose PDF in Graph, Timeline or Desk and select a paper with a local PDF. In a [large collection](LARGE-COLLECTIONS.md#when-only-citations-are-loaded), Zotero finds the PDF when you select the paper.
+Choose PDF in Graph, Timeline or Desk and select a paper with a local PDF. The PDF stays open until you select another paper. In a [large collection](LARGE-COLLECTIONS.md#when-only-citations-are-loaded), Zotero finds the PDF when you select the paper.
 
 In the library, double-click a paper or a particular PDF attachment to open it beside the list. Click another row once to check its details without changing the open PDF. Double-click to switch papers.
 

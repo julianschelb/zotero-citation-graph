@@ -118,11 +118,22 @@
 			return { x: (px - this.t.x) / this.t.k, y: (py - this.t.y) / this.t.k };
 		}
 
-		/** Show a box of the world as large as it fits, at most at 100 %. */
-		fit(box, { animate = false, padding = 40, maxZoom = 1, extendMin = false } = {}) {
+		/** The largest scale, up to maxZoom, at which a box of the world fits inside the padded element. */
+		fitScale(box, { padding = 40, maxZoom = 1 } = {}) {
 			const r = this.element.getBoundingClientRect();
 			const w = Math.max(1, box.x1 - box.x0), h = Math.max(1, box.y1 - box.y0);
-			const fitScale = Math.min(maxZoom, (r.width - 2 * padding) / w, (r.height - 2 * padding) / h);
+			return Math.min(maxZoom, (r.width - 2 * padding) / w, (r.height - 2 * padding) / h);
+		}
+
+		/**
+		 * Show a box of the world as large as it fits, at most at 100 %.
+		 * @param {Object} box - { x0, y0, x1, y1 }
+		 * @param {Object} [options] - animate; extendMin: go below the usual minimum zoom; padding and maxZoom as for fitScale
+		 */
+		fit(box, options = {}) {
+			const { animate = false, extendMin = false } = options;
+			const r = this.element.getBoundingClientRect();
+			const fitScale = this.fitScale(box, options);
 			// A very wide Desk may need a smaller scale. Keep this floor during
 			// subsequent wheel gestures and restore it on the next smaller Desk.
 			if (extendMin && fitScale > 0) this.min = Math.max(1e-6, Math.min(this.defaultMin, fitScale));

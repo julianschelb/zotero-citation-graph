@@ -66,6 +66,8 @@ var CitationGraphDesk = {
 				return { original: json, restored: this.checkState(json) };
 			}
 			catch (error) {
+				// Recovering the backup would later set the newer file aside.
+				if (error.message === CitationGraphDeskState.NEWER_FORMAT) throw error;
 				if (!(await IOUtils.exists(file + ".bak"))) {
 					throw new Error("The saved view is damaged. The original file has been kept in citation-graph/desks.");
 				}

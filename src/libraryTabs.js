@@ -39,10 +39,20 @@ var CitationGraphLibraryTabs = {
 		if (next?.suspended) this.resume(next).catch(error => Zotero.logError(error));
 	},
 
-	flush(entry) {
-		if (entry.closed || entry.suspended) return;
-		const page = entry.iframe.contentWindow;
-		if (page) page.dispatchEvent(new page.Event("citation-graph-flush"));
+	flush(entry, closing = false) {
+		if (entry.closed) return;
+		// The host checks this flag during the synchronous snapshot event.
+		// A tab switch is an ordinary save. Only a closing editor gets a final save.
+		if (closing) entry.closed = true;
+		if (entry.suspended) return;
+		try {
+			const page = entry.iframe.contentWindow;
+			if (page) page.dispatchEvent(new page.Event("citation-graph-flush"));
+		}
+		catch (error) {
+			// A window can lose its content browser before its unload callback.
+			Zotero.logError(error);
+		}
 	},
 
 	async resume(entry) {

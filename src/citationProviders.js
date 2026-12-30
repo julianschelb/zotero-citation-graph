@@ -6,10 +6,12 @@
 var CitationGraphProviders = {
 	OPENALEX: "https://api.openalex.org",
 	S2: "https://api.semanticscholar.org/graph/v1",
-	OA_SELECT: "id,doi,title,publication_year,cited_by_count,referenced_works,abstract_inverted_index,primary_location,authorships,primary_topic",
+	OA_SELECT: "id,doi,title,publication_year,cited_by_count,referenced_works,abstract_inverted_index,primary_location,primary_topic",
 	S2_FIELDS: "paperId,title,year,citationCount,externalIds,references.paperId,references.title,references.year,references.externalIds",
 	OA_BATCH: 40,
 	S2_BATCH: 50,
+	OA_PAUSE: 150,                       // ms after each OpenAlex request; Semantic Scholar's depends on the API key
+	MAX_ABSTRACT: 900,                   // characters of an abstract that the views show; no more are stored
 	RETRY_DELAYS: [2000, 5000, 12000],   // pauses before the retries of a throttled or failed request
 	RETRY_AFTER_MAX: 30,                 // a longer Retry-After (seconds) means "come back later", not "wait"
 
@@ -108,6 +110,26 @@ var CitationGraphProviders = {
 		return new Promise(resolve => setTimeout(resolve, ms));
 	},
 
+	/** setTimeout(0) is expensive in Zotero. A long loop asks the returned
+	 * function, which yields only after 12 ms of work and then answers true. */
+	yieldClock() {
+		let lastYield = Date.now();
+		return async () => {
+			if (Date.now() - lastYield < 12) return false;
+			await this.sleep(0);
+			lastYield = Date.now();
+			return true;
+		};
+	},
+
+	/** The pause after a request belongs to its service. Lookups that overlap
+	 * queue their pauses, so together they ask no faster than a single one. */
+	pace(service, pause) {
+		const turn = (this._pauses.get(service) || Promise.resolve()).then(() => this.sleep(pause));
+		this._pauses.set(service, turn);
+		return turn;
+	},
+
 	oaURL(path, params) {
 		let url = new URL(this.OPENALEX + path);
 		for (let [k, v] of Object.entries(params)) url.searchParams.set(k, v);
@@ -139,7 +161,7 @@ var CitationGraphProviders = {
 				if (Number.isInteger(position) && position >= 0 && position < 100000) words[position] = word;
 			}
 		}
-		return words.filter(Boolean).join(" ");
+		return words.filter(Boolean).join(" ").slice(0, this.MAX_ABSTRACT);
 	},
 
 	validateOpenAlexWork(work) {
@@ -162,7 +184,6 @@ var CitationGraphProviders = {
 			referenced_works: work.referenced_works || [],
 			abstract: this.readOpenAlexAbstract(work.abstract_inverted_index),
 			venue: work.primary_location?.source?.display_name || null,
-			authors: (work.authorships || []).map(authorship => (authorship.author || {}).display_name).filter(Boolean),
 			topic: work.primary_topic ? {
 				name: work.primary_topic.display_name,
 				subfield: work.primary_topic.subfield?.display_name || null,
@@ -173,10 +194,10 @@ var CitationGraphProviders = {
 
 	/** Resolve exact identifiers first. Spend title searches on unresolved
 	 * papers before enriching DOI matches with alternate editions. */
-	async resolveOpenAlex(items, identities, report) {
+	async resolveOpenAlex(items, identities, report, service = this.breaker()) {
 		const lookup = {
 			epoch: this._lookupEpoch, identities, report,
-			works: new Map(), failed: new Set(), service: this.breaker()
+			works: new Map(), failed: new Set(), service
 		};
 		await this.searchOpenAlexDOIs(items, lookup);
 
@@ -224,7 +245,7 @@ var CitationGraphProviders = {
 				else if (work === null) failed.add(item.id);
 			}
 			report(`OpenAlex: ${offset + chunk.length} of ${withDOI.length} DOIs looked up`);
-			await this.sleep(150);
+			await this.pace("openalex", this.OA_PAUSE);
 		}
 	},
 
@@ -276,7 +297,7 @@ var CitationGraphProviders = {
 				failed.add(item.id);
 			}
 			report(`OpenAlex: ${index + 1} of ${queue.length} titles searched`);
-			await this.sleep(150);
+			await this.pace("openalex", this.OA_PAUSE);
 		}
 	},
 
@@ -295,8 +316,7 @@ var CitationGraphProviders = {
 				paperId: reference.paperId,
 				title: reference.title || "",
 				year: reference.year || null,
-				doi: this.normDOI(reference.externalIds?.DOI),
-				arxiv: reference.externalIds?.ArXiv || null
+				doi: this.normDOI(reference.externalIds?.DOI)
 			}))
 		};
 	},
@@ -307,14 +327,15 @@ var CitationGraphProviders = {
 		const hasIdentity = paper => paper && (!byDOI || paper.externalIds?.DOI);
 		const keyFor = paper => byDOI ? "DOI:" + this.normDOI(paper.externalIds.DOI) : paper.paperId;
 
-		// Trust list positions for papers lacking an external ID only when
-		// the identifiable answers are all in the requested order.
-		const aligned = response.length === ids.length &&
-			response.every((paper, index) => !hasIdentity(paper) || keyFor(paper) === ids[index]);
+		// Trust list positions for papers lacking an external ID unless a
+		// requested paper turns up at another position. A record under an
+		// identifier nobody requested is skipped without doubting the rest.
+		const misplaced = (paper, index) => hasIdentity(paper) && keyFor(paper) !== ids[index] && ids.includes(keyFor(paper));
+		const aligned = response.length === ids.length && !response.some(misplaced);
 		const answers = new Map();
 		for (const [index, paper] of response.entries()) {
 			if (paper === null) continue;
-			const key = aligned ? ids[index] : hasIdentity(paper) ? keyFor(paper) : null;
+			const key = hasIdentity(paper) ? keyFor(paper) : aligned ? ids[index] : null;
 			if (!key || !ids.includes(key)) continue;
 			const ambiguous = answers.has(key) && answers.get(key)?.id !== paper.paperId;
 			answers.set(key, ambiguous ? null : this._s2Paper(paper));
@@ -352,7 +373,7 @@ var CitationGraphProviders = {
 				service.fail(error);
 				for (const id of chunk) failed.add(id);
 			}
-			await this.sleep(this.s2Pause);
+			await this.pace("s2", this.s2Pause);
 		}
 		return { found, failed };
 	},
@@ -393,17 +414,16 @@ var CitationGraphProviders = {
 				failed.add(item.id);
 			}
 			report(`Semantic Scholar: ${index + 1} of ${items.length} titles searched`);
-			await this.sleep(this.s2Pause);
+			await this.pace("s2", this.s2Pause);
 		}
 		return matches;
 	},
 
 	/** @returns {{ papers: Map, failed: Set, throttled: boolean }} as resolveOpenAlex() */
-	async resolveSemanticScholar(items, identities, report) {
+	async resolveSemanticScholar(items, identities, report, service = this.breaker()) {
 		const epoch = this._lookupEpoch;
 		const papers = new Map();
 		const failed = new Set();
-		const service = this.breaker();
 
 		// Exact DOI results do not need an additional title query.
 		const withDOI = items.filter(item => identities.get(item.id).doi);

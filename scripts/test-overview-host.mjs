@@ -73,8 +73,8 @@ console.log("ok - optional selection threshold, duplicate memberships and early 
 	assert.deepEqual(Array.from(filtered.items, row => row.id), ["1"]);
 	assert.equal((await graph(host, "detail")).nodes.length, total);
 	assert.equal((await graph(host)).nodes.length, total, "a refresh keeps the user's decision");
-	await assert.rejects(async () => host.searchScope("", 0, 100));
-	await assert.rejects(host.openSubset(["1"]));
+	await assert.rejects(async () => host.searchScope("", 0, 100), /no longer needs a smaller selection/);
+	await assert.rejects(host.openSubset(["1"]), /selection changed/);
 	assert.equal((await graph(host, "overview")).reason, "overview");
 	assert.equal((await graph(host)).reason, "overview");
 	assert.equal(entry.itemIDs.size, 0, "no stale item permissions");
@@ -195,7 +195,7 @@ console.log("ok - moving a paper cancels a cached page read and refreshes the fi
 	const opening = host.openSubset(["1"]);
 	await graph(host, "detail");
 	verify(true);
-	await assert.rejects(opening);
+	await assert.rejects(opening, /select fewer papers/);
 	assert.equal(plugin._tabs.size, 1);
 }
 console.log("ok - active view survives imports and stale detail responses cannot restore permissions");
@@ -212,16 +212,16 @@ console.log("ok - active view survives imports and stale detail responses cannot
 		assert.deepEqual(data.nodes.map(node => node.id), ids(model.MAX_ITEMS + 1));
 		assert.equal(entryIDs().size, data.nodes.length);
 		assert.ok(entryIDs().has(String(model.MAX_ITEMS + 1)));
-		await assert.rejects(parent.openSubset(["1"]), "selection requires the explicit picker");
+		await assert.rejects(parent.openSubset(["1"]), /selection changed/, "selection requires the explicit picker");
 		assert.equal((await graph(parent, "overview")).total, model.MAX_ITEMS + 1);
 		assert.equal(entryIDs().size, 0);
 	}
 	const foreign = new Paper(model.MAX_ITEMS + 2, [], { libraryID: 2 });
 	for (const invalid of [[], ["1", "1"], [String(foreign.id)], ids(501)]) {
-		await assert.rejects(parent.openSubset(invalid));
+		await assert.rejects(parent.openSubset(invalid), /selection changed/);
 	}
 	items.get(501).deleted = true;
-	await assert.rejects(parent.openSubset(["501"]), "verify current membership before opening");
+	await assert.rejects(parent.openSubset(["501"]), /selection changed/, "verify current membership before opening");
 	assert.equal(plugin._tabs.size, 1);
 
 	const [first, second] = await Promise.all([parent.openSubset(ids(500)), parent.openSubset(ids(500).reverse())]);

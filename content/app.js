@@ -11,9 +11,11 @@
 (function () {
 	"use strict";
 
-	const { findElement, escapeHTML, PALETTE, icon, strings } = window.CGPageTools;
+	const { findElement, escapeHTML, isMenuKey, PALETTE, icon, strings } = window.CGPageTools;
 	const bridge = new window.CGPageBridge();
 	const host = bridge.host;
+	// Never looked up, or left unanswered by a catalogue that can be asked again.
+	const needsLookup = paper => paper.incomplete || (!paper.resolved && !paper.notFound);
 	const App = {
 		...window.CGViewState,
 		...window.CGPaperList,
@@ -21,24 +23,52 @@
 		...window.CGShortcuts,
 		...window.CGLibraryView,
 		host,
+		navigation: null,      // history and Go To: attached below, once App exists
+		el: null,              // the elements of the shell, set by build()
 		data: null,
 		settings: {},
 		state: null,
 		nodes: [],
-		groups: [],
 		byID: new Map(),
 		byKey: new Map(),
 		links: {},             // layer -> [{ s, t, source, target, kind, … }]
 		selected: new Set(),   // item IDs
+		groups: [],            // what the colours stand for: [{ key, name, colour, count }]
+		hidden: new Set(),     // the keys in state.hidden that are present in the current results
 		view: null,
-		views: {},
-		icons: new Map(),
+		views: {},             // the graph and desk views, kept between switches
+		picker: null,          // the overview of a large scope, created on first use
+		icons: new Map(),      // item type -> { light, dark } image URLs, null while requested
+		iconTheme: null,       // media query for a dark window
 		topics: null,
+		topicInputs: null,     // the data and manual links the topics were computed from
 		suggestions: null,
 		started: false,
-		revision: 0,
-		edit: 0,
-		saved: 0,
+		revision: 0,           // number of the latest refresh; an older answer is dropped
+		lastSequence: 0,       // sequence of the newest graph the host has sent
+		signature: null,       // layoutSignature() of the data on screen
+		pendingFocus: null,    // paper to go to once a graph that holds it is shown
+		pendingGraph: null,    // { focus }: the next data opens in Graph, whatever view was saved
+		refreshPending: false, // a refresh arrived before the shell was built
+		pendingLibraryView: null,      // view requested by the library pane
+		pendingLibrarySelection: null, // native IDs to resolve against the next graph
+		awaitingLibraryResults: false, // the full tab is reopening for a different list of papers
+		edit: 0,               // counts changes to the saved state
+		saved: 0,              // the last edit the host has stored
+		failedSave: false,     // the save alert is offering Retry
+		_save: null,           // timer of the delayed save
+
+		// The paper list (paperList.js)
+		paperList: [],         // the listed papers, filtered and sorted
+		matchCount: 0,
+		paperRowHeight: 0,     // height of a row in px
+		rowHeight: 0,          // the same while only a window of rows is rendered, else 0
+		rowStart: -1,          // index of the first rendered row
+
+		// The sidebar steps aside in a narrow window (fitSidebar, toggleSidebar)
+		_narrow: false,
+		_forced: false,        // shown on request although the window is narrow
+		_resize: null,         // timer that waits for a resize to settle
 
 		// ---------------------------------------------------------------- start and data
 		async start() {
@@ -63,9 +93,8 @@
 				if (warning?.message) this.saveAlert(warning.message, warning.retry);
 			}
 			catch (e) {
-				this.started = false;
 				host.log(`start failed: ${e} ${e && e.stack}`);
-				findElement("#boot").textContent = `The view could not be built: ${e}`;
+				this.showFailure(e);
 			}
 		},
 
@@ -88,6 +117,21 @@
 			else this.pendingFocus = this.settings.focus;
 		},
 
+		/**
+		 * setData reveals the page before its view is mounted, which would hide the reason for a failure.
+		 * With no view or overview to keep, show the reason instead. Once the shell exists the tab keeps
+		 * listening, and the host's next refresh builds the view from scratch.
+		 */
+		showFailure(error) {
+			if (this.view || (this.picker && !this.picker.root.hidden)) return;
+			this.started = !!this.el;
+			this.signature = null;
+			findElement("#app").hidden = true;
+			const boot = findElement("#boot");
+			boot.hidden = false;
+			boot.textContent = `The view could not be built: ${error}`;
+		},
+
 		async refresh(mode) {
 			if (!this.started) return;
 			if (!this.state || !this.el) {
@@ -108,6 +152,7 @@
 					this.pendingLibrarySelection = null;
 				}
 				if (mode) host.showText("Could not switch views", e.message);
+				this.showFailure(e);
 			}
 		},
 
@@ -140,10 +185,7 @@
 			// A notifier can supersede this request. Let the winning render
 			// consume the destination, even if the original response is stale.
 			this.pendingFocus = id;
-			if (!this.picker || this.picker.root.hidden) return;
-			if (this.picker.canShowAll) return this.refresh("detail");
-			this.pendingFocus = null;
-			return this.picker.openSubset([id], true);
+			if (this.picker && !this.picker.root.hidden) return this.refresh("detail");
 		},
 
 		/** Fields whose changes require rebuilding links or the view layout. */
@@ -204,8 +246,6 @@
 			const same = !first && signature === this.signature;
 			this.signature = signature;
 			this.data = data;
-			this.topicInputs = null;
-			this.topics = null;
 			this.updatePapers(data.nodes, same);
 			this.restorePaperSelection(first);
 			this.derive();
@@ -270,9 +310,12 @@
 			};
 			if (sameLayout) {
 				incoming.forEach(mergePaper);
+				// Topics come from fields of the layout signature. Keep them for the new data.
+				if (this.topicInputs) this.topicInputs.data = this.data;
 				return;
 			}
 
+			this.topics = this.topicInputs = null;
 			this.nodes = incoming.map(mergePaper);
 			this.byID = new Map(this.nodes.map(paper => [paper.id, paper]));
 			this.byKey = new Map(this.nodes.map(paper => [paper.key, paper]));
@@ -339,7 +382,7 @@
 			};
 			if (this.state.colorBy === "topic") {
 				this.topics.clusters.forEach((cluster, index) => {
-					const colour = cluster.label === strings.unconnected ? "--tag-gray" : PALETTE[index % PALETTE.length];
+					const colour = cluster.rest ? "--tag-gray" : PALETTE[index % PALETTE.length];
 					addGroup(`t${cluster.index}`, cluster.label, colour);
 				});
 				for (const node of this.nodes) node.g = `t${this.topics.of.get(node.id)}`;
@@ -470,7 +513,7 @@
 				<span class="grow"></span>
 				<button class="tb text" id="tb-reader" title="Show or hide the selected paper’s PDF" aria-label="PDF reader" aria-pressed="${!!this.settings.readerOpen}" ${this.settings.readerAvailable ? "" : "hidden"}>${icon("pane")}<span>PDF</span></button>
 				${this.settings.embedded ? this.libraryControls() : ""}
-				<button class="tb text only-graph" id="tb-layout" aria-haspopup="menu" aria-label="${strings.layout}">${icon("arrange")}<span>${strings.layout}</span>${icon("caret", "caret")}</button>
+				<button class="tb text only-graph" id="tb-layout" aria-haspopup="menu" aria-label="${strings.layout}">${icon("layout")}<span>${strings.layout}</span>${icon("caret", "caret")}</button>
 				<button class="tb" id="tb-display" title="${strings.display}" aria-label="${strings.display}" aria-haspopup="menu">${icon("sliders")}${icon("caret", "caret")}</button>
 				<button class="tb text" id="tb-lookup" aria-label="${strings.lookup}" hidden>${icon("lookup")}<span class="lookup-text">${strings.lookup}</span><span class="badge"></span></button>
 				<button class="tb" id="tb-export" title="Save the visible view or export the items and links in this graph, including hidden groups" aria-label="${strings.export}" aria-haspopup="menu">${icon("share")}${icon("caret", "caret")}</button>`;
@@ -578,7 +621,7 @@
 		},
 
 		setView(name, { first = false } = {}) {
-			if (!strings.views[name]) name = "graph";
+			if (!Object.hasOwn(strings.views, name)) name = "graph";
 			if (!first && name === this.state.view && this.view) return;
 			if (this.view) this.view.unmount();
 			this.state.view = name;
@@ -592,8 +635,16 @@
 			this.renderStatus();
 			// A restored selection can be well beyond the first page of virtual rows.
 			if (this.selected.size) this.paintList();
-			this.view.mount(this.el.stage, name);
-			this.frameLibraryView();
+			try {
+				this.view.mount(this.el.stage, name);
+				this.frameLibraryView();
+			}
+			catch (error) {
+				// Never keep a half-mounted view. The next refresh or view switch mounts a new one.
+				this.view = null;
+				this.views = {};
+				throw error;
+			}
 			if (!first) {
 				this.save();
 				if (this.settings.embedded) host.libraryReady(name);
@@ -607,8 +658,8 @@
 			// independently of the thumbnails loaded for smaller graphs.
 			findElement("#tb-reader").hidden = !this.settings.readerAvailable;
 			findElement("#tb-layout").title = `Graph layout: ${strings.layouts[this.state.graph.layout]}`;
-			// Only shown while there is something to look up: items never looked up, or left unanswered
-			const n = this.nodes.filter(x => x.incomplete || (!x.resolved && !x.notFound)).length;
+			// Only shown while there is something to look up.
+			const n = this.nodes.filter(needsLookup).length;
 			findElement("#tb-lookup").hidden = !n;
 			findElement("#tb-lookup .badge").textContent = n;
 			findElement("#tb-lookup").title = `${n} of the ${this.nodes.length} items need a lookup or retry`;
@@ -616,11 +667,34 @@
 		},
 
 		// ---------------------------------------------------------------- sidebar
+		/**
+		 * Rebuilding the sections starts both lists at the top and drops the keyboard focus.
+		 * Note where the reader was. The returned function puts both back.
+		 */
+		rememberSidebarPlace() {
+			const sections = this.el.sections;
+			const scrollers = () => [findElement("#papers")?.parentElement, sections.querySelector(".lower")];
+			const tops = scrollers().map(scroller => scroller?.scrollTop || 0);
+			const focused = sections.contains(document.activeElement) ? document.activeElement : null;
+			// Each control in the sections is recognised by its id or its data attributes.
+			const marks = focused ? Object.entries(focused.dataset) : [];
+			const isSame = control => control.id === focused.id && marks.every(([name, value]) => control.dataset[name] === value);
+			return () => {
+				scrollers().forEach((scroller, index) => {
+					if (scroller) scroller.scrollTop = tops[index];
+				});
+				// A long list holds only the rows around its scroll position.
+				if (this.rowHeight) this.renderRows();
+				if (focused?.id || marks.length) [...sections.querySelectorAll(focused.localName)].find(isSame)?.focus({ preventScroll: true });
+			};
+		},
+
 		renderSidebar() {
 			if (!this.data || this.settings.embedded) return;
+			const restorePlace = this.rememberSidebarPlace();
 			const open = this.state.sidebar.sections;
 			const sectionHTML = (id, title, body, { count = "", extra = "", hint = "" } = {}) => `
-				<section class="sec ${id}" data-sec="${id}" data-open="${open[id] !== false}">
+				<section class="sec ${id}" data-open="${open[id] !== false}">
 					<div class="head" title="${escapeHTML(hint)}"><span class="title">${escapeHTML(title)}</span><span class="count">${count}</span><span class="grow"></span>${extra || ""}
 						<button class="tb" data-toggle="${id}" aria-label="Expand or Collapse ${escapeHTML(title)}" aria-expanded="${open[id] !== false}">${icon("twisty", "i16 twisty")}</button></div>
 					<div class="body">${body}</div>
@@ -639,7 +713,7 @@
 			const lineSample = k => `<svg class="line" viewBox="0 0 22 10"><path class="link ${k}" d="M1 5h20"/></svg>`;
 			this.el.sections.innerHTML =
 				sectionHTML("papers", strings.papers,
-					`<div class="rowlist" id="papers" role="listbox" aria-label="${strings.papers}"></div>`, {
+					`<div class="rowlist" id="papers" role="listbox" aria-multiselectable="true" aria-label="${strings.papers}"></div>`, {
 						count: `<span id="paper-count">${total}</span>`,
 						extra: `<button class="tb text" id="sort" title="${escapeHTML(sortHint)}" aria-haspopup="menu"><span>${escapeHTML(sortLabel)}</span>${icon("caret", "caret")}</button>
 					<button class="tb" id="item-display" title="Item List Display" aria-label="Item List Display" aria-haspopup="menu">${icon("list", "i16")}</button>`
@@ -655,6 +729,7 @@
 			this.renderPapers();
 			this.renderMissing();
 			this.bindSectionControls();
+			restorePlace();
 		},
 
 		bindSectionControls() {
@@ -698,35 +773,46 @@
 				findElement("#missing-load").onclick = event => this.loadSuggestions(box, event.currentTarget);
 				return;
 			}
-			box.innerHTML = `<div class="rowlist">${this.suggestions.map((work, i) => `<div class="r two missing" data-i="${i}" title="Show the ${work.count} papers in this view that cite this work">
+			box.innerHTML = `<div class="rowlist">${this.suggestions.map((work, i) => `<button class="r two missing" data-i="${i}" title="Show the ${work.count} papers in this view that cite this work">
 				${this.typeIcon({ type: work.itemType })}
 				<span class="main-text"><span class="ttl">${escapeHTML(work.title)}</span><span class="sub">${escapeHTML([(work.authors || []).map(a => a.split(" ").pop()).join(", ") + (work.more ? " et al." : ""), work.year].filter(Boolean).join(" · "))}</span></span>
-				<span class="n">${work.count}</span></div>`).join("")}</div><div class="hint">The number says how many items here cite the work. Right-click a work to add it.</div>`;
+				<span class="n">${work.count}</span></button>`).join("")}</div><div class="hint">The number says how many items here cite the work. Right-click a work to add it.</div>`;
 			for (const row of box.querySelectorAll(".missing")) {
 				const work = this.suggestions[+row.dataset.i];
 				row.onclick = () => this.select(work.citedBy);
-				row.oncontextmenu = async (event) => {
+				row.oncontextmenu = (event) => {
 					event.preventDefault();
-					const id = await host.menu([
-						{ id: "add", label: "Add to This Collection", disabled: !work.doi },
-						{ id: "open", label: work.doi ? "Open in Browser" : "Open in OpenAlex" },
-						{ id: "citing", label: `Select the ${work.count} Items That Cite It` }
-					], event.clientX, event.clientY);
-					if (id === "add") {
-						try {
-							await host.addWork(work.doi);
-							if (!this.suggestions) return;
-							this.suggestions = this.suggestions.filter(x => x !== work);
-							this.renderMissing();
-						}
-						catch (err) {
-							host.showText("Could not add this work", err.message);
-						}
-					}
-					else if (id === "open") host.openURL(work.doi ? `https://doi.org/${work.doi}` : work.id);
-					else if (id === "citing") this.select(work.citedBy);
+					this.suggestionMenu(work, event.clientX, event.clientY);
+				};
+				// Without a mouse, Enter and the Menu key open the same menu below the row.
+				row.onkeydown = (event) => {
+					if (event.key !== "Enter" && !isMenuKey(event)) return;
+					event.preventDefault();
+					const bounds = row.getBoundingClientRect();
+					this.suggestionMenu(work, bounds.left, bounds.bottom);
 				};
 			}
+		},
+
+		async suggestionMenu(work, x, y) {
+			const id = await host.menu([
+				{ id: "add", label: "Add to This Collection", disabled: !work.doi },
+				{ id: "open", label: work.doi ? "Open in Browser" : "Open in OpenAlex" },
+				{ id: "citing", label: `Select the ${work.count} Items That Cite It` }
+			], x, y);
+			if (id === "add") {
+				try {
+					await host.addWork(work.doi);
+					if (!this.suggestions) return;
+					this.suggestions = this.suggestions.filter(x => x !== work);
+					this.renderMissing();
+				}
+				catch (err) {
+					host.showText("Could not add this work", err.message);
+				}
+			}
+			else if (id === "open") host.openURL(work.doi ? `https://doi.org/${work.doi}` : work.id);
+			else if (id === "citing") this.select(work.citedBy);
 		},
 
 		async loadSuggestions(box, button) {
@@ -801,7 +887,7 @@
 				html = `<b>${this.matchCount}</b> of ${this.nodes.length} items match “${escapeHTML(query)}”`;
 			}
 			else {
-				const pending = this.nodes.filter(x => x.incomplete || (!x.resolved && !x.notFound)).length, unknown = this.nodes.filter(x => x.notFound).length;
+				const pending = this.nodes.filter(needsLookup).length, unknown = this.nodes.filter(x => x.notFound).length;
 				const lists = this.nodes.filter(x => x.refs > 0).length;
 				const count = this.data.total > this.nodes.length
 					? `Showing ${this.nodes.length.toLocaleString()} of ${this.data.total.toLocaleString()} items · <button class="link" id="status-overview" title="Papers ranked by cached citation counts. Filter the entire collection.">Overview</button>`
@@ -811,7 +897,8 @@
 					(pending ? ` · ${pending} need a lookup or retry <button class="link" id="status-lookup">Look Up</button>` : "") +
 					(unknown ? ` · <span title="Books, older works and works without a DOI are often not in the catalogues. They stay in the view; link them by hand.">${unknown} not found in the catalogues</span>` : "");
 			}
-			msg.innerHTML = html;
+			// In a narrow window, a wrapped line ends with the separator instead of starting with it.
+			msg.innerHTML = html.replaceAll(" · ", "\u00a0· ");
 			for (const button of msg.querySelectorAll("[data-go]")) {
 				button.onclick = () => this.navigation.menu(button, button.dataset.go);
 			}

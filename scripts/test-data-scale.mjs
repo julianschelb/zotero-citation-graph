@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // Count work at scale boundaries. Absolute timings belong to bench-model.mjs.
 import assert from "node:assert/strict";
-import { fixture, library } from "./model-fixture.mjs";
+import { fixture, library, manualClock } from "./model-fixture.mjs";
 
-{
+for (const s2 of [false, true]) {
 	const { model, resolver, cache, Paper } = fixture();
 	const size = 1500;
 	for (let id = 1; id <= size; id++) {
 		const paper = new Paper(id);
-		cache(paper, id === 1 ? [] : ["W" + (id - 1)], resolver.meta(paper));
+		cache(paper, id === 1 ? [] : ["W" + (id - 1)], resolver.meta(paper), { s2 });
 	}
 	let reads = 0;
 	const readMetadata = resolver.meta.bind(resolver);
@@ -16,9 +16,27 @@ import { fixture, library } from "./model-fixture.mjs";
 	const graph = await model.build(library);
 	assert.equal(graph.nodes.length, size);
 	assert.equal(graph.relations.citation.length, size - 1);
+	assert.deepEqual([...graph.relations.citation[0].via], s2 ? ["openalex", "semanticscholar"] : ["openalex"]);
 	assert.equal(reads, size, "read the full identity of each paper once per graph");
 }
-console.log("ok - identity-bearing caches reuse metadata across every graph phase");
+console.log("ok - identity-bearing caches reuse metadata across every graph phase, with one catalogue or both");
+
+{
+	const { model, resolver, zotero, cache, Paper } = fixture();
+	const size = 50;
+	for (let id = 1; id <= size; id++) cache(new Paper(id), id === 1 ? [] : ["W" + (id - 1)]);
+	model.MAX_EDGES = size - 2;
+	let reads = 0, loaded = 0;
+	const readMetadata = resolver.meta.bind(resolver);
+	resolver.meta = paper => { reads++; return readMetadata(paper); };
+	zotero.Items.loadDataTypes = async batch => { loaded += batch.length; };
+	const graph = await model.build(library);
+	assert.equal(graph.citationOnly, true, "one citation more than the detailed graph may hold");
+	assert.equal(graph.relations.citation.length, size - 1);
+	assert.equal(reads, size, "the compact graph reuses the papers already read");
+	assert.equal(loaded, size);
+}
+console.log("ok - a graph over its relation budget does not read its papers a second time");
 
 {
 	const { model, resolver, Paper, cache } = fixture();
@@ -51,6 +69,59 @@ console.log("ok - identity-bearing caches reuse metadata across every graph phas
 	assert.equal((await model.neighbours(target)).cites.length, 0);
 }
 console.log("ok - dense neighbourhood reuse remains bounded and observes library and cache changes");
+
+{
+	const { resolver, zotero, cache, Paper } = fixture();
+	const source = new Paper(1), target = new Paper(2, [], { DOI: "10.0000/target" });
+	const children = [3, 4, 5].map(id => new Paper(id, [], { isRegularItem: () => false }));
+	const foreign = new Paper(6, [], { libraryID: 2, isRegularItem: () => false });
+	cache(source, [], { s2: { references: [{ doi: target.DOI }] } });
+	const first = await resolver.libraryEdges(1);
+	for (const event of ["add", "modify", "trash", "refresh"]) {
+		resolver.itemsChanged(event, [...children, foreign].map(child => child.id));
+	}
+	assert.equal(await resolver.libraryEdges(1), first, "a highlight, attachment or note is not in the index");
+
+	// One paper among them, or an item nobody can identify, still drops it.
+	resolver.itemsChanged("modify", [children[0].id, target.id]);
+	const second = await resolver.libraryEdges(1);
+	assert.notEqual(second, first);
+	resolver.itemsChanged("delete", [children[0].id, 9999]);
+	assert.equal(resolver._libraryIndex.size, 0);
+	const third = await resolver.libraryEdges(1);
+	const get = zotero.Items.get;
+	zotero.Items.get = () => { throw new Error("Item 3 not yet loaded"); };
+	resolver.itemsChanged("modify", [children[0].id]);
+	zotero.Items.get = get;
+	assert.notEqual(await resolver.libraryEdges(1), third);
+}
+console.log("ok - changes to highlights, attachments and notes keep the library index, unknown items drop it");
+
+// Fifty library changes, 5 ms apart, arrive while a reader waits for the index.
+// A scan of the library takes 8 ms on the simulated clock.
+{
+	const { resolver, zotero, cache, Paper } = fixture();
+	const source = new Paper(1), target = new Paper(2, [], { DOI: "10.0000/target" });
+	cache(source, [], { s2: { references: [{ doi: target.DOI }] } });
+	const clock = manualClock(resolver);
+	let scans = 0, edges;
+	const getAll = zotero.Items.getAll;
+	zotero.Items.getAll = async lib => {
+		scans++;
+		await resolver.sleep(8);
+		return getAll(lib);
+	};
+	resolver.libraryEdges(1).then(result => { edges = result; });
+	for (let change = 0; change < 50; change++) {
+		await clock.advance(5);
+		resolver.itemsChanged("modify", [target.id]);
+	}
+	assert.equal(edges, undefined, "no answer from a library that is still changing");
+	await clock.advance(300);
+	assert.equal(edges.citedBy.get(target.id)[0], source);
+	assert.equal(scans, 2, "one scan that the burst overtook and one after it");
+}
+console.log("ok - a burst of library changes does not restart the identity scan for each change");
 
 {
 	const { model, Paper, collection } = fixture();

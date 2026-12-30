@@ -216,6 +216,9 @@ test("Legacy notes retain stable paper keys, multiple links and formatting optio
 	const [remaining] = elements.get(card.id).querySelector(".scratch-sources").children;
 	assert.equal(remaining.afterbegin, app.typeIcon(papers[0]));
 	assert.deepEqual([...saved()[0].paperKeys], ["PAPER1", "PAPER2"], "a removed paper may return after sync");
+	app.byKey.delete("PAPER1");
+	board.render();
+	assert.ok(!elements.get(card.id).querySelector(".scratch-sources"), "no empty row once every linked paper has left");
 });
 
 test("A Zotero preview follows its original, ignores late reads and saves only the source keys", async () => {

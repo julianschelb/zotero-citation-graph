@@ -1,7 +1,7 @@
 // Follow the real entry points independently of the packaging list. A missing
 // file must fail even when the builder and archive verifier agree on the omission.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { posix as path } from "node:path";
 import vm from "node:vm";
 import { files, manifest, prerequisites } from "./package-files.mjs";
@@ -42,6 +42,20 @@ for (const file of hostFiles) {
 	}
 }
 
+// No reference leads to the locale, the default preferences or an icon whose name
+// is assembled at run time. Compare the list with the folders a release is made of.
+function listFiles(folder) {
+	return readdirSync(new URL("../" + folder, import.meta.url), { withFileTypes: true }).flatMap((entry) => {
+		const name = folder + "/" + entry.name;
+		if (entry.isDirectory()) return listFiles(name);
+		// The file manager leaves hidden files behind. They are never listed.
+		return entry.name.startsWith(".") ? [] : [name];
+	});
+}
+const rootFiles = ["LICENSE", "bootstrap.js", "manifest.json", "prefs.js"];
+assert.deepEqual(files, [...rootFiles, ...["src", "content", "locale"].flatMap(listFiles)].sort(),
+	"package every file in src, content and locale, and nothing else");
+
 // Explicit contracts catch both missing handlers and accidental exposure of
 // privileged helpers. Load the raw scripts in Zotero's exact order.
 const context = vm.createContext({});
@@ -58,4 +72,4 @@ for (const file of pageFiles.filter(name => !name.includes("/lib/"))) {
 		assert.ok(Object.hasOwn(host, method), file + " calls missing host." + method);
 	}
 }
-console.log("ok - script order, package dependencies and", methods.length, "documented host commands");
+console.log("ok - script order, complete package and", methods.length, "documented host commands");

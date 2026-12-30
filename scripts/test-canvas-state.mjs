@@ -84,7 +84,7 @@ assert.deepEqual(validate(app.state).desk.canvas, { version: 1, cards: [], links
 
 const image = canvas.cards.at(-1);
 assert.ok(storage.canAddImage([], image.src));
-assert.ok(CanvasState.canAddImage([image], raster));
+assert.ok(storage.canAddImage([image], raster));
 const large = "data:image/png;base64," + "A".repeat(2 * 1024 * 1024);
 assert.ok(!storage.canAddImage([{ ...image, src: large }], large));
 for (const src of ["https://example.com/image.jpg", "file:///test", "data:image/svg+xml;base64,PHN2Zz4=", "data:image/png;base64,<script>"]) {
@@ -92,7 +92,8 @@ for (const src of ["https://example.com/image.jpg", "file:///test", "data:image/
 	assert.throws(() => validate({ desk: { canvas: { ...canvas, cards: [{ ...image, src }], links: [] } } }), /invalid format/);
 }
 const invalid = changes => assert.throws(() => validate({ desk: { canvas: { ...canvas, ...changes } } }), /invalid format/);
-invalid({ version: 2 });
+invalid({ version: 0 });
+assert.throws(() => validate({ desk: { canvas: { ...canvas, version: 2 } } }), /newer version/);
 invalid({ cards: [...canvas.cards, image] });
 invalid({ cards: [{ ...image, id: 1, src: large }, { ...image, id: 2, src: large }], links: [] });
 invalid({ links: [{ id: 1, from: 1, to: 2 }] });
@@ -110,6 +111,14 @@ app.state = { desk: { canvas: { version: 2 } } };
 assert.throws(() => storage.restore(), /Unsupported/);
 app.state = { desk: { canvas: { ...canvas, cards: [{ ...image, src: "file:///test" }], links: [] } } };
 assert.throws(() => storage.restore(), /Invalid Desk image/);
+
+// An older note can keep formatting ranges after its text was cleared.
+const cleared = { notes: [{ id: "n3", x: 4, y: 8, marks: [{ start: 0, end: 4, style: "b" }] }] };
+validate({ desk: cleared });
+app.state = { desk: structuredClone(cleared) };
+assert.deepEqual(snapshot(storage.restore().cards), [
+	{ kind: "note", id: 1, x: 4, y: 8, w: 180, h: 157, text: "", legacyNoteID: "n3" }
+], "a note without text opens empty");
 
 // The limit on new cards must not truncate an older board on import.
 const count = 15000;

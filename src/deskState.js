@@ -5,6 +5,8 @@
 "use strict";
 
 var CitationGraphDeskState = {
+	NEWER_FORMAT: "This view was saved by a newer version of Citation Graph. Update the plugin to open it.",
+
 	isRecord(value) {
 		return !!value && typeof value === "object" && !Array.isArray(value);
 	},
@@ -54,7 +56,11 @@ var CitationGraphDeskState = {
 	// IDs share a namespace for selection and deletion. A dangling endpoint
 	// would otherwise fail while drawing the very first frame of the Desk.
 	validateCanvas(canvas) {
-		this.require(this.isRecord(canvas) && canvas.version === 1);
+		this.require(this.isRecord(canvas));
+		// A later release may save a board this one cannot read. That is not
+		// damage, so the file and its backup must stay as they are.
+		if (Number.isInteger(canvas.version) && canvas.version > 1) throw new Error(this.NEWER_FORMAT);
+		this.require(canvas.version === 1);
 		this.require(Array.isArray(canvas.cards) && canvas.cards.length <= 15000);
 		this.require(Array.isArray(canvas.links) && canvas.links.length <= 30000);
 		const ids = new Set();
@@ -120,6 +126,18 @@ var CitationGraphDeskState = {
 			this.require(mark.start >= offset && mark.start < mark.end && mark.end <= card.text.length);
 			offset = mark.end;
 		}
+	},
+
+	// A window changes its selection, open view, sidebar and cameras just by
+	// being used. The rest of the saved view is the user's work.
+	contents(json) {
+		const state = JSON.parse(json);
+		for (const key of ["selected", "view", "sidebar"]) delete state[key];
+		for (const view of [state.graph, state.timeline, state.desk, state.desk?.own]) {
+			if (view) delete view.transform;
+		}
+		if (state.graph) delete state.graph.transforms;
+		return JSON.stringify(state);
 	},
 
 	isCamera(value) {
@@ -254,13 +272,36 @@ var CitationGraphDeskSession = class {
 		this.store._revisions.set(this.file, ++this.revision);
 	}
 
+	// True while the file holds the work this window last read or wrote. A
+	// draft or backup recovered on load was never the file at this revision.
+	isUpToDate(current) {
+		if (this.lastSaved === null || this.recovery || this.warning) return false;
+		try {
+			return CitationGraphDeskState.contents(current) === CitationGraphDeskState.contents(this.lastSaved);
+		}
+		catch {
+			return false;
+		}
+	}
+
 	async resolveConflict(json) {
 		if (json === this.lastSaved && !this.conflict) return;
-		// Two freshly opened windows can save identical initial positions.
-		if (!this.conflict && json === await IOUtils.readUTF8(this.file)) {
-			this.revision = this.currentRevision;
-			this.lastSaved = json;
-			return;
+		if (!this.conflict) {
+			const current = await IOUtils.readUTF8(this.file);
+			// Two freshly opened windows can save identical initial positions.
+			if (json === current) {
+				this.revision = this.currentRevision;
+				this.lastSaved = json;
+				return;
+			}
+			// Selecting a paper or panning in the other window saves too. It
+			// changed nothing this window shows, so these edits belong in the
+			// shared file and the other window's save becomes the backup.
+			if (this.isUpToDate(current)) {
+				this.revision = this.currentRevision;
+				this.lastSaved = current;
+				return this.commit(json);
+			}
 		}
 
 		// Reuse this tab's separate file on subsequent saves.

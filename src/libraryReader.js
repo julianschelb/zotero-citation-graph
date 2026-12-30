@@ -37,7 +37,7 @@ var CitationGraphLibraryReader = class {
 	}
 
 	acceptsItem(item, table) {
-		if (!item || item.deleted || item.parentItem?.deleted) return false;
+		if (CitationGraphPDFPolicy.trashed(item)) return false;
 		if (item.isPDFAttachment?.()) return true;
 
 		// In Duplicate Items the parent row selects a group for merging.
@@ -67,7 +67,7 @@ var CitationGraphLibraryReader = class {
 	// policy as a library double-click, including Zotero's own fallback.
 	async openPaper(item, pageIndex = null) {
 		const version = ++this.version;
-		if (!item || item.deleted || item.parentItem?.deleted || !this.tree.isConnected || this.win.closed) return;
+		if (CitationGraphPDFPolicy.trashed(item) || !this.tree.isConnected || this.win.closed) return;
 
 		// Desk passes a zero-based PDF page index. Ordinary activations
 		// should resume at the reader's saved position.
@@ -87,15 +87,10 @@ var CitationGraphLibraryReader = class {
 
 	async open(item, event, version, location) {
 		const current = () => version === this.version && this.tree.isConnected && !this.win.closed
-			&& !item.deleted && !item.parentItem?.deleted;
+			&& !CitationGraphPDFPolicy.trashed(item);
 		let pdf = null;
 		try {
 			pdf = await this.localPDF(item);
-			// Unlike a reader tab, openPreview does not import annotations made
-			// outside Zotero. Finish the check before loading the annotation list.
-			if (pdf && current() && !pdf.deleted && this.enabled()) {
-				await Zotero.Reader.triggerAnnotationsImportCheck?.(pdf.id);
-			}
 		}
 		catch (error) {
 			Zotero.logError(error);

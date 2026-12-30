@@ -9,7 +9,7 @@ const expected = {
 	"desk-canvas": [
 		"independent page pins", "turn, jump and pin pages independently", "format, recolour and cancel a note",
 		"paper, note and local image", "move and connect", "resize and redo at canvas zoom",
-		"remove and undo", "autosave and reopen the complete Desk"
+		"remove and undo", "autosave and reopen the complete Desk", "scanned page"
 	],
 	"landmark-tour": ["overview", "paper", "return"],
 	"landmark-motion": ["zoom in", "pan", "zoom out"],
@@ -31,8 +31,8 @@ const expected = {
 	"graph-reader": [
 		"opt in and follow selection", "place a note with the native PDF tool", "annotate and immediately change papers",
 		"hand page two to Zotero and sync annotations both ways", "latest selection wins",
-		"unattached missing and multiple papers", "resize and return from overview",
-		"save a pending comment and restore the item pane on close", "close the graph during selection"
+		"unattached and missing papers, and a PDF kept without one selected paper", "resize and return from overview",
+		"save a pending comment and restore the item pane on close", "close the graph with unsaved comments during selection"
 	],
 	citations: [
 		"headings, icons and totals", "sort all groups without another lookup", "file in nested collection and library",
@@ -92,7 +92,7 @@ const expected = {
 	],
 	sidenav: [
 		"open a collapsed sidebar from Attachments", "graph section icons", "timeline section icons",
-		"desk section icons", "clear, select several and reselect"
+		"desk section icons", "citations after returning to a paper", "clear, select several and reselect"
 	],
 	navigation: [
 		"paper destinations", "graph navigation and history", "timeline navigation and history",
@@ -141,7 +141,7 @@ export function verify(status, report, scenario, version = manifest.version, maj
 		const name = step.name === "scenario" ? expected[scenario][index] || step.name : step.name;
 		assert.equal(step.ok, true, name + " failed: " + step.error);
 	}
-	const names = expected[scenario].filter(name => name !== "turning pages" || report.steps[0].detail.pdfs);
+	const names = expected[scenario].filter(name => name !== "turning pages" || report.steps[0]?.detail?.pdfs);
 	assert.deepEqual(report.steps.map(step => step.name), names, "missing or unexpected step");
 	return `${scenario} passed all ${names.length} steps on Zotero ${status.zotero} with Citation Graph ${status.version}`;
 }

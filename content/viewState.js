@@ -87,7 +87,8 @@
 			findElement("#save-retry").hidden = !retry;
 			findElement("#save-retry").onclick = () => this.saveNow();
 			findElement("#save-dismiss").onclick = () => { findElement("#save-alert").hidden = true; };
-			findElement("#save-copy").onclick = () => this.host.exportText("citation-graph-recovery.json", JSON.stringify(this.state));
+			findElement("#save-copy").onclick = () => this.host.exportText("citation-graph-recovery.json", JSON.stringify(this.state))
+				.catch(error => this.host.showText("Could not save the file", error.message));
 		},
 
 		// A posted message may never run once the browser is detached. Hand the

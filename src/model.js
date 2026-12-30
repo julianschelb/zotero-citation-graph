@@ -105,7 +105,7 @@ var CitationGraphModel = {
 	// Yield between batches so closing a tab can interrupt a long library scan.
 	async citationPapers(items, shouldCancel, preferred) {
 		const snapshot = new Map();
-		let lastYield = Date.now();
+		const yieldIfBusy = CitationGraphResolver.yieldClock();
 		for (let offset = 0; offset < items.length; offset += 512) {
 			const batch = items.slice(offset, offset + 512);
 			await Zotero.Items.loadDataTypes(batch, ["itemData", "collections"]);
@@ -116,10 +116,7 @@ var CitationGraphModel = {
 			if (snapshot.size >= 2 * this.MAX_GRAPH_PAPERS) {
 				this.trimPapers(snapshot, this.MAX_GRAPH_PAPERS, preferred);
 			}
-			if (Date.now() - lastYield < 12) continue;
-			await CitationGraphResolver.sleep(0);
-			if (shouldCancel?.()) return null;
-			lastYield = Date.now();
+			if (await yieldIfBusy() && shouldCancel?.()) return null;
 		}
 		this.trimPapers(snapshot, this.MAX_GRAPH_PAPERS, preferred);
 		return snapshot;
@@ -170,7 +167,7 @@ var CitationGraphModel = {
 			year: metadata.year || openAlex.year || entry?.s2?.year || null,
 			venue: this.venueOf(item) || openAlex.venue || "",
 			doi: metadata.doi || openAlex.doi || "",
-			abstract: (item.getField("abstractNote") || openAlex.abstract || "").slice(0, 900)
+			abstract: (item.getField("abstractNote") || openAlex.abstract || "").slice(0, CitationGraphResolver.MAX_ABSTRACT)
 		};
 	},
 
@@ -240,8 +237,9 @@ var CitationGraphModel = {
 
 	// The compact response keeps all directed citations. Pair analysis,
 	// bibliography suggestions and attachment scans belong to smaller scopes.
-	async buildCitations(scope, items, shouldCancel, preferred, identities = scope) {
-		const snapshot = await this.citationPapers(items, shouldCancel, preferred);
+	// A detailed build that ran out of budget hands over the papers it has read.
+	async buildCitations(scope, items, { shouldCancel, preferred, identities }, snapshot = null) {
+		snapshot ||= await this.citationPapers(items, shouldCancel, preferred);
 		if (!snapshot) return null;
 		const total = items.length;
 		let relations;
@@ -274,15 +272,16 @@ var CitationGraphModel = {
 		return this.buildDetail(scope, items, { shouldCancel, preferred, identities });
 	},
 
-	async buildDetail(scope, items, { shouldCancel, preferred, identities }) {
-		if (items.length > this.MAX_ITEMS) return this.buildCitations(scope, items, shouldCancel, preferred, identities);
+	async buildDetail(scope, items, options) {
+		if (items.length > this.MAX_ITEMS) return this.buildCitations(scope, items, options);
 
+		const { shouldCancel, identities } = options;
 		const context = await this.collect(scope, items);
 		if (shouldCancel?.()) return null;
 		const snapshot = new Map(items.map(item => [item.id, this.readPaper(item)]));
 		const relations = await this.buildRelations(items, identities, snapshot, shouldCancel);
 		if (shouldCancel?.()) return null;
-		if (!relations) return this.buildCitations(scope, items, shouldCancel, preferred, identities);
+		if (!relations) return this.buildCitations(scope, items, options, snapshot);
 
 		const nodes = await this.loadNodes(items, context.groupOf, snapshot, shouldCancel);
 		if (!nodes || shouldCancel?.()) return null;

@@ -111,6 +111,13 @@ jobs:
             node scripts/zotero-test.mjs $binary.FullName $scenario --xpi
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+      # scripts/zotero-test.mjs names the folder of the scenario that ran last.
+      - name: Keep the report and screenshots of a failed scenario
+        if: failure() && env.CG_TEST_RUN
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failed-scenario-${{ matrix.os }}-zotero-${{ matrix.version }}
+          path: ${{ env.CG_TEST_RUN }}/data/citation-graph/
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')

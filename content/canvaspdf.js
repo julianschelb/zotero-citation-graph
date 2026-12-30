@@ -1,5 +1,6 @@
 /* Each paper card has its own reading position. A page card is a fixed
- * reference. Both reuse the Desk's document cache and two render slots. */
+ * reference. Both reuse the Desk's open documents, its small drawn pages
+ * and its two render slots. */
 (function () {
 	"use strict";
 
@@ -109,6 +110,23 @@
 			if (this.ready && this.width !== this.resolution()) this.render(true);
 		}
 
+		// Undo draws every card again. A page that is still the right one moves
+		// over from the card's previous element and needs no second render.
+		adopt(previous) {
+			const canvas = previous?.ready && previous.body.querySelector("canvas");
+			if (!canvas || previous.paper !== this.paper || previous.card.page !== this.card.page
+				|| previous.card.attachment !== this.card.attachment) return;
+			// Supersede the render that the new card has just requested.
+			this.request++;
+			this.count = previous.count;
+			this.width = previous.width;
+			this.sourceVersion = previous.sourceVersion;
+			this.body.replaceChildren(canvas);
+			this.ready = true;
+			this.update?.();
+			if (this.resolution() !== this.width) this.board.refineSoon();
+		}
+
 		// A linked file can change on disk without changing its Zotero key.
 		// Check the version in the same bounded queue as page renders. A newer
 		// page request already checks its source, so it supersedes this check.
@@ -143,11 +161,14 @@
 					const version = await pages.version(paper.id);
 					if (!current()) return null;
 					this.sourceVersion = version;
+					const known = pages.picture(version, page, width);
+					if (known) return { ...known, actual: page };
 					return pages.withDocument(paper.id, version, async doc => {
 						if (!current() || !doc.numPages) return null;
 						if (page > doc.numPages && !this.live) return null;
 						const actual = Math.min(page, doc.numPages);
 						const canvas = await pages.render(doc, actual, width);
+						pages.keepPicture(version, actual, width, canvas, doc.numPages);
 						return { canvas, actual, count: doc.numPages };
 					});
 				}, current, board.selection === card.id);

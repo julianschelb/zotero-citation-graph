@@ -82,14 +82,22 @@ function checkProjection(model, result) {
 	return owners;
 }
 
-const large = (count, area, links) => page.CGGraphDensity.large({
-	nodes: { length: count }, links: { length: links }, svg: { getBoundingClientRect: () => area }
+const large = (count, area, links, density = null) => page.CGGraphDensity.large({
+	nodes: { length: count }, links: { length: links }, svg: { getBoundingClientRect: () => area }, density
 });
 const small = { width: 650, height: 610 }, wide = { width: 1440, height: 900 };
 for (const count of [1, 4, 50, 100]) assert.equal(large(count, small, count * 8), false);
 assert.equal(large(150, small, 300), true);
 assert.equal(large(150, wide, 300), false);
 assert.equal(large(1000, wide, 0), true);
+
+// A tab opened in the background has no size. Only the number of papers can
+// decide then, and a graph that may fit keeps the renderer it already has.
+const unsized = { width: 0, height: 0 };
+assert.equal(large(120, unsized, 240), false);
+assert.equal(large(300, unsized, 0), false);
+assert.equal(large(120, unsized, 240, {}), true);
+assert.equal(large(301, unsized, 0), true);
 console.log("ok - small collections keep their graph and the threshold accounts for available space");
 
 {

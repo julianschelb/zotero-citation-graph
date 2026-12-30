@@ -147,8 +147,9 @@
 	 * Topic clusters of a set of papers.
 	 * @param {object[]} nodes - { id, title, abstract }
 	 * @param {object} relations - { citation: [{s,t}], coupling: [{s,t,w}], coauthor: [{s,t,n}] }
-	 * @returns {{ of: Map<string, number>, clusters: { index, ids, label }[] }}
-	 *     papers without any relation form no cluster of their own: they share the last one ("Unconnected")
+	 * @returns {{ of: Map<string, number>, clusters: { index, ids, label, rest }[] }}
+	 *     papers without any relation form no cluster of their own: they share the last one, marked `rest`.
+	 *     It is called "Unconnected", or "Other Topics" once it also holds the topics beyond maxClusters.
 	 */
 	analysis.clusters = function (nodes, relations, { minSize = 2, maxClusters = 10 } = {}) {
 		const index = new Map(nodes.map((n, i) => [n.id, i]));
@@ -163,28 +164,30 @@
 		add(relations.coauthor, () => 0.25);
 		add(relations.manual, () => 1.5);
 		let comm = analysis.louvain(nodes.length, edges);
-		// Small communities and papers without relations are gathered in one "unconnected" cluster
+		// Small communities and papers without relations are gathered in one last cluster
 		const size = new Map();
 		comm.forEach(c => size.set(c, (size.get(c) || 0) + 1));
-		const keep = [...size.entries()].filter(([, s]) => s >= minSize).sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, maxClusters).map(([c]) => c);
+		const topics = [...size.entries()].filter(([, s]) => s >= minSize).sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([c]) => c);
+		const keep = topics.slice(0, maxClusters);
 		const rank = new Map(keep.map((c, i) => [c, i]));
 		const rest = keep.length;
 		comm = comm.map(c => (rank.has(c) ? rank.get(c) : rest));
 		const clusters = [];
 		for (let c = 0; c <= rest; c++) {
 			const ids = nodes.filter((n, i) => comm[i] === c).map(n => n.id);
-			if (ids.length) clusters.push({ index: c, ids, label: "" });
+			if (ids.length) clusters.push({ index: c, ids, label: "", rest: c === rest && keep.length > 0 });
 		}
-		const labels = analysis.labels(nodes, comm, clusters.length);
+		const labels = analysis.labels(nodes, comm);
+		const restLabel = topics.length > keep.length ? "Other Topics" : "Unconnected";
 		clusters.forEach((cl) => {
-			cl.label = cl.index === rest && keep.length ? "Unconnected" : labels[cl.index] || `Topic ${cl.index + 1}`;
+			cl.label = cl.rest ? restLabel : labels[cl.index] || `Topic ${cl.index + 1}`;
 		});
 		return { of: new Map(nodes.map((n, i) => [n.id, comm[i]])), clusters };
 	};
 
 	/** Count each term once per paper, giving title words triple weight.
 	 * Keeping coverage with the score avoids rescanning every abstract for every term. */
-	analysis.labels = function (papers, clusterByPaperIndex, count) {
+	analysis.labels = function (papers, clusterByPaperIndex) {
 		const clusters = new Map();
 		const documentFrequency = new Map();
 		for (const [index, paper] of papers.entries()) {
@@ -204,9 +207,7 @@
 		// Once global frequencies are known we can distinguish shared vocabulary
 		// from words that characterize a single cluster.
 		const labels = [];
-		for (const [index, group] of clusters) {
-			if (index <= count) labels[index] = nameCluster(group, documentFrequency, papers.length);
-		}
+		for (const [index, group] of clusters) labels[index] = nameCluster(group, documentFrequency, papers.length);
 		return labels;
 	};
 
@@ -239,7 +240,8 @@
 			picked.push(term);
 			if (picked.length === 2) break;
 		}
-		return picked.map(term => term.replace(/\b[a-z]/g, letter => letter.toUpperCase())).join(" · ");
+		// \b only knows ASCII words and would put a capital after every ß or ł.
+		return picked.map(term => term.replace(/(^| )\p{Ll}/gu, start => start.toUpperCase())).join(" · ");
 	}
 
 	function sharesWords(term, other) {
@@ -334,22 +336,6 @@
 		}
 		return { at, w, h: y + rowH };
 	}
-
-	/** One column per key (a year, a depth), the cards of a column stacked; columns left to right. */
-	analysis.columns = function (columns, { w = 160, h = 268, gap = 18, head = 52, wrap = 6 } = {}) {
-		const positions = new Map(), labels = [];
-		let x = 0;
-		for (const col of columns) {
-			if (!col.ids.length) continue;
-			const lanes = Math.ceil(col.ids.length / wrap);
-			labels.push({ title: col.title, x, y: 0, w: lanes * (w + gap) - gap });
-			col.ids.forEach((id, i) => {
-				positions.set(id, { x: x + Math.floor(i / wrap) * (w + gap), y: head + (i % wrap) * (h + gap) });
-			});
-			x += lanes * (w + gap) + gap * 2;
-		}
-		return { positions, labels };
-	};
 
 	if (typeof module !== "undefined" && module.exports) module.exports = analysis;
 	else root.CGAnalysis = analysis;

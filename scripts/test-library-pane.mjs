@@ -10,7 +10,8 @@ const context = vm.createContext({
 	CitationGraphDesk: { async flush() {} }, setTimeout, clearTimeout
 });
 loadScript(context, "src/plugin.js");
-const { CitationGraph: plugin, CitationGraphLibraryTabs: tabs } = context;
+const plugin = context.CitationGraph;
+const observer = new context.CitationGraphLibraryChanges(plugin);
 const root = collection("Methods");
 const alpha = collection("Alpha", root), beta = collection("Beta", root);
 const first = new Paper(1, [alpha]), second = new Paper(2, [beta]), third = new Paper(3, [beta]);
@@ -36,7 +37,8 @@ const win = {
 	Zotero_Tabs: {
 		selectedID: view.tabID,
 		add() { this.selectedID = "full"; return { id: this.selectedID }; },
-		select(id) { this.selectedID = id; tabs.changed(plugin, win); }
+		select(id) { this.selectedID = id; observer.notify("select", "tab", [id]); },
+		rename(id) { assert.equal(id, "full", "the embedded view must not rename a native tab"); }
 	}
 };
 let reloads = 0;
@@ -47,14 +49,27 @@ plugin.createFrame = () => ({
 		location: { reload() { reloads++; } }
 	})
 });
-plugin.buildTab = (win, tab, scope) => ({ win, scope, iframe: plugin.createFrame() });
+plugin.buildTab = (win, tab, scope) => ({ tabID: tab.id, win, scope, iframe: plugin.createFrame() });
+plugin._windows.add(win);
 zotero.Prefs.set = () => {};
+function startPage(entry) {
+	assert.equal(entry.iframe._cgSession, entry.session);
+	plugin.connectPage(entry.iframe, {});
+	assert.deepEqual(messages.pop(), { cg: "start" });
+	return entry.iframe._cgHost;
+}
+
+function snapshot(entry, note, edit) {
+	const detail = JSON.stringify({ state: { note }, edit });
+	entry.iframe.contentWindow.dispatchEvent(new CustomEvent("citation-graph-snapshot", { detail }));
+}
+
 const layout = { mount() {}, setView() {}, unmount() {} };
 const pane = new context.CitationGraphLibraryPane(plugin, win, view, tree, layout);
 plugin._libraryPanes.set(view, pane);
 pane.open();
 const entry = pane.entry;
-const host = entry.iframe._cgHost;
+const host = startPage(entry);
 const graph = async host => JSON.parse(await host.getGraph());
 assert.deepEqual((await graph(host)).nodes.map(node => node.id), ["1", "2", "3"]);
 host.libraryReady("timeline");
@@ -86,12 +101,13 @@ assert.deepEqual(filtered.nodes.map(node => node.id), ["2", "3"]);
 
 // A hidden page can still send a final snapshot after the active editor saves.
 const saves = [];
-entry.session.desk = { revision: 1, currentRevision: 1, save: json => saves.push(json) };
-entry.iframe.contentWindow.addEventListener("citation-graph-flush", () => host.saveState("draft", 1, true), { once: true });
+const save = json => saves.push(JSON.parse(json).note);
+entry.session.desk = { revision: 1, currentRevision: 1, save };
+entry.iframe.contentWindow.addEventListener("citation-graph-flush", () => snapshot(entry, "draft", 1), { once: true });
 await pane.openTab();
 const full = plugin._tabs.get("full");
-const fullHost = full.iframe._cgHost;
-await host.saveState("late pagehide", 2, true);
+const fullHost = startPage(full);
+snapshot(entry, "late pagehide", 2);
 assert.deepEqual(saves, ["draft"]);
 assert.equal(full.initialView, "timeline");
 assert.deepEqual([...full.selected], ["3"]);
@@ -103,11 +119,11 @@ await assert.rejects(fullHost.openSubset(["1"]), /selection changed/);
 
 // Reuse a full tab for a different filter of the same size. Reload its saved
 // Desk only when the other editor changed it and reject old unload snapshots.
-full.session.desk = { revision: 1, currentRevision: 1, save: json => saves.push(json), load: () => "updated" };
+full.session.desk = { revision: 1, currentRevision: 1, save, load: () => "updated" };
 win.Zotero_Tabs.select(view.tabID);
 await new Promise(setImmediate);
 assert.equal(pane.entry, entry);
-await host.saveState("edit", 3);
+snapshot(entry, "edit", 3);
 full.session.desk.currentRevision++;
 table.rows = [first, second];
 table.selected = [first];
@@ -115,16 +131,25 @@ pane.refresh();
 await pane.openTab();
 await new Promise(setImmediate);
 assert.equal(reloads, 1);
-await fullHost.saveState("old full tab", 4, true);
+snapshot(full, "old full tab", 4);
 assert.deepEqual(saves, ["draft", "edit"]);
 assert.equal(fullHost.getState(), "updated");
 assert.equal(full.suspended, false);
 assert.deepEqual(messages.pop(), { cg: "libraryView", view: "timeline", ids: ["1"], refresh: true });
 assert.deepEqual((await graph(fullHost)).nodes.map(node => node.id), ["1", "2"]);
 
-// Multiple collections can share one library, but mixed libraries cannot.
+// Changing scopes closes the old pane. Its final edit goes through the host's
+// closing-save path, even if the page did not get a blur event.
+win.Zotero_Tabs.select(view.tabID);
+await new Promise(setImmediate);
+let finalSave;
+entry.session.desk.save = (json, closing) => { finalSave = { note: JSON.parse(json).note, closing }; };
+entry.iframe.contentWindow.addEventListener("citation-graph-flush", () => snapshot(entry, "final", 5));
 table.collectionTreeRows = [row(alpha), row(beta)];
 pane.refresh();
+assert.deepEqual(finalSave, { note: "final", closing: true });
+
+// Multiple collections can share one library, but mixed libraries cannot.
 assert.equal(pane.entry.scope.type, "library");
 assert.deepEqual([...pane.entry.resultIDs], [1, 2]);
 table.collectionTreeRows.push(row(collection("Other", null, 2)));

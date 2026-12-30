@@ -18,9 +18,11 @@ var CitationGraphBridge = {
 		return browser;
 	},
 
-	/** Gives a page the API it talks to and (re)starts it when it is ready. */
-	attachHost(frame, host) {
+	/** Gives a page the API it talks to and (re)starts it when it is ready.
+	 * The session stays on this side and takes the page's final snapshot. */
+	attachHost(frame, host, session) {
 		frame._cgHost = host;
+		frame._cgSession = session;
 		if (frame._cgReady) this.post(frame, { cg: "start" });
 	},
 
@@ -59,7 +61,23 @@ var CitationGraphBridge = {
 			reply.error = String((e && e.message) || e);
 			Zotero.logError(e);
 		}
-		if (frame.contentDocument === document) this.post(frame, reply);
+		if (frame.contentDocument === document) this.sendReply(frame, reply);
+	},
+
+	/** Nothing here reads a PDF again once it is sent, and it can be 80 MB: move
+	 * its buffer to the page. Every other reply is small enough to copy. */
+	sendReply(frame, reply) {
+		const buffer = reply.result?.bytes?.buffer;
+		if (buffer) {
+			try {
+				frame.contentWindow.postMessage(reply, "*", [buffer]);
+				return;
+			}
+			catch (error) {
+				Zotero.logError(error);
+			}
+		}
+		this.post(frame, reply);
 	},
 
 	connectPage(frame, document) {
@@ -73,7 +91,10 @@ var CitationGraphBridge = {
 			try {
 				const { state, edit } = JSON.parse(event.detail);
 				const json = JSON.stringify(state);
-				frame._cgHost.saveState(json, edit, true).catch(error => {
+				// The page can send this event at any time. Only for a tab the host is
+				// closing may the save exceed the size limit and leave a draft in memory.
+				const session = frame._cgSession;
+				session.saveState(json, edit, session.closed).catch(error => {
 					this.offerRecovery(json, error).catch(failure => Zotero.logError(failure));
 				});
 			}

@@ -4,17 +4,21 @@ import vm from "node:vm";
 
 const desk = { pdfInfo: async () => ({ version: "original" }) };
 const errors = [];
+const alerts = [];
 const openTabs = [];
 const Zotero = {
-	alert() {},
+	alert(win, title, message) { alerts.push(message); },
 	logError(error) { errors.push(error); },
 	Reader: {
 		open(itemID, location) { openTabs.push([itemID, location?.pageIndex]); },
 		openPreview: async id => new Preview(id)
 	},
+	Items: { exists: () => true },
 	Promise: { delay: () => new Promise(setImmediate) }
 };
-const scope = vm.createContext({ CitationGraphDesk: desk, Zotero });
+// A frame that its tab has removed leaves dead objects behind.
+const Components = { utils: { isDeadWrapper: object => object.dead === true } };
+const scope = vm.createContext({ CitationGraphDesk: desk, Zotero, Components });
 loadScript(scope, "src/graphReader.js");
 const policy = scope.CitationGraphPDFPolicy;
 policy.needsDownload = () => false;
@@ -29,6 +33,7 @@ class NativeReader {
 	}
 	_isReadOnly() { return this.itemID === 12; }
 	_getState() { return { pageIndex: 2 }; }
+	_setState() { assert.fail("Changed the reading position of a Zotero tab"); }
 	async _open(options) {
 		assert.equal(options.preview, false);
 		this._internalReader = {
@@ -96,12 +101,67 @@ function pane() {
 	assert.equal(reader.browser.style.visibility, "visible");
 	await tick();
 	assert.equal(frames.length, 1);
-	reader.select([a, b]);
-	assert.equal(reader.open.disabled, true);
-	assert.equal(reader.browser.style.visibility, "hidden");
+}
+
+// Clearing the selection or selecting several papers keeps the last single
+// paper open. Only another single paper or the loss of the kept one changes it.
+{
+	const { reader, frames, tick } = pane();
+	const lookups = [];
+	desk.attachment = id => {
+		lookups.push(id);
+		return attachment(id);
+	};
+	reader.select([]);
+	assert.match(reader.message.textContent, /Select one paper/);
 	await tick();
-	assert.equal(reader.native, null);
-	assert.equal(frames[0].removed, true);
+	assert.equal(frames.length, 0);
+	assert.equal(reader.open.disabled, true);
+
+	// An explicit attachment applies to its own call. Later refreshes ask again.
+	reader.select([a], attachment(a.id));
+	await tick();
+	assert.deepEqual(lookups, []);
+	const native = reader.native;
+	for (const selection of [[], [a, b], []]) {
+		reader.select(selection);
+		assert.equal(reader.browser.style.visibility, "visible", "no loading message for the kept paper");
+		assert.equal(reader.title.textContent, "Paper A");
+		await tick();
+		assert.equal(reader.native, native);
+		assert.equal(reader.displayed, a.id);
+		assert.equal(reader.open.disabled, false);
+	}
+	assert.deepEqual(lookups, [a.id, a.id, a.id]);
+	assert.equal(frames.length, 1);
+	assert.equal(native.closed, undefined);
+
+	const other = { id: 2, getField: () => "Paper B" };
+	reader.select([other]);
+	await tick();
+	assert.equal(reader.native.itemID, 12);
+	assert.equal(native.closed, 1);
+	reader.select([a, other]);
+	await tick();
+	assert.equal(reader.displayed, other.id);
+
+	// A paper in the trash, under a trashed parent or erased is let go.
+	for (const lose of [paper => { paper.deleted = true; }, paper => { paper.parentItem = { deleted: true }; },
+		paper => { Zotero.Items.exists = id => id !== paper.id; }]) {
+		const paper = { id: 2, getField: () => "Paper B" };
+		reader.select([paper]);
+		await tick();
+		assert.equal(reader.displayed, paper.id);
+		lose(paper);
+		reader.select([]);
+		assert.match(reader.message.textContent, /Select one paper/);
+		assert.equal(reader.title.textContent, "PDF reader");
+		await tick();
+		assert.equal(reader.native, null);
+		assert.equal(reader.open.disabled, true);
+		assert.equal(reader.displayed, null);
+		Zotero.Items.exists = () => true;
+	}
 }
 
 // Open a Desk page directly, then reuse the same editor for another page.
@@ -127,10 +187,23 @@ function pane() {
 	const { reader, tick } = pane();
 	reader.select([a]);
 	await tick();
-	assert.equal(reader.native._internalReader._state.readOnly, false);
-	assert.equal(new Preview(11)._isReadOnly(), true);
+	const native = reader.native;
+	assert.equal(native._internalReader._state.readOnly, false);
+	assert.equal(native._isReadOnly, NativeReader.prototype._isReadOnly);
+	assert.equal(native._getState, NativeReader.prototype._getState);
+	assert.notEqual(native._setState, NativeReader.prototype._setState, "leave the position saved by a Zotero tab alone");
+	assert.deepEqual([native._window, native._popupset], [reader.win, reader.popupset]);
 	await reader.openTab();
 	assert.deepEqual(openTabs, [[11, 2]]);
+
+	// The sidebar of the next document opens the way this one was left.
+	native._onToggleSidebarCallback(true);
+	native._onChangeSidebarWidthCallback(310);
+	reader.select([b]);
+	await tick();
+	assert.deepEqual([reader.native._sidebarOpen, reader.native._sidebarWidth], [true, 310]);
+	reader.select([a]);
+	await tick();
 	const added = [];
 	const removed = [];
 	reader.native.setAnnotations = items => added.push(...items);
@@ -219,6 +292,50 @@ function pane() {
 }
 assert.deepEqual(errors, []);
 
+// A closing tab removes the frame within the same turn, while Zotero is still
+// writing an earlier state. The comment typed last is written from a copy, a
+// removal is completed, a read-only annotation is left alone, nothing is reported.
+{
+	const { reader, tick } = pane();
+	reader.select([a]);
+	await tick();
+	const native = reader.native;
+	const manager = native._internalReader._annotationManager;
+	manager._unsavedAnnotations.set("NEW", { id: "NEW", type: "highlight", comment: "Last words", authorName: "Me" });
+	manager._unsavedAnnotations.set("SHARED", { id: "SHARED", comment: "Not mine to change" });
+	manager._unsavedAnnotations.set("GONE", null);
+	manager._triggerSaving = () => assert.fail("The frame cannot finish another save");
+	const pdf = { id: 11, libraryID: 1 };
+	const saved = [], erased = [];
+	const records = {
+		GONE: { parentID: 11, isAnnotation: () => true, eraseTx: async () => erased.push("GONE") },
+		SHARED: { parentID: 11, isAnnotation: () => true, isEditable: () => false }
+	};
+	Zotero.Items = { exists: () => true, get: () => pdf, getByLibraryAndKey: (libraryID, key) => records[key] };
+	Zotero.DB = { waitForTransaction: async () => {} };
+	Zotero.Annotations = { saveFromJSON: async (attachment, json, options) => saved.push([attachment === pdf, json, options]) };
+	let live = true;
+	Object.defineProperty(manager, "_savingInProgress", { get() {
+		assert.ok(live, "Read the editor of a removed frame");
+		return true;
+	} });
+	reader.destroy();
+	assert.equal(manager._unsavedAnnotations.size, 0, "the copies are taken before the frame goes");
+	await new Promise(setImmediate);
+	assert.deepEqual(saved, [], "wait for Zotero's own write while the frame lives");
+	live = false;
+	manager.dead = true;
+	await scope.CitationGraphReader.flush();
+	assert.equal(JSON.stringify(saved), JSON.stringify([[true,
+		{ id: "NEW", type: "highlight", comment: "Last words", key: "NEW" }, { notifierData: { instanceID: "embedded" } }]]));
+	assert.deepEqual(erased, ["GONE"]);
+	assert.deepEqual([errors, alerts], [[], []]);
+	assert.equal(native.closed, 1);
+	Zotero.Items = { exists: () => true };
+	delete Zotero.DB;
+	delete Zotero.Annotations;
+}
+
 // A failed save must leave the original editor intact for inspection.
 {
 	const { reader, tick } = pane();
@@ -242,20 +359,157 @@ assert.deepEqual(errors, []);
 	assert.equal(manager._skipAnnotationSavingDebounce, undefined);
 }
 
-// A completed native save can leave an empty queue and an error. Both
-// closing the panel and handing off to another tab must still see it.
+// A completed native save can leave an empty queue and an error, and Zotero
+// keeps that error for as long as the document is open. Both closing the
+// panel and handing off to another tab must see it until it was shown once.
+// After that the same failure cannot stop the pane again.
 {
 	const { reader, tick } = pane();
 	reader.select([a]);
 	await tick();
-	const state = reader.native._internalReader._state;
-	Object.assign(state, { readOnly: true, errorMessage: "Write failed" });
+	const native = reader.native;
+	Object.assign(native._internalReader._state, { readOnly: true, errorMessage: "Write failed" });
+	alerts.length = 0;
+	await assert.rejects(reader.openTab(), /Write failed/);
 	assert.equal(await reader.canClose(), false);
 	assert.equal(errors.pop().message, "Write failed");
-	await assert.rejects(reader.openTab(), /Write failed/);
+	assert.deepEqual(alerts.splice(0), ["Write failed"]);
 	assert.equal(reader.browser.style.visibility, "visible");
-	state.errorMessage = null;
 	assert.equal(await reader.canClose(), true);
+	const tabs = openTabs.length;
+	await reader.openTab();
+	assert.equal(openTabs.length, tabs + 1);
+	reader.select([b]);
+	await tick();
+	assert.equal(native.closed, 1);
+	assert.equal(reader.native.itemID, 12);
+
+	// Each document reports its own failure, and a refresh of the selection
+	// that follows the report replaces the failed editor.
+	const next = reader.native;
+	Object.assign(next._internalReader._state, { readOnly: true, errorMessage: "Write failed" });
+	reader.select([a]);
+	await tick();
+	assert.equal(errors.pop().message, "Write failed");
+	assert.deepEqual(alerts.splice(0), ["Write failed"]);
+	assert.equal(reader.native, next);
+	reader.select([a]);
+	await tick();
+	assert.equal(next.closed, 1);
+	assert.equal(reader.native.itemID, 11);
+	reader.destroy();
+	await scope.CitationGraphReader.flush();
+	assert.deepEqual([errors, alerts], [[], []]);
+}
+
+// A removal that Zotero could not complete stays in the database, and a
+// stuck write never finishes. Wait and report once. The next close goes ahead.
+{
+	const { reader, tick } = pane();
+	reader.select([a]);
+	await tick();
+	const clock = vm.runInContext("Date", scope);
+	const { now } = clock;
+	const { delay } = Zotero.Promise;
+	let elapsed = 0, polls = 0;
+	clock.now = () => now() + elapsed;
+	Zotero.Promise.delay = () => {
+		polls++;
+		elapsed += 4000;
+		return delay();
+	};
+	Zotero.Items = { exists: () => true, get: () => ({ id: 11, libraryID: 1 }), getByLibraryAndKey: () => ({ parentID: 11 }) };
+	reader.deleting = new Set(["annotation"]);
+	assert.equal(await reader.canClose(), false);
+	assert.match(errors.pop().message, /Timed out/);
+	assert.equal(alerts.splice(0).length, 1);
+	polls = 0;
+	assert.equal(await reader.canClose(), true);
+	assert.equal(polls, 0, "do not wait again for a removal that failed");
+
+	const manager = reader.native._internalReader._annotationManager;
+	manager._savingInProgress = true;
+	assert.equal(await reader.canClose(), false);
+	assert.match(errors.pop().message, /Timed out/);
+	assert.equal(await reader.canClose(), true);
+	assert.equal(alerts.splice(0).length, 1);
+
+	// A save that succeeds in between makes the next failure a new one.
+	manager._savingInProgress = false;
+	assert.equal(await reader.canClose(), true);
+	manager._savingInProgress = true;
+	assert.equal(await reader.canClose(), false);
+	assert.match(errors.pop().message, /Timed out/);
+	assert.equal(alerts.splice(0).length, 1);
+	manager._savingInProgress = false;
+
+	// Teardown waits for a write that never completes until the deadline.
+	// It then reports the loss and still releases the document.
+	const closing = pane();
+	closing.reader.select([a]);
+	await closing.tick();
+	const native = closing.reader.native;
+	native._internalReader._annotationManager._savingInProgress = true;
+	closing.reader.destroy();
+	await scope.CitationGraphReader.flush();
+	assert.match(errors.pop().message, /Timed out/);
+	assert.equal(alerts.splice(0).length, 1);
+	assert.equal(native.closed, 1);
+	assert.equal(closing.frames[0].removed, true);
+	clock.now = now;
+	Zotero.Promise.delay = delay;
+	Zotero.Items = { exists: () => true };
+}
+
+// Unlike a reader tab, the embedded preview does not import annotations made
+// outside Zotero. The check must finish before the annotation list loads, in
+// a graph tab as well as beside the library.
+{
+	const { reader, frames, tick } = pane();
+	const order = [];
+	const { openPreview } = Zotero.Reader;
+	let finishImport;
+	Zotero.Reader.triggerAnnotationsImportCheck = id => new Promise(resolve => {
+		order.push("import " + id);
+		finishImport = resolve;
+	});
+	Zotero.Reader.openPreview = id => {
+		order.push("open " + id);
+		return openPreview(id);
+	};
+	reader.select([a], attachment(a.id), { pageIndex: 4 });
+	const loading = tick();
+	await new Promise(setImmediate);
+	assert.deepEqual(order, ["import 11"]);
+	assert.equal(frames.length, 0);
+	assert.match(reader.message.textContent, /Loading PDF/);
+	finishImport();
+	await loading;
+	assert.deepEqual(order, ["import 11", "open 11"]);
+	assert.equal(reader.displayed, a.id);
+	assert.equal(reader.native._internalReader._state.primaryViewStats.pageIndex, 4,
+		"the Desk page survives the annotation import check");
+
+	// A file that cannot be imported can still be read.
+	Zotero.Reader.triggerAnnotationsImportCheck = async () => { throw Error("Encrypted"); };
+	reader.select([b]);
+	await tick();
+	assert.equal(errors.pop().message, "Encrypted");
+	assert.equal(reader.displayed, b.id);
+
+	// Closing the pane during the check leaves no document behind.
+	Zotero.Reader.triggerAnnotationsImportCheck = () => new Promise(resolve => { finishImport = resolve; });
+	reader.select([a]);
+	const pending = tick();
+	await new Promise(setImmediate);
+	reader.destroy();
+	finishImport();
+	await pending;
+	await scope.CitationGraphReader.flush();
+	assert.equal(frames.length, 2);
+	assert.equal(order.length, 3);
+	delete Zotero.Reader.triggerAnnotationsImportCheck;
+	Zotero.Reader.openPreview = openPreview;
 }
 
 // A graph preview should never allow edits to an obsolete copy of a PDF.
@@ -380,6 +634,126 @@ assert.deepEqual(errors, []);
 	reader.destroy();
 	await scope.CitationGraphReader.flush();
 	assert.deepEqual(events, [["open", "file", 11], ["close", "file", 11]]);
+}
+
+// An attachment can go to the trash or be erased while it is open. The pane
+// lets that document go and looks at its paper again.
+{
+	const { reader, tick } = pane();
+	const paper = { id: 1, getField: () => "Paper A" };
+	for (const [stored, next, message] of [
+		[{ deleted: true }, { id: 21, fileExists: async () => true }, ""],
+		[null, null, "This paper has no PDF attachment."],
+		[{ parentItem: paper }, null, "Select one paper to see its PDF."]
+	]) {
+		paper.deleted = false;
+		desk.attachment = attachment;
+		Zotero.Items = { exists: () => true, get: () => ({ getAnnotations: () => [] }) };
+		reader.select([paper]);
+		await tick();
+		const native = reader.native;
+		assert.equal(native.itemID, 11);
+
+		paper.deleted = !!stored?.parentItem;
+		Zotero.Items.get = () => stored;
+		desk.attachment = async () => next;
+		await reader.notify("modify", [11]);
+		await tick();
+		assert.equal(native.closed, 1);
+		assert.equal(reader.native?.itemID, next?.id);
+		assert.equal(reader.message.textContent, message);
+		assert.equal(reader.open.disabled, !next);
+	}
+	desk.attachment = attachment;
+	Zotero.Items = { exists: () => true };
+}
+
+// Changes that arrive while a document opens wait until it is ready and
+// then apply in the order Zotero sent them.
+{
+	const { reader, tick } = pane();
+	const applied = [];
+	let finish;
+	const { _open } = NativeReader.prototype;
+	Object.assign(NativeReader.prototype, {
+		async _open(options) {
+			await new Promise(resolve => { finish = resolve; });
+			return _open.call(this, options);
+		},
+		setAnnotations(items) { applied.push(...items.map(item => item.id)); },
+		unsetAnnotations(keys) { applied.push(...keys); }
+	});
+	Zotero.Items = { get: () => ({ getAnnotations: () => [{ id: 31, key: "first" }, { id: 32, key: "second" }] }) };
+	reader.select([a]);
+	const opening = tick();
+	await new Promise(setImmediate);
+	await reader.notify("add", [31]);
+	await reader.notify("modify", [32]);
+	await reader.notify("delete", [31], { 31: { key: "first" } });
+	assert.deepEqual(applied, []);
+	finish();
+	await opening;
+	assert.deepEqual(applied, [31, 32, "first"]);
+	assert.deepEqual([...reader.native.annotationItemIDs], [32]);
+	assert.equal(reader.duringOpen, null);
+	NativeReader.prototype._open = _open;
+	delete NativeReader.prototype.setAnnotations;
+	delete NativeReader.prototype.unsetAnnotations;
+	Zotero.Items = { exists: () => true };
+}
+
+// Zotero's editor reports a removal outside its save callback. Remember the
+// key until the record is gone, and send keyboard users leaving the embedded
+// document to the two buttons around it.
+{
+	const { reader, tick } = pane();
+	delete reader.connectControls;
+	const frame = {}, focused = [], removed = [];
+	Components.utils.exportFunction = (callback, target) => {
+		assert.equal(target, frame);
+		return callback;
+	};
+	reader.closeButton = { focus: () => focused.push("close") };
+	reader.open.focus = () => focused.push("open");
+	const { _open } = NativeReader.prototype;
+	let editor = ids => removed.push(...ids);
+	NativeReader.prototype._open = async function (options) {
+		const opened = await _open.call(this, options);
+		this._iframeWindow = frame;
+		this._internalReader._onDeleteAnnotations = editor;
+		return opened;
+	};
+	reader.select([a]);
+	await tick();
+	const native = reader.native;
+	const internal = native._internalReader;
+	internal._onToolbarShiftTab();
+	internal._onIframeTab();
+	assert.deepEqual(focused, ["close", "open"]);
+
+	internal._onDeleteAnnotations(["gone"]);
+	assert.deepEqual(removed, ["gone"]);
+	assert.deepEqual([...reader.deleting], ["gone"]);
+	// A late update from another reader must not bring the annotation back.
+	const restored = [];
+	native.setAnnotations = items => restored.push(...items);
+	native.unsetAnnotations = () => {};
+	native.annotationItemIDs = [41];
+	Zotero.Items = { get: () => ({ getAnnotations: () => [{ id: 41, key: "gone" }] }) };
+	await reader.notify("modify", [41]);
+	assert.deepEqual(restored, []);
+	await reader.notify("delete", [41], { 41: { key: "gone" } });
+	assert.equal(reader.deleting.size, 0);
+
+	// An editor without that callback is left as it is.
+	editor = undefined;
+	reader.select([b]);
+	await tick();
+	assert.equal(reader.native._internalReader._onDeleteAnnotations, undefined);
+	assert.equal(reader.deleting, null);
+	NativeReader.prototype._open = _open;
+	delete Components.utils.exportFunction;
+	Zotero.Items = { exists: () => true };
 }
 
 // A changed private API must leave a usable Open in Tab action.

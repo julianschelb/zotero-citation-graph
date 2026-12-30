@@ -4,18 +4,25 @@
 (function () {
 	"use strict";
 
-	// Denser networks need more room per paper. Keep small collections
-	// on the ordinary renderer even when the sidebar narrows the graph.
+	// Up to SMALL papers always use the ordinary renderer, also when the
+	// sidebar narrows the graph. More than CROWDED never do.
+	const SMALL = 100, CROWDED = 300;
+
+	// Denser networks need more room per paper.
 	function threshold(width, height, density) {
 		const perPaper = 3000 + Math.min(6, density) * 750;
-		return Math.round(Math.max(100, Math.min(300, width * height / perPaper)));
+		return Math.round(Math.max(SMALL, Math.min(CROWDED, width * height / perPaper)));
 	}
 
 	class GraphDensity {
 		static large(view) {
-			if (view.nodes.length <= 100) return false;
+			const count = view.nodes.length;
+			if (count <= SMALL) return false;
 			const { width, height } = view.svg.getBoundingClientRect();
-			return view.nodes.length > threshold(width, height, view.links.length / view.nodes.length);
+			// A tab opened in the background has no size yet. A graph that may
+			// fit keeps the renderer it has instead of the one for no space at all.
+			if (width < 5 || height < 5) return count > CROWDED || !!view.density;
+			return count > threshold(width, height, view.links.length / count);
 		}
 
 		constructor(view) {
@@ -47,11 +54,6 @@
 
 		prepare() {
 			const view = this.view;
-			view.incident = new Map(view.nodes.map(node => [node.id, []]));
-			for (const link of view.links) {
-				view.incident.get(link.s).push(link);
-				view.incident.get(link.t).push(link);
-			}
 			for (const node of view.nodes) {
 				node._r = view.radius(node);
 				node._importance = window.CGGraphDetail.labelPriority(node);
@@ -61,7 +63,6 @@
 				links: view.links, incident: view.incident
 			};
 			this.resetLayers();
-			view.focusLinks = null;
 		}
 
 		clearPoints() {
@@ -76,11 +77,7 @@
 			const view = this.view;
 			view.app.setZoom(camera.k);
 			view.app.hideTip();
-			clearTimeout(view._remember);
-			view._remember = setTimeout(() => {
-				view.remember();
-				view.app.save();
-			}, 400);
+			view.rememberSoon();
 			this.camera.move(camera);
 		}
 
@@ -89,9 +86,7 @@
 			const { width, height } = view.svg.getBoundingClientRect();
 			const { x, y, k } = view.viewport.t;
 			const box = this.home ||= view.bounds();
-			const inset = 2 * view.fitPadding(Math.min(width, height));
-			const fit = Math.max(view.viewport.min, Math.min(1.6, (width - inset) / Math.max(1, box.x1 - box.x0),
-				(height - inset) / Math.max(1, box.y1 - box.y0)));
+			const fit = Math.max(view.viewport.min, view.viewport.fitScale(box, view.fitOptions()));
 			return { width, height, box, fit, x, y, k, ratio: k / fit };
 		}
 
@@ -103,7 +98,6 @@
 			if (frame.width < 5 || frame.height < 5) return;
 			view._k = frame.k;
 			view._z = 1;
-			view.world.setAttribute("transform", "translate(0 0)");
 			this.pinPapers();
 			this.current = window.CGGraphDetail.landmarks(this.model, frame);
 			this.camera.render(this.current, frame, settle);
@@ -115,8 +109,13 @@
 		pinPapers() {
 			const view = this.view;
 			const { selected, query } = view.app;
-			const pinned = [...selected].map(id => view.app.byID.get(id)).filter(n => n && view.incident.has(n.id));
+			let pinned = [...selected].map(id => view.app.byID.get(id)).filter(n => n && view.incident.has(n.id));
 			if (!pinned.length && view.hover) pinned.push(view.hover);
+			// A selected paper in a hidden group is no focus, as in GraphView.selection().
+			// Nor is a selection too large to draw in full: its most cited papers are
+			// promoted like search results, among the arrows of the overview.
+			this.model.focused = pinned.length > 0 && pinned.length <= CROWDED;
+			if (pinned.length > CROWDED) pinned = this.model.ranked.filter(paper => selected.has(paper.id)).slice(0, CROWDED);
 			if (!pinned.length && query) {
 				for (const n of this.model.ranked) {
 					if (view.app.matches(n, query)) pinned.push(n);
@@ -125,7 +124,6 @@
 			}
 			if (view.pressed && !pinned.includes(view.pressed)) pinned.push(view.pressed);
 			this.model.pinned = pinned;
-			this.model.focused = !!(selected.size || view.hover);
 		}
 
 		describe({ points }) {
@@ -202,10 +200,10 @@
 		}
 
 		mark({ paper, id, x, y, r }, element) {
-			const { app, group, hover, near } = this.view;
+			const { app, group, hover, near, focus } = this.view;
 			const selected = app.selected.has(id);
 			let dim = group && paper.g !== group;
-			if (app.selected.size || hover) dim = !near?.has(id);
+			if (focus.size) dim = !near.has(id);
 			else if (app.query) dim = !app.matches(paper, app.query);
 			element.setAttribute("transform", "translate(" + x + " " + y + ")");
 			element._body.setAttribute("r", r);

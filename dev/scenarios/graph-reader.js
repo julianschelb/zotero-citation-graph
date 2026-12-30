@@ -220,12 +220,23 @@ async function scenario(dev) {
 		await waitFor("timeline selection", () => ready(a));
 		await dev.call(tab, "command", "view", "graph");
 	});
-	await dev.step("unattached missing and multiple papers", async () => {
-		for (const [papers, message] of [[[bare], "no PDF"], [[missing], "missing"], [[a, b], "Select one"], [[], "Select one"]]) {
-			select(...papers);
+	await dev.step("unattached and missing papers, and a PDF kept without one selected paper", async () => {
+		for (const [paper, message] of [[bare, "no PDF"], [missing, "missing"]]) {
+			select(paper);
 			await waitFor(message, () => entry.reader.message.textContent.includes(message) && !entry.reader.request);
 			if (!entry.reader.open.disabled || current() || native()) throw Error("A stale paper is still accessible");
-			await waitFor("sidebar follows selection", () => papers.length === 1 ? showsItem(papers[0]) : deck.selectedPanel === entry.message);
+			await waitFor("sidebar follows selection", () => showsItem(paper));
+		}
+		// Clearing the selection or selecting several papers leaves the PDF being read in place.
+		select(a);
+		await waitFor("reader before clearing the selection", () => ready(a));
+		const kept = native();
+		const shown = () => entry.reader.displayed === a.id && native() === kept && !entry.reader.open.disabled
+			&& current()?.isConnected && current().style.visibility !== "hidden" && entry.reader.message.hidden;
+		for (const papers of [[], [a, b], []]) {
+			select(...papers);
+			await waitFor("item pane without one paper", () => deck.selectedPanel === entry.message && !entry.reader.request);
+			if (!shown()) throw Error("The PDF did not stay open for " + papers.length + " selected papers");
 		}
 	});
 	await dev.step("resize and return from overview", async () => {
@@ -298,11 +309,28 @@ async function scenario(dev) {
 		toggle.click();
 		await waitFor("reopened reader", () => ready(a) && pending.inReader(native())?.comment === lastComment);
 	});
-	await dev.step("close the graph during selection", async () => {
+	await dev.step("close the graph with unsaved comments during selection", async () => {
+		// Zotero removes the tab's frame at once. One comment belongs to a stored
+		// highlight, the other to a highlight made in the same moment.
+		const earlier = annotate("Stored before closing.");
+		await waitFor("stored highlight", () => earlier.stored()?.annotationComment === "Stored before closing.");
+		const lastWords = "Typed just before closing the tab.";
+		earlier.edit(native(), lastWords);
+		const fresh = annotate(lastWords);
 		const last = current();
-		select(b);
-		win.Zotero_Tabs.close(id);
-		await dev.wait(300);
+		const alerts = [];
+		const alert = Zotero.alert;
+		Zotero.alert = (...args) => alerts.push(String(args.at(-1)));
+		try {
+			select(b);
+			win.Zotero_Tabs.close(id);
+			await waitFor("comments saved after closing", () => [earlier, fresh].every(mark => mark.stored()?.annotationComment === lastWords));
+			await dev.wait(300);
+		}
+		finally {
+			Zotero.alert = alert;
+		}
+		if (alerts.length) throw Error("Closing reported: " + alerts[0]);
 		if (plugin._tabs.has(id) || entry.reader || last.isConnected) throw Error("Leaked a reader");
 		if (requests) throw Error("Unexpected catalogue request");
 	});

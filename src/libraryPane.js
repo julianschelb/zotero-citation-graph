@@ -60,8 +60,7 @@ var CitationGraphLibraryPane = class {
 		this.refreshMetadata = false;
 		const entry = this.entry;
 		if (!entry) return;
-		CitationGraphLibraryTabs.flush(entry);
-		entry.closed = true;
+		CitationGraphLibraryTabs.flush(entry, true);
 		this.entry = null;
 		this.plugin.libraryColours.clear(this.view);
 		this.layout.unmount();
@@ -133,7 +132,8 @@ var CitationGraphLibraryPane = class {
 		};
 		this.layout.mount(iframe, { onClose: () => this.close(), onOpenTab: () => this.openTab() });
 		for (const type of ["dragover", "drop"]) iframe.addEventListener(type, this.onDrag, true);
-		plugin.attachHost(iframe, plugin.makeHost(null, entry));
+		const host = plugin.makeHost(null, entry);
+		plugin.attachHost(iframe, host, entry.session);
 		CitationGraphLibraryTabs.watch(plugin, win);
 	}
 

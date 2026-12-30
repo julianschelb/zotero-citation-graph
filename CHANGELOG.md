@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.2 - 2026-12-30
+
+- Graph tabs come back after you quit and restart Zotero.
+- The PDF beside a graph stays open when you clear the selection or select several papers. A comment typed just before you close the tab is saved.
+- Scanned PDFs show their pages on Desk cards.
+- The Citations section no longer stays empty when you return to a paper. Adding a suggested work that your library already holds files it in the collection instead of importing a second copy.
+- Highlighting in a PDF no longer rebuilds the open graphs. A long citation lookup keeps its results when you cancel it or quit. Papers that no catalogue knows are asked for again after a month, or sooner once you correct their title, DOI or year.
+- Large Desks open and undo faster. Delete pressed in the sidebar no longer removes the selected card, and a second window no longer blocks saving.
+- The Items list is a single tab stop, suggested works open with Enter, and every button shows its focus ring. A graph tab follows a renamed collection and closes when its collection is deleted.
+- The Layout button has its icon again. With more than ten topics, the rest are grouped as Other Topics.
+- The [0.9.2 review](docs/REVIEW-0.9.2.md) lists every finding, its test and what is left open.
+
 ## 0.9.1 - 2026-12-29
 
 - Paper labels stay on the same side of each dot as you pan and zoom in Constellation. When a label needs to move, its text and icon slide together. With reduced motion enabled, the move is immediate.

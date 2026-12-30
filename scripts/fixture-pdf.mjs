@@ -47,6 +47,25 @@ export function makeReadingSheet(item) {
 	return serialize(objects);
 }
 
+// A scanned page: one bitonal CCITT Group 4 image, which pdf.js decodes with a
+// separate decoder file. Every row is white, black and white in thirds.
+export function makeScan() {
+	const rows = 30;
+	// The first row spells out its two runs. Each later row repeats the three edges above it.
+	const bits = "001" + "10011" + "000101" + "1" + "111".repeat(rows - 1);
+	const hex = bits.padEnd(Math.ceil(bits.length / 8) * 8, "0").match(/.{8}/g)
+		.map(byte => parseInt(byte, 2).toString(16).padStart(2, "0")).join("") + ">";
+	const draw = "q 595 0 0 792 0 0 cm /Scan Do Q\n";
+	return serialize([
+		"<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 792] /Resources << /XObject << /Scan 5 0 R >> >> /Contents 4 0 R >>",
+		`<< /Length ${draw.length} >>\nstream\n${draw}endstream`,
+		`<< /Type /XObject /Subtype /Image /Width 24 /Height ${rows} /ColorSpace /DeviceGray /BitsPerComponent 1 ` +
+			`/Filter [/ASCIIHexDecode /CCITTFaxDecode] /DecodeParms [null << /K -1 /Columns 24 /Rows ${rows} /EndOfBlock false >>] ` +
+			`/Length ${hex.length} >>\nstream\n${hex}\nendstream`
+	]);
+}
+
 function serialize(objects) {
 	let pdf = "%PDF-1.4\n";
 	const entries = ["0000000000 65535 f \n"];

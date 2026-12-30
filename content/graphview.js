@@ -34,6 +34,7 @@
 			this.hover = null;
 			this.group = null;
 			this.structure = null;
+			this.focus = new Set();    // the selected papers in view, or else the hovered one
 			this.stage = stage;
 			this.svg = el("svg", { class: `graph ${mode}`, tabindex: "0", role: "application", "aria-label": mode === "timeline" ? "Timeline of the papers" : "Graph of the papers" }, stage);
 			const defs = el("defs", {}, this.svg);
@@ -91,7 +92,7 @@
 			this.svg = this.viewport = this.structure = this.hover = this.pressed = null;
 			this.labels = this.icons = this.iconDefs = this.metrics = null;
 			this.nodes = this.links = null;
-			this.incident = this.focusLinks = this.near = null;
+			this.incident = this.focusLinks = this.near = this.focus = null;
 		}
 
 		get layoutName() {
@@ -119,6 +120,16 @@
 			return true;
 		}
 
+		/** Save the camera once a pan or zoom has paused. */
+		rememberSoon() {
+			clearTimeout(this._remember);
+			this._remember = setTimeout(() => {
+				// Loading a second view also draws the saved camera. Queue a
+				// write only when its position has changed.
+				if (this.remember()) this.app.save();
+			}, 400);
+		}
+
 		setLayout(layout, anchor = null) {
 			if (this.mode !== "graph") return;
 			const graph = this.app.state.graph;
@@ -143,6 +154,7 @@
 
 		prepareDrawing() {
 			this.cancelZoom();
+			this.indexLinks();
 			if (this.needsDetail()) {
 				this.density ||= new window.CGGraphDensity(this);
 				this.density.prepare();
@@ -201,13 +213,20 @@
 			for (const element of previous.values()) element.remove();
 		}
 
-		rebuildPaths() {
-			this.gLinks.replaceChildren();
+		/** The links at each visible paper, for either renderer. A new
+		 * drawing also ends the incremental highlight in selection(). */
+		indexLinks() {
 			this.incident = new Map(this.nodes.map(node => [node.id, []]));
 			this.focusLinks = null;
 			for (const link of this.links) {
 				this.incident.get(link.s).push(link);
 				this.incident.get(link.t).push(link);
+			}
+		}
+
+		rebuildPaths() {
+			this.gLinks.replaceChildren();
+			for (const link of this.links) {
 				link._p = el("path", { class: `link ${link.kind}` }, this.gLinks);
 				link._p._emphasis = "";
 				if (link.kind === "citation") link._p.setAttribute("marker-end", "url(#arrow)");
@@ -241,11 +260,9 @@
 				if (!press.dragged && Math.hypot(dx, dy) < 4) return;
 				press.dragged = true;
 				this.app.hideTip();
-				if (this.layoutName !== "force") return;
-				this.cancelLayout();
+				if (!this.placeable) return;
 				paper.x = press.nx + dx / this.viewport.t.k;
 				paper.y = press.ny + dy / this.viewport.t.k;
-				paper.moved = true;
 				if (this.density) return this.density.camera.drag(paper);
 				const k = this.viewport.t.k;
 				group.setAttribute("transform", `translate(${paper.x * k},${paper.y * k}) scale(${this._z})`);
@@ -257,7 +274,7 @@
 				press = null;
 				this.pressed = null;
 				if (dragged) {
-					if (this.layoutName === "force") this.finishDrag();
+					if (this.placeable) this.finishDrag();
 					this.thinSoon();
 				}
 				else {
@@ -266,7 +283,7 @@
 				}
 			});
 			const cancelPress = () => {
-				if (press?.dragged && this.layoutName === "force" && this.nodes) this.finishDrag();
+				if (press?.dragged && this.nodes && this.placeable) this.finishDrag();
 				press = null;
 				if (this.pressed === paper) this.pressed = null;
 			};
@@ -285,6 +302,12 @@
 				}, 450);
 			});
 			group.addEventListener("pointerleave", () => this.setHover(null));
+		}
+
+		/** Papers can be placed by hand in Constellation, but not while "Arranging papers…"
+		 * shows: a drag would save the provisional positions in place of the result. */
+		get placeable() {
+			return this.layoutName === "force" && !this._layoutJob;
 		}
 
 		finishDrag() {
@@ -472,8 +495,6 @@
 		 *  only a view without positions (or "Tidy Up") is laid out from scratch. */
 		layoutGraph({ fresh = false } = {}) {
 			const saved = this.app.state.graph.positions;
-			this.gLanes.replaceChildren();
-			this.gAxis.replaceChildren();
 			const missing = [];
 			for (const paper of this.nodes) {
 				if (fresh) {
@@ -715,8 +736,7 @@
 				el("rect", { x: 8, y: top, width: width - 16, height, rx: 9 }, lane);
 				el("rect", { class: "stripe", x: 10, y: top + 8, width: 3, height: height - 16, rx: 1.5 }, lane);
 				const heading = el("rect", { class: "heading", x: 15, y: top + 3, height: 22, rx: 11 }, lane);
-				const dot = el("circle", { cx: 22, cy: top + 14, r: 5 }, lane);
-				if (group.colour) dot.style.setProperty("--c", colour);
+				el("circle", { cx: 22, cy: top + 14, r: 5 }, lane);
 				const text = el("text", { x: 34, y: top + 18 }, lane);
 				text.textContent = short(group.name, Math.floor((width - 64) / 12));
 				return { heading, text };
@@ -826,12 +846,7 @@
 				});
 			}
 			this.thinSoon();
-			clearTimeout(this._remember);
-			this._remember = setTimeout(() => {
-				// Mounting a second view also draws its saved camera. Only a
-				// changed position should queue a write to the collection.
-				if (this.remember()) this.app.save();
-			}, 400);
+			this.rememberSoon();
 		}
 
 		thinSoon() {
@@ -843,12 +858,15 @@
 		// needs only the screen bounds and the current set of visible dots.
 		thin(moving = false) {
 			if (this.mode !== "graph" || !this.nodes || this.density) return;
+			// In a tab opened in the background every label would count as
+			// clipped. resized() asks again once the graph has a size.
+			const bounds = this.svg.getBoundingClientRect();
+			if (bounds.width < 5 || bounds.height < 5) return;
 			if (this._zoom != null) this.draw();
 			const order = this.nodes.filter(paper => !paper._g._dim);
 			for (const paper of order) paper._rank = this.rank(paper);
 			order.sort((a, b) => b._rank - a._rank);
 
-			const bounds = this.svg.getBoundingClientRect();
 			const screen = { ...this.viewport.t, width: bounds.width, height: bounds.height, scale: this._z || 1 };
 			const focus = { selected: this.app.selected, hover: this.hover };
 			if (this.structure?.spokes) this.labels.arrangeWheel(order, this.structure, screen, focus);
@@ -891,6 +909,7 @@
 				nodes = Array.from(new Set([...this.near, ...near]), id => this.app.byID.get(id));
 				links = new Set([...this.focusLinks, ...focusLinks]);
 			}
+			this.focus = focus;
 			this.near = near;
 			this.focusLinks = focus.size ? focusLinks : null;
 			if (this.density) return this.density.draw(animate);
@@ -943,19 +962,29 @@
 		}
 
 		// ---------------------------------------------------------------- view
-		bounds(nodes = this.nodes) {
-			if (this.mode === "timeline" && this.box && nodes === this.nodes) return this.box;
-			if (this.structure?.arcs && nodes === this.nodes) {
+		bounds() {
+			if (this.mode === "timeline" && this.box) return this.box;
+			if (this.structure?.arcs) {
 				const r = this.structure.radius;
 				return { x0: -r, x1: r, y0: -r, y1: r };
 			}
+			const nodes = this.nodes;
 			if (!nodes.length) return { x0: -200, y0: -150, x1: 200, y1: 150 };
 			return { x0: d3.min(nodes, n => n.x), x1: d3.max(nodes, n => n.x), y0: d3.min(nodes, n => n.y), y1: d3.max(nodes, n => n.y) };
 		}
 
-		fitPadding(size) {
-			if (this.app.settings?.embedded) return Math.max(28, Math.min(74, size * 0.15));
-			return Math.max(64, Math.min(100, size * 0.13));
+		/** How Zoom to Fit frames the papers. Landmarks measures its level of detail against the same scale. */
+		fitOptions() {
+			const r = this.svg.getBoundingClientRect();
+			const size = Math.min(r.width, r.height);
+			const titles = this.app.state.labels === "title";
+			let padding = this.app.settings?.embedded
+				? Math.max(28, Math.min(74, size * 0.15))
+				: Math.max(64, Math.min(100, size * 0.13));
+			if (this.structure?.arcs) padding = Math.min(titles ? 180 : 145, size * 0.26);
+			else if (this.structure && titles) padding = Math.min(128, size * 0.22);
+			else if (this.structure) padding = Math.min(padding, size * 0.26);
+			return { maxZoom: 1.6, padding };
 		}
 
 		fit(animate) {
@@ -971,14 +1000,7 @@
 				else this.viewport.set(t);
 				return;
 			}
-			const r = this.svg.getBoundingClientRect();
-			const size = Math.min(r.width, r.height);
-			const titles = this.app.state.labels === "title";
-			let padding = this.fitPadding(size);
-			if (this.structure?.arcs) padding = Math.min(titles ? 180 : 145, size * 0.26);
-			else if (this.structure && titles) padding = Math.min(128, size * 0.22);
-			else if (this.structure) padding = Math.min(padding, size * 0.26);
-			this.viewport.fit(this.bounds(), { animate, maxZoom: 1.6, padding });
+			this.viewport.fit(this.bounds(), { animate, ...this.fitOptions() });
 		}
 
 		zoom(factor) {

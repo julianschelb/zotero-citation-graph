@@ -28,7 +28,7 @@ var CitationGraphNavigation = {
 		button.addEventListener("command", () => {
 			this.clearGraphReturn(destination);
 			const focus = entry.itemIDs.has(sourceID) ? sourceID : null;
-			this.openGraph(entry.scope, { win, focus });
+			this.runFetchCommand(() => this.openGraph(entry.scope, { win, focus }));
 		});
 		graphButton.before(button);
 		this._graphReturns.set(destination, { button, entry });

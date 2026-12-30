@@ -22,6 +22,8 @@ var CitationGraphResolver = {
 
 	CACHE_VERSION: 1,
 	MAX_INDEX_REFERENCES: 500000,        // beyond this, index identities and compute immediate neighbours on demand
+	NOT_FOUND_RETRY_DAYS: 30,            // an ordinary lookup leaves a paper no catalogue knows alone for this long
+	LOOKUP_SLICE: 200,                   // papers looked up between two writes of the cache file
 
 	_cache: null,
 	cacheReadError: "",
@@ -33,10 +35,7 @@ var CitationGraphResolver = {
 	_lookupSequence: 0,
 	_entrySequence: new WeakMap(),
 	_requests: new Set(),
-
-	log(msg) {
-		Zotero.debug(`Citation Graph: ${msg}`);
-	},
+	_pauses: new Map(),  // service -> the pause after its latest request
 
 	pref(name, fallback) {
 		let value = Zotero.Prefs.get(`citationgraph.${name}`);
@@ -46,10 +45,6 @@ var CitationGraphResolver = {
 	// ------------------------------------------------------------------ cache
 	get dir() {
 		return this.storage.dir;
-	},
-
-	get path() {
-		return this.storage.path;
 	},
 
 	async load() {
@@ -87,18 +82,15 @@ var CitationGraphResolver = {
 
 	async findDuplicateWorks(items, stamp) {
 		const seen = new Set(), duplicate = new Set();
-		let lastYield = Date.now(), count = 0;
+		const yieldIfBusy = this.yieldClock();
+		let count = 0;
 		for (const key of Object.keys(items)) {
 			const id = items[key]?.openalex?.id;
 			if (id) {
 				if (seen.has(id)) duplicate.add(id);
 				else seen.add(id);
 			}
-			if (++count % 1024 === 0 && Date.now() - lastYield >= 12) {
-				await this.sleep(0);
-				if (this._stamp !== stamp) return this.duplicateWorks();
-				lastYield = Date.now();
-			}
+			if (++count % 1024 === 0 && await yieldIfBusy() && this._stamp !== stamp) return this.duplicateWorks();
 		}
 		return duplicate;
 	},
@@ -190,13 +182,19 @@ var CitationGraphResolver = {
 		return !!(e && (e.openalex || e.s2));
 	},
 
-	/** True if the item still needs a lookup: never looked up, found nowhere, or a service that is
-	 *  switched on did not answer the last time (as opposed to answering "unknown paper"). */
+	/** True if the item still needs a lookup: never looked up, or a service that is switched on did
+	 *  not answer the last time (as opposed to answering "unknown paper"). A paper that every service
+	 *  called unknown is asked for again when its title, DOI or year was corrected, once the
+	 *  catalogues had time to add it, or by a forced lookup. */
 	needsFetch(item) {
-		let e = this.entry(item);
-		if (!e || !(e.openalex || e.s2)) return true;
-		let failed = e.failed || {};
-		return !!(failed.openalex || (failed.s2 && this.pref("useSemanticScholar", true)));
+		const entry = this.entry(item);
+		if (!entry) return true;
+		const failed = entry.failed || {};
+		if (failed.openalex || (failed.s2 && this.pref("useSemanticScholar", true))) return true;
+		if (entry.openalex || entry.s2) return false;
+		if (!this.matchesIdentity(this.meta(item), entry)) return true;
+		const age = Date.now() - Date.parse(entry.updated);
+		return !(age >= 0 && age < this.NOT_FOUND_RETRY_DAYS * 86400000);
 	},
 
 	// ------------------------------------------------------------------ item metadata
@@ -222,7 +220,9 @@ var CitationGraphResolver = {
 		return !!actual && actual === expected && yearsMatch;
 	},
 
-	meta(item) {
+	/** The DOI as the user wrote it: the field, or a "DOI:" line in Extra for an item
+	 * type without one. An empty line must not take the name of the field below it. */
+	itemDOI(item) {
 		let doi = "";
 		try {
 			doi = item.getField("DOI") || "";
@@ -230,10 +230,10 @@ var CitationGraphResolver = {
 		catch (e) {
 			doi = "";
 		}
-		if (!doi) {
-			let m = (item.getField("extra") || "").match(/^\s*DOI:\s*(\S+)/im);
-			if (m) doi = m[1];
-		}
+		return doi || (item.getField("extra") || "").match(/^[ \t]*DOI:[ \t]*(\S+)/im)?.[1] || "";
+	},
+
+	meta(item) {
 		let year = null;
 		try {
 			let date = Zotero.Date.strToDate(item.getField("date"));
@@ -242,7 +242,7 @@ var CitationGraphResolver = {
 		catch (e) {
 			year = null;
 		}
-		return { title: item.getField("title") || "", doi: this.normDOI(doi), year };
+		return { title: item.getField("title") || "", doi: this.normDOI(this.itemDOI(item)), year };
 	},
 
 	/** Pending writes must still describe the exact paper requested. */
@@ -255,7 +255,7 @@ var CitationGraphResolver = {
 	 * Resolve items against the two APIs and store the results.
 	 * @param {Zotero.Item[]} items
 	 * @param {Object} [options]
-	 * @param {boolean} [options.force] - re-fetch items that are already resolved
+	 * @param {boolean} [options.force] - also look up items that are resolved or were recently found nowhere
 	 * @param {Function} [options.progress] - progress(fraction 0..1, text)
 	 * @returns {Promise<{ attempted: number, resolved: number, incomplete: number, throttled: string[] }>}
 	 *     incomplete: items for which a service did not answer (they are looked up again by the next
@@ -263,38 +263,58 @@ var CitationGraphResolver = {
 	 */
 	async resolveItems(items, { force = false, progress = null } = {}) {
 		const epoch = this._lookupEpoch;
-		const sequence = ++this._lookupSequence;
 		const cache = await this.load();
 		this.checkLookup(epoch);
 		this.checkCache(cache);
 
-		// Capture exactly what each catalogue will see. Recheck it at commit time.
 		const pending = items.filter(item => item.isRegularItem() && !item.deleted && (force || this.needsFetch(item)));
-		if (!pending.length) return { attempted: 0, resolved: 0, incomplete: 0, throttled: [] };
-		const identities = new Map(pending.map(item => [item.id, this.meta(item)]));
-		const answers = await this.fetchProviderAnswers(pending, identities, progress, epoch);
+		const result = { attempted: pending.length, resolved: 0, incomplete: 0, throttled: [] };
+		if (!pending.length) return result;
+
+		// Store each slice before asking for the next one. A long lookup that is
+		// cancelled or fails keeps the answers it has. A service that gave up
+		// stays out for the remaining slices.
+		const total = pending.length;
+		const services = { openAlex: this.breaker(), semantic: this.breaker() };
+		for (let done = 0; done < total; done += this.LOOKUP_SLICE) {
+			const slice = pending.slice(done, done + this.LOOKUP_SLICE);
+			const range = total > slice.length ? ` · items ${done + 1}–${done + slice.length} of ${total}` : "";
+			const report = (share, message) => progress?.((done + share * slice.length) / total, message + range);
+			const stored = await this.resolveSlice(slice, { cache, epoch, services, report });
+			result.resolved += stored.resolved;
+			result.incomplete += stored.incomplete;
+			result.throttled = stored.throttled;        // the shared breakers remember earlier slices
+		}
+		progress?.(1, `${result.resolved} of ${total} items found`);
+		return result;
+	},
+
+	async resolveSlice(items, { cache, epoch, services, report }) {
+		// Capture exactly what each catalogue will see. Recheck it at commit time.
+		const sequence = ++this._lookupSequence;
+		const identities = new Map(items.map(item => [item.id, this.meta(item)]));
+		const answers = await this.fetchProviderAnswers(items, identities, { epoch, services, report });
 		this.checkLookup(epoch);
 
 		// Only the read, merge and write need to wait for other tabs.
 		const result = await this.storage.enqueue(async () => {
 			this.checkCache(cache);
 			const updates = new Map();
-			const summary = this.reconcileAnswers(pending, { sequence, identities, ...answers }, updates);
+			const summary = this.reconcileAnswers(items, { sequence, identities, ...answers }, updates);
 			await this.commitAnswers(cache, updates);
 			return summary;
 		});
 		this.checkLookup(epoch);
-		progress?.(1, `${result.resolved} of ${pending.length} items found`);
 		return result;
 	},
 
-	async fetchProviderAnswers(items, identities, progress, epoch) {
+	async fetchProviderAnswers(items, identities, { epoch, services, report }) {
 		const useSemanticScholar = !!this.pref("useSemanticScholar", true);
-		const report = fraction => message => progress?.(fraction, message);
-		const openAlex = await this.resolveOpenAlex(items, identities, report(useSemanticScholar ? 0.25 : 0.5));
+		const during = share => message => report(share, message);
+		const openAlex = await this.resolveOpenAlex(items, identities, during(useSemanticScholar ? 0.25 : 0.5), services.openAlex);
 		this.checkLookup(epoch);
 		const semantic = useSemanticScholar
-			? await this.resolveSemanticScholar(items, identities, report(0.75))
+			? await this.resolveSemanticScholar(items, identities, during(0.75), services.semantic)
 			: null;
 		return { openAlex, semantic };
 	},
@@ -416,6 +436,9 @@ var CitationGraphResolver = {
 			for (const work of this.oaResults(response)) {
 				if (chunk.includes(work.id)) updates.set(work.id, this.referenceMetadata(work));
 			}
+			// A lookup that runs meanwhile waits for this pause as well.
+			const pause = this.pace("openalex", this.OA_PAUSE);
+			if (offset + 50 < pending.length) await pause;
 		}
 
 		// A second tab may have refreshed just part of this batch.

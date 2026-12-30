@@ -24,7 +24,7 @@ export default [
 		rules: {
 			// The plugin objects and the bootstrap hooks are declared here and used by Zotero
 			"no-unused-vars": ["warn", {
-				args: "none",
+				args: "after-used",
 				caughtErrors: "none",
 				varsIgnorePattern: "^(CitationGraph\\w*|install|uninstall|startup|shutdown|onMainWindowLoad|onMainWindowUnload)$"
 			}],
@@ -44,12 +44,12 @@ export default [
 			sourceType: "script",
 			globals: { ...globals.browser, d3: "readonly", module: "readonly", CGAnalysis: "readonly", CGViewport: "readonly", CGGraphLayouts: "readonly", CGGraphView: "readonly", CGDeskView: "readonly" }
 		},
-		rules: { "no-redeclare": noRedeclare, "no-unused-vars": ["warn", { args: "none", caughtErrors: "none" }] }
+		rules: { "no-redeclare": noRedeclare, "no-unused-vars": ["warn", { args: "after-used", caughtErrors: "none" }] }
 	},
 	{
 		files: ["dev/scenarios/*.js"],
 		languageOptions: { sourceType: "script", globals: { Zotero: "readonly", CitationGraph: "readonly", CitationGraphResolver: "readonly", CitationGraphModel: "readonly" } },
-		rules: { "no-redeclare": noRedeclare, "no-unused-vars": ["warn", { args: "none", varsIgnorePattern: "^scenario$" }] }
+		rules: { "no-redeclare": noRedeclare, "no-unused-vars": ["warn", { args: "after-used", varsIgnorePattern: "^scenario$" }] }
 	},
 	{
 		files: ["scripts/**/*.mjs", "dev/**/*.mjs", "eslint.config.js"],

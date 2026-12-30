@@ -4,22 +4,43 @@ import { loadScript } from "./load-app-script.mjs";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 
-const elements = new Map();
-const document = { querySelector(selector) {
-	if (!elements.has(selector)) elements.set(selector, { hidden: false, setAttribute() {} });
-	return elements.get(selector);
-} };
-let receiveMessage;
-const window = {
-	addEventListener(type, handler) {
-		if (type === "message") receiveMessage = handler;
-	},
-	postMessage() {}
-};
-const context = vm.createContext({ window, document, console, setTimeout, clearTimeout });
-loadScript(context, "content/navigation.js");
-loadScript(context, "content/app.js");
-const app = window.CitationGraphPage.app;
+// Each page has its own document, so a test can start from an untouched tab.
+function loadPage() {
+	const elements = new Map();
+	const document = {
+		documentElement: { dataset: {}, style: { setProperty() {} } },
+		querySelector(selector) {
+			if (!elements.has(selector)) elements.set(selector, { hidden: false, setAttribute() {} });
+			return elements.get(selector);
+		}
+	};
+	const page = { elements, document };
+	page.window = {
+		addEventListener(type, handler) {
+			if (type === "message") page.receiveMessage = handler;
+		},
+		postMessage() {}
+	};
+	page.context = vm.createContext({ window: page.window, document, console, setTimeout, clearTimeout });
+	loadScript(page.context, "content/app.js");
+	page.app = page.window.CitationGraphPage.app;
+	return page;
+}
+
+// Answer host calls from a table. An Error is a failed call, anything unlisted returns null.
+function answerHost(page, replies) {
+	const calls = [];
+	page.window.postMessage = (message) => {
+		calls.push(message);
+		const reply = replies[message.method];
+		const outcome = reply instanceof Error ? { ok: false, error: reply.message } : { ok: true, result: reply ?? null };
+		page.receiveMessage({ data: { cgReply: message.id, ...outcome } });
+	};
+	return calls;
+}
+const settled = () => new Promise(resolve => setImmediate(resolve));
+
+const { elements, document, window, context, receiveMessage, app } = loadPage();
 const renderToolbarState = app.renderToolbarState;
 
 // Host requests can complete after switching the visible list or the theme.
@@ -303,3 +324,286 @@ assert.ok(app.refreshPending);
 	assert.equal(app.hidden.size, 0, "show all direct connections");
 }
 console.log("ok - expand straight into Graph from a saved Desk, overview or open Timeline");
+
+// The page is revealed before its view mounts. A failure must stay readable,
+// and the tab must keep listening so the next refresh can build the view.
+{
+	const page = loadPage();
+	const { app, elements } = page;
+	const graph = JSON.stringify({ nodes: [], relations: {}, groups: [] });
+	const calls = answerHost(page, { getSettings: {}, getGraph: graph, recoveryWarning: {} });
+	let mounts = 0;
+	page.context.CGGraphView = class {
+		mount() {
+			if (++mounts < 3) throw Error("no canvas");
+		}
+
+		unmount() {}
+	};
+	app.build = () => {
+		app.el = { sidebar: { hidden: false }, toolbar: { querySelectorAll: () => [] }, stage: { replaceChildren() {} } };
+	};
+	app.renderSidebar = app.renderStatus = () => {};
+	const failureShown = () => {
+		assert.equal(elements.get("#app").hidden, true);
+		assert.equal(elements.get("#boot").hidden, false);
+		assert.match(elements.get("#boot").textContent, /could not be built.*no canvas/);
+		assert.equal(app.view, null, "a half-mounted view is never kept");
+	};
+	await app.start();
+	failureShown();
+	page.receiveMessage({ data: { cg: "refresh" } });
+	await settled();
+	assert.equal(mounts, 2, "a refresh after a failed start tries again");
+	failureShown();
+	page.receiveMessage({ data: { cg: "refresh" } });
+	await settled();
+	assert.equal(elements.get("#app").hidden, false);
+	assert.equal(elements.get("#boot").hidden, true);
+	assert.ok(app.view);
+	assert.equal(calls.filter(call => call.method === "getGraph").length, 3);
+	app.save = () => {};
+	app.setView("constructor");
+	assert.equal(app.state.view, "graph", "only a view the page offers can be opened");
+}
+{
+	const page = loadPage();
+	const { app, elements } = page;
+	answerHost(page, {
+		getSettings: {}, getGraph: JSON.stringify({ nodes: [], relations: {}, groups: [] }), recoveryWarning: Error("host busy")
+	});
+	page.context.CGGraphView = class { mount() {} };
+	app.build = () => {
+		app.el = { sidebar: { hidden: false }, toolbar: { querySelectorAll: () => [] }, stage: { replaceChildren() {} } };
+	};
+	app.renderSidebar = app.renderStatus = () => {};
+	await app.start();
+	assert.equal(elements.get("#app").hidden, false, "a missing recovery notice leaves the working view alone");
+	assert.equal(elements.get("#boot").hidden, true);
+	assert.equal(app.started, true);
+}
+console.log("ok - a failed start stays visible and the next refresh builds the view");
+
+// A file that cannot be written must say so. A cancelled dialog is not a failure.
+{
+	const page = loadPage();
+	const { app, elements } = page;
+	const calls = answerHost(page, { exportText: Error("Access denied"), exportImage: false });
+	app.state = app.defaults();
+	app.data = { name: "Sample" };
+	await app.exportAs("papers");
+	assert.deepEqual(calls.map(call => call.method), ["exportText", "showText"]);
+	assert.deepEqual([...calls[1].args], ["Could not save the file", "Access denied"]);
+	calls.length = 0;
+	app.saveAlert("Could not save this view.", true);
+	await elements.get("#save-copy").onclick();
+	assert.deepEqual(calls.map(call => call.method), ["exportText", "showText"]);
+	calls.length = 0;
+	await app.exportAs("image");
+	assert.deepEqual(calls.map(call => call.method), ["exportImage"]);
+}
+console.log("ok - a failed export or recovery copy is reported");
+
+// A narrow window lets the sidebar step aside. Asking for it must always bring it back.
+{
+	const page = loadPage();
+	const { app } = page;
+	const sidebar = { hidden: false };
+	let focused = 0;
+	app.el = { sidebar, search: { focus() { focused++; }, select() {} } };
+	app.save = () => {};
+	app.view = { resized() {} };
+	app.state = app.restoreState({ sidebar: { open: false } });
+	const resize = (width) => {
+		page.window.innerWidth = width;
+		app.fitSidebar();
+	};
+	resize(500);
+	assert.equal(sidebar.hidden, true);
+	await app.command("sidebar");
+	assert.equal(sidebar.hidden, false, "the first request opens a closed sidebar");
+	await app.command("sidebar");
+	assert.equal(sidebar.hidden, true);
+	assert.equal(app.state.sidebar.open, false);
+	app.key({ key: "f", metaKey: true, preventDefault() {} });
+	assert.equal(sidebar.hidden, false, "the filter gets focus in a visible sidebar");
+	assert.equal(focused, 1);
+	resize(1200);
+	resize(500);
+	assert.equal(sidebar.hidden, true, "an enabled sidebar steps aside again");
+	assert.equal(app.state.sidebar.open, true);
+	await app.command("sidebar");
+	assert.equal(sidebar.hidden, false, "and returns without being switched off first");
+	assert.equal(app.state.sidebar.open, true);
+	resize(1200);
+	await app.command("sidebar");
+	assert.equal(sidebar.hidden, true);
+	await app.command("sidebar");
+	assert.equal(sidebar.hidden, false);
+}
+console.log("ok - the sidebar opens on the first request in a narrow window");
+
+// Zotero owns search and scroll position in the library. There are no
+// duplicate sections to remember or restore across embedded refreshes.
+{
+	const { app } = loadPage();
+	app.settings.embedded = true;
+	app.el = { sidebar: {} };
+	app.data = {};
+	app.state = app.defaults();
+	app.view = {};
+	app.fitSidebar();
+	app.renderSidebar();
+	assert.equal(app.el.sidebar.hidden, true);
+	for (const modifier of ["ctrlKey", "metaKey"]) {
+		app.key({ key: "f", [modifier]: true, target: {}, preventDefault: () => assert.fail("intercepted Zotero search") });
+	}
+}
+console.log("ok - embedded views leave search and the item list with Zotero");
+
+// Rebuilding the sidebar replaces its scrollers and controls. The reader keeps
+// their place in both lists and the control they were using.
+{
+	const page = loadPage();
+	const { app, document, elements } = page;
+	const control = (localName, dataset, id = "") => ({
+		localName, dataset, id,
+		focus() { document.activeElement = this; }
+	});
+	const build = () => ({
+		list: { scrollTop: 0 }, lower: { scrollTop: 0 },
+		controls: [
+			control("button", {}, "sort"), control("button", { item: "7" }), control("button", { group: 'g:"A"' }),
+			control("input", { layer: "citation" }), control("input", { layer: "coauthor" }), control("div", {})
+		]
+	});
+	let dom = build();
+	elements.set("#papers", { get parentElement() { return dom.list; } });
+	app.el = { sections: {
+		set innerHTML(html) { dom = build(); },
+		contains: element => dom.controls.includes(element),
+		querySelector: selector => selector === ".lower" ? dom.lower : null,
+		querySelectorAll: selector => dom.controls.filter(element => element.localName === selector)
+	} };
+	app.state = app.defaults();
+	app.data = { missing: 0 };
+	app.groups = [];
+	app.hidden = new Set();
+	app.save = () => {};
+	let windows = 0;
+	app.renderPapers = app.renderMissing = app.bindSectionControls = () => {};
+	app.renderRows = () => windows++;
+	for (const index of [4, 2, 1, 0]) {
+		const before = dom;
+		dom.list.scrollTop = 640;
+		dom.lower.scrollTop = 35;
+		document.activeElement = dom.controls[index];
+		app.renderSidebar();
+		assert.notEqual(dom, before);
+		assert.deepEqual([dom.list.scrollTop, dom.lower.scrollTop], [640, 35]);
+		assert.equal(document.activeElement, dom.controls[index], "focus returns to control " + index);
+	}
+	assert.equal(windows, 0, "a short list is already complete");
+	// The scrolling list itself can hold focus, but nothing tells it apart from another element.
+	document.activeElement = dom.controls[5];
+	app.renderSidebar();
+	assert.notEqual(document.activeElement, dom.controls[5], "an element without an id or data attribute is not guessed");
+	const elsewhere = document.activeElement = control("input", {}, "search");
+	app.rowHeight = 20;
+	dom.list.scrollTop = 640;
+	app.renderSidebar();
+	assert.equal(document.activeElement, elsewhere);
+	assert.equal(windows, 1, "a long list draws the rows at the restored position");
+	await app.command("sort", "newest");
+	assert.equal(dom.list.scrollTop, 0, "a new order starts at its first item");
+}
+console.log("ok - rebuilding the sidebar keeps both scroll positions and the focused control");
+
+// The paper list is a single tab stop. Tab leaves it; the arrow keys move within it.
+{
+	const page = loadPage();
+	const { app, document } = page;
+	app.state = app.defaults();
+	const paper = { id: "1", title: "A paper", authors: [], resolved: true };
+	assert.match(app.paperRow(paper, 1, 1), /tabindex="-1"/);
+	const row = id => ({
+		dataset: { item: id }, tabIndex: -1, selected: "false",
+		getAttribute() { return this.selected; },
+		setAttribute(name, value) { this.selected = value; },
+		scrollIntoView() {}
+	});
+	const rows = [row("1"), row("2"), row("3")];
+	const stops = () => rows.map(entry => entry.tabIndex);
+	app.el = { sections: {
+		querySelectorAll: () => rows,
+		querySelector: () => rows.find(entry => entry.selected === "true")
+	} };
+	app.paintList();
+	assert.deepEqual(stops(), [0, -1, -1], "Tab enters at the first row");
+	app.selected = new Set(["2", "3"]);
+	app.paintList();
+	assert.deepEqual(stops(), [-1, 0, -1], "or at the selected paper");
+	document.activeElement = rows[2];
+	app.paintList();
+	assert.deepEqual(stops(), [-1, -1, 0], "and stays with the row that has focus");
+}
+console.log("ok - the paper list is one tab stop that follows focus and selection");
+
+// A suggested work offers its menu to the keyboard as well as to a right-click.
+{
+	const page = loadPage();
+	const { app, elements } = page;
+	const replies = { menu: null, addWork: 1 };
+	const calls = answerHost(page, replies);
+	const work = { id: "https://openalex.org/W1", doi: "10.1000/missing", title: "Missing <work>", authors: ["Ada Lovelace"], count: 2, citedBy: ["1", "2"] };
+	const row = { dataset: { i: "0" }, getBoundingClientRect: () => ({ left: 12, bottom: 90 }) };
+	const box = { querySelectorAll: () => app.suggestions.length ? [row] : [] };
+	elements.set("#missing", box);
+	app.data = { missing: 1 };
+	app.suggestions = [work];
+	app.renderMissing();
+	assert.match(box.innerHTML, /<button class="r two missing"[^>]*>[^]*Missing &lt;work&gt;[^]*<\/button>/);
+	const press = (key, modifiers = {}) => {
+		let claimed = false;
+		row.onkeydown({ key, ...modifiers, preventDefault() { claimed = true; } });
+		return claimed;
+	};
+	assert.equal(press("ArrowDown"), false);
+	assert.equal(press("F10"), false);
+	assert.equal(calls.length, 0, "other keys stay with the page");
+	assert.equal(press("ContextMenu"), true);
+	assert.equal(press("F10", { shiftKey: true }), true);
+	await settled();
+	assert.deepEqual(calls.map(call => call.method), ["menu", "menu"]);
+	assert.deepEqual([...calls[0].args].slice(1), [12, 90], "the menu opens at the row");
+	calls.length = 0;
+	replies.menu = "add";
+	assert.equal(press("Enter"), true);
+	await settled();
+	assert.deepEqual(calls.map(call => call.method), ["menu", "addWork"]);
+	assert.equal(calls[0].args[0][0].label, "Add to This Collection");
+	assert.equal(calls[1].args[0], work.doi);
+	assert.equal(app.suggestions.length, 0, "an added work leaves the list");
+}
+console.log("ok - suggested works open their menu with Enter or the Menu key");
+
+// A paper chosen in Zotero while the tab shows its overview opens the graph on that paper.
+{
+	const page = loadPage();
+	const { app } = page;
+	const calls = answerHost(page, { getGraph: "null" });
+	app.started = true;
+	app.state = app.defaults();
+	app.el = {};
+	app.picker = { root: { hidden: false } };
+	page.receiveMessage({ data: { cg: "select", ids: ["5"], centre: true } });
+	await settled();
+	assert.deepEqual(calls.map(call => [call.method, ...call.args]), [["getGraph", "detail", "5"]]);
+	calls.length = 0;
+	app.picker.root.hidden = true;
+	page.receiveMessage({ data: { cg: "select", ids: ["6"], centre: true } });
+	await settled();
+	assert.equal(calls.length, 0);
+	assert.equal(app.pendingFocus, "6", "without a view the next render shows the paper");
+}
+console.log("ok - a paper chosen in Zotero leaves the overview for the graph");

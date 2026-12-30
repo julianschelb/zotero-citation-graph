@@ -28,12 +28,13 @@ var CitationGraphHost = {
 			getSettings: () => session.getSettings(),
 			getState: () => session.loadState(),
 			recoveryWarning: () => session.recoveryWarning(),
-			saveState: (json, edit, closing) => session.saveState(json, edit, closing),
+			// Whether a save is the last one of a closing tab is for the host to say (graphBridge.js).
+			saveState: (json, edit) => session.saveState(json, edit),
 
 			// Publish one consistent graph and summary after the lookup.
 			async fetch(force) {
-				const { items, name } = await plugin.collectForLookup(entry.scope, entry);
-				const summary = await plugin.fetchItems(items, { force: !!force, name, except });
+				const { items } = await plugin.collectForLookup(entry.scope, entry);
+				const summary = await plugin.fetchItems(items, { force: !!force, except });
 				return JSON.stringify({ summary, graph: await session.buildGraph() });
 			},
 			async fetchItems(ids) {
@@ -88,7 +89,8 @@ var CitationGraphHost = {
 			saveThumb: (itemID, page, bytes, version) => CitationGraphDesk.saveThumb(session.paperID(itemID), page, bytes, version),
 			pdfVersion: itemID => CitationGraphDesk.pdfVersion(session.paperID(itemID)),
 			pdf: itemID => CitationGraphDesk.pdf(session.paperID(itemID)),
-			pdfLib: () => CitationGraphDesk.pdfLib()
+			pdfLib: () => CitationGraphDesk.pdfLib(),
+			pdfFile: (kind, name) => CitationGraphDesk.pdfFile(kind, name)
 		};
 	},
 
@@ -96,10 +98,16 @@ var CitationGraphHost = {
 		const { entry, plugin } = session;
 		const { iframe } = entry;
 		const save = async (name, data) => !!await plugin.saveFile(iframe.ownerDocument.defaultView, name, data);
+		// The page fills the file, so it does not also choose what kind of file it is.
+		const named = (name, extensions) => {
+			name = String(name || "citation-graph");
+			const extension = name.split(".").pop().toLowerCase();
+			return extensions.includes(extension) ? name : `${name}.${extensions[0]}`;
+		};
 		return {
 			menu: (items, x, y) => plugin.showMenu(iframe, items, x, y),
-			exportImage: name => save(String(name || "citation-graph.png"), plugin.snapshot(iframe)),
-			exportText: (name, text) => save(String(name || "citation-graph.csv"), String(text)),
+			exportImage: name => save(named(name, ["png"]), plugin.snapshot(iframe)),
+			exportText: (name, text) => save(named(name, ["csv", "json"]), String(text)),
 			openSettings() {
 				plugin.openPreferences();
 			},

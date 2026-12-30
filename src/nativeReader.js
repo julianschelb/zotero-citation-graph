@@ -6,6 +6,12 @@
 "use strict";
 
 var CitationGraphPDFPolicy = {
+	// A paper in the trash takes its attachments along without marking them.
+	// An item that Zotero no longer returns is gone as well.
+	trashed(item) {
+		return !item || item.deleted || !!item.parentItem?.deleted;
+	},
+
 	needsDownload(attachment) {
 		// A stored file can still be on disk while Zotero has a replacement
 		// queued. Let Zotero download it before opening the document.
@@ -24,6 +30,9 @@ var CitationGraphPDFPolicy = {
 
 var CitationGraphNativeReader = class {
 	async mount(attachment, location) {
+		// Finish the check before the reader loads its annotation list.
+		await this.importOutsideAnnotations(attachment);
+		if (this.closed) return;
 		const browser = await this.createBrowser();
 		if (this.closed) return;
 		const reader = this.native = await Zotero.Reader.openPreview(attachment.id, browser);
@@ -47,6 +56,17 @@ var CitationGraphNativeReader = class {
 		this.ready = true;
 		for (const change of this.duringOpen || []) await this.notify(...change);
 		this.duringOpen = null;
+	}
+
+	// Unlike a reader tab, openPreview does not import annotations made
+	// outside Zotero. A file that cannot be imported can still be read.
+	async importOutsideAnnotations(attachment) {
+		try {
+			await Zotero.Reader.triggerAnnotationsImportCheck?.(attachment.id);
+		}
+		catch (error) {
+			Zotero.logError(error);
+		}
 	}
 
 	async createBrowser() {
@@ -194,7 +214,7 @@ var CitationGraphNativeReader = class {
 
 	async updateAnnotations(reader, event, ids, extraData) {
 		const item = Zotero.Items.get(reader.itemID);
-		if (!item || item.deleted || item.parentItem?.deleted) {
+		if (CitationGraphPDFPolicy.trashed(item)) {
 			this.select([]);
 			return;
 		}
@@ -227,7 +247,13 @@ var CitationGraphNativeReader = class {
 		if (this.saving) return this.saving;
 		if (!this.ready) return Promise.resolve();
 		const manager = this.native._internalReader._annotationManager;
-		this.saving = this.flushEdits(manager).finally(() => { this.saving = null; });
+		// Zotero keeps a storage error for as long as the document is open, and
+		// a stuck write fails the same way again. A failure that reportError
+		// has shown once must not stop this pane a second time.
+		const flushed = this.flushEdits(manager).then(() => { this.reportedFailure = null; }, error => {
+			if (error.message !== this.reportedFailure) throw error;
+		});
+		this.saving = flushed.finally(() => { this.saving = null; });
 		return this.saving;
 	}
 
@@ -237,21 +263,61 @@ var CitationGraphNativeReader = class {
 		try {
 			const deadline = Date.now() + 15000;
 			let failure;
-			while (manager._unsavedAnnotations.size || manager._savingInProgress || this.deletionsPending()) {
-				if (Date.now() > deadline) throw Error("Timed out saving PDF annotations");
+			// Once the pane closes, saveDetached() owns what is left. This frame can be gone by then.
+			while (!this.closed && (manager._unsavedAnnotations.size || manager._savingInProgress || this.deletionsPending())) {
+				if (Date.now() > deadline) {
+					// A removal that Zotero could not complete leaves its record
+					// in place. Don't hold up every later save for as long.
+					this.deleting?.clear();
+					throw Error("Timed out saving PDF annotations");
+				}
 				if (manager._unsavedAnnotations.size && !manager._savingInProgress) {
 					manager._triggerSaving().catch(error => { failure = error; });
 				}
 				await Zotero.Promise.delay(20);
 				if (failure) throw failure;
 			}
+			if (this.closed) return;
 			// Zotero completes the callback even if it had to switch to
 			// read-only mode after a storage error. Keep that error visible.
 			const state = this.native._internalReader._state;
 			if (state.readOnly && state.errorMessage) throw Error(state.errorMessage);
 		}
 		finally {
-			manager._skipAnnotationSavingDebounce = previous;
+			if (!Components.utils.isDeadWrapper(manager)) manager._skipAnnotationSavingDebounce = previous;
+		}
+	}
+
+	// A closing tab removes this frame within the same turn, and Zotero's save
+	// callback cannot finish without it. Write what the editor still holds from
+	// copies that outlive the frame. Missing page images are drawn again when
+	// the PDF is next opened.
+	async saveDetached() {
+		if (!this.ready) return;
+		const reader = this.native;
+		const manager = reader._internalReader._annotationManager;
+		const edits = JSON.parse(JSON.stringify([...manager._unsavedAnnotations]));
+		manager._unsavedAnnotations.clear();
+		// A write that Zotero has already begun continues for as long as the frame lives.
+		const deadline = Date.now() + 15000;
+		while (!Components.utils.isDeadWrapper(manager) && manager._savingInProgress) {
+			if (Date.now() > deadline) throw Error("Timed out saving PDF annotations");
+			await Zotero.Promise.delay(20);
+		}
+		const pdf = edits.length && Zotero.Items.get(reader.itemID);
+		if (!pdf) return;
+		for (const [key, annotation] of edits) {
+			// Let a write of an earlier state finish, so that this one updates its record.
+			await Zotero.DB.waitForTransaction();
+			const item = Zotero.Items.getByLibraryAndKey(pdf.libraryID, key);
+			if (!annotation) {
+				if (item && item.isAnnotation() && item.parentID === pdf.id) await item.eraseTx();
+			}
+			else if (!item || item.isEditable()) {
+				// As in Zotero's own callback: leave the author to the library.
+				delete annotation.authorName;
+				await Zotero.Annotations.saveFromJSON(pdf, { ...annotation, key }, { notifierData: { instanceID: reader._instanceID } });
+			}
 		}
 	}
 
@@ -265,8 +331,8 @@ var CitationGraphNativeReader = class {
 		return false;
 	}
 
-	// A voluntary close can be stopped on a storage error. Window teardown
-	// must still release its observers and report any failure to Zotero.
+	// A storage error stops a voluntary close once, so that it is seen. Teardown
+	// of the window must still release its observers and report any failure.
 	async canClose() {
 		try {
 			await this.save();
@@ -278,11 +344,13 @@ var CitationGraphNativeReader = class {
 		}
 	}
 
+	reportError(error) {
+		Zotero.logError(error);
+		this.reportedFailure = error.message;
+		if (!this.win.closed) Zotero.alert(this.win, "PDF reader", error.message);
+	}
+
 	dispose() {
-		if (this.openedFile) {
-			Zotero.Notifier.trigger("close", "file", this.openedFile);
-			this.openedFile = null;
-		}
 		this.duringOpen = this.deleting = null;
 		try {
 			// A tab can already have been removed while the last edit saved.
@@ -297,7 +365,7 @@ var CitationGraphNativeReader = class {
 			Zotero.logError(error);
 		}
 		this.ready = false;
-		this.native = this.base = this.fileVersion = null;
+		this.native = this.base = this.fileVersion = this.reportedFailure = null;
 		this.browser?.remove();
 		this.browser = null;
 		this.popupset.replaceChildren();

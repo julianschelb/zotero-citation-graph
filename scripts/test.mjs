@@ -90,6 +90,12 @@ const oaWork = (id, doi, refs = []) => ({ id: `https://openalex.org/${id}`, doi:
 const openAlexOK = url => (url.includes("filter=doi")
 	? { status: 200, response: { results: [oaWork("W1", "10.18653/v1/2020.bea-1.16", ["https://openalex.org/W2"]), oaWork("W2", "10.18653/v1/d19-1435")] } }
 	: { status: 200, response: { results: [] } });
+// Semantic Scholar knows every paper it is asked for by DOI and finds none by title
+const servicesOK = (method, url, options) => {
+	if (!isS2(url)) return openAlexOK(url);
+	if (method === "POST") return { status: 200, response: JSON.parse(options.body).ids.map((id, i) => ({ paperId: `s2-${i}`, title: "t", references: [] })) };
+	return { status: 200, response: { data: [] } };
+};
 
 await test("meta: DOI from field, prefix stripped and lower-cased", () => {
 	assert.equal(R.meta(gector).doi, "10.18653/v1/2020.bea-1.16");
@@ -97,19 +103,22 @@ await test("meta: DOI from field, prefix stripped and lower-cased", () => {
 });
 await test("meta: DOI from Extra", () => {
 	assert.equal(R.meta(pie).doi, "10.18653/v1/d19-1435");
+	const extra = text => R.meta(new MockItem({ id: 6, key: "AAAA0006", fields: { extra: text } })).doi;
+	assert.equal(extra("PMID: 1\n  doi: https://doi.org/10.1000/ABC \nPMCID: 2"), "10.1000/abc");
+	assert.equal(extra("DOI:\nPMID: 31234567"), "", "an empty line does not borrow the next field");
 });
 await test("isResolved", () => {
 	assert.equal(R.isResolved(gector), true);
 	assert.equal(R.isResolved(lone), false);
 });
-await test("edges: OpenAlex ID, S2 title, S2 DOI and related links", () => {
+await test("edges: OpenAlex ID, S2 title and S2 DOI, but no Related links", () => {
 	const edges = R.buildEdges([gector, pie, laser, lone]);
 	const key = e => `${e.source}>${e.target}:${e.via.join("+")}`;
 	const got = new Set(edges.map(key));
-	// GECToR cites PIE (OpenAlex ID) and LaserTagger (S2 title); LaserTagger cites PIE (S2 DOI);
-	// LaserTagger is "related" to GECToR -> older (2019) -> newer (2020)
+	// GECToR cites PIE (OpenAlex ID) and LaserTagger (S2 title); LaserTagger cites PIE (S2 DOI).
+	// That LaserTagger is "related" to GECToR in Zotero adds no evidence of a citation.
 	assert.ok(got.has("2>1:openalex"), "PIE -> GECToR via OpenAlex");
-	assert.ok(got.has("3>1:related+semanticscholar"), "LaserTagger -> GECToR via S2 title + related");
+	assert.ok(got.has("3>1:semanticscholar"), "LaserTagger -> GECToR via S2 title");
 	assert.ok(got.has("2>3:semanticscholar"), "PIE -> LaserTagger via S2 DOI");
 	assert.equal(edges.filter(e => e.source === "4" || e.target === "4" || e.source === 4 || e.target === 4).length, 0, "the unrelated item has no edges");
 	assert.equal(edges.length, 3);
@@ -128,6 +137,25 @@ await test("libraryEdges is memoised until the cache changes", async () => {
 await test("OpenAlex abstract is rebuilt from the inverted index", () => {
 	const w = R._oaWork({ id: "W", abstract_inverted_index: { the: [0, 3], cat: [1], sat: [2], mat: [4] }, referenced_works: [] });
 	assert.equal(w.abstract, "the cat sat the mat");
+});
+await test("stored records hold what a view reads: no catalogue authors, arXiv numbers or abstract beyond its excerpt", async () => {
+	const words = Array.from({ length: 400 }, (_, position) => [`word${position}`, [position]]);
+	const row = { id: "W", abstract_inverted_index: Object.fromEntries(words), authorships: [{ author: { display_name: "A. Author" } }] };
+	const work = R._oaWork(row);
+	assert.equal(work.abstract.length, R.MAX_ABSTRACT);
+	assert.ok(work.abstract.startsWith("word0 word1 "));
+	assert.deepEqual(Object.keys(work).sort(), ["abstract", "cited_by_count", "doi", "id", "ids", "referenced_works", "title", "topic", "venue", "year"]);
+	assert.ok(!R.OA_SELECT.includes("authorships"), "what is not stored is not requested");
+	const paper = R._s2Paper({ paperId: "P", references: [{ paperId: "Q", externalIds: { DOI: "10.1/Q", ArXiv: "2001.00001" } }] });
+	assert.deepEqual({ ...paper.references[0] }, { paperId: "Q", title: "", year: null, doi: "10.1/q" });
+
+	// A record written by an earlier version keeps its extra fields and reads the same.
+	const item = new MockItem({ id: 40, key: "EEEE0040", fields: { title: "A paper stored by an earlier version", date: "2020" } });
+	const full = words.map(([word]) => word).join(" ");
+	R._cache.items["1/EEEE0040"] = { openalex: { id: "W40", abstract: full, authors: ["A. Author"], referenced_works: [] }, s2: null };
+	const node = await M.nodeOf(item, "G");
+	assert.equal(node.abstract, work.abstract);
+	delete R._cache.items["1/EEEE0040"];
 });
 await test("load does not replace a cache cleared while disk is being read", async () => {
 	const previous = R._cache;
@@ -166,7 +194,9 @@ await test("desk saves for the same scope are written in order", async () => {
 });
 
 // ---------------------------------------------------------------- services that throttle or fail
-http.failing = true;                             // from here on the services misbehave on purpose
+http.failing = true;                             // in this part the services misbehave on purpose
+// The status of each request the plugin gave up on and logged since the last call.
+const logged = () => http.logged.splice(0).map(error => error.status || error.message);
 await test("getJSON: a throttled request is repeated and the retry's answer returned", async () => {
 	http.calls = [];
 	http.respond = (m, u, o, call) => (call < 3 ? { status: 429 } : { status: 200, response: { ok: 1 } });
@@ -207,23 +237,47 @@ await test("resolveItems: a throttling service is left alone, its items are mark
 	assert.equal(R.isResolved(gector), true);
 	assert.equal(R.needsFetch(gector), true, "resolved by OpenAlex, but Semantic Scholar still owes an answer");
 	assert.equal(R.buildEdges([gector, pie, lone]).length, 1, "the OpenAlex edge is there meanwhile");
+	assert.deepEqual(logged(), [429], "one report for the service, none for the requests it was spared");
 });
 await test("resolveItems: the next fetch completes those items and then leaves them alone", async () => {
 	http.calls = [];
-	http.respond = (m, url, options) => {
-		if (!isS2(url)) return openAlexOK(url);
-		if (m === "POST") return { status: 200, response: JSON.parse(options.body).ids.map((id, i) => ({ paperId: `s2-${i}`, title: "t", references: [] })) };
-		return { status: 200, response: { data: [] } };
-	};
+	http.respond = servicesOK;
 	const summary = await R.resolveItems([gector, pie, lone]);
 	assert.equal(summary.attempted, 3);
 	assert.equal(summary.incomplete, 0);
 	assert.equal(R.entry(gector).failed, undefined);
 	assert.equal(R.needsFetch(gector), false);
-	assert.equal(R.needsFetch(lone), true, "found nowhere: tried again whenever asked");
+	assert.equal(R.needsFetch(lone), false, "found nowhere: an answer too, for now");
 	http.calls = [];
-	assert.equal((await R.resolveItems([gector, pie])).attempted, 0);
+	assert.equal((await R.resolveItems([gector, pie, lone])).attempted, 0);
 	assert.equal(http.calls.length, 0);
+});
+await test("resolveItems: a paper no catalogue knows is asked for again when forced or a month later", async () => {
+	http.calls = [];
+	assert.equal((await R.resolveItems([lone], { force: true })).attempted, 1);
+	assert.equal(http.calls.length, 2, "one title search per service");
+	const entry = R.entry(lone);
+	assert.equal(R.needsFetch(lone), false);
+	const daysAgo = days => new Date(Date.now() - days * 86400000).toISOString();
+	entry.updated = daysAgo(R.NOT_FOUND_RETRY_DAYS + 1);
+	assert.equal(R.needsFetch(lone), true);
+	assert.equal((await R.resolveItems([lone])).attempted, 1);
+	assert.equal(R.needsFetch(lone), false);
+	for (const undated of [daysAgo(-1), "", undefined]) {
+		R.entry(lone).updated = undated;
+		assert.equal(R.needsFetch(lone), true, "only a past lookup date postpones the next one");
+	}
+
+	// The catalogues were asked about this title, DOI and year. A correction is a new question.
+	R.entry(lone).updated = daysAgo(1);
+	assert.equal(R.needsFetch(lone), false);
+	for (const [field, value] of [["DOI", "10.1000/found"], ["date", "2019"], ["title", "An unrelated paper about something else, entirely"]]) {
+		const before = lone._fields[field];
+		lone._fields[field] = value;
+		assert.equal(R.needsFetch(lone), true, `a corrected ${field} is looked up at once`);
+		lone._fields[field] = before;
+	}
+	assert.equal(R.needsFetch(lone), false);
 });
 await test("resolveItems: a forced re-fetch that fails keeps what the cache had", async () => {
 	const before = JSON.stringify([R.entry(gector).openalex, R.entry(gector).s2]);
@@ -235,6 +289,7 @@ await test("resolveItems: a forced re-fetch that fails keeps what the cache had"
 	assert.equal(summary.incomplete, 2);
 	assert.equal(R.needsFetch(gector), true, "retained data is retried after a failed refresh");
 	assert.ok(http.calls.length <= 2 * (1 + R.RETRY_DELAYS.length), "each service is given up after its first failing request");
+	assert.deepEqual(logged(), [500, 500]);
 });
 await test("OpenAlex: a DOI with a filter operator in it is not put into the batch", async () => {
 	emptyCache();
@@ -244,6 +299,73 @@ await test("OpenAlex: a DOI with a filter operator in it is not put into the bat
 	const batch = http.calls.find(c => c.url.includes("filter=doi"));
 	assert.ok(batch && !decodeURIComponent(batch.url).includes("a,b"));
 	assert.ok(http.calls.some(c => c.url.includes("search=A+paper+whose+DOI")), "it is searched by title instead");
+});
+assert.deepEqual(logged(), [], "a test that expects no failure logged none");
+http.failing = false;
+
+// ---------------------------------------------------------------- plugin: a lookup and its progress window
+await test("fetchItems: the progress window says what was found, missed or left unanswered, and the views refresh", async () => {
+	const windows = [], refreshed = [];
+	Zotero.ProgressWindow = class {
+		constructor() {
+			const lines = this.lines = [];
+			this.descriptions = [];
+			this.ItemProgress = class {
+				constructor(icon, text) { this.text = text; lines.push(this); }
+				setProgress(percent) { this.percent = percent; }
+				setText(text) { this.text = text; }
+			};
+			windows.push(this);
+		}
+		changeHeadline(text) { this.headline = text; }
+		show() { this.shown = true; }
+		addDescription(text) { this.descriptions.push(text); }
+		startCloseTimer(delay) { this.closeAfter = delay; }
+	};
+	const refreshViews = P.refreshViews;
+	P.refreshViews = except => refreshed.push(except);
+	// Without Zotero's localization a string is its identifier.
+	const outcome = () => {
+		const [shown] = windows.splice(0);
+		assert.ok(shown.shown && shown.headline === "citation-graph-progress-title");
+		return [shown.lines[0].percent, shown.lines[0].text, ...shown.descriptions, shown.closeAfter];
+	};
+	const page = {};
+	const pdf = new MockItem({ id: 10, key: "AAAA0010", parent: gector });
+
+	emptyCache();
+	http.respond = servicesOK;
+	const summary = await P.fetchItems([false, pdf, pie, lone], { except: page });
+	assert.deepEqual({ ...summary, throttled: [...summary.throttled] }, { attempted: 3, resolved: 2, incomplete: 0, throttled: [] });
+	assert.equal(R.isResolved(gector), true, "an attachment stands for its paper");
+	assert.deepEqual(outcome(), [100, "citation-graph-progress-done", "citation-graph-progress-not-found", 9000]);
+	assert.deepEqual(refreshed.splice(0), [page], "the calling page gets the new graph as its answer");
+
+	await P.fetchItems([gector, pie, lone]);
+	assert.deepEqual(outcome(), [100, "citation-graph-progress-nothing", 5000]);
+
+	http.failing = true;
+	http.respond = (m, url) => (isS2(url) ? { status: 429, headers: { "Retry-After": "3600" } } : openAlexOK(url));
+	assert.equal((await P.fetchItems([gector], { force: true })).incomplete, 1);
+	assert.deepEqual(outcome(), [100, "citation-graph-progress-done", "citation-graph-progress-throttled", 12000]);
+	assert.deepEqual(logged(), [429]);
+
+	// A lookup that stops is reported in the window and to the caller. The views still refresh.
+	http.respond = () => {
+		R.cancelLookups();
+		return { status: 200, response: { results: [] } };
+	};
+	refreshed.length = 0;
+	await assert.rejects(P.fetchItems([gector], { force: true }), /disabled/);
+	assert.deepEqual(outcome().slice(1), ["citation-graph-progress-failed", 5000]);
+	assert.equal(refreshed.length, 1);
+	assert.match(logged().join(), /disabled/);
+	http.failing = false;
+
+	assert.equal((await P.fetchItems([false])).attempted, 0);
+	assert.equal(windows.length, 0, "nothing to look up opens no window");
+	P.refreshViews = refreshViews;
+	delete Zotero.ProgressWindow;
 });
 
 // ---------------------------------------------------------------- plugin: what a selection stands for

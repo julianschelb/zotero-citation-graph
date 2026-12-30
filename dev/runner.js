@@ -4,6 +4,8 @@
  * one of two prefs is set:
  *   extensions.zotero.citationgraph.selfTest     = true         runs dev/scenarios/selftest.js
  *   extensions.zotero.citationgraph.devScenario  = /path/to.js  runs that file
+ * A scenario that is still running after extensions.zotero.citationgraph.devTimeout milliseconds
+ * (ten minutes unless set) is reported as failed.
  *
  * A scenario file defines `async function scenario(dev) { … }`. `dev` offers a seeded test library,
  * screenshots of the main window, access to the plugin's pages, and a report: everything is written
@@ -12,7 +14,6 @@
  */
 
 /* global Zotero, Services, IOUtils, PathUtils, Components, CitationGraph, CitationGraphResolver */
-/* eslint no-unused-vars: ["warn", { "varsIgnorePattern": "^CitationGraphDev$", "args": "none", "caughtErrors": "none" }] */
 
 "use strict";
 
@@ -42,15 +43,11 @@ var CitationGraphDev = {
 		let scope = { Zotero, Services, IOUtils, PathUtils, CitationGraph, CitationGraphResolver };
 		let url = scenarioPath ? Services.io.newFileURI(Zotero.File.pathToFile(scenarioPath)).spec : plugin.rootURI + "dev/scenarios/selftest.js";
 		try {
-			if (Services.scriptloader.loadSubScriptWithOptions) {
-				Services.scriptloader.loadSubScriptWithOptions(url, { target: scope, allowUnsafeURL: true });
-			}
-			else {
-				Services.scriptloader.loadSubScript(url, scope);
-			}
+			Services.scriptloader.loadSubScriptWithOptions(url, { target: scope, allowUnsafeURL: true });
 			await this.wait(2500);
 			await this.until(() => this.win?.ZoteroPane && this.win.Zotero_Tabs, 20000, "main window");
-			await scope.scenario(this);
+			const limit = Number(plugin.pref("devTimeout", 0));
+			await this.finishWithin(limit > 0 ? limit : 600000, scope.scenario(this));
 		}
 		catch (e) {
 			this.fail("scenario", e);
@@ -62,6 +59,31 @@ var CitationGraphDev = {
 		await IOUtils.writeJSON(report, this.report, { tmpPath: report + ".tmp" });
 		plugin.log(`dev scenario finished with ${this.report.steps.length} steps`);
 		if (this.quitRequested || plugin.pref("devQuit", false)) Services.startup.quit(Services.startup.eForceQuit);
+	},
+
+	/**
+	 * Stops waiting for a scenario that hangs. The launcher would otherwise end Zotero
+	 * without a report, and nothing would show which step was underway.
+	 */
+	async finishWithin(limit, scenario) {
+		let timer;
+		const hung = new Promise((resolve, reject) => {
+			timer = setTimeout(async () => {
+				try {
+					await this.shot("failure-hung", { scale: 1 });
+				}
+				catch {
+					// The window may be gone. The report matters more than the picture.
+				}
+				reject(new Error(`still running after ${Math.round(limit / 60000)} minutes`));
+			}, limit);
+		});
+		try {
+			await Promise.race([scenario, hung]);
+		}
+		finally {
+			clearTimeout(timer);
+		}
 	},
 
 	// ------------------------------------------------------------------ report
@@ -94,18 +116,21 @@ var CitationGraphDev = {
 	/** Waits until fn() is truthy (polling), returns its value; throws after the timeout. */
 	async until(fn, timeout = 15000, what = "condition") {
 		let end = Date.now() + timeout;
+		// A page that is still loading makes fn() throw. Only an error of the
+		// last attempt explains why the condition never held.
+		let thrown = null;
 		while (Date.now() < end) {
-			let value;
 			try {
-				value = await fn();
+				let value = await fn();
+				if (value) return value;
+				thrown = null;
 			}
 			catch (e) {
-				value = null;
+				thrown = e;
 			}
-			if (value) return value;
 			await this.wait(150);
 		}
-		throw new Error(`timed out waiting for ${what}`);
+		throw new Error(`timed out waiting for ${what}` + (thrown ? `: ${thrown.message || thrown}` : ""));
 	},
 
 	// Zotero 9 queues tab-close notifications during a write, but removes
@@ -260,7 +285,7 @@ var CitationGraphDev = {
 			try {
 				if (details.scrollToPane) await details.scrollToPane(this.plugin._paneID, "instant");   // a section renders once it is in view
 			}
-			catch (e) {
+			catch {
 				// not every item-details is visible
 			}
 		}
@@ -272,7 +297,7 @@ var CitationGraphDev = {
 	 * Creates the sample collection of dev/sample-library.json (or another file of that shape):
 	 * a collection with one subcollection per group, the items, their tags, the cache entries
 	 * (so no lookup is needed) and, from pdfDir, "<index>.pdf" as the attachment of item <index>.
-	 * @returns {{ collection: Zotero.Collection, items: Zotero.Item[], sample: object }}
+	 * @returns {{ collection: Zotero.Collection, items: Zotero.Item[], sample: object, pdfs: number }}
 	 */
 	async seed({ path = null, pdfDir = null, cache = true, name = null, limit = 0 } = {}) {
 		let sample = path ? await IOUtils.readJSON(path) : JSON.parse(await Zotero.File.getContentsFromURLAsync(this.plugin.rootURI + "dev/sample-library.json"));
@@ -303,7 +328,7 @@ var CitationGraphDev = {
 					try {
 						if (value) item.setField(field, value);
 					}
-					catch (e) {
+					catch {
 						// not a field of this item type
 					}
 				};

@@ -2,6 +2,8 @@
 (function () {
 	"use strict";
 
+	const { isMenuKey } = window.CGPageTools;
+
 	function isSearchShortcut(app, event) {
 		if (app.settings?.embedded || !(app.view || app.picker)) return false;
 		return (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f";
@@ -22,9 +24,8 @@
 	}
 
 	function openSelectionMenu(app, event) {
-		const menuKey = event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
 		const mnemonic = event.key.toLowerCase() === "m" && !event.metaKey && !event.ctrlKey;
-		if (!app.selected.size || !(menuKey || mnemonic)) return false;
+		if (!app.selected.size || !(isMenuKey(event) || mnemonic)) return false;
 
 		// Position a keyboard menu near the last selected paper.
 		const paperID = [...app.selected].pop();

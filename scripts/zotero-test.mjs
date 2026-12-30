@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Run one offline scenario. Always allocate new sibling profile/data directories.
+// Set CG_TEST_KEEP=1 to keep the profile and the library of a run that passed.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, renameSync, copyFileSync, existsSync, realpathSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, readdirSync, renameSync, rmSync, copyFileSync, existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { filename, manifest, root } from "./package-files.mjs";
-import { makePDF, makeReadingSheet } from "./fixture-pdf.mjs";
+import { makePDF, makeReadingSheet, makeScan } from "./fixture-pdf.mjs";
 import { verify } from "./verify-scenario.mjs";
 
 const [binary, name = "selftest", mode] = process.argv.slice(2);
@@ -67,6 +68,7 @@ if (["demo", "desk-canvas", "graph-reader", "library-reader", "library-pane"].in
 		for (const i of [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 19, 21]) {
 			writeFileSync(join(pdfs, i + ".pdf"), makeReadingSheet(items[i]));
 		}
+		if (name === "desk-canvas") writeFileSync(join(pdfs, "6.pdf"), makeScan());
 	}
 }
 else {
@@ -78,6 +80,11 @@ if (name === "benchmark") {
 	prefs["extensions.zotero.citationgraph.benchSize"] = size;
 	prefs["extensions.zotero.citationgraph.benchPan"] = 10000;
 }
+// One limit per scenario, in minutes. The runner gives up on a hung scenario two minutes
+// before Zotero is ended, so that its report and screenshots are complete either way.
+const minutes = name === "soak" ? 125 : ["library-scale", "scale", "benchmark"].includes(name) ? 30 : 12;
+const timeout = interactive ? 0 : minutes * 60000;
+if (timeout) prefs["extensions.zotero.citationgraph.devTimeout"] = timeout - 120000;
 if (archive) {
 	const driver = join(run, "driver");
 	mkdirSync(driver);
@@ -104,10 +111,11 @@ else {
 writeFileSync(join(profile, "prefs.js"), Object.entries(prefs).map(([key, value]) =>
 	`user_pref("${key}", ${JSON.stringify(value)});\n`).join(""));
 console.log("Running", name, "with test data and screenshots in", run);
+// Later steps of a GitHub job keep the report and screenshots of a failed scenario.
+if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, `CG_TEST_RUN=${run}\n`);
 const args = ["-profile", profile, "-datadir", data, "-no-remote", "-purgecaches"];
 if (process.platform === "win32") args.push("-wait-for-browser");
 if (interactive) console.log("Using a disposable Zotero library. Quit the demo window when you finish.");
-const timeout = interactive ? 0 : name === "soak" ? 7500000 : 1800000;
 // Give each interactive macOS demo its own app instance. Launch Services
 // keeps the window alive after the script verifies the initial screen.
 const executable = resolve(binary);
@@ -130,7 +138,7 @@ async function launch(version, phase, installer) {
 	// The launcher can return before Zotero has initialized the sample library.
 	const report = join(data, "citation-graph/dev/report.json");
 	if (launchApp || process.platform === "win32") {
-		const deadline = Date.now() + (name === "soak" ? 7500000 : 150000);
+		const deadline = Date.now() + (name === "soak" ? timeout : 150000);
 		while (!existsSync(report) && !existsSync(error) && Date.now() < deadline) await wait(500);
 	}
 	if (existsSync(error)) throw Error(readFileSync(error, "utf8"));
@@ -143,12 +151,42 @@ async function launch(version, phase, installer) {
 	return read("dev/report.json");
 }
 
-if (name === "upgrade") {
-	await launch(previous, "upgrade-seed", "citation-graph-" + previous + ".xpi");
-	const folder = join(data, "citation-graph");
-	renameSync(join(folder, "dev/report.json"), join(folder, "dev/baseline.json"));
-	renameSync(join(folder, "status.json"), join(folder, "baseline-status.json"));
-	const upgraded = await launch(manifest.version, name, filename);
-	if (upgraded.upgrade.from !== previous) throw Error("Restored the wrong baseline");
+// A run that passed needs neither its Zotero profile nor its library again, about thirty
+// megabytes. What the plugin wrote stays where the development guide says to look: the
+// report, the status and the screenshots. Remove only entries of the two folders that
+// this process created.
+function discardLibrary() {
+	const results = join(data, "citation-graph");
+	try {
+		for (const folder of [run, data]) {
+			for (const entry of readdirSync(folder)) {
+				const path = join(folder, entry);
+				if (path !== data && path !== results) rmSync(path, { recursive: true, force: true, maxRetries: 5 });
+			}
+		}
+		return "Removed the test profile and library. Kept the report and screenshots in " + results;
+	}
+	catch (error) {
+		// Windows can still hold a file of the closing Zotero. The result of the run stands.
+		return "Kept part of the test profile and library in " + run + ": " + error.message;
+	}
 }
-else await launch(manifest.version, name, filename);
+
+const everything = "Kept the test profile, library, report and screenshots in " + run;
+try {
+	if (name === "upgrade") {
+		await launch(previous, "upgrade-seed", "citation-graph-" + previous + ".xpi");
+		const folder = join(data, "citation-graph");
+		renameSync(join(folder, "dev/report.json"), join(folder, "dev/baseline.json"));
+		renameSync(join(folder, "status.json"), join(folder, "baseline-status.json"));
+		const upgraded = await launch(manifest.version, name, filename);
+		if (upgraded.upgrade.from !== previous) throw Error("Restored the wrong baseline");
+	}
+	else await launch(manifest.version, name, filename);
+}
+catch (error) {
+	if (!interactive) console.log(everything);
+	throw error;
+}
+// The interactive demo is still open and uses the profile.
+if (!interactive) console.log(process.env.CG_TEST_KEEP === "1" ? everything : discardLibrary());

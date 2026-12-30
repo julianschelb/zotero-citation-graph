@@ -105,7 +105,7 @@ console.log("ok - a restored cached key invalidates OpenAlex-only lists");
 		typeIcon: item => item.type,
 		loadIcons: () => new Promise(() => {}) // A slow icon request must not block a search or selection.
 	});
-	const refresh = () => picker.show({ total: 3000, limit: 2500, subsetLimit: 500, reason: "items" });
+	const refresh = () => picker.show({ total: 3000, limit: 2500, subsetLimit: 500, reason: "overview" });
 	const complete = async (request, id) => {
 		request.resolve({ matches: 1, items: [{ id, title: "Paper " + id, type: id === "2" ? "book" : "journalArticle" }] });
 		await new Promise(resolve => setImmediate(resolve));

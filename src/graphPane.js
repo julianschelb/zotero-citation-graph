@@ -127,7 +127,7 @@ var CitationGraphPane = {
 
 	/** Restore the item pane when a narrow window widens. */
 	resizeTabPane(entry) {
-		if (entry.reader && entry.win.innerWidth < 700) this.setReader(entry, false);
+		if (entry.reader && entry.win.innerWidth < 700) this.setReader(entry, false).catch(error => Zotero.logError(error));
 		const narrow = entry.win.innerWidth < 1100;
 		// Expanding a section also resizes the graph and PDF. Only collapse
 		// automatically when the window crosses into the narrow layout.

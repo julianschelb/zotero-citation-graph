@@ -4,14 +4,16 @@
 
 	const findElement = (sel, root = document) => root.querySelector(sel);
 	const escapeHTML = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+	const isMenuKey = event => event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
 	const PALETTE = ["--tag-blue", "--tag-orange", "--tag-green", "--tag-red", "--tag-purple", "--tag-yellow", "--tag-teal", "--tag-magenta", "--tag-gray", "--tag-plum", "--tag-indigo"];
 
 	// Icons: 20 × 20, drawn with the line weight of Zotero's toolbar icons
 	const ICONS = {
 		pin: "<path d='M9 3h7v3l-2 2 1 4H5l2-4 2-2zM10 12v5'/>",
 		image: "<rect x='2.5' y='3' width='15' height='14' rx='2'/><circle cx='7' cy='7.5' r='1.5'/><path d='m3 15 5-4 2 2 3-4 4 5'/>",
+		note: "<path d='M4 3.5h12v9l-4 4H4z'/><path d='M16 12.5h-4v4'/>",
+		undo: "<path d='M7 4 3.5 7.5 7 11'/><path d='M3.5 7.5H12a4.5 4.5 0 0 1 0 9H8'/>",
 		trash: "<path d='M3 5h14m-9 0V3h4v2m-7 0 1 12h8l1-12M8.5 8v6m3-6v6'/>",
-		arrange: "<rect x='3' y='3' width='5.5' height='5.5' rx='1'/><rect x='11.5' y='3' width='5.5' height='5.5' rx='1'/><rect x='3' y='11.5' width='5.5' height='5.5' rx='1'/><rect x='11.5' y='11.5' width='5.5' height='5.5' rx='1'/>",
 		colour: "<circle cx='10' cy='6' r='4' style='fill:var(--tag-blue);stroke:none'/><circle cx='5.5' cy='13.5' r='4' style='fill:var(--tag-green);stroke:none'/><circle cx='14.5' cy='13.5' r='4' style='fill:var(--tag-orange);stroke:none'/>",
 		relations: "<circle cx='4' cy='10' r='2.3'/><circle cx='16' cy='5' r='2.3'/><circle cx='16' cy='15' r='2.3'/><path d='m6 9 8-3M6 11l8 3'/>",
 		graph: "<circle cx='10' cy='4.5' r='2.6'/><circle cx='4.5' cy='15' r='2.6'/><circle cx='15.5' cy='15' r='2.6'/><path d='M8.8 7 5.7 12.5M11.2 7l3.1 5.5M7.2 15h5.6'/>",
@@ -20,11 +22,10 @@
 		sidebar: "<rect x='2.5' y='3.5' width='15' height='13' rx='2'/><path d='M7.5 3.5v13'/>",
 		pane: "<rect x='2.5' y='3.5' width='15' height='13' rx='2'/><path d='M12.5 3.5v13'/>",
 		search: "<circle cx='8.5' cy='8.5' r='5'/><path d='m12.5 12.5 4.5 4.5'/>",
+		layout: "<rect x='3' y='3.5' width='5.5' height='5.5' rx='1'/><rect x='11.5' y='3.5' width='5.5' height='5.5' rx='1'/><rect x='3' y='11.5' width='5.5' height='5.5' rx='1'/><rect x='11.5' y='11.5' width='5.5' height='5.5' rx='1'/>",
 		sliders: "<path d='M3 6h6m4 0h4M3 14h3m4 0h7'/><circle cx='11' cy='6' r='2'/><circle cx='8' cy='14' r='2'/>",
 		lookup: "<path d='M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M3.5 13v2.5a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V13'/>",
 		share: "<path d='M10 12.5V3m0 0L6.5 6.5M10 3l3.5 3.5M3.5 11v4.5a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V11'/>",
-		note: "<path d='M4 3.5h12v9l-4 4H4z'/><path d='M16 12.5h-4v4'/>",
-		frame: "<rect x='3' y='4' width='14' height='12' rx='2' stroke-dasharray='2.5 2'/>",
 		caret: "<path d='m1.5 3 2.5 2.5L6.5 3' />",
 		twisty: "<path d='m6 8 4 4 4-4'/>",
 		minus: "<path d='M5 10h10'/>",
@@ -34,8 +35,7 @@
 		sort: "<path d='M4 6h12M6 10h8M8 14h4'/>",
 		list: "<rect x='2.5' y='3.5' width='3' height='4.5' rx='.6'/><rect x='2.5' y='12' width='3' height='4.5' rx='.6'/><path d='M8.5 4h9m-9 3.5H15m-6.5 5h9m-9 3.5H15'/>",
 		left: "<path d='m12 5-5 5 5 5'/>",
-		right: "<path d='m8 5 5 5-5 5'/>",
-		undo: "<path d='M7 4 3.5 7.5 7 11'/><path d='M3.5 7.5H12a4.5 4.5 0 0 1 0 9H8'/>"
+		right: "<path d='m8 5 5 5-5 5'/>"
 	};
 	const icon = (name, cls = "") => `<svg class="i ${cls}" viewBox="${name === "caret" ? "0 0 8 8" : "0 0 20 20"}" aria-hidden="true">${ICONS[name]}</svg>`;
 
@@ -57,7 +57,9 @@
 		"Cmd/Ctrl+Z    Undo. Hold Shift to redo."
 	].join("\n");
 
-	const strings = {            // every string of the page in one place
+	// Labels of the views, options and sidebar sections. The keys of views, layouts,
+	// colourBy, itemDisplays and sorts are also the values kept in a saved view.
+	const strings = {
 		views: { graph: "Graph", timeline: "Timeline", desk: "Desk" },
 		layout: "Layout",
 		layouts: {
@@ -66,7 +68,7 @@
 			wheel: "Bundled Citation Wheel",
 			pathways: "Citation Pathways"
 		},
-		sidebar: "Show or Hide the Sidebar", pane: "Show or Hide the Item Pane",
+		sidebar: "Show or Hide the Sidebar",
 		display: "Display", lookup: "Look Up Citations", export: "Export",
 		filter: "Filter Items", papers: "Items", relations: "Relations",
 		colourBy: { group: "Collections", topic: "Topics" },
@@ -87,5 +89,5 @@
 		unconnected: "Unconnected"
 	};
 
-	window.CGPageTools = { findElement, escapeHTML, PALETTE, icon, SHORTCUTS, strings };
+	window.CGPageTools = { findElement, escapeHTML, isMenuKey, PALETTE, icon, SHORTCUTS, strings };
 })();

@@ -15,7 +15,7 @@ var CitationGraphDesk;
 var CitationGraphSection;
 var CitationGraphPreview;
 var CitationGraphCollectionPreview;
-var pendingShutdown;
+var lifecycle = null;                  // the startup or shutdown still running, if any
 
 // Zotero executes these scripts in this sandbox. Load each service before its consumers.
 var hostScripts = [
@@ -34,10 +34,24 @@ function install() {
 	log("installed");
 }
 
-async function startup({ id, version, rootURI }) {
-	// Zotero can reuse this sandbox while the previous shutdown is still
-	// draining Desk writes. Do not unload the newly enabled instance.
-	if (pendingShutdown) await pendingShutdown;
+// Zotero does not wait for one lifecycle call before it makes the next, and it reuses this
+// sandbox: a disable can arrive while the plugin still registers its controls, an enable while
+// the previous instance still drains Desk writes. Run them one at a time, in order. A call that
+// finds nothing running starts at once, so a shutdown still captures its tabs synchronously.
+function inTurn(task) {
+	const result = lifecycle ? lifecycle.then(task) : task();
+	const settled = result.catch(() => {}).finally(() => {
+		if (lifecycle === settled) lifecycle = null;
+	});
+	lifecycle = settled;
+	return result;
+}
+
+function startup(data) {
+	return inTurn(() => startPlugin(data));
+}
+
+async function startPlugin({ version, rootURI }) {
 	log(`starting ${version}`);
 	// resource://citationgraph/… serves the pages. A resource: document gets an ordinary content
 	// principal (a chrome: one would be system-privileged, where innerHTML is sanitised), so the
@@ -56,7 +70,7 @@ async function startup({ id, version, rootURI }) {
 			allowUnsafeURL: true
 		});
 	}
-	await CitationGraph.startup({ id, version, rootURI });
+	await CitationGraph.startup({ version, rootURI });
 }
 
 function onMainWindowLoad({ window }) {
@@ -76,9 +90,7 @@ function onLibraryViewUnload({ window, libraryView }) {
 }
 
 function shutdown() {
-	if (pendingShutdown) return pendingShutdown;
-	pendingShutdown = stopPlugin().finally(() => { pendingShutdown = null; });
-	return pendingShutdown;
+	return inTurn(stopPlugin);
 }
 
 async function stopPlugin() {

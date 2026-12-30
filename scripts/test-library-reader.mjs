@@ -3,14 +3,15 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 
 const errors = [], delegated = [], opened = [];
-const imports = [], notifications = [];
+const notifications = [];
 const prefs = {};
 const storage = { getEnabledForLibrary: () => true, SYNC_STATE_TO_DOWNLOAD: 1, SYNC_STATE_FORCE_DOWNLOAD: 3 };
 const context = vm.createContext({
 	Zotero: {
 		Prefs: { get: key => prefs[key] },
 		Sync: { Storage: { Local: storage } },
-		Reader: { triggerAnnotationsImportCheck(id) { imports.push(id); } },
+		// The reader itself asks Zotero to import annotations made elsewhere.
+		Reader: { triggerAnnotationsImportCheck() { assert.fail("imported before the reader opened"); } },
 		Notifier: { trigger(...args) { notifications.push(args); } },
 		logError(error) { errors.push(error); }
 	}
@@ -107,7 +108,6 @@ for (const ref of fallback) {
 	await new Promise(setImmediate);
 }
 assert.deepEqual(delegated, fallback);
-assert.deepEqual(imports, [2]);
 // The reader emits the open notification only after it has loaded.
 assert.deepEqual(notifications, []);
 
@@ -147,19 +147,61 @@ prefs["fileHandler.pdf"] = "system";
 finish(pdf);
 await new Promise(setImmediate);
 assert.deepEqual(delegated, [...fallback, slow]);
-assert.deepEqual(imports, [2, 2]);
 delete prefs["fileHandler.pdf"];
 
-// Changing the current request while Zotero imports PDF annotations must
-// not mount the original reader when the import eventually completes.
-let finishImport;
-context.Zotero.Reader.triggerAnnotationsImportCheck = () => new Promise(resolve => { finishImport = resolve; });
-click(paper);
-await new Promise(setImmediate);
-assert.equal(click({ isRegularItem: () => false }), false);
-finishImport();
-await new Promise(setImmediate);
-assert.equal(opened.length, 2);
+// The real pane goes after the tree. Its close button asks the reader first,
+// and closing gives the tree back the width that the splitter overwrote.
+{
+	const stub = library.mount;
+	delete library.mount;
+	library.reader = null;
+	const classes = new Set();
+	library.host = { classList: { add: name => classes.add(name), remove: name => classes.delete(name) } };
+	tree.style = { width: "40%" };
+	const panes = [];
+	context.CitationGraphReader = class {
+		constructor(...args) {
+			Object.assign(this, { args, shown: [], closable: false });
+			panes.push(this);
+		}
+		select([item], file) { this.shown.push([item.id, file.id]); }
+		async canClose() { return this.closable; }
+		destroy() { this.destroyed = true; }
+	};
+	click(paper);
+	await new Promise(setImmediate);
+	const [pane] = panes;
+	const [owner, anchor, closeButton, inLibrary] = pane.args;
+	assert.equal(owner, win);
+	assert.equal(anchor, tree);
+	assert.equal(inLibrary, true);
+	assert.deepEqual([...classes], ["cg-library-reader"]);
+	click(pdf);
+	await new Promise(setImmediate);
+	assert.equal(panes.length, 1, "a second double-click reuses the open pane");
+	assert.deepEqual(pane.shown, [[1, 2], [2, 2]]);
+	tree.style.width = "512px";
+	await closeButton();
+	assert.equal(library.reader, pane, "a comment that could not be saved keeps the pane open");
+	pane.closable = true;
+	await closeButton();
+	assert.equal(library.reader, null);
+	assert.equal(pane.destroyed, true);
+	assert.deepEqual([tree.style.width, classes.size], ["40%", 0]);
+
+	// A pane that cannot start leaves the activation to Zotero.
+	context.CitationGraphReader = class {
+		constructor() { throw Error("No reader"); }
+	};
+	click(paper);
+	await new Promise(setImmediate);
+	assert.equal(errors.pop().message, "No reader");
+	assert.equal(delegated.pop(), paper);
+	assert.equal(library.reader, null);
+	library.mount = stub;
+}
+
+// Removing the handler while a lookup is pending must not open a reader.
 library.reader = null;
 click(slow);
 library.destroy();
@@ -172,20 +214,32 @@ assert.equal(opened.length, 2);
 // The Desk can request page zero or a later page. For ordinary selections
 // Zotero should keep its saved position, even when it opens the PDF itself.
 const embeddedPages = [], nativePages = [];
-const embedded = new context.CitationGraphLibraryReader(plugin, win, view, tree);
-embedded.reader = { select(items, file, location) { embeddedPages.push(location?.pageIndex); } };
+const layout = { pdfDivider: {}, setReader(reader) { this.reader = reader; } };
+tree.parentElement = library.host;
+const embedded = new context.CitationGraphLibraryReader(plugin, win, view, tree, layout);
+context.CitationGraphReader = class {
+	constructor(owner, anchor) {
+		assert.equal(owner, win);
+		assert.equal(anchor, layout.pdfDivider);
+	}
+	select(items, file, location) { embeddedPages.push(location?.pageIndex); }
+	destroy() { this.closed = true; }
+};
 context.Zotero.Reader.openPreview = () => {};
-context.Zotero.Reader.triggerAnnotationsImportCheck = async () => {};
 win.ZoteroPane.viewItems = (items, event, options) => nativePages.push(options?.location?.pageIndex);
 for (const index of [0, 3, null, -1, 0.5]) await embedded.openPaper(paper, index);
 await embedded.openPaper(paper);
+await embedded.openPaper({ ...pdf, parentItem: { deleted: true } }, 3);
+const activeReader = embedded.reader;
+assert.equal(layout.reader, activeReader);
 assert.deepEqual(embeddedPages, [0, 3, undefined, undefined, undefined, undefined]);
 await embedded.openPaper(missing, 3);
 prefs.openReaderInNewWindow = true;
 await embedded.openPaper(paper, 0);
 await embedded.openPaper(paper);
 assert.deepEqual(nativePages, [3, 0, undefined]);
-embedded.reader = null;
 embedded.destroy();
+assert.equal(activeReader.closed, true);
+assert.equal(layout.reader, null);
 assert.deepEqual(errors, []);
 console.log("ok - library double-click routing, Desk pages, native fallback, stale activations and removal");

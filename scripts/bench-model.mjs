@@ -50,6 +50,12 @@ async function sample(root, size) {
 		assert.equal((await timed("search", () => model.searchScope(library, "topic author 10000"))).matches, size === 100000 ? 2 : 1);
 	}
 	result.peakMiB = Math.round(process.resourceUsage().maxRSS / 1024);
+	// A lookup stores Semantic Scholar's bibliography too unless it is switched off. A
+	// collection then checks its citations against the identities of the whole library.
+	for (const id of focus.items) cache(items.get(id), id === 1 ? [] : ["W" + (id - 1)], {}, { s2: true });
+	const both = await timed("build20s2", () => model.build({ type: "collection", id: focus.id }));
+	assert.equal(both.relations.citation.length, 19);
+	assert.deepEqual([...both.relations.citation[0].via], ["openalex", "semanticscholar"]);
 	return result;
 }
 

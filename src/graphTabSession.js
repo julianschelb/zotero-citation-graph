@@ -10,7 +10,7 @@ var CitationGraphTabSession = class {
 		this.entry = entry;
 		this.sequence = 0;
 		this.searchRequest = 0;
-		this.suggested = new Set();
+		this.suggested = new Map();
 		this.focus = entry.focus;
 		this.lastEdit = 0;
 	}
@@ -76,6 +76,11 @@ var CitationGraphTabSession = class {
 		entry.citationOnly = !!data.citationOnly;
 		entry.limited = !!data.limited;
 		entry.libraryID = data.libraryID;
+		// The tab outlives a new name for its collection, library or single paper.
+		if (!entry.libraryPane && data.name && data.name !== entry.title) {
+			entry.title = data.name;
+			entry.win?.Zotero_Tabs?.rename?.(entry.tabID, data.name);
+		}
 	}
 
 	async syncItemPane() {
@@ -196,16 +201,16 @@ var CitationGraphTabSession = class {
 		const missing = CitationGraphModel.missingWorks(items);
 		const results = await this.plugin.findMissingReferences(items, missing);
 		if (request !== this.sequence || this.closed) return "[]";
-		this.suggested = new Set(results.map(work => work.doi).filter(Boolean));
+		this.suggested = new Map(results.filter(work => work.doi).map(work => [work.doi, work]));
 		return JSON.stringify(results);
 	}
 
 	async addWork(doi) {
 		if (this.closed || !this.suggested.has(doi)) throw new Error("Choose a paper from the current suggestions.");
-		const { libraryID, collectionID } = await CitationGraphModel.collect(this.entry.scope);
-		if (this.closed || !this.suggested.has(doi)) throw new Error("Choose a paper from the current suggestions.");
+		const { scope, libraryID } = this.entry;
+		const collectionID = scope.type === "collection" ? scope.id : null;
 		this.plugin.referenceDestination(libraryID, collectionID);
-		return this.plugin.addByDOI(doi, libraryID, collectionID);
+		return this.plugin.addSuggestedWork(this.suggested.get(doi), libraryID, collectionID);
 	}
 
 	async makeCollection(name, ids) {

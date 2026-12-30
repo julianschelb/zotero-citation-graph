@@ -20,6 +20,20 @@ var CitationGraphReferenceImport = {
 			.filter(work => work.title && !titles.has(resolver.normTitle(work.title)) && !(work.doi && dois.has(work.doi)));
 	},
 
+	/** The library can hold a suggested work outside the collection in view.
+	 * File that item there instead of importing a second copy. */
+	async addSuggestedWork(work, libraryID, collectionID) {
+		let existing;
+		await Zotero.DB.executeTransaction(async () => {
+			existing = await this.matchingReference(work, libraryID);
+			const collection = this.referenceDestination(libraryID, collectionID);
+			if (existing && collection && !existing.inCollection(collection.id)) {
+				await collection.addItem(existing.id, { skipSelect: true });
+			}
+		});
+		return existing ? 1 : this.addByDOI(work.doi, libraryID, collectionID);
+	},
+
 	/** Adds a work by DOI to the library (and the collection of the view), with Zotero's own lookup. */
 	async addByDOI(doi, libraryID, collectionID) {
 		const translate = new Zotero.Translate.Search();

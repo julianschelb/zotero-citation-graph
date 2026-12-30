@@ -68,6 +68,30 @@ attachment.getFilePathAsync = async () => null;
 assert.equal(await desk.pdf(1), null, "missing linked PDF");
 console.log("ok - PDF and JPEG bounds, missing file and concurrent replacement");
 
+// pdf.js names the decoder, character map or font it needs. Only a plain file
+// name in one of those three folders is read, and each file once.
+{
+	const requested = [];
+	context.Zotero.HTTP = { async request(method, url, options) {
+		requested.push(url);
+		assert.deepEqual([method, options.responseType], ["GET", "arraybuffer"]);
+		if (url.endsWith("/missing.wasm")) throw Error("Not found");
+		return { response: new Uint8Array([7, 8]).buffer };
+	} };
+	assert.deepEqual([...await desk.pdfFile("wasmUrl", "jbig2.wasm")], [7, 8]);
+	await desk.pdfFile("wasmUrl", "jbig2.wasm");
+	await desk.pdfFile("cMapUrl", "Adobe-Japan1-UCS2.bcmap");
+	await desk.pdfFile("standardFontDataUrl", "LiberationSans-Regular.ttf");
+	assert.equal(await desk.pdfFile("wasmUrl", "missing.wasm"), null, "this Zotero has no such file");
+	for (const [kind, name] of [["wasmUrl", "../build/pdf.mjs"], ["wasmUrl", "cmaps/78-H.bcmap"], ["wasmUrl", ".."],
+		["wasmUrl", "a..wasm"], ["wasmUrl", ""], ["constructor", "jbig2.wasm"], ["iccUrl", "profile.icc"]]) {
+		assert.equal(await desk.pdfFile(kind, name), null, kind + " " + name);
+	}
+	assert.deepEqual(requested, ["wasm/jbig2.wasm", "cmaps/Adobe-Japan1-UCS2.bcmap", "standard_fonts/LiberationSans-Regular.ttf", "wasm/missing.wasm"]
+		.map(path => "resource://zotero/reader/pdf/web/" + path));
+}
+console.log("ok - pdf.js decoders, character maps and fonts by plain file name only");
+
 // The same queue handles saves and a tab reopening with a save still in flight.
 IOUtils.readUTF8 = async path => files.get(path);
 IOUtils.writeUTF8 = async (path, json, { tmpPath }) => {
@@ -106,7 +130,7 @@ for (const json of [
 	"", "false", "null", "[]", '{"desk":[]}', '{"desk":{"notes":[null]}}', '{"desk":{"cards":5}}',
 	'{"graph":{"positions":null}}', '{"desk":{"cards":{"P":null}}}', '{"desk":{"own":{"frames":[null]}}}'
 ]) {
-	await assert.rejects(session.save(json));
+	await assert.rejects(session.save(json), json ? /invalid format/ : /Unexpected end of JSON/);
 	assert.equal(files.get(file), saved("fourth"));
 }
 const unicode = desk.session("unicode");
@@ -140,6 +164,20 @@ files.delete(backup);
 files.set(file, "null");
 await assert.rejects(desk.load("one"), /damaged/);
 assert.equal(files.get(file), "null");
+
+// A view saved by a later release is not damage. Keep it and its backup.
+{
+	const later = JSON.stringify({ desk: { canvas: { version: 2, cards: [], links: [], layers: [] } } });
+	const newer = desk.file("newer");
+	files.set(newer, later);
+	files.set(newer + ".bak", saved("older"));
+	const tab = desk.session("newer");
+	await assert.rejects(tab.load(), /saved by a newer version/);
+	await assert.rejects(tab.save(saved("replacement")), /not finished loading/);
+	assert.equal(files.get(newer), later);
+	assert.equal(files.get(newer + ".bak"), saved("older"));
+	assert.ok(![...files.keys()].some(path => path.includes("newer.damaged-")));
+}
 console.log("ok - state size, recovery, failed write, malformed state, immediate reopen and ordered shutdown");
 
 // Two tabs editing the same scope should each keep their own data.
@@ -157,6 +195,35 @@ assert.equal(tabs[1].conflict, original, "one conflict copy per session");
 assert.equal(files.get(tabs[1].conflict), saved("newer edit"));
 assert.equal(files.get(tabs[2].conflict), saved("window two"));
 assert.equal(await desk.load("both"), saved("window zero"));
+
+// Selecting a paper or panning in a second window also saves. That must not
+// send the first window's later edits to a conflict copy.
+{
+	const key = "looking", file = desk.file(key);
+	const view = (text, selected, camera) => JSON.stringify({
+		view: selected.length ? "graph" : "desk", selected, sidebar: { open: !selected.length },
+		graph: { positions: { P: [1, 2] }, transform: camera, transforms: { pathways: camera } },
+		timeline: { transform: camera }, desk: { notes: [{ text }], transform: camera }
+	});
+	const editing = desk.session(key), looking = desk.session(key);
+	await editing.load();
+	await editing.save(view("draft", [], null));
+	await looking.load();
+	await looking.save(view("draft", ["P"], [4, 5, 2]));
+	await editing.save(view("edited", [], null));
+	assert.equal(editing.conflict, null);
+	assert.equal(files.get(file), view("edited", [], null), "keep saving after the other window only looked");
+	assert.equal(files.get(file + ".bak"), view("draft", ["P"], [4, 5, 2]), "the other window's save is the previous revision");
+	await looking.save(view("draft", ["P"], [4, 5, 2]));
+	assert.equal(files.get(file), view("edited", [], null), "an unchanged window has nothing to save");
+
+	// The second window now shows an older draft. Saving it would undo the edit.
+	await assert.rejects(looking.save(view("draft", ["Q"], null)), /Another window/);
+	assert.equal(files.get(file), view("edited", [], null));
+	assert.equal(files.get(looking.conflict), view("draft", ["Q"], null));
+	await editing.save(view("final", [], [1, 1, 1]));
+	assert.equal(files.get(file), view("final", [], [1, 1, 1]));
+}
 console.log("ok - concurrent windows preserve the original and separate conflicting edits");
 
 // Exercise the page-side cache independently of the cache files and pdf.js.
@@ -168,7 +235,14 @@ const preview = vm.createContext({
 	window: {}, Blob,
 	document: {
 		querySelectorAll: () => displayed,
-		createElement: () => ({ getContext: () => ({}) })
+		// A canvas that records what was copied into it and how it is labelled.
+		createElement: () => {
+			const canvas = {
+				getContext: () => ({ drawImage(source) { canvas.copied = source; } }),
+				setAttribute(name, value) { canvas.label = value; }
+			};
+			return canvas;
+		}
 	},
 	URL: {
 		createObjectURL: () => "blob:" + ++urls,
@@ -245,6 +319,33 @@ const canvas = await pages.render({
 }, 1, 1800);
 assert.equal(canvas.height, 4096, "a tall scan cannot exhaust canvas memory");
 assert.equal(canvas.width, 1);
+
+// Reading on must not hold the decoded images of every page turned.
+{
+	const released = [];
+	const sheets = new Map();
+	const book = {
+		numPages: 3,
+		async getPage(number) {
+			if (!sheets.has(number)) {
+				sheets.set(number, {
+					getViewport: ({ scale }) => ({ width: 600 * scale, height: 800 * scale }),
+					render: () => ({ promise: Promise.resolve() }),
+					cleanup: number < 3 ? () => released.push(number) : undefined
+				});
+			}
+			return sheets.get(number);
+		}
+	};
+	await pages.render(book, 1, 512);
+	await pages.render(book, 1, 1024);
+	assert.deepEqual(released, [], "a sharper redraw reuses the page");
+	await pages.render(book, 2, 512);
+	assert.deepEqual(released, [1], "release the page a reader turned away from");
+	await pages.render(book, 3, 512);
+	await pages.render(book, 2, 512);
+	assert.deepEqual(released, [1, 2], "an older pdf.js without the call still turns pages");
+}
 
 const closed = [];
 host.pdf = async id => ({ version: id, bytes: id });
@@ -341,6 +442,150 @@ console.log("ok - Desk PDF refresh, race, fallback, scan size, queue, LRU and te
 	assert.equal(revoked.size, urls);
 }
 console.log("ok - late PDF renders, pinned pages and shorter replacement documents");
+
+// One worker serves every PDF of a Desk and stops after the last PDF has closed.
+{
+	const events = [];
+	class PDFWorker {
+		promise = Promise.resolve();
+		constructor() { events.push("start"); }
+		destroy() { events.push("stop"); }
+	}
+	const leave = deferred();
+	const queue = new preview.window.CGDeskPages({ pdf: async id => ({ version: id, bytes: id }) });
+	queue.engine = async () => ({
+		PDFWorker,
+		getDocument({ data, worker }) {
+			assert.ok(worker instanceof PDFWorker, "every PDF opens in the shared worker");
+			const destroy = async () => {
+				await leave.promise;
+				events.push("closed " + data);
+			};
+			return { promise: Promise.resolve({ destroy }) };
+		}
+	});
+	for (const id of ["A", "B"]) await queue.withDocument(id, id, () => 1);
+	assert.deepEqual(events, ["start"]);
+	queue.destroy();
+	await new Promise(resolve => setImmediate(resolve));
+	assert.deepEqual(events, ["start"], "the worker outlives the PDFs that are still closing");
+	leave.resolve();
+	await new Promise(resolve => setImmediate(resolve));
+	assert.deepEqual(events, ["start", "closed A", "closed B", "stop"]);
+
+	// A worker that cannot start falls back to one worker per PDF.
+	const workers = [];
+	const fallback = new preview.window.CGDeskPages({ pdf: async id => ({ version: id, bytes: id }) });
+	fallback.engine = async () => ({
+		PDFWorker: class { promise = Promise.reject(new Error("blocked")); },
+		getDocument({ worker }) {
+			workers.push(!!worker);
+			return { promise: Promise.resolve({ destroy() {} }) };
+		}
+	});
+	for (const id of ["A", "B"]) await fallback.withDocument(id, id, () => 1);
+	assert.deepEqual(workers, [true, false]);
+	fallback.destroy();
+}
+
+// Small drawn pages are kept per file version within a fixed number of pixels.
+{
+	const queue = new preview.window.CGDeskPages({});
+	const sheet = (width, height) => ({ width, height });
+	const first = sheet(512, 724);
+	queue.keepPicture("file-1", 1, 512, first, 12);
+	const copy = queue.picture("file-1", 1, 512);
+	assert.equal(copy.count, 12);
+	assert.equal(copy.canvas.copied, first, "each card gets its own copy");
+	assert.deepEqual([copy.canvas.width, copy.canvas.height], [512, 724]);
+	assert.equal(queue.picture("file-2", 1, 512), null, "a replaced file starts without drawn pages");
+	assert.equal(queue.picture("file-1", 2, 512), null);
+	assert.equal(queue.picture("file-1", 1, 768), null);
+	queue.keepPicture("file-1", 1, 1792, sheet(1792, 2534), 12);
+	assert.equal(queue.picture("file-1", 1, 1792), null, "a page at reading size is not kept");
+	for (let page = 2; page <= 40; page++) {
+		queue.keepPicture("file-1", page, 512, sheet(512, 724), 12);
+		queue.picture("file-1", 1, 512);
+	}
+	const pixels = [...queue.pictures.values()].reduce((sum, { canvas }) => sum + canvas.width * canvas.height, 0);
+	assert.ok(pixels <= 8e6 && queue.pictures.size > 10, `${queue.pictures.size} pages, ${pixels} pixels`);
+	assert.ok(queue.picture("file-1", 1, 512), "a page still in use outlives older ones");
+	assert.equal(queue.picture("file-1", 2, 512), null);
+	assert.ok(queue.picture("file-1", 40, 512));
+	queue.destroy();
+	assert.equal(queue.pictures.size, 0);
+}
+
+// A card that returns to a page drawn before needs neither the file nor the worker.
+{
+	let file = "file-1", drawn = 0;
+	const queue = new preview.window.CGDeskPages({
+		pdfVersion: async () => file,
+		pdf: async () => assert.fail("read the PDF again")
+	});
+	queue.docs.set(file, { numPages: 3, destroy() {} });
+	queue.render = async (document, page, width) => {
+		drawn++;
+		return { width, height: 724, setAttribute(name, value) { this.label = value; } };
+	};
+	const painted = [];
+	const body = {
+		isConnected: true, getBoundingClientRect: () => ({ width: 200 }),
+		replaceChildren(canvas) { painted.push(canvas); }
+	};
+	const board = { desk: { pages: queue }, app: { byKey: new Map([[paper.key, paper]]) }, selection: null, revision: 1, save() {} };
+	const card = { id: 1, kind: "paper", key: paper.key, attachment: paper.pdf.key, page: 1 };
+	const reader = Object.assign(Object.create(preview.window.CGCanvasPDF.prototype), {
+		board, card, body, paper, request: 0, live: true
+	});
+	const show = async page => {
+		card.page = page;
+		await reader.render();
+		return painted.at(-1);
+	};
+	const original = await show(1);
+	await show(2);
+	queue.docs.clear();
+	const again = await show(1);
+	assert.equal(drawn, 2);
+	assert.equal(again.copied, original);
+	assert.equal(again.label, "Example, page 1 of 3");
+	assert.equal(reader.count, 3);
+	assert.ok(reader.ready);
+
+	// The same page of a replaced file is drawn from the new file.
+	file = "file-2";
+	queue.docs.set(file, { numPages: 1, destroy() {} });
+	const replaced = await show(1);
+	assert.equal(drawn, 3);
+	assert.equal(replaced.label, "Example, page 1 of 1");
+	queue.destroy();
+}
+console.log("ok - one shared PDF worker and a bounded store of drawn pages");
+
+// pdf.js cannot fetch its decoders from the page. Each request goes to the host,
+// and a file this Zotero lacks is an error pdf.js already expects.
+{
+	const asked = [];
+	const queue = new preview.window.CGDeskPages({
+		pdf: async id => ({ version: id, bytes: id }),
+		pdfFile: async (kind, name) => {
+			asked.push([kind, name]);
+			return name === "jbig2.wasm" ? "decoder" : null;
+		}
+	});
+	let files;
+	queue.engine = async () => ({ getDocument({ BinaryDataFactory }) {
+		files = new BinaryDataFactory({ wasmUrl: null });
+		return { promise: Promise.resolve({ destroy: async () => {} }) };
+	} });
+	await queue.withDocument("A", "A", () => 1);
+	assert.equal(await files.fetch({ kind: "wasmUrl", filename: "jbig2.wasm" }), "decoder");
+	await assert.rejects(files.fetch({ kind: "cMapUrl", filename: "Unknown.bcmap" }), /Zotero has no Unknown\.bcmap/);
+	assert.deepEqual(asked, [["wasmUrl", "jbig2.wasm"], ["cMapUrl", "Unknown.bcmap"]]);
+	queue.destroy();
+}
+console.log("ok - scanned pages get their decoder through the host");
 
 {
 	const tab = desk.session("failed-close");

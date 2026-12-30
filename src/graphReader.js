@@ -56,14 +56,14 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 		if (!text) this.currentTitle = this.title.textContent;
 	}
 
-	reportError(error) {
-		Zotero.logError(error);
-		if (!this.win.closed) Zotero.alert(this.win, "PDF reader", error.message);
-	}
-
 	select(items, attachment = null, location) {
 		if (this.closed) return;
-		const item = items.length === 1 ? items[0] : null;
+		// Clearing the selection must not take the PDF away mid-read. Keep the
+		// last single paper until another one is selected or it leaves Zotero.
+		const kept = this.paper;
+		if (items.length === 1) this.paper = items[0];
+		else if (kept && (CitationGraphPDFPolicy.trashed(kept) || !Zotero.Items.exists(kept.id))) this.paper = null;
+		const item = this.paper || null;
 		this.title.title = this.title.textContent = item?.getField("title") || "PDF reader";
 		// Metadata notifications can repeat a selection, even as a comment saves.
 		// Don't hide the reader, steal focus or reset the current page.
@@ -131,6 +131,14 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 		}
 	}
 
+	dispose() {
+		if (this.openedFile) {
+			Zotero.Notifier.trigger("close", "file", this.openedFile);
+			this.openedFile = null;
+		}
+		super.dispose();
+	}
+
 	async releasePreviousReader(request) {
 		if (!this.browser) return;
 		if (request.item) this.status("Loading PDF…");
@@ -179,7 +187,7 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 		this.root.hidden = true;
 		// Wait for late native observers and in-flight writes before removing
 		// the document, even if the host tab has already closed.
-		const pending = Promise.allSettled([this.save(), this.loading, this.updates]).then(results => {
+		const pending = Promise.allSettled([this.saveDetached(), this.loading, this.updates]).then(results => {
 			for (const result of results) {
 				if (result.status === "rejected") this.reportError(result.reason);
 			}

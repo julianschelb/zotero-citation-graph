@@ -31,6 +31,7 @@
 			this.state = new window.CGCanvasState(this.app);
 			this.cards = [];
 			this.links = [];
+			this.arrows = [];
 			this.history = [];
 			this.future = [];
 			this.notes = new window.CGCanvasNotes(this);
@@ -102,23 +103,21 @@
 
 		bindViewport() {
 			const root = this.root;
+			// Moving the camera saves nothing: that would copy and write the whole
+			// board after each pan. The next edit, leaving the view and closing
+			// the tab record where it stands.
 			this.viewport = new window.CGViewport(root, t => {
 				this.world.style.transform = "translate(" + t.x + "px," + t.y + "px) scale(" + t.k + ")";
 				this.app.setZoom(t.k);
 				this.notes.place();
 				this.refineSoon();
-				// Record a settled camera once instead of copying a large board
-				// on every wheel or animation frame. close() flushes it too.
-				if (!this.restoring) this.saveSoon();
 			}, { isBackground: e => e.target === root, min: 0.1, max: 4 });
-			this.restoring = true;
 			if (this.camera) {
 				this.viewport.min = Math.min(this.viewport.min, this.camera.k);
 				this.viewport.set(this.camera);
 				this.viewport.moved = true;
 			}
 			else this.viewport.set({ x: 0, y: 0, k: 1 });
-			this.restoring = false;
 		}
 
 		bindTools() {
@@ -215,6 +214,7 @@
 			this.viewport.destroy();
 			this.root.remove();
 			this.outlines = null;
+			this.arrows = [];
 			this.viewport = this.root = this.world = this.lines = this.pieces = null;
 			document.documentElement.classList.remove("canvas-open");
 		}
@@ -272,7 +272,6 @@
 		command(action) {
 			if (action === "canvas-paper") this.addPaper(this.selectedPaper());
 			else if (action === "canvas-page") this.addPaper(this.selectedPaper(), true);
-			else if (action === "note") this.addNote();
 			else if (action === "undo") this.undo();
 		}
 
@@ -361,12 +360,26 @@
 			for (const card of prior.cards) {
 				if (pages.has(card.id)) card.page = pages.get(card.id);
 			}
+			// Every card is drawn again from the earlier state. A page that is
+			// already decoded moves to the new element of its card.
+			const decoded = this.mountedPages();
 			this.cards = prior.cards;
 			this.links = prior.links;
 			this.desk.zoteroNotes.clear();
 			this.selection = null;
 			this.render();
+			for (const [id, view] of this.mountedPages()) view.adopt(decoded.get(id));
 			this.save({ cardsChanged: true });
+		}
+
+		// The page view of each mounted PDF card, by card ID.
+		mountedPages() {
+			const views = new Map();
+			for (const el of this.pieces.children) {
+				const view = this.pdfViews.get(el);
+				if (view) views.set(view.card.id, view);
+			}
+			return views;
 		}
 
 		remove() {
@@ -754,7 +767,7 @@
 				card.x = Math.round(x + p.x - start.x);
 				card.y = Math.round(y + p.y - start.y);
 				el.style.transform = "translate(" + card.x + "px," + card.y + "px)";
-				this.drawLinks();
+				this.followCard(card);
 			}, () => {
 				el.classList.remove("moving");
 				if (moving) this.save();
@@ -785,7 +798,7 @@
 				card.h = Math.round(Math.max(el.classList.contains("scratch-pdf") ? 188 : 110, Math.min(1800, height)));
 				el.style.width = card.w + "px";
 				el.style.height = card.h + "px";
-				this.drawLinks();
+				this.followCard(card);
 			};
 			grip.onpointerdown = e => {
 				if (e.button !== 0) return;
@@ -826,12 +839,13 @@
 		drawLinks() {
 			const cards = new Map(this.cards.map(c => [c.id, c]));
 			this.lines.replaceChildren();
+			this.arrows = [];
 			const visible = new Set([...this.pieces.children].map(el => Number(el.dataset.piece)));
 			for (const edge of this.links) {
 				if (!visible.has(edge.from) && !visible.has(edge.to)) continue;
-				if (!cards.has(edge.from) || !cards.has(edge.to)) continue;
-				const line = document.createElementNS(svg, "path");
-				line.setAttribute("d", connector(cards.get(edge.from), cards.get(edge.to)));
+				const arrow = { from: cards.get(edge.from), to: cards.get(edge.to) };
+				if (!arrow.from || !arrow.to) continue;
+				const line = arrow.line = document.createElementNS(svg, "path");
 				line.setAttribute("marker-end", "url(#scratch-arrow)");
 				line.dataset.piece = edge.id;
 				line.classList.toggle("picked", this.selection === edge.id);
@@ -842,16 +856,30 @@
 				};
 				this.lines.append(line);
 				if (edge.label) {
-					const label = document.createElementNS(svg, "text");
-					const start = cards.get(edge.from), end = cards.get(edge.to);
-					label.setAttribute("x", (start.x + start.w / 2 + end.x + end.w / 2) / 2);
-					label.setAttribute("y", (start.y + start.h / 2 + end.y + end.h / 2) / 2);
-					label.textContent = edge.label;
-					this.lines.append(label);
+					arrow.label = document.createElementNS(svg, "text");
+					arrow.label.textContent = edge.label;
+					this.lines.append(arrow.label);
 				}
+				this.placeArrow(arrow);
+				this.arrows.push(arrow);
 			}
 			// A delayed preview refresh can replace the link layer during a drag.
 			if (this.linkPreview) this.lines.append(this.linkPreview);
+		}
+
+		placeArrow({ from, to, line, label }) {
+			line.setAttribute("d", connector(from, to));
+			if (!label) return;
+			label.setAttribute("x", (from.x + from.w / 2 + to.x + to.w / 2) / 2);
+			label.setAttribute("y", (from.y + from.h / 2 + to.y + to.h / 2) / 2);
+		}
+
+		// A drag or resize changes one card on every pointer event. Move its
+		// arrows where they are, without building the whole layer again.
+		followCard(card) {
+			for (const arrow of this.arrows) {
+				if (arrow.from === card || arrow.to === card) this.placeArrow(arrow);
+			}
 		}
 
 		startLink(e, card) {
@@ -916,7 +944,17 @@
 			if (view?.live) view.go(view.card.page + (key === "pageup" ? -1 : 1));
 		}
 
+		// Tab can leave the focus on a card other than the selected one. A key
+		// that acts on one card then means the card that holds the focus.
+		followFocus(target) {
+			const id = Number(target.closest?.(".scratch-card")?.dataset.piece);
+			if (id && id !== this.selection) this.pick(id);
+		}
+
 		key(e) {
+			// A key pressed in the sidebar or the page toolbar belongs to that
+			// control. With nothing focused, the Desk still answers.
+			if (e.target !== document.body && !this.root.contains(e.target)) return false;
 			const key = e.key.toLowerCase();
 			if ((e.metaKey || e.ctrlKey) && key === "z") this.undo(e.shiftKey);
 			else if (e.ctrlKey && key === "y") this.undo(true);
@@ -925,10 +963,16 @@
 				this.desk.cancelDrag?.();
 				this.pick(null);
 			}
-			else if (key === "delete" || key === "backspace") this.remove();
+			else if (key === "delete" || key === "backspace") {
+				this.followFocus(e.target);
+				this.remove();
+			}
 			else if (key === "n") this.addNote();
 			else if (key === "enter" && this.pdfView()) this.pdfView().open();
-			else if (key === "pageup" || key === "pagedown") this.turnPage(key);
+			else if (key === "pageup" || key === "pagedown") {
+				this.followFocus(e.target);
+				this.turnPage(key);
+			}
 			else return false;
 			return true;
 		}

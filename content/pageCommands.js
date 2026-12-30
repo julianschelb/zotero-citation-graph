@@ -17,13 +17,13 @@
 		view: (app, view) => app.setView(view),
 		layout: (app, layout) => app.setGraphLayout(layout),
 		sidebar: app => app.toggleSidebar(),
-		async pane(app) {
-			app.settings.paneOpen = await app.host.togglePane();
-			app.renderToolbarState();
-		},
+		pane: app => app.host.togglePane(),
 		sort(app, order) {
 			// Rebuild the ranking without discarding the current selection.
 			app.state.sort = order;
+			// A new order starts at its first item.
+			const list = findElement("#papers");
+			if (list) list.parentElement.scrollTop = 0;
 			app.renderSidebar();
 			app.save();
 		},
@@ -80,9 +80,10 @@
 		toggleSidebar() {
 			const sidebar = this.state.sidebar;
 			// A narrow window temporarily hides a sidebar that is still enabled.
-			if (this._narrow && sidebar.open && this.el.sidebar.hidden) this._forced = true;
-			else sidebar.open = !sidebar.open;
-			if (!sidebar.open) this._forced = false;
+			const steppedAside = this._narrow && sidebar.open && this.el.sidebar.hidden;
+			if (!steppedAside) sidebar.open = !sidebar.open;
+			// Asking for the sidebar shows it even where it would step aside.
+			this._forced = sidebar.open;
 			this.fitSidebar();
 			this.view?.resized();
 			this.save();
@@ -137,7 +138,17 @@
 			button.disabled = false;
 		},
 
+		/** The host rejects when the chosen file cannot be written. Cancelling the dialog is not an error. */
 		async exportAs(what) {
+			try {
+				await this.writeExport(what);
+			}
+			catch (error) {
+				this.host.showText("Could not save the file", error.message);
+			}
+		},
+
+		async writeExport(what) {
 			const base = this.data.name.replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").slice(0, 180) || "citation-graph";
 			const csv = rows => rows.map(row => row.map(csvCell).join(",")).join("\n") + "\n";
 			if (what === "image") {
