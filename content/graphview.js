@@ -960,8 +960,16 @@
 			return { x0: d3.min(nodes, n => n.x), x1: d3.max(nodes, n => n.x), y0: d3.min(nodes, n => n.y), y1: d3.max(nodes, n => n.y) };
 		}
 
-		fitPadding(size) {
-			return Math.max(64, Math.min(100, size * 0.13));
+		/** How Zoom to Fit frames the papers. Landmarks measures its level of detail against the same scale. */
+		fitOptions() {
+			const r = this.svg.getBoundingClientRect();
+			const size = Math.min(r.width, r.height);
+			const titles = this.app.state.labels === "title";
+			let padding = Math.max(64, Math.min(100, size * 0.13));
+			if (this.structure?.arcs) padding = Math.min(titles ? 180 : 145, size * 0.26);
+			else if (this.structure && titles) padding = Math.min(128, size * 0.22);
+			else if (this.structure) padding = Math.min(padding, size * 0.26);
+			return { maxZoom: 1.6, padding };
 		}
 
 		fit(animate) {
@@ -975,14 +983,7 @@
 				else this.viewport.set(t);
 				return;
 			}
-			const r = this.svg.getBoundingClientRect();
-			const size = Math.min(r.width, r.height);
-			const titles = this.app.state.labels === "title";
-			let padding = this.fitPadding(size);
-			if (this.structure?.arcs) padding = Math.min(titles ? 180 : 145, size * 0.26);
-			else if (this.structure && titles) padding = Math.min(128, size * 0.22);
-			else if (this.structure) padding = Math.min(padding, size * 0.26);
-			this.viewport.fit(this.bounds(), { animate, maxZoom: 1.6, padding });
+			this.viewport.fit(this.bounds(), { animate, ...this.fitOptions() });
 		}
 
 		zoom(factor) {

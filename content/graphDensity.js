@@ -90,9 +90,7 @@
 			const { width, height } = view.svg.getBoundingClientRect();
 			const { x, y, k } = view.viewport.t;
 			const box = this.home ||= view.bounds();
-			const inset = 2 * view.fitPadding(Math.min(width, height));
-			const fit = Math.max(view.viewport.min, Math.min(1.6, (width - inset) / Math.max(1, box.x1 - box.x0),
-				(height - inset) / Math.max(1, box.y1 - box.y0)));
+			const fit = Math.max(view.viewport.min, view.viewport.fitScale(box, view.fitOptions()));
 			return { width, height, box, fit, x, y, k, ratio: k / fit };
 		}
 
