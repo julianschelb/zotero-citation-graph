@@ -6,6 +6,11 @@
 "use strict";
 
 var CitationGraphPDFPolicy = {
+	// A paper in the trash takes its attachments along without marking them.
+	trashed(item) {
+		return !item || item.deleted || !!item.parentItem?.deleted;
+	},
+
 	needsDownload(attachment) {
 		// A stored file can still be on disk while Zotero has a replacement
 		// queued. Let Zotero download it before opening the document.
@@ -208,7 +213,7 @@ var CitationGraphNativeReader = class {
 
 	async updateAnnotations(reader, event, ids, extraData) {
 		const item = Zotero.Items.get(reader.itemID);
-		if (!item || item.deleted || item.parentItem?.deleted) {
+		if (CitationGraphPDFPolicy.trashed(item)) {
 			this.select([]);
 			return;
 		}
@@ -310,10 +315,6 @@ var CitationGraphNativeReader = class {
 	}
 
 	dispose() {
-		if (this.openedFile) {
-			Zotero.Notifier.trigger("close", "file", this.openedFile);
-			this.openedFile = null;
-		}
 		this.duringOpen = this.deleting = null;
 		try {
 			// A tab can already have been removed while the last edit saved.

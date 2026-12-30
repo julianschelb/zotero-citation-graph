@@ -62,7 +62,7 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 		// last single paper until another one is selected or it leaves Zotero.
 		const kept = this.paper;
 		if (items.length === 1) this.paper = items[0];
-		else if (kept && (kept.deleted || kept.parentItem?.deleted || !Zotero.Items.exists(kept.id))) this.paper = null;
+		else if (kept && (CitationGraphPDFPolicy.trashed(kept) || !Zotero.Items.exists(kept.id))) this.paper = null;
 		const item = this.paper || null;
 		this.title.title = this.title.textContent = item?.getField("title") || "PDF reader";
 		// Metadata notifications can repeat a selection, even as a comment saves.
@@ -127,6 +127,14 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 			this.openedFile = attachment.id;
 			Zotero.Notifier.trigger("open", "file", attachment.id);
 		}
+	}
+
+	dispose() {
+		if (this.openedFile) {
+			Zotero.Notifier.trigger("close", "file", this.openedFile);
+			this.openedFile = null;
+		}
+		super.dispose();
 	}
 
 	async releasePreviousReader(request) {

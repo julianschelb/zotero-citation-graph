@@ -36,7 +36,7 @@ var CitationGraphLibraryReader = class {
 	}
 
 	acceptsItem(item, table) {
-		if (!item || item.deleted || item.parentItem?.deleted) return false;
+		if (CitationGraphPDFPolicy.trashed(item)) return false;
 		if (item.isPDFAttachment?.()) return true;
 
 		// In Duplicate Items the parent row selects a group for merging.
@@ -71,7 +71,7 @@ var CitationGraphLibraryReader = class {
 
 	async open(item, event, version) {
 		const current = () => version === this.version && this.tree.isConnected && !this.win.closed
-			&& !item.deleted && !item.parentItem?.deleted;
+			&& !CitationGraphPDFPolicy.trashed(item);
 		let pdf = null;
 		try {
 			pdf = await this.localPDF(item);
