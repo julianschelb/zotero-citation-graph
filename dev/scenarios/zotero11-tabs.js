@@ -9,8 +9,20 @@ async function scenario(dev) {
 	const first = win.ZoteroPane.libraryView;
 	const openPane = async (view, id) => {
 		const pane = dev.plugin._libraryPanes.get(view);
-		await dev.until(() => pane?.entry?.activeView && pane.entry.scope.id === id, 10000, "graph in originating library");
+		await dev.until(() => pane?.entry?.activeView && pane.entry.scope.id === id, 10000, "graph in originating library").catch(() => {
+			const state = { pane: !!pane, open: !!pane?.table, scope: pane?.entry?.scope ?? null, view: pane?.entry?.activeView ?? null, connected: !!pane?.tree.isConnected };
+			throw Error("No graph of collection " + id + " in its library tab: " + JSON.stringify(state));
+		});
 		return pane;
+	};
+	// A click on the button counts once its library tab shows the collection, as for a user.
+	const press = async (view, id) => {
+		// Zotero 11 lists the rows of its collection tree that the item list shows.
+		const shown = () => (view.itemsView?.collectionTreeRows || [view.itemsView?.collectionTreeRow]).map(row => row?.ref?.id);
+		await dev.until(() => win.Zotero_Tabs.selectedID === view.tabID && shown().length === 1 && shown()[0] === id,
+			10000, "collection " + id + " in its library tab").catch(error => { throw Error(error.message + ": " + JSON.stringify(shown())); });
+		buttonFor(view).dispatchEvent(new win.Event("command"));
+		return openPane(view, id);
 	};
 	const child = collection.getChildCollections()[0];
 	const buttonFor = view => view.getElement("zotero-items-toolbar").querySelector(".citation-graph-tb");
@@ -25,12 +37,10 @@ async function scenario(dev) {
 		}, 15000, "second library view and toolbar");
 		if (second === first || buttonFor(first) === buttonFor(second)) throw new Error("library views share a toolbar button");
 		await second.collectionsView.selectCollection(child.id);
-		buttonFor(second).dispatchEvent(new win.Event("command"));
-		const childPane = await openPane(second, child.id);
+		const childPane = await press(second, child.id);
 		if (childPane.win !== win || win.Zotero_Tabs.selectedID !== secondID) throw new Error("graph opened outside the second tab");
 		win.Zotero_Tabs.select(first.tabID);
-		buttonFor(first).dispatchEvent(new win.Event("command"));
-		const parentPane = await openPane(first, collection.id);
+		const parentPane = await press(first, collection.id);
 		if (parentPane === childPane || childPane.entry.scope.id !== child.id) throw Error("Library panes share a scope");
 		win.Zotero_Tabs.select(secondID);
 		await dev.plugin.selectItem(items[0].id, win);
