@@ -163,6 +163,31 @@ const scenarios = {
 		assert.equal(reopened.recoveryWarning().retry, true, "the draft waits for a retry");
 	},
 
+	async "a PDF is handed to the page without a second copy"() {
+		const { plugin } = createHost();
+		const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
+		const sent = [];
+		const page = { postMessage: (message, origin, transfer) => sent.push({ message, transfer }) };
+		const host = { pdf: async () => ({ bytes, version: "v1" }), thumb: async () => bytes, pdfVersion: async () => "v1" };
+		const frame = { contentWindow: page, contentDocument: { documentURI: plugin.PAGE }, _cgHost: host };
+		const call = method => plugin.handleMessage({ source: page, data: { cg: "call", id: method, method, args: [] } }, frame);
+		for (const method of ["pdf", "thumb", "pdfVersion"]) await call(method);
+		const [pdf, thumb, version] = sent;
+		assert.equal(pdf.message.result.bytes, bytes);
+		assert.equal(pdf.transfer.length, 1);
+		assert.equal(pdf.transfer[0], bytes.buffer, "the buffer moves with the reply");
+		assert.ok(!thumb.transfer?.length && !version.transfer?.length, "small replies are copied");
+
+		// A window that cannot take the buffer over still gets its answer.
+		page.postMessage = (message, origin, transfer) => {
+			if (transfer?.length) throw new Error("The buffer could not be transferred.");
+			sent.push({ message });
+		};
+		await call("pdf");
+		assert.equal(sent[3].message.result.bytes, bytes);
+		assert.deepEqual(errors.splice(0).map(error => error.message), ["The buffer could not be transferred."]);
+	},
+
 	async "the page cannot choose what kind of file it exports"() {
 		const { plugin } = createHost();
 		const saved = [];
