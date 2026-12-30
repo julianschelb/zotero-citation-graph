@@ -82,6 +82,18 @@ Run `landmark-comparison` against each package with the same window and theme se
 
 Use `small-motion` to check label and link fades in a small graph and `landmark-motion` to check a crowded graph while the user zooms and pans. The [Landmarks guide](GRAPH-DENSITY.md) explains the threshold and the [baseline measurements](graph-density-baseline.csv).
 
+### Retake the pictures
+
+`npm run docs:media` takes the screenshots and recordings of the README and the [screenshot guide](SCREENSHOTS.md) again. It needs `img2webp` from the webp tools, for example from `brew install webp`. Pass the Zotero executable as an argument, or set `ZOTERO`, if Zotero is not in `/Applications`.
+
+The command runs the `docs-media` scenario once in the light and once in the dark theme, then `landmark-tour` for the zoom through 3,000 papers in `landmarks.webp`. Each run uses a new profile with the 32 sample papers of `dev/sample-library.json`, 12 generated reading sheets, one highlight and two canvases, in a window of 1500 × 900 pixels. Screenshots are one and a half times that size. PDF pages are drawn at twice the density, so they stay sharp. The window is marked as active through the focus manager’s test mode, which takes no focus from the application you work in.
+
+The pictures go to `docs/` as `screenshot-<name>.png` and `screenshot-<name>-dark.png`. The dark picture of the panel below the list is `citation-graph.png`, at the top of the README. The recordings `demo-*.webp` and `constellation.webp` come from the dark run, and each `demo-*.png` is one of their frames. The table at the top of `scripts/capture-docs.mjs` names every file.
+
+The command reduces each screenshot to 256 colours. It stops before writing if a picture is missing or not in its table, and afterwards if a screenshot is over 400 KB or a recording over 2 MB. To add a picture, take it with `shots.still(name)` in `dev/scenarios/docs-media.js` and add the name to the table. To file earlier runs again, pass their folders with `--light`, `--dark` and `--tour`.
+
+The pictures of the Items list, the Citations pane and Overview are older captures and not part of the command.
+
 ### Test an upgrade
 
 Build the current XPI and put the [0.8.0 installer](https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.8.0/citation-graph-0.8.0.xpi) beside it as `build/citation-graph-0.8.0.xpi`. Run this from the same shell where you set `ZOTERO`.
