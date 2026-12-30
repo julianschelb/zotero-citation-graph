@@ -937,7 +937,8 @@
 				y0: Math.min(...this.cards.map(c => c.y)),
 				x1: Math.max(...this.cards.map(c => c.x + c.w)),
 				y1: Math.max(...this.cards.map(c => c.y + c.h))
-			}, { animate, padding: this.app.settings?.embedded ? 44 : 78, extendMin: true });
+			// Beside Zotero's list the tools float over the lower edge. Keep the cards clear of them.
+			}, { animate, padding: this.app.settings?.embedded ? 58 : 78, extendMin: true });
 		}
 
 		turnPage(key) {
