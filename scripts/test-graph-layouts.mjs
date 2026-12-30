@@ -581,6 +581,19 @@ app.setHidden(["g:A"]);
 assert.equal(hiddenNode._g, null, "release the hidden SVG node");
 assert.equal(hiddenEdge._p, null, "release the hidden SVG path");
 app.setHidden([]);
+
+// A selection of more papers than Constellation ever draws in full keeps to
+// the landmark budget. One that it could draw shows every arrow of its papers.
+{
+	const marks = () => [...graph.density.elements.values()].map(({ element }) => element);
+	app.select(app.nodes.map(n => n.id));
+	assert.ok(marks().length < 400, "selecting a collection does not make every paper a landmark");
+	assert.ok(marks().every(element => element.classes.has("selected") && !element.classes.has("dim")));
+	assert.ok(graph.density.camera.paths.size <= marks().length);
+	app.select(app.nodes.slice(0, 300).map(n => n.id));
+	assert.equal(graph.density.camera.paths.size, 1499, "all citations of the selected hub");
+	app.select([]);
+}
 const small = fixtures(3);
 small.nodes[0].first_author = "研究".repeat(200);
 small.nodes[1].title = "";
@@ -615,7 +628,7 @@ assert.equal(graph.links[0]._p.getAttribute("d"), "", "touching dots must never 
 		return clusters(...inputs);
 	};
 	const topics = app.topics;
-	pairs.nodes[0].tags = ["review"];
+	pairs.nodes[0].tags = ["survey"];
 	app.setData(structuredClone(pairs));
 	assert.equal(runs, 0, "a new tag leaves the topics alone");
 	assert.equal(app.topicClusters(), topics);

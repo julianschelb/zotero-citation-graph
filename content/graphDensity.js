@@ -109,10 +109,13 @@
 		pinPapers() {
 			const view = this.view;
 			const { selected, query } = view.app;
-			const pinned = [...selected].map(id => view.app.byID.get(id)).filter(n => n && view.incident.has(n.id));
+			let pinned = [...selected].map(id => view.app.byID.get(id)).filter(n => n && view.incident.has(n.id));
 			if (!pinned.length && view.hover) pinned.push(view.hover);
 			// A selected paper in a hidden group is no focus, as in GraphView.selection().
-			this.model.focused = pinned.length > 0;
+			// Nor is a selection too large to draw in full: its most cited papers are
+			// promoted like search results, among the arrows of the overview.
+			this.model.focused = pinned.length > 0 && pinned.length <= CROWDED;
+			if (pinned.length > CROWDED) pinned = this.model.ranked.filter(paper => selected.has(paper.id)).slice(0, CROWDED);
 			if (!pinned.length && query) {
 				for (const n of this.model.ranked) {
 					if (view.app.matches(n, query)) pinned.push(n);
