@@ -157,6 +157,35 @@ assert.equal(tabs[1].conflict, original, "one conflict copy per session");
 assert.equal(files.get(tabs[1].conflict), saved("newer edit"));
 assert.equal(files.get(tabs[2].conflict), saved("window two"));
 assert.equal(await desk.load("both"), saved("window zero"));
+
+// Selecting a paper or panning in a second window also saves. That must not
+// send the first window's later edits to a conflict copy.
+{
+	const key = "looking", file = desk.file(key);
+	const view = (text, selected, camera) => JSON.stringify({
+		view: selected.length ? "graph" : "desk", selected, sidebar: { open: !selected.length },
+		graph: { positions: { P: [1, 2] }, transform: camera, transforms: { pathways: camera } },
+		timeline: { transform: camera }, desk: { notes: [{ text }], transform: camera }
+	});
+	const editing = desk.session(key), looking = desk.session(key);
+	await editing.load();
+	await editing.save(view("draft", [], null));
+	await looking.load();
+	await looking.save(view("draft", ["P"], [4, 5, 2]));
+	await editing.save(view("edited", [], null));
+	assert.equal(editing.conflict, null);
+	assert.equal(files.get(file), view("edited", [], null), "keep saving after the other window only looked");
+	assert.equal(files.get(file + ".bak"), view("draft", ["P"], [4, 5, 2]), "the other window's save is the previous revision");
+	await looking.save(view("draft", ["P"], [4, 5, 2]));
+	assert.equal(files.get(file), view("edited", [], null), "an unchanged window has nothing to save");
+
+	// The second window now shows an older draft. Saving it would undo the edit.
+	await assert.rejects(looking.save(view("draft", ["Q"], null)), /Another window/);
+	assert.equal(files.get(file), view("edited", [], null));
+	assert.equal(files.get(looking.conflict), view("draft", ["Q"], null));
+	await editing.save(view("final", [], [1, 1, 1]));
+	assert.equal(files.get(file), view("final", [], [1, 1, 1]));
+}
 console.log("ok - concurrent windows preserve the original and separate conflicting edits");
 
 // Exercise the page-side cache independently of the cache files and pdf.js.

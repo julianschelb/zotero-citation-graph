@@ -122,6 +122,18 @@ var CitationGraphDeskState = {
 		}
 	},
 
+	// A window changes its selection, open view, sidebar and cameras just by
+	// being used. The rest of the saved view is the user's work.
+	contents(json) {
+		const state = JSON.parse(json);
+		for (const key of ["selected", "view", "sidebar"]) delete state[key];
+		for (const view of [state.graph, state.timeline, state.desk, state.desk?.own]) {
+			if (view) delete view.transform;
+		}
+		if (state.graph) delete state.graph.transforms;
+		return JSON.stringify(state);
+	},
+
 	isCamera(value) {
 		// Null means the user has left this view in automatic fit mode.
 		if (value == null) return true;
@@ -254,13 +266,36 @@ var CitationGraphDeskSession = class {
 		this.store._revisions.set(this.file, ++this.revision);
 	}
 
+	// True while the file holds the work this window last read or wrote. A
+	// draft or backup recovered on load was never the file at this revision.
+	isUpToDate(current) {
+		if (this.lastSaved === null || this.recovery || this.warning) return false;
+		try {
+			return CitationGraphDeskState.contents(current) === CitationGraphDeskState.contents(this.lastSaved);
+		}
+		catch {
+			return false;
+		}
+	}
+
 	async resolveConflict(json) {
 		if (json === this.lastSaved && !this.conflict) return;
-		// Two freshly opened windows can save identical initial positions.
-		if (!this.conflict && json === await IOUtils.readUTF8(this.file)) {
-			this.revision = this.currentRevision;
-			this.lastSaved = json;
-			return;
+		if (!this.conflict) {
+			const current = await IOUtils.readUTF8(this.file);
+			// Two freshly opened windows can save identical initial positions.
+			if (json === current) {
+				this.revision = this.currentRevision;
+				this.lastSaved = json;
+				return;
+			}
+			// Selecting a paper or panning in the other window saves too. It
+			// changed nothing this window shows, so these edits belong in the
+			// shared file and the other window's save becomes the backup.
+			if (this.isUpToDate(current)) {
+				this.revision = this.currentRevision;
+				this.lastSaved = current;
+				return this.commit(json);
+			}
 		}
 
 		// Reuse this tab's separate file on subsequent saves.
