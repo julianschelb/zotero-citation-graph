@@ -10,6 +10,7 @@
 /* global CitationGraphSection, CitationGraphPreview, CitationGraphReader, CitationGraphLibraryReader */
 /* global CitationGraphLibraryLayout, CitationGraphLibraryPane, CitationGraphLibraryColours, CitationGraphLibraryTabs */
 /* global CitationGraphBridge, CitationGraphPane, CitationGraphNavigation, CitationGraphReferenceImport, CitationGraphLibraryChanges */
+/* global CitationGraphNativeColours */
 
 "use strict";
 
@@ -36,6 +37,7 @@ var CitationGraph = {
 	_libraryReaders: new Map(),
 	_libraryPanes: new Map(),
 	libraryColours: CitationGraphLibraryColours,
+	nativeColours: CitationGraphNativeColours,
 	_neighbourRequests: new WeakMap(),
 	_prefPaneID: null,
 	_notifierID: null,
@@ -217,6 +219,7 @@ var CitationGraph = {
 		const doc = win.document;
 		try {
 			win.addEventListener("pagehide", this);
+			this.nativeColours.watch(this, win);
 			win.MozXULElement.insertFTLIfNeeded("citation-graph.ftl");
 			// The look of everything we add to Zotero's own window: the tab's item pane, the section, the icons
 			const link = doc.createElement("link");
@@ -270,6 +273,7 @@ var CitationGraph = {
 		try {
 			const doc = win.document;
 			win.removeEventListener("pagehide", this);
+			this.nativeColours.unwatch(win);
 			const hooks = win.Zotero_Tabs?.tabHooks;
 			if (hooks?.restoreState) delete hooks.restoreState[this.TAB_TYPE];
 			for (const button of this._toolbarButtons) {

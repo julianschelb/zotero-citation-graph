@@ -1,7 +1,7 @@
 /* One session owns the tab's active graph request, overview query, item
  * permissions and saved view. The graph page can only call graphHost's API.
  */
-/* global CitationGraphModel, CitationGraphDesk, CitationGraphResolver, Zotero */
+/* global CitationGraphModel, CitationGraphDesk, CitationGraphResolver, CitationGraphNativeColours, Zotero */
 "use strict";
 
 var CitationGraphTabSession = class {
@@ -155,6 +155,8 @@ var CitationGraphTabSession = class {
 			fontSize: style.fontSize,
 			fontFamily: style.fontFamily,
 			density: root.getAttribute("zoteroUIDensity") || "comfortable",
+			// The page keeps its own copies until these arrive, and where one is missing.
+			nativeColours: CitationGraphNativeColours.read(doc.defaultView),
 			platform: Zotero.isMac ? "mac" : Zotero.isWin ? "win" : "linux",
 			embedded: !!entry.libraryPane,
 			libraryResults: !!entry.resultIDs,

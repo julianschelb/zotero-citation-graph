@@ -12,7 +12,7 @@ export const prerequisites = {
 	"src/boards.js": ["deskState", "deskFiles", "desk"],
 	"src/graphReader.js": ["nativeReader"],
 	"src/libraryReader.js": ["nativeReader", "libraryLayout"],
-	"src/plugin.js": ["graphPane", "graphBridge", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "libraryChanges", "libraryColours", "libraryTabs", "libraryPane"],
+	"src/plugin.js": ["graphPane", "graphBridge", "nativeColours", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "libraryChanges", "libraryColours", "libraryTabs", "libraryPane"],
 	"content/graphview.js": ["timelineLayout", "graphLabels", "graphDetail", "landmarkMotion", "graphDensity"],
 	"content/deskview.js": ["deskPages", "canvasState", "canvasnotes", "canvaspdf", "deskcanvas"],
 	"content/app.js": ["navigation", "pageTools", "pageBridge", "viewState", "paperList", "pageCommands", "shortcuts", "libraryView"]

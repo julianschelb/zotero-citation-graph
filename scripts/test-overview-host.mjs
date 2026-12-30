@@ -10,6 +10,8 @@ function workspace() {
 	const { zotero, model, resolver } = data;
 	const context = vm.createContext({ setTimeout, clearTimeout, Zotero: zotero, CitationGraphModel: model, CitationGraphResolver: resolver });
 	loadScript(context, "src/plugin.js");
+	// This window has no styles to resolve. test-native-colours.mjs has one that does.
+	context.CitationGraphNativeColours.read = () => null;
 	const plugin = context.CitationGraph;
 	let serial = 0;
 	const win = {

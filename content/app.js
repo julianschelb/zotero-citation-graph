@@ -11,7 +11,7 @@
 (function () {
 	"use strict";
 
-	const { findElement, escapeHTML, isMenuKey, PALETTE, icon, strings } = window.CGPageTools;
+	const { findElement, escapeHTML, isMenuKey, PALETTE, NATIVE_COLOURS, nativeColours, icon, strings } = window.CGPageTools;
 	const bridge = new window.CGPageBridge();
 	const host = bridge.host;
 	// Never looked up, or left unanswered by a catalogue that can be asked again.
@@ -40,6 +40,7 @@
 		picker: null,          // the overview of a large scope, created on first use
 		icons: new Map(),      // item type -> { light, dark } image URLs, null while requested
 		iconTheme: null,       // media query for a dark window
+		nativeColours: null,   // { scheme, colours }: Zotero's colours as the host last read them
 		topics: null,
 		topicInputs: null,     // the data and manual links the topics were computed from
 		suggestions: null,
@@ -111,10 +112,35 @@
 			document.documentElement.style.setProperty("--font-size", this.settings.fontSize || "13px");
 			if (this.settings.fontFamily) document.body.style.fontFamily = this.settings.fontFamily;
 			document.documentElement.dataset.density = this.settings.density || "comfortable";
+			document.documentElement.dataset.platform = this.settings.platform || "";
+			// A theme change during the first requests has already brought newer colours.
+			if (!this.nativeColours) this.setNativeColours(this.settings.nativeColours);
 			this.build();
 			if (this.settings.embedded || this.pendingGraph || this.pendingFocus || this.pendingLibraryView) return;
 			if (this.settings.graphOnly) this.expandGraph(this.settings.focus);
 			else this.pendingFocus = this.settings.focus;
+		},
+
+		/** Use the colours of the Zotero window in place of the copies in the stylesheet. */
+		setNativeColours(message) {
+			const accepted = nativeColours(message);
+			if (!accepted) return;
+			this.nativeColours = accepted;
+			this.paintNativeColours();
+		},
+
+		// The page hears of a new theme from its own media query and from the host, in either
+		// order. Colours that were read in the other theme give way to the stylesheet until
+		// theirs arrive. Views take every colour from these properties, so nothing is redrawn.
+		paintNativeColours() {
+			if (!this.nativeColours) return;
+			const scheme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+			const colours = this.nativeColours.scheme === scheme ? this.nativeColours.colours : {};
+			const style = document.documentElement.style;
+			for (const name of NATIVE_COLOURS) {
+				if (colours[name]) style.setProperty(name, colours[name]);
+				else style.removeProperty(name);
+			}
 		},
 
 		/**
@@ -493,7 +519,10 @@
 		// ---------------------------------------------------------------- shell
 		build() {
 			this.iconTheme = matchMedia("(prefers-color-scheme: dark)");
-			this.iconTheme.addEventListener("change", () => this.refreshIcons());
+			this.iconTheme.addEventListener("change", () => {
+				this.paintNativeColours();
+				this.refreshIcons();
+			});
 			this.el = { toolbar: findElement("#toolbar"), sidebar: findElement("#sidebar"), stage: findElement("#stage"), status: findElement("#statusbar") };
 			this.buildToolbar();
 			if (this.settings.embedded) this.bindLibraryControls();

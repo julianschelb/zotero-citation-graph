@@ -19,6 +19,8 @@ function createHost() {
 		setTimeout, clearTimeout
 	});
 	loadScript(context, "src/plugin.js");
+	// The windows below have no styles to resolve. test-native-colours.mjs has one that does.
+	context.CitationGraphNativeColours.read = () => null;
 	return { ...data, plugin: context.CitationGraph, context, errors };
 }
 

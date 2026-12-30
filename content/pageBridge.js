@@ -48,6 +48,7 @@
 			switch (message.cg) {
 				case "start": app.start(); break;
 				case "refresh": app.refresh(); break;
+				case "colours": app.setNativeColours(message); break;
 				case "librarySelection": app.applyLibrarySelection(message.ids); break;
 				case "libraryDrop": app.dropLibraryPapers(message.ids, message.x, message.y); break;
 				case "libraryView": return app.openLibraryView(message.view, message.ids, message.refresh);

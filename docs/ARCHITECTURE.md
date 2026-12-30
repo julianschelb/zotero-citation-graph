@@ -31,7 +31,7 @@ The page posts to its own window. The plugin listens on the page's `<browser>` e
 |---|---|
 | `getGraph(mode)` | the papers and relations, or the reason to show an overview, as a JSON string. Superseded requests return JSON null |
 | `searchScope(query, offset, limit, filters, summaryRevision)` and `openSubset(ids, focus)` | count collections, years and item types, page through matches and validate a selection before opening its own tab |
-| `getSettings()` | font, density, platform, pane and Reader settings, and any initial paper to focus |
+| `getSettings()` | font, density, platform, pane and Reader settings, Zotero’s colours and any initial paper to focus |
 | `getState()`, `recoveryWarning()`, `saveState(json, edit)` | load the view, report recovery options or queue a save. The final snapshot of a closing tab goes to the host directly, not through this call |
 | `fetch(force)` / `fetchItems(ids)` | looks up citations with a progress window and returns the summary and the new graph |
 | `libraryReady(view)` | report the active view to the native library header |
@@ -50,6 +50,8 @@ The page posts to its own window. The plugin listens on the page's `<browser>` e
 | `suggestions()`, `addWork(doi)` | list frequently cited works missing from the collection and add one with Zotero’s lookup. A work the library already holds is filed in the collection instead |
 | `makeCollection(name, ids)` | a subcollection from a topic |
 | `exportImage(name)`, `exportText(name, text)` | save a picture of the page or a CSV through a file dialog |
+
+The page cannot read Zotero’s styles. `src/nativeColours.js` resolves a fixed list in the window: background, side pane, toolbar, pane divider, the five text and fill levels, accent, focus ring, and the search field’s background and border. It sends them as plain `rgb()` values with the settings, and again as `{cg:"colours", scheme, colours}` when the window changes between light and dark. The page accepts only those names with a plain colour and sets them as custom properties, so a theme change repaints the view where it is. `content/app.css` keeps a copy of each value for the moment before they arrive.
 
 Menus are built by the plugin as native `<menupopup>`s from a plain description, so the page never draws a menu itself. The item pane is the same `<item-details>` element Zotero uses in the library and next to the reader. The plugin sets its `item` and calls `render()`.
 

@@ -7,6 +7,33 @@
 	const isMenuKey = event => event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
 	const PALETTE = ["--tag-blue", "--tag-orange", "--tag-green", "--tag-red", "--tag-purple", "--tag-yellow", "--tag-teal", "--tag-magenta", "--tag-gray", "--tag-plum", "--tag-indigo"];
 
+	// Zotero's own colours, which the host reads from its window. The stylesheet has a copy of each.
+	const NATIVE_COLOURS = [
+		"--color-background", "--color-sidepane", "--color-toolbar", "--color-panedivider",
+		"--fill-primary", "--fill-secondary", "--fill-tertiary", "--fill-quarternary", "--fill-quinary",
+		"--color-accent", "--color-focus-border", "--color-search-background", "--color-search-border"
+	];
+	const HEX_COLOUR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+	const RGB_COLOUR = /^rgba?\((\d{1,3}), ?(\d{1,3}), ?(\d{1,3})(?:, ?(0|1|0?\.\d{1,8}))?\)$/;
+
+	// One colour as a computed style writes it. A var(), a url() or a second declaration is none.
+	function isPlainColour(value) {
+		if (typeof value !== "string") return false;
+		if (HEX_COLOUR.test(value)) return true;
+		const channels = RGB_COLOUR.exec(value);
+		return !!channels && channels.slice(1, 4).every(channel => Number(channel) <= 255);
+	}
+
+	/** What the page accepts of a host message: the known names with plain colours, for one theme. */
+	function nativeColours(message) {
+		if (!message || !["light", "dark"].includes(message.scheme) || !message.colours || typeof message.colours !== "object") return null;
+		const colours = {};
+		for (const name of NATIVE_COLOURS) {
+			if (isPlainColour(message.colours[name])) colours[name] = message.colours[name];
+		}
+		return { scheme: message.scheme, colours };
+	}
+
 	// Icons: 20 × 20, drawn with the line weight of Zotero's toolbar icons
 	const ICONS = {
 		pin: "<path d='M9 3h7v3l-2 2 1 4H5l2-4 2-2zM10 12v5'/>",
@@ -89,5 +116,5 @@
 		unconnected: "Unconnected"
 	};
 
-	window.CGPageTools = { findElement, escapeHTML, isMenuKey, PALETTE, icon, SHORTCUTS, strings };
+	window.CGPageTools = { findElement, escapeHTML, isMenuKey, PALETTE, NATIVE_COLOURS, nativeColours, icon, SHORTCUTS, strings };
 })();

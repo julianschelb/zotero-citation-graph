@@ -32,6 +32,7 @@ function makeWindow() {
 		ZoteroPane: { libraryViews: [] },
 		addEventListener: (type, listener) => listeners.set(type, listener),
 		removeEventListener: type => listeners.delete(type),
+		matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
 		Zotero_Tabs: {
 			add({ onClose }) {
 				const tab = { id: "tab-" + Math.random(), onClose };
