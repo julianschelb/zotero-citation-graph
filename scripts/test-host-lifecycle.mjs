@@ -306,6 +306,27 @@ const scenarios = {
 		assert.deepEqual(posted.map(JSON.parse), [{ cg: "select", ids: ["8"], centre: true }]);
 	},
 
+	async "a tab follows the name of its collection"() {
+		const { plugin, collection, Paper } = createHost();
+		const methods = collection("Methods");
+		new Paper(1, [methods]);
+		const renamed = [];
+		const win = { Zotero_Tabs: { rename: (id, title) => renamed.push([id, title]) } };
+		const entry = { tabID: "tab", title: "Methods", win, scope: { type: "collection", id: methods.id } };
+		const host = plugin.makeHost("tab", entry);
+		await host.getGraph();
+		assert.deepEqual(renamed, [], "an unchanged name leaves the tab alone");
+		methods.name = "Methods and data";
+		await host.getGraph();
+		await host.getGraph("overview");
+		assert.deepEqual(renamed, [["tab", "Methods and data"]]);
+
+		// A Zotero without Zotero_Tabs.rename keeps the title the tab opened with.
+		delete win.Zotero_Tabs.rename;
+		methods.name = "Results";
+		assert.equal(JSON.parse(await host.getGraph("detail")).name, "Results");
+	},
+
 	async "a tab closes when its own collection is deleted or moved to the trash"() {
 		const { plugin, zotero, collection, Paper } = createHost();
 		const prefs = new Map();

@@ -862,6 +862,7 @@ var CitationGraph = {
 		});
 		const entry = this.buildTab(win, tab, scope);
 		entry.key = key;
+		entry.title = name;
 		entry.focus = focus;
 		entry.graphOnly = graphOnly;
 		// Explicit destinations should open directly even when reusing an existing tab.

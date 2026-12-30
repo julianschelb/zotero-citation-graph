@@ -70,6 +70,11 @@ var CitationGraphTabSession = class {
 		entry.citationOnly = !!data.citationOnly;
 		entry.limited = !!data.limited;
 		entry.libraryID = data.libraryID;
+		// The tab outlives a new name for its collection, library or single paper.
+		if (data.name && data.name !== entry.title) {
+			entry.title = data.name;
+			entry.win?.Zotero_Tabs?.rename?.(entry.tabID, data.name);
+		}
 	}
 
 	async syncItemPane() {
