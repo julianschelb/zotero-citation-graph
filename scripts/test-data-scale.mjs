@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Count work at scale boundaries. Absolute timings belong to bench-model.mjs.
 import assert from "node:assert/strict";
-import { fixture, library } from "./model-fixture.mjs";
+import { fixture, library, manualClock } from "./model-fixture.mjs";
 
 {
 	const { model, resolver, cache, Paper } = fixture();
@@ -102,19 +102,8 @@ console.log("ok - changes to highlights, attachments and notes keep the library 
 	const { resolver, zotero, cache, Paper } = fixture();
 	const source = new Paper(1), target = new Paper(2, [], { DOI: "10.0000/target" });
 	cache(source, [], { s2: { references: [{ doi: target.DOI }] } });
-	const timers = [];
-	let clock = 0, scans = 0, edges;
-	resolver.sleep = ms => new Promise(resolve => timers.push({ due: clock + ms, resolve }));
-	const advance = async ms => {
-		for (const end = clock + ms; clock < end;) {
-			clock++;
-			for (const timer of timers.filter(timer => timer.due <= clock)) {
-				timers.splice(timers.indexOf(timer), 1);
-				timer.resolve();
-			}
-			await new Promise(resolve => setImmediate(resolve));
-		}
-	};
+	const clock = manualClock(resolver);
+	let scans = 0, edges;
 	const getAll = zotero.Items.getAll;
 	zotero.Items.getAll = async lib => {
 		scans++;
@@ -123,11 +112,11 @@ console.log("ok - changes to highlights, attachments and notes keep the library 
 	};
 	resolver.libraryEdges(1).then(result => { edges = result; });
 	for (let change = 0; change < 50; change++) {
-		await advance(5);
+		await clock.advance(5);
 		resolver.itemsChanged("modify", [target.id]);
 	}
 	assert.equal(edges, undefined, "no answer from a library that is still changing");
-	await advance(300);
+	await clock.advance(300);
 	assert.equal(edges.citedBy.get(target.id)[0], source);
 	assert.equal(scans, 2, "one scan that the burst overtook and one after it");
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // F06–08. Exercise the catalogue clients entirely offline with a fake clock.
 import assert from "node:assert/strict";
-import { fixture, library } from "./model-fixture.mjs";
+import { fixture, library, manualClock } from "./model-fixture.mjs";
 
 function setup(count) {
 	const env = fixture();
@@ -238,6 +238,42 @@ console.log("ok - a cancelled or failed lookup keeps the slices it stored");
 	assert.ok(env.papers.every(paper => env.resolver.entry(paper).failed.s2 && env.resolver.needsFetch(paper)));
 }
 console.log("ok - a service that gave up stays out for the remaining slices");
+
+// Two lookups that overlap share the pauses of each service.
+{
+	const { resolver, respond } = setup(0);
+	const clock = manualClock(resolver);
+	const starts = [];
+	respond(({ options }) => {
+		starts.push(clock.now);
+		return success(JSON.parse(options.body).ids.map(paperId => ({ paperId })));
+	});
+	const ids = prefix => Array.from({ length: 100 }, (_, i) => prefix + i);
+	const lookups = Promise.all(["a", "b"].map(prefix => resolver.s2Batch(ids(prefix), resolver.breaker())));
+	await clock.advance(4400);
+	const [first, second] = await lookups;
+	assert.equal(first.found.size + second.found.size, 200);
+	assert.deepEqual(starts, [0, 0, 1100, 2200], "one request per pause, whoever asks");
+}
+{
+	const { resolver, papers, metas, calls, respond } = setup(80);
+	const clock = manualClock(resolver);
+	const starts = [];
+	respond(({ url }) => {
+		starts.push(clock.now);
+		const [field, values] = url.searchParams.get("filter").split(":");
+		return success({ results: field === "doi" ? [] : values.split("|").map(id => ({ id, title: "Work " + id })) });
+	});
+	const works = Array.from({ length: 100 }, (_, i) => "W" + i);
+	const preview = resolver.lookupWorks(works);
+	const lookup = resolver.resolveOpenAlex(papers, metas, noop);
+	await clock.advance(600);
+	assert.equal((await preview).at(-1).title, "Work W99");
+	assert.equal((await lookup).works.size, 0);
+	assert.equal(calls.length, 4);
+	assert.deepEqual(starts, [0, 0, 150, 300], "reference previews and a lookup take turns");
+}
+console.log("ok - overlapping lookups and reference previews keep one service's pause between their requests");
 
 // F06. A slower lookup of A+B misses B. A later one of B+C already resolved it.
 {

@@ -10,6 +10,7 @@ var CitationGraphProviders = {
 	S2_FIELDS: "paperId,title,year,citationCount,externalIds,references.paperId,references.title,references.year,references.externalIds",
 	OA_BATCH: 40,
 	S2_BATCH: 50,
+	OA_PAUSE: 150,                       // ms after each OpenAlex request; Semantic Scholar's depends on the API key
 	RETRY_DELAYS: [2000, 5000, 12000],   // pauses before the retries of a throttled or failed request
 	RETRY_AFTER_MAX: 30,                 // a longer Retry-After (seconds) means "come back later", not "wait"
 
@@ -106,6 +107,14 @@ var CitationGraphProviders = {
 
 	sleep(ms) {
 		return new Promise(resolve => setTimeout(resolve, ms));
+	},
+
+	/** The pause after a request belongs to its service. Lookups that overlap
+	 * queue their pauses, so together they ask no faster than a single one. */
+	pace(service, pause) {
+		const turn = (this._pauses.get(service) || Promise.resolve()).then(() => this.sleep(pause));
+		this._pauses.set(service, turn);
+		return turn;
 	},
 
 	oaURL(path, params) {
@@ -224,7 +233,7 @@ var CitationGraphProviders = {
 				else if (work === null) failed.add(item.id);
 			}
 			report(`OpenAlex: ${offset + chunk.length} of ${withDOI.length} DOIs looked up`);
-			await this.sleep(150);
+			await this.pace("openalex", this.OA_PAUSE);
 		}
 	},
 
@@ -276,7 +285,7 @@ var CitationGraphProviders = {
 				failed.add(item.id);
 			}
 			report(`OpenAlex: ${index + 1} of ${queue.length} titles searched`);
-			await this.sleep(150);
+			await this.pace("openalex", this.OA_PAUSE);
 		}
 	},
 
@@ -353,7 +362,7 @@ var CitationGraphProviders = {
 				service.fail(error);
 				for (const id of chunk) failed.add(id);
 			}
-			await this.sleep(this.s2Pause);
+			await this.pace("s2", this.s2Pause);
 		}
 		return { found, failed };
 	},
@@ -394,7 +403,7 @@ var CitationGraphProviders = {
 				failed.add(item.id);
 			}
 			report(`Semantic Scholar: ${index + 1} of ${items.length} titles searched`);
-			await this.sleep(this.s2Pause);
+			await this.pace("s2", this.s2Pause);
 		}
 		return matches;
 	},

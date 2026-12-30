@@ -35,6 +35,7 @@ var CitationGraphResolver = {
 	_lookupSequence: 0,
 	_entrySequence: new WeakMap(),
 	_requests: new Set(),
+	_pauses: new Map(),  // service -> the pause after its latest request
 
 	log(msg) {
 		Zotero.debug(`Citation Graph: ${msg}`);
@@ -442,6 +443,9 @@ var CitationGraphResolver = {
 			for (const work of this.oaResults(response)) {
 				if (chunk.includes(work.id)) updates.set(work.id, this.referenceMetadata(work));
 			}
+			// A lookup that runs meanwhile waits for this pause as well.
+			const pause = this.pace("openalex", this.OA_PAUSE);
+			if (offset + 50 < pending.length) await pause;
 		}
 
 		// A second tab may have refreshed just part of this batch.

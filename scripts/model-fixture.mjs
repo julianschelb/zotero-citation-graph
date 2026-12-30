@@ -29,6 +29,27 @@ function mockZotero(items, byKey, collections) {
 	};
 }
 
+/** Replace the resolver's pauses with a clock that only the test advances.
+ * Work that is ready runs first, and again after every millisecond. */
+export function manualClock(resolver) {
+	const timers = [];
+	const clock = { now: 0 };
+	const settle = () => new Promise(resolve => setImmediate(resolve));
+	resolver.sleep = ms => new Promise(resolve => timers.push({ due: clock.now + ms, resolve }));
+	clock.advance = async ms => {
+		await settle();
+		for (const end = clock.now + ms; clock.now < end;) {
+			clock.now++;
+			for (const timer of timers.filter(timer => timer.due <= clock.now)) {
+				timers.splice(timers.indexOf(timer), 1);
+				timer.resolve();
+			}
+			await settle();
+		}
+	};
+	return clock;
+}
+
 export function fixture(root = checkout) {
 	const items = new Map(), byKey = new Map(), collections = new Map();
 	const counters = { paperVisits: 0, attachments: 0 };
