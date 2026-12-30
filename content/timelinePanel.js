@@ -6,6 +6,8 @@
 	"use strict";
 
 	const SVG = "http://www.w3.org/2000/svg";
+	// A selection that moves down Zotero's list shows only where it stops.
+	const REST_MS = 160;
 
 	function html(name, className, parent) {
 		const element = document.createElement(name);
@@ -80,6 +82,7 @@
 		destroy() {
 			this.view.timelinePlace = this.plan && this.place();
 			this.closeList();
+			clearTimeout(this.resting);
 			cancelAnimationFrame(this.frame);
 			this.sizeObserver.disconnect();
 			this.styleObserver.disconnect();
@@ -399,6 +402,12 @@
 			if (x >= left && x + width <= left + pane) return;
 			// A column wider than the pane shows its start, where the dots are.
 			this.scrollTo(x < left || width > pane ? x : x + width - pane, smooth);
+		}
+
+		/** The list selection can move quickly. Follow it once it rests, and leave the focus alone. */
+		revealSoon(id) {
+			clearTimeout(this.resting);
+			this.resting = setTimeout(() => this.reveal(id), REST_MS);
 		}
 
 		// ---------------------------------------------------------------- keyboard

@@ -419,10 +419,31 @@ const inPane = (view, id) => {
 }
 
 {
-	// A new size keeps the year at the left edge. At the end, the last year stays.
+	// A selection from the list comes into view after it rests, by the shortest way.
 	const data = collection(sample);
 	const view = open(data, { width: 594, height: 162 }), panel = view.panel;
 	const last = String(data.nodes.length), middle = "17";
+	document.activeElement = document.body;
+	selectRows([last]);
+	assert.equal(panel.scroller.scrollLeft, 0, "not while the selection may still move");
+	selectRows([middle]);
+	selectRows([last]);
+	selectRows([middle]);
+	await wait(260);
+	assert.ok(inPane(view, middle), "the paper the selection stopped at");
+	const span = app.byID.get(middle)._span, column = span.x + app.byID.get(middle)._column * span.columnWidth;
+	assert.equal(panel.scroller.scrollLeft, column + span.columnWidth - 594, "its column ends at the right edge");
+	assert.equal(document.activeElement, document.body, "the focus stays where it was");
+	const at = panel.scroller.scrollLeft;
+	selectRows(["16"]);
+	await wait(260);
+	assert.ok(inPane(view, "16"));
+	assert.equal(panel.scroller.scrollLeft, at, "a paper in view moves nothing");
+	selectRows(["1"]);
+	await wait(260);
+	assert.equal(panel.scroller.scrollLeft, 0, "back at the first year, its column at the left edge");
+
+	// A new size keeps the year at the left edge. At the end, the last year stays.
 	panel.scrollTo(app.byID.get(middle)._span.x + 30);
 	const year = panel.place().year;
 	Object.assign(bounds, { width: 420, height: 300 });
@@ -441,7 +462,7 @@ const inPane = (view, id) => {
 	const opened = open(data, { width: 594, height: 162, selected: [last] });
 	assert.ok(inPane(opened, last));
 	assert.equal(opened.panel.scroller.scrollLeft, opened.panel.plan.width - 594);
-	console.log("ok - a new size keeps the year, and opening shows the selected paper");
+	console.log("ok - a rested selection scrolls into view, and a new size keeps the year");
 }
 
 {
@@ -508,6 +529,8 @@ const inPane = (view, id) => {
 	assert.equal(app.nodes.filter(item => item._g).length, view.gNodes.children.length, "papers that left the pane have no element");
 	assert.equal(view.gLinks.children.length, 0, "and nothing is selected, so there are no lines");
 	selectRows(["1500"]);
+	await wait(260);
+	assert.ok(inPane(view, "1500") && app.byID.get("1500")._g);
 	assert.equal(view.layouts, layouts, "scrolling and selecting arrange nothing");
 	console.log(`ok - 3,000 papers: first layout in ${best.toFixed(1)} ms with ${first.length} papers drawn`);
 }
@@ -564,9 +587,12 @@ const inPane = (view, id) => {
 	panel.scroller.scrollLeft = 0;
 	assert.equal(panel.list, null, "scrolling the years closes the list");
 
-	// A selection from Zotero's list inside a counted year shows on its count.
+	// A selection from Zotero's list inside a counted year brings the count into view.
 	selectRows([String(data.nodes.length)]);
 	assert.ok(loose.classes.has("selected") && !busy.classes.has("selected"));
+	await wait(260);
+	const span = panel.plan.spans.at(-1);
+	assert.ok(span.x >= panel.scroller.scrollLeft && span.x + span.width <= panel.scroller.scrollLeft + 320);
 	view.unmount();
 	console.log("ok - a counted year lists its papers and shows the selection");
 }

@@ -1031,6 +1031,11 @@
 			if (!this.panel) this.viewport.zoomBy(factor);
 		}
 
+		/** A selection made in Zotero's list comes into view once it rests. Only the library Timeline moves. */
+		revealSoon(id) {
+			this.panel?.revealSoon(id);
+		}
+
 		centre(id) {
 			if (this.panel) return this.panel.reveal(id);
 			const n = this.app.byID.get(id);

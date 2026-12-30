@@ -65,7 +65,10 @@
 			if (!this.settings.embedded) return;
 			const selected = ids.map(String).filter(id => this.byID.has(id));
 			if (selected.length === this.selected.size && selected.every(id => this.selected.has(id))) return;
+			const added = selected.find(id => !this.selected.has(id));
 			this.select(selected, { record: false, notify: false });
+			// Graph and Desk stay where they are. Timeline scrolls to the paper once the selection rests.
+			if (added) this.view.revealSoon?.(added);
 		},
 
 		/** Papers that the host has just allowed on this board, from a drop on the
