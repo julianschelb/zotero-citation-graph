@@ -1,5 +1,6 @@
 /* Each paper card has its own reading position. A page card is a fixed
- * reference. Both reuse the Desk's document cache and two render slots. */
+ * reference. Both reuse the Desk's open documents, its small drawn pages
+ * and its two render slots. */
 (function () {
 	"use strict";
 
@@ -143,11 +144,14 @@
 					const version = await pages.version(paper.id);
 					if (!current()) return null;
 					this.sourceVersion = version;
+					const known = pages.picture(version, page, width);
+					if (known) return { ...known, actual: page };
 					return pages.withDocument(paper.id, version, async doc => {
 						if (!current() || !doc.numPages) return null;
 						if (page > doc.numPages && !this.live) return null;
 						const actual = Math.min(page, doc.numPages);
 						const canvas = await pages.render(doc, actual, width);
+						pages.keepPicture(version, actual, width, canvas, doc.numPages);
 						return { canvas, actual, count: doc.numPages };
 					});
 				}, current, board.selection === card.id);

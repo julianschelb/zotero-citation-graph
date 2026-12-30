@@ -197,7 +197,14 @@ const preview = vm.createContext({
 	window: {}, Blob,
 	document: {
 		querySelectorAll: () => displayed,
-		createElement: () => ({ getContext: () => ({}) })
+		// A canvas that records what was copied into it and how it is labelled.
+		createElement: () => {
+			const canvas = {
+				getContext: () => ({ drawImage(source) { canvas.copied = source; } }),
+				setAttribute(name, value) { canvas.label = value; }
+			};
+			return canvas;
+		}
 	},
 	URL: {
 		createObjectURL: () => "blob:" + ++urls,
@@ -442,7 +449,81 @@ console.log("ok - late PDF renders, pinned pages and shorter replacement documen
 	assert.deepEqual(workers, [true, false]);
 	fallback.destroy();
 }
-console.log("ok - one shared PDF worker that outlives its closing documents");
+
+// Small drawn pages are kept per file version within a fixed number of pixels.
+{
+	const queue = new preview.window.CGDeskPages({});
+	const sheet = (width, height) => ({ width, height });
+	const first = sheet(512, 724);
+	queue.keepPicture("file-1", 1, 512, first, 12);
+	const copy = queue.picture("file-1", 1, 512);
+	assert.equal(copy.count, 12);
+	assert.equal(copy.canvas.copied, first, "each card gets its own copy");
+	assert.deepEqual([copy.canvas.width, copy.canvas.height], [512, 724]);
+	assert.equal(queue.picture("file-2", 1, 512), null, "a replaced file starts without drawn pages");
+	assert.equal(queue.picture("file-1", 2, 512), null);
+	assert.equal(queue.picture("file-1", 1, 768), null);
+	queue.keepPicture("file-1", 1, 1792, sheet(1792, 2534), 12);
+	assert.equal(queue.picture("file-1", 1, 1792), null, "a page at reading size is not kept");
+	for (let page = 2; page <= 40; page++) {
+		queue.keepPicture("file-1", page, 512, sheet(512, 724), 12);
+		queue.picture("file-1", 1, 512);
+	}
+	const pixels = [...queue.pictures.values()].reduce((sum, { canvas }) => sum + canvas.width * canvas.height, 0);
+	assert.ok(pixels <= 8e6 && queue.pictures.size > 10, `${queue.pictures.size} pages, ${pixels} pixels`);
+	assert.ok(queue.picture("file-1", 1, 512), "a page still in use outlives older ones");
+	assert.equal(queue.picture("file-1", 2, 512), null);
+	assert.ok(queue.picture("file-1", 40, 512));
+	queue.destroy();
+	assert.equal(queue.pictures.size, 0);
+}
+
+// A card that returns to a page drawn before needs neither the file nor the worker.
+{
+	let file = "file-1", drawn = 0;
+	const queue = new preview.window.CGDeskPages({
+		pdfVersion: async () => file,
+		pdf: async () => assert.fail("read the PDF again")
+	});
+	queue.docs.set(file, { numPages: 3, destroy() {} });
+	queue.render = async (document, page, width) => {
+		drawn++;
+		return { width, height: 724, setAttribute(name, value) { this.label = value; } };
+	};
+	const painted = [];
+	const body = {
+		isConnected: true, getBoundingClientRect: () => ({ width: 200 }),
+		replaceChildren(canvas) { painted.push(canvas); }
+	};
+	const board = { desk: { pages: queue }, app: { byKey: new Map([[paper.key, paper]]) }, selection: null, revision: 1, save() {} };
+	const card = { id: 1, kind: "paper", key: paper.key, attachment: paper.pdf.key, page: 1 };
+	const reader = Object.assign(Object.create(preview.window.CGCanvasPDF.prototype), {
+		board, card, body, paper, request: 0, live: true
+	});
+	const show = async page => {
+		card.page = page;
+		await reader.render();
+		return painted.at(-1);
+	};
+	const original = await show(1);
+	await show(2);
+	queue.docs.clear();
+	const again = await show(1);
+	assert.equal(drawn, 2);
+	assert.equal(again.copied, original);
+	assert.equal(again.label, "Example, page 1 of 3");
+	assert.equal(reader.count, 3);
+	assert.ok(reader.ready);
+
+	// The same page of a replaced file is drawn from the new file.
+	file = "file-2";
+	queue.docs.set(file, { numPages: 1, destroy() {} });
+	const replaced = await show(1);
+	assert.equal(drawn, 3);
+	assert.equal(replaced.label, "Example, page 1 of 1");
+	queue.destroy();
+}
+console.log("ok - one shared PDF worker and a bounded store of drawn pages");
 
 {
 	const tab = desk.session("failed-close");

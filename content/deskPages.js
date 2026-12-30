@@ -4,6 +4,7 @@
 (function () {
 	"use strict";
 
+	const pictureBudget = 8e6; // pixels of drawn pages to keep, about 32 MB
 	let pdfEngine; // One module and worker URL per tab, shared across view changes.
 	class DeskPages {
 		constructor(host) {
@@ -14,6 +15,7 @@
 			this.loading = new Set();   // pdf.js loading tasks still starting a worker
 			this.inUse = new Map();
 			this.drawn = new WeakMap(); // open PDF -> the page drawn last
+			this.pictures = new Map();  // file version + page + width -> drawn page
 			this.closing = 0;           // PDFs still taking their leave of the worker
 			this.queue = [];
 			this.running = 0;
@@ -31,6 +33,7 @@
 			this.docs.clear();
 			for (const task of this.loading) this.closeDocument(task);
 			this.loading.clear();
+			this.pictures.clear();
 			this.stopWorker();
 		}
 
@@ -188,6 +191,38 @@
 			canvas.height = Math.max(1, Math.round(viewport.height));
 			await pdfPage.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
 			return canvas;
+		}
+
+		/** A copy of a page drawn before from this version of the file. A card
+		 * returning to that page then needs neither the PDF nor the worker. */
+		picture(version, page, width) {
+			const key = [version, page, width].join(":");
+			const known = this.pictures.get(key);
+			if (!known) return null;
+			this.pictures.delete(key);
+			this.pictures.set(key, known);
+			const canvas = document.createElement("canvas");
+			canvas.width = known.canvas.width;
+			canvas.height = known.canvas.height;
+			canvas.getContext("2d").drawImage(known.canvas, 0, 0);
+			return { canvas, count: known.count };
+		}
+
+		/** Keep the small pages of unselected cards. A single page at reading
+		 * size would displace most of them. */
+		keepPicture(version, page, width, canvas, count) {
+			const area = picture => picture.canvas.width * picture.canvas.height;
+			if (!(canvas.width * canvas.height <= pictureBudget / 8)) return;
+			const key = [version, page, width].join(":");
+			this.pictures.delete(key);
+			this.pictures.set(key, { canvas, count });
+			let total = 0;
+			for (const picture of this.pictures.values()) total += area(picture);
+			for (const [oldest, picture] of this.pictures) {
+				if (total <= pictureBudget) break;
+				this.pictures.delete(oldest);
+				total -= area(picture);
+			}
 		}
 
 		async doc(id, version) {
