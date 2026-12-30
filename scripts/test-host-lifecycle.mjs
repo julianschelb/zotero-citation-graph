@@ -4,9 +4,12 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { fixture, library } from "./model-fixture.mjs";
 
+// What the host logged during the running scenario. A scenario that expects
+// errors takes them out, and the runner fails any scenario that leaves one behind.
+const errors = [];
+
 function createHost() {
 	const data = fixture();
-	const errors = [];
 	const { zotero, resolver, model } = data;
 	zotero.logError = error => errors.push(error);
 	const context = vm.createContext({
@@ -57,7 +60,7 @@ const scenarios = {
 		context.CitationGraphDesk.flush = async () => { closed.push("desk"); };
 		await plugin.shutdown();
 		assert.deepEqual(closed.sort(), ["desk", "preview", "section", "settings", "two"]);
-		assert.deepEqual(errors.map(error => error.message).sort(), ["menu failed", "observer failed", "reader failed"]);
+		assert.deepEqual(errors.splice(0).map(error => error.message).sort(), ["menu failed", "observer failed", "reader failed"]);
 		assert.equal(plugin._notifierID, null);
 		assert.equal(plugin._menuIDs.length, 0);
 	},
@@ -220,23 +223,30 @@ const scenarios = {
 
 	async "closing a tab stops outstanding attachment requests"() {
 		const { plugin, Paper, counters } = createHost();
-		for (let id = 1; id <= 100; id++) new Paper(id);
 		const entry = { scope: library };
+		// The tab closes while the first batch of sixteen papers asks for its PDFs.
+		const withPDF = { numAttachments: () => 1 };
+		new Paper(1, [], { ...withPDF, async getBestAttachment() {
+			counters.attachments++;
+			entry.closed = true;
+			return null;
+		} });
+		for (let id = 2; id <= 100; id++) new Paper(id, [], withPDF);
 		const host = plugin.makeHost("first", entry);
-		const pending = host.getGraph("detail");
-		entry.closed = true;
-		assert.equal(JSON.parse(await pending), null);
-		assert.equal(counters.attachments, 0);
+		assert.equal(JSON.parse(await host.getGraph("detail")), null);
+		assert.equal(counters.attachments, 16, "later batches are never requested");
 	}
 };
 
 for (const [description, test] of Object.entries(scenarios)) {
+	errors.length = 0;
 	try {
 		await test();
+		assert.deepEqual(errors.map(String), [], "the host logged an error nobody expected");
 		console.log("ok - " + description);
 	}
 	catch (error) {
-		console.error("failed - " + description, String(error).slice(0, 130));
+		console.error("failed - " + description, String(error).slice(0, 300));
 		process.exitCode = 1;
 	}
 }
