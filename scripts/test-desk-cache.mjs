@@ -106,7 +106,7 @@ for (const json of [
 	"", "false", "null", "[]", '{"desk":[]}', '{"desk":{"notes":[null]}}', '{"desk":{"cards":5}}',
 	'{"graph":{"positions":null}}', '{"desk":{"cards":{"P":null}}}', '{"desk":{"own":{"frames":[null]}}}'
 ]) {
-	await assert.rejects(session.save(json));
+	await assert.rejects(session.save(json), json ? /invalid format/ : /Unexpected end of JSON/);
 	assert.equal(files.get(file), saved("fourth"));
 }
 const unicode = desk.session("unicode");
