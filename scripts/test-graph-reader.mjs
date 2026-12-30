@@ -16,7 +16,9 @@ const Zotero = {
 	Items: { exists: () => true },
 	Promise: { delay: () => new Promise(setImmediate) }
 };
-const scope = vm.createContext({ CitationGraphDesk: desk, Zotero });
+// A frame that its tab has removed leaves dead objects behind.
+const Components = { utils: { isDeadWrapper: object => object.dead === true } };
+const scope = vm.createContext({ CitationGraphDesk: desk, Zotero, Components });
 loadScript(scope, "src/graphReader.js");
 const policy = scope.CitationGraphPDFPolicy;
 policy.needsDownload = () => false;
@@ -271,6 +273,50 @@ function pane() {
 	assert.equal(native.closed, 1);
 }
 assert.deepEqual(errors, []);
+
+// A closing tab removes the frame within the same turn, while Zotero is still
+// writing an earlier state. The comment typed last is written from a copy, a
+// removal is completed, a read-only annotation is left alone, nothing is reported.
+{
+	const { reader, tick } = pane();
+	reader.select([a]);
+	await tick();
+	const native = reader.native;
+	const manager = native._internalReader._annotationManager;
+	manager._unsavedAnnotations.set("NEW", { id: "NEW", type: "highlight", comment: "Last words", authorName: "Me" });
+	manager._unsavedAnnotations.set("SHARED", { id: "SHARED", comment: "Not mine to change" });
+	manager._unsavedAnnotations.set("GONE", null);
+	manager._triggerSaving = () => assert.fail("The frame cannot finish another save");
+	const pdf = { id: 11, libraryID: 1 };
+	const saved = [], erased = [];
+	const records = {
+		GONE: { parentID: 11, isAnnotation: () => true, eraseTx: async () => erased.push("GONE") },
+		SHARED: { parentID: 11, isAnnotation: () => true, isEditable: () => false }
+	};
+	Zotero.Items = { exists: () => true, get: () => pdf, getByLibraryAndKey: (libraryID, key) => records[key] };
+	Zotero.DB = { waitForTransaction: async () => {} };
+	Zotero.Annotations = { saveFromJSON: async (attachment, json, options) => saved.push([attachment === pdf, json, options]) };
+	let live = true;
+	Object.defineProperty(manager, "_savingInProgress", { get() {
+		assert.ok(live, "Read the editor of a removed frame");
+		return true;
+	} });
+	reader.destroy();
+	assert.equal(manager._unsavedAnnotations.size, 0, "the copies are taken before the frame goes");
+	await new Promise(setImmediate);
+	assert.deepEqual(saved, [], "wait for Zotero's own write while the frame lives");
+	live = false;
+	manager.dead = true;
+	await scope.CitationGraphReader.flush();
+	assert.equal(JSON.stringify(saved), JSON.stringify([[true,
+		{ id: "NEW", type: "highlight", comment: "Last words", key: "NEW" }, { notifierData: { instanceID: "embedded" } }]]));
+	assert.deepEqual(erased, ["GONE"]);
+	assert.deepEqual([errors, alerts], [[], []]);
+	assert.equal(native.closed, 1);
+	Zotero.Items = { exists: () => true };
+	delete Zotero.DB;
+	delete Zotero.Annotations;
+}
 
 // A failed save must leave the original editor intact for inspection.
 {
@@ -643,10 +689,10 @@ assert.deepEqual(errors, []);
 	const { reader, tick } = pane();
 	delete reader.connectControls;
 	const frame = {}, focused = [], removed = [];
-	scope.Components = { utils: { exportFunction(callback, target) {
+	Components.utils.exportFunction = (callback, target) => {
 		assert.equal(target, frame);
 		return callback;
-	} } };
+	};
 	reader.closeButton = { focus: () => focused.push("close") };
 	reader.open.focus = () => focused.push("open");
 	const { _open } = NativeReader.prototype;
@@ -686,7 +732,7 @@ assert.deepEqual(errors, []);
 	assert.equal(reader.native._internalReader._onDeleteAnnotations, undefined);
 	assert.equal(reader.deleting, null);
 	NativeReader.prototype._open = _open;
-	delete scope.Components;
+	delete Components.utils.exportFunction;
 	Zotero.Items = { exists: () => true };
 }
 

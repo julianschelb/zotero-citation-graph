@@ -263,7 +263,8 @@ var CitationGraphNativeReader = class {
 		try {
 			const deadline = Date.now() + 15000;
 			let failure;
-			while (manager._unsavedAnnotations.size || manager._savingInProgress || this.deletionsPending()) {
+			// Once the pane closes, saveDetached() owns what is left. This frame can be gone by then.
+			while (!this.closed && (manager._unsavedAnnotations.size || manager._savingInProgress || this.deletionsPending())) {
 				if (Date.now() > deadline) {
 					// A removal that Zotero could not complete leaves its record
 					// in place. Don't hold up every later save for as long.
@@ -276,13 +277,47 @@ var CitationGraphNativeReader = class {
 				await Zotero.Promise.delay(20);
 				if (failure) throw failure;
 			}
+			if (this.closed) return;
 			// Zotero completes the callback even if it had to switch to
 			// read-only mode after a storage error. Keep that error visible.
 			const state = this.native._internalReader._state;
 			if (state.readOnly && state.errorMessage) throw Error(state.errorMessage);
 		}
 		finally {
-			manager._skipAnnotationSavingDebounce = previous;
+			if (!Components.utils.isDeadWrapper(manager)) manager._skipAnnotationSavingDebounce = previous;
+		}
+	}
+
+	// A closing tab removes this frame within the same turn, and Zotero's save
+	// callback cannot finish without it. Write what the editor still holds from
+	// copies that outlive the frame. Missing page images are drawn again when
+	// the PDF is next opened.
+	async saveDetached() {
+		if (!this.ready) return;
+		const reader = this.native;
+		const manager = reader._internalReader._annotationManager;
+		const edits = JSON.parse(JSON.stringify([...manager._unsavedAnnotations]));
+		manager._unsavedAnnotations.clear();
+		// A write that Zotero has already begun continues for as long as the frame lives.
+		const deadline = Date.now() + 15000;
+		while (!Components.utils.isDeadWrapper(manager) && manager._savingInProgress) {
+			if (Date.now() > deadline) throw Error("Timed out saving PDF annotations");
+			await Zotero.Promise.delay(20);
+		}
+		const pdf = edits.length && Zotero.Items.get(reader.itemID);
+		if (!pdf) return;
+		for (const [key, annotation] of edits) {
+			// Let a write of an earlier state finish, so that this one updates its record.
+			await Zotero.DB.waitForTransaction();
+			const item = Zotero.Items.getByLibraryAndKey(pdf.libraryID, key);
+			if (!annotation) {
+				if (item && item.isAnnotation() && item.parentID === pdf.id) await item.eraseTx();
+			}
+			else if (!item || item.isEditable()) {
+				// As in Zotero's own callback: leave the author to the library.
+				delete annotation.authorName;
+				await Zotero.Annotations.saveFromJSON(pdf, { ...annotation, key }, { notifierData: { instanceID: reader._instanceID } });
+			}
 		}
 	}
 

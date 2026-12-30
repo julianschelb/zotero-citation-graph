@@ -185,7 +185,7 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 		this.root.hidden = true;
 		// Wait for late native observers and in-flight writes before removing
 		// the document, even if the host tab has already closed.
-		const pending = Promise.allSettled([this.save(), this.loading, this.updates]).then(results => {
+		const pending = Promise.allSettled([this.saveDetached(), this.loading, this.updates]).then(results => {
 			for (const result of results) {
 				if (result.status === "rejected") this.reportError(result.reason);
 			}
