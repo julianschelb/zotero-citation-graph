@@ -873,11 +873,11 @@
 				`<button class="link" data-go="${group}" title="${title}" aria-haspopup="menu">${label}</button>`;
 			let html = `<b>${this.typeIcon(paper)}${escapeHTML(paper.label)}</b>`;
 			if (paper.resolved) {
-				const marker = colour => `<span class="key" style="--k:var(--accent-${colour})"></span>`;
+				const marker = direction => `<span class="key" style="--k:var(--link-${direction})"></span>`;
 				html += link("cites", "Show all references in your library, including papers outside this view",
-					marker("orange") + strings.referencesHere(paper.builds));
+					marker("in") + strings.referencesHere(paper.builds));
 				html += link("citedBy", "Show all citing papers in your library, including papers outside this view",
-					marker("blue") + strings.citedByHere(paper.local));
+					marker("out") + strings.citedByHere(paper.local));
 				if (paper.cited) html += ` · ${paper.cited.toLocaleString()} citations overall`;
 			}
 			else html += paper.notFound ? " · not found in the catalogues. Citations may be missing." : " · not looked up yet";

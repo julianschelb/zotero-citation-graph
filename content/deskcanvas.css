@@ -184,7 +184,7 @@
 	pointer-events: stroke;
 }
 .scratch svg.links marker { fill: context-stroke; }
-.scratch svg.links g path:is(:hover, .picked, .preview) { stroke: var(--accent-blue); stroke-width: 3.2; }
+.scratch svg.links g path:is(:hover, .picked, .preview) { stroke: var(--view-icon); stroke-width: 3.2; }
 .scratch svg.links g .preview { pointer-events: none; stroke-dasharray: 6 3; }
 
 .scratch-hint strong {

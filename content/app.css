@@ -16,10 +16,11 @@
   --color-accent: var(--accent-blue); --color-focus-border: var(--color-accent); --focus-ring: 2px;
   --color-search-background: var(--color-background); --color-search-border: var(--fill-quinary);
   --view-icon: #3871d8;
+  /* The two directions of a citation, as lines and in the status bar. Zotero's orange and blue
+     are too light for a thin line, also across the tinted lane of a Timeline group. */
+  --link-in: #b84a19; --link-out: #2f64cc;
   --tag-blue: #368bcb; --tag-gray: #aaa; --tag-green: #379d77; --tag-indigo: #576dd9; --tag-magenta: #e56eee; --tag-orange: #da8642;
   --tag-plum: #a6507b; --tag-purple: #8d73c7; --tag-red: #d76069; --tag-teal: #1397a3; --tag-yellow: #d7a11e;
-  --graph-line-opacity: .8;
-  --bundle-opacity: .42;
   --row: 27px; --font-size: 13px;
   color-scheme: light dark;
 }
@@ -33,10 +34,9 @@
     --color-sidepane: #303030; --color-toolbar: #272727; --color-button: #404040; --color-menu: #282828;
     --color-quarternary-on-sidepane: #494949;
     --view-icon: #8eb6ff;
+    --link-in: #ff794c; --link-out: var(--view-icon);
     --tag-blue: #64b1ef; --tag-gray: #aaa; --tag-green: #50c997; --tag-magenta: rgba(229, 110, 238, .85);
     --tag-orange: #eea066; --tag-purple: #b89aef; --tag-red: #f38288; --tag-yellow: #e6b959; --tag-teal: #52bcca;
-    --graph-line-opacity: .75;
-    --bundle-opacity: .52;
   }
 }
 [data-density="compact"] { --row: 22px; }
@@ -245,19 +245,21 @@ svg.graph.panning { cursor: grabbing; }
 .axis .gap { fill: var(--fill-tertiary); }
 .graph .guides { pointer-events: none; }
 .graph .guides text { fill: var(--fill-secondary); font-size: 11px; font-weight: 600; letter-spacing: .03em; }
-.link { fill: none; stroke: var(--fill-tertiary); stroke-width: 1.1px; }
-:where(svg.graph:not(.timeline)) .link { stroke-opacity: var(--graph-line-opacity); stroke-width: 1.15px; }
+/* The lines carry the relations. Each one keeps a contrast of 4.5 to 1 against the plain
+   background and a group's tint (scripts/test-colour-contrast.mjs), so none is thinned out
+   with an opacity. Only the links beside a selection step back. A palette colour is too
+   light for a line on white, hence the mixes with the text colour. */
+.link { fill: none; stroke: var(--fill-secondary); stroke-width: 1.1px; }
+:where(svg.graph:not(.timeline)) .link { stroke-width: 1.15px; }
 :where(svg.graph[data-layout="wheel"]) .link.citation {
-  stroke: color-mix(in srgb, var(--bundle-colour) 58%, var(--fill-secondary));
-  stroke-opacity: var(--bundle-opacity); stroke-width: 1.2px;
+  stroke: color-mix(in srgb, var(--bundle-colour) 60%, var(--fill-primary)); stroke-width: 1.2px;
 }
-.timeline .link { stroke-opacity: .58; }
-.link.coauthor { stroke: var(--tag-purple); stroke-dasharray: 1.5 4; stroke-width: 1.8px; stroke-linecap: round; }
-.link.coupling { stroke: var(--tag-teal); stroke-dasharray: 5 4; }
+.link.coauthor { stroke: color-mix(in srgb, var(--tag-purple) 75%, var(--fill-primary)); stroke-dasharray: 1.5 4; stroke-width: 1.8px; stroke-linecap: round; }
+.link.coupling { stroke: color-mix(in srgb, var(--tag-teal) 75%, var(--fill-primary)); stroke-dasharray: 5 4; }
 .link.related { stroke: var(--fill-secondary); stroke-dasharray: 7 3 1.5 3; }
 .link.manual { stroke: var(--fill-primary); stroke-width: 2.4px; stroke-linecap: round; }   /* drawn by hand: a pencil line */
-.link.in { stroke: var(--accent-orange); stroke-width: 2px; stroke-opacity: 1; }
-.link.out { stroke: var(--accent-blue); stroke-width: 2px; stroke-opacity: 1; }
+.link.in { stroke: var(--link-in); stroke-width: 2px; stroke-opacity: 1; }
+.link.out { stroke: var(--link-out); stroke-width: 2px; stroke-opacity: 1; }
 .link.dim { opacity: .12; }
 /* In dense views, paint only the focused connections during selection or filtering. */
 svg.graph.dense .link.dim { visibility: hidden; }
@@ -361,7 +363,6 @@ svg.graph:focus-visible { box-shadow: none; outline: var(--focus-ring) solid var
 }
 .graph[data-detail] .lanes { pointer-events: none; }
 .graph .detail-dots { fill: none; stroke-width: inherit; stroke-linecap: round; opacity: .27; }
-.graph[data-detail] .link { stroke-opacity: .82; }
 .graph[data-detail="landmarks"] :is(.node, .link):not(.dim) { opacity: var(--presence, 1); }
 .graph[data-detail="landmarks"] .node:not(.selected) .lab { opacity: var(--label-visibility, 1); }
 .graph .retiring, .graph .retiring *, .graph .retiring .lab text { pointer-events: none; }
