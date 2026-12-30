@@ -186,6 +186,18 @@ for (const where of ["left", "right", "above", "below"]) {
 	app.selected.clear();
 }
 
+// A tab opened in the background has no size yet. Its labels wait for
+// one instead of all counting as clipped by the edge of the window.
+{
+	const hidden = () => graph.nodes.filter(n => n._g.classes.has("nolabel")).length;
+	const before = hidden();
+	assert.ok(before < graph.nodes.length);
+	graph.svg.getBoundingClientRect = () => ({ width: 0, height: 0 });
+	graph.thin();
+	assert.equal(hidden(), before);
+	delete graph.svg.getBoundingClientRect;
+}
+
 function guides(tag) {
 	return graph.guides.children.filter(child => child.tag === tag);
 }

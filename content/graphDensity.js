@@ -4,18 +4,25 @@
 (function () {
 	"use strict";
 
-	// Denser networks need more room per paper. Keep small collections
-	// on the ordinary renderer even when the sidebar narrows the graph.
+	// Up to SMALL papers always use the ordinary renderer, also when the
+	// sidebar narrows the graph. More than CROWDED never do.
+	const SMALL = 100, CROWDED = 300;
+
+	// Denser networks need more room per paper.
 	function threshold(width, height, density) {
 		const perPaper = 3000 + Math.min(6, density) * 750;
-		return Math.round(Math.max(100, Math.min(300, width * height / perPaper)));
+		return Math.round(Math.max(SMALL, Math.min(CROWDED, width * height / perPaper)));
 	}
 
 	class GraphDensity {
 		static large(view) {
-			if (view.nodes.length <= 100) return false;
+			const count = view.nodes.length;
+			if (count <= SMALL) return false;
 			const { width, height } = view.svg.getBoundingClientRect();
-			return view.nodes.length > threshold(width, height, view.links.length / view.nodes.length);
+			// A tab opened in the background has no size yet. A graph that may
+			// fit keeps the renderer it has instead of the one for no space at all.
+			if (width < 5 || height < 5) return count > CROWDED || !!view.density;
+			return count > threshold(width, height, view.links.length / count);
 		}
 
 		constructor(view) {

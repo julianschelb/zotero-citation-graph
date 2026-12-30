@@ -841,12 +841,15 @@
 		// needs only the screen bounds and the current set of visible dots.
 		thin(moving = false) {
 			if (this.mode !== "graph" || !this.nodes || this.density) return;
+			// In a tab opened in the background every label would count as
+			// clipped. resized() asks again once the graph has a size.
+			const bounds = this.svg.getBoundingClientRect();
+			if (bounds.width < 5 || bounds.height < 5) return;
 			if (this._zoom != null) this.draw();
 			const order = this.nodes.filter(paper => !paper._g._dim);
 			for (const paper of order) paper._rank = this.rank(paper);
 			order.sort((a, b) => b._rank - a._rank);
 
-			const bounds = this.svg.getBoundingClientRect();
 			const screen = { ...this.viewport.t, width: bounds.width, height: bounds.height, scale: this._z || 1 };
 			const focus = { selected: this.app.selected, hover: this.hover };
 			if (this.structure?.spokes) this.labels.arrangeWheel(order, this.structure, screen, focus);
