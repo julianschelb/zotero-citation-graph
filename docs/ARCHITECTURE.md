@@ -1,6 +1,6 @@
 # Architecture
 
-The plugin has two parts. Zotero hosts the library, native Reader and item pane. A separate page draws Graph, Timeline and Desk. For a task-by-task guide to the source files and their tests, see [Where to start a change](DEVELOPMENT.md#where-to-start-a-change).
+The plugin has two parts. Zotero hosts the library, native Reader and item pane. A separate page draws Graph and Timeline, or a canvas. For a task-by-task guide to the source files and their tests, see [Where to start a change](DEVELOPMENT.md#where-to-start-a-change).
 
 ## Opening a graph tab
 
@@ -11,7 +11,7 @@ The plugin has two parts. Zotero hosts the library, native Reader and item pane.
 
 ## Why the page is unprivileged
 
-The graph runs in a `<browser type="content">` with ordinary web page permissions. It has no direct access to Zotero or local files. The host handles catalogue requests, file operations and native menus. The page can parse a PDF for a Desk card without gaining access to its path. See [Desk page rendering](#desk-page-rendering) for how this differs from the native Reader.
+The graph runs in a `<browser type="content">` with ordinary web page permissions. It has no direct access to Zotero or local files. The host handles catalogue requests, file operations and native menus. The page can parse a PDF for a canvas card without gaining access to its path. See [Canvas page rendering](#canvas-page-rendering) for how this differs from the native Reader.
 
 ## Views in the library
 
@@ -19,7 +19,35 @@ The library toolbar toggles one [pane](../src/libraryPane.js) for the originatin
 
 The pane intersects Zotero’s current results with the scope before building each graph. Attachments and notes point to their parent paper. Selection changes travel as item IDs without starting another layout. The [embedded page](../content/libraryView.js) supplies the graph’s colour and relation menus. [Library colours](../src/libraryColours.js) paints the optional column in the correct tree, including rows that appear during scrolling.
 
-The pane and full tab share the same saved Desk per collection. [Library tabs](../src/libraryTabs.js) flushes the departing editor before suspending writes from its page. A late unload cannot overwrite the visible Desk. On return, reload only if the saved revision changed. A filtered result stays a snapshot in the expanded tab until the user expands again. Opening the collection from the standard menu clears that restriction.
+The pane has two tabs and one page per tab. The graph page is bound to the current list and is replaced when the collection changes. The canvas page is bound to one board of the library and stays while the list changes. Only the page that is shown edits and saves. [Library tabs](../src/libraryTabs.js) flushes the departing page before suspending writes from it, so a late unload cannot overwrite what the other page saved. On return, a page reloads only if the saved revision of its file changed. The same rule covers a page of the pane and the full tab of the same graph or canvas. A filtered result stays a snapshot in the expanded tab until the user expands again. Opening the collection from the standard menu clears that restriction.
+
+## Graph pages and canvas pages
+
+Both kinds of page load the same `content/graph.html`. The host tells each page which views it has: `views` in its settings is `["graph", "timeline"]` or `["desk"]`, and a canvas page also gets `board` with the ID and name of its board. The page removes the other views at start. Identifiers in the code still say desk. Canvas is the name in the interface.
+
+| | Graph | Canvas |
+| --- | --- | --- |
+| Identity | the scope: a collection, a library or a set of papers | a library and a board ID |
+| Tab key | the scope as JSON | `board:<library ID>:<board ID>` |
+| Papers | those of the scope, within the list’s results in the pane | those on the board, plus those added since the last save |
+| Saved in | `desks/<scope key>.json` | `boards/<library ID>-<board ID>.json` |
+| Restored from | the `openTabs` preference | the `openCanvasTabs` preference |
+
+A graph and a canvas never write the same file. `openTabs` keeps the format that 0.9 reads, so an earlier version restores the graphs and ignores the canvases.
+
+[`src/boards.js`](../src/boards.js) is the store of boards. It delegates disk access, validation, the save queue and revisions to the store of saved views in `src/desk.js`, so one flush and one conflict check cover both folders. `boards/index.json` holds the list: library, ID, name, and for a board of an earlier version the scope key it came from. The list is the only place that knows a board’s name.
+
+A canvas page may show any paper of its library, but it can name only papers the host has allowed. The allowed set is the papers on the saved board and those added through an action on the Zotero side: a drop from the native list, Add Paper with the native selection, or Add to Canvas in the item menu ([`src/canvasTabs.js`](../src/canvasTabs.js)). Before each graph request the host reads the board’s current file and rebuilds that set, then builds the same model as for a set of selected papers. Citation and author links between cards therefore come from cached data, whichever collections the papers are in.
+
+### Boards of earlier versions
+
+Versions before 0.10 kept one Desk inside each saved view. `boards.js` scans `desks/` in the background, reads only files whose modification time changed since the last scan, and lists a Desk as a board when it holds something. Such a board is read from the file of its saved view until its first save, which goes to the board’s own file. The original is never written, so an earlier version still opens the Desk as it was. Deleting such a board hides it in the list and leaves the original alone.
+
+In the first session of this version, a graph tab whose saved view was left on its Desk is restored as the canvas tab of that board. The session is the first one while `openCanvasTabs` has never been written.
+
+### The list below the collection tree
+
+[`src/canvasList.js`](../src/canvasList.js) adds one section per library view inside the container of Zotero’s collection tree, after the tree. It is the plugin’s own element. Zotero has no interface for rows in that tree, and selecting a row there would replace the paper list. The section follows the tree’s selection to know the library and is removed when the view unloads or the plugin shuts down.
 
 ## The host API
 
@@ -66,7 +94,18 @@ The native Citation Graph and Citations sections share a pending neighbour looku
 
 ### PDF reader
 
-`libraryReader.js` listens for double-clicks on each library tree. It leaves Zotero’s own handlers in place for modified clicks, external readers and Duplicate Items. The library passes the chosen attachment to `graphReader.js`. A graph tab passes its selection and lets the reader find the same PDF as Desk. The pane keeps the last single paper while nothing or several papers are selected.
+`libraryReader.js` listens for double-clicks on each library tree. It leaves Zotero’s own handlers in place for modified clicks, external readers and Duplicate Items. The library passes the chosen attachment to `graphReader.js`. A graph tab passes its selection and lets the reader find the same PDF as a canvas card.
+
+While its reader is open, `libraryReader.js` also follows the selection of its tree. One paper or one PDF row moves the reader; anything else leaves the document alone. A selection differs from an explicit open in four ways, all in `graphReader.js`:
+
+- It waits 200 ms, longer than the repeat of a held arrow key, and the PDF on screen stays until its successor is ready. An explicit open waits 90 ms.
+- It only shows a file that is on this computer. It never reaches `ZoteroPane.viewItems`, which is the fallback of an explicit open and may download, open a tab or start another program.
+- It does not undo a pending explicit open of the same paper, such as a pinned page.
+- It reports the file to Zotero as opened only after three seconds or the first scroll, click or key press in it. Zotero answers that notice by saving a last-read time on the attachment.
+
+A paper without a local PDF leaves the last readable one in place and names the paper in one line above it. Keep This PDF makes the reader ignore selections until an explicit open or until the file leaves Zotero. `nativeReader.js` remembers the page of each PDF when a document that was seen leaves the pane, for the session only. It does not write Zotero’s saved reader state, which also holds the zoom of a full tab.
+
+`libraryChanges.js` does not refresh the graphs when an attachment is saved and looks to the views as it did before: same parent, same file, still there. That is what Zotero’s last-read time amounts to.
 
 `nativeReader.js` checks whether the attachment is available locally or needs a download. It adapts a single temporary Zotero reader instance to show the usual annotation tools with Zotero's own permission checks. These internal interfaces can change between versions. Exercise both `library-reader` and `graph-reader` when updating Zotero.
 
@@ -80,15 +119,15 @@ Embedded readers do not appear in Zotero’s list of reader tabs. The plugin for
 
 A citation search can outlive a selection. Before following a result, `src/graphNavigation.js` rechecks the active tab, selection, request and relationship. When a destination opens in the library, it associates a return button with that library view and the original graph tab. The association ends when the user returns or either view closes.
 
-## Desk page rendering
+## Canvas page rendering
 
 `src/deskFiles.js` supplies the bytes of a local attachment and the pdf.js code shipped with Zotero. The page imports the renderer from a blob because it cannot import the module across `resource:` origins. The host checks the JPEG and file version before writing a thumbnail.
 
 On first open, `content/canvasState.js` copies existing cards, notes, frames and connections into the collection’s canvas. The original layout stays in the save file for recovery. A saved canvas takes precedence even when empty. Graph and Timeline use paper keys for manual links. Canvas connections use card IDs so that multiple pages from one paper can have different connections.
 
-Each mounted Desk owns a `content/deskPages.js` queue. Jobs share open documents. A render can arrive after a page turn, so `canvaspdf.js` checks the current request, attachment, page and revision before displaying the result. Unmounting the Desk retires the queue, closes its PDFs and revokes image URLs.
+Each mounted canvas owns a `content/deskPages.js` queue. Jobs share open documents. A render can arrive after a page turn, so `canvaspdf.js` checks the current request, attachment, page and revision before displaying the result. Unmounting the Desk retires the queue, closes its PDFs and revokes image URLs.
 
-Desk computes the bounds of cards, notes, frames and headings for Fit. `viewport.js` lets the Desk zoom out far enough to include those bounds even when that requires going below the usual minimum scale.
+The canvas computes the bounds of cards, notes, frames and headings for Fit. `viewport.js` lets it zoom out far enough to include those bounds even when that requires going below the usual minimum scale.
 
 ## Graph data
 
@@ -138,14 +177,16 @@ The host builds the graph of a scope directly. Overview and Filters is an explic
 
 `src/libraryChanges.js` invalidates the affected tabs' search indexes immediately. If it cannot identify the library, it invalidates all tabs. A pending page from a replaced index is discarded. Graph refreshes wait for a burst of changes to settle, while Reader notifications continue in order.
 
-Opening a subset checks the selected IDs against the current scope and opens a separate Desk. In a detailed graph, `content/paperList.js` mounts a moving window of rows above 250 papers.
+Opening a subset checks the selected IDs against the current scope and opens a separate graph tab. In a detailed graph, `content/paperList.js` mounts a moving window of rows above 250 papers.
 
 ## What is stored
 
 The plugin stores these files in `<Zotero data directory>/citation-graph/`.
 
 - `cache.json` stores each item's OpenAlex work and Semantic Scholar paper under `"<libraryID>/<itemKey>"`. The records include identifiers, citation counts and references. OpenAlex can also supply the year, abstract, venue and topic. The `failed` field identifies services to retry without losing earlier results. The `works` field stores metadata for references outside the library.
-- `desks/<scope key>.json` stores the active view, display options, graph positions by item key and Desk contents. These include card positions, pages, notes, groups, column headings and manual links. Saves normally wait half a second. When a tab closes, it hands the host the final snapshot before the browser goes away. Reads and writes share a queue per file. The previous valid revision becomes a backup. Conflicting edits in separate windows get separate files. If the last save fails, the plugin keeps the draft in memory for the rest of the session.
+- `desks/<scope key>.json` stores the active view, display options and graph positions by item key. A file written by a version before 0.10 also holds that version’s Desk, which is read from here until the board is first saved.
+- `boards/<library ID>-<board ID>.json` stores one canvas: card positions, pages, notes, connections, images and the camera. `boards/index.json` lists the boards with their names. A deleted board stays as `<name>.deleted-<time>.json`.
+- Both kinds of file are saved the same way. Saves normally wait half a second. When a tab closes, it hands the host the final snapshot before the browser goes away. Reads and writes share a queue per file. The previous valid revision becomes a backup. Conflicting edits in separate windows get separate files. If the last save fails, the plugin keeps the draft in memory for the rest of the session.
 - `thumbnails/` holds page images keyed by attachment, page and PDF file version. You can remove old versions in the thumbnail cache settings.
 - `status.json` records what the plugin registered at startup.
 - `dev/` contains reports and screenshots from test scenarios.
@@ -155,7 +196,7 @@ The plugin stores these files in `<Zotero data directory>/citation-graph/`.
 1. `plugin.js` marks the tab closed and requests a final snapshot before releasing the browser and Reader. An ordinary asynchronous message could be lost when Zotero detaches the page.
 2. `content/viewState.js` finishes the active note editor and tries to capture the camera. A missing or damaged camera must never prevent an edit from reaching the host. If there are unsaved changes, the page dispatches `citation-graph-snapshot` synchronously.
 3. `src/graphBridge.js` hands the snapshot to the tab session. The session rejects autosaves with an older edit number. `src/deskState.js` validates the document and resolves conflicting revisions. `src/desk.js` queues reads and writes by filename so an immediate reopen waits for the save.
-4. On plugin shutdown, `plugin.js` cancels lookups, unregisters controls and waits for pending Reader, Desk and citation writes. If Zotero reuses the same scope on re-enable, `bootstrap.js` waits for that shutdown to finish before loading scripts again.
+4. On plugin shutdown, `plugin.js` cancels lookups, unregisters controls and waits for pending Reader, saved-view, canvas and citation writes. If Zotero reuses the same scope on re-enable, `bootstrap.js` waits for that shutdown to finish before loading scripts again.
 
 Zotero restores its own tabs at startup. An unknown plugin tab type can interrupt that process. The plugin removes its tabs from Zotero's saved session and registers a no-op restore hook in each main window. It remembers its own open scopes in a preference and reopens them in the background once the UI is ready. A separate preference stores selection Desk identities, so deleting one item does not orphan a restored Desk or overwrite the Desk of a smaller selection.
 

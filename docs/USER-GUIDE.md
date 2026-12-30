@@ -1,10 +1,25 @@
 # Using Citation Graph
 
-[Installation](../README.md#install) · [Screenshots and shortcuts](SCREENSHOTS.md) · [PDF reader](PDF-READER.md) · [Privacy](#privacy) · [Desk recovery](#recover-a-desk)
+[Installation](../README.md#install) · [Screenshots and shortcuts](SCREENSHOTS.md) · [PDF reader](PDF-READER.md) · [Canvases](CANVAS.md) · [Privacy](#privacy) · [Canvas recovery](#recover-a-canvas)
+
+## Work in the library
+
+Click the Citation Graph button in Zotero’s toolbar, beside New Note. A panel opens next to your item list. Zotero’s list stays in charge: its collection, search, tags and sort decide which papers the panel shows, and selecting a paper in either place selects it in the other.
+
+The panel has two tabs.
+
+| Tab | What it shows |
+| --- | --- |
+| Citation Graph | The papers of the current list as a Graph or a Timeline. Colour, Relations and Layout are in its toolbar. |
+| Canvas | One [canvas](CANVAS.md) of this library. It stays as it is while you browse other collections. |
+
+The two icons in the panel header place it beside the list or below it. Drag a divider to resize, or focus it and use the arrow keys. In a narrow window the panel moves below the list by itself. The icon beside × opens what the tab shows in a Zotero tab of its own, with the same papers, selection and settings. Click × or the toolbar button again to close the panel.
+
+Double-click a paper to read its PDF between the list and Zotero’s item details. [The PDF then follows the paper you select](#read-and-annotate-a-pdf).
 
 ## Start with a collection
 
-Right-click a Zotero collection and choose Show Citation Graph. To compare a few papers instead, select them, right-click and choose Show Citation Graph of Selected Items.
+To open a graph in a tab directly, right-click a Zotero collection and choose Show Citation Graph. To compare a few papers instead, select them, right-click and choose Show Citation Graph of Selected Items.
 
 Choose Look Up Citations to fetch reference lists, or press Escape to work with local data. You can run a lookup later from the toolbar. [What does a lookup send?](#privacy)
 
@@ -30,25 +45,27 @@ Press Cmd+F on Mac or Ctrl+F on Windows and Linux to filter papers by title, aut
 
 In the Zotero library, right-click a paper, its PDF or a child note and choose Show in Citation Graph. For a quick look, open the [sidebar graph](SCREENSHOTS.md#sidebar-graphs). References appear on the left and papers that cite the selected work on the right. Click a neighbour to follow it or choose Open full graph.
 
-In Graph, Desk or Timeline, select a paper and open Go To at the bottom left for references, citing papers, notes and collections. If you leave the graph, click the back arrow above Zotero’s item list to return.
+In Graph, Timeline or on a canvas, select a paper and open Go To at the bottom left for references, citing papers, notes and collections. If you leave the graph, click the back arrow above Zotero’s item list to return.
 
 The Citations pane lists matches across your library. The provider total also includes papers outside it. To keep your place, right-click a listed paper and choose Open in New Tab. To add a missing reference, click Show all under “Not in your library”, then use the + beside its title to choose a destination.
 
 ## Read and annotate a PDF
 
-Choose PDF in Graph, Timeline or Desk and select a paper with a local PDF. The PDF stays open until you select another paper. In a [large collection](LARGE-COLLECTIONS.md#when-only-citations-are-loaded), Zotero finds the PDF when you select the paper.
+In a graph tab or a canvas tab, choose PDF and select a paper with a local PDF. The PDF stays open until you select another paper. In a [large collection](LARGE-COLLECTIONS.md#when-only-citations-are-loaded), Zotero finds the PDF when you select the paper.
 
 In the library, double-click a paper or a particular PDF attachment to open it beside the list. The reader then follows the paper you select. A paper without a PDF on this computer leaves the last PDF in place and says why. Click the pin in the PDF header to keep one document while you select other papers.
 
 Highlights and comments are shared with Zotero’s regular reader. The new-tab icon continues at the same page in a Zotero reader tab. Click × to close the panel. To change the double-click behavior or try the sample library, see the [reader guide](PDF-READER.md).
 
-## Arrange a Desk
+## Arrange a canvas
 
-Choose Desk to open a saved canvas for this collection or selection. Drag papers from Items or select one and choose Add Paper. Drag a corner to resize a card. You can turn pages on each paper and pin a passage to keep it in sight. Drag a round handle between cards to connect them.
+A canvas is a board for papers, single pages, notes and images. Each library can have several, and each has a name. Find them under Canvases below the collection tree, or in the Canvas tab of the panel.
 
-Press N to write a note, or select a paper and choose Go To → Add Linked Desk Note. To show a note already attached in Zotero, right-click its paper and choose Add Zotero Note to Desk. Removing the card leaves the original in your library.
+Click + beside Canvases, or New Canvas in an empty Canvas tab, and give the canvas a name. Drag papers onto it from Zotero’s list, from any collection of the library. You can also select papers and choose Add Paper, or right-click them and choose Add to Canvas. Changing the collection never removes a card.
 
-The Desk saves automatically. Reopen the same collection or selection to continue. [See how to compare passages, add images and format notes](CANVAS.md).
+Drag a corner to resize a card. You can turn pages on each paper and pin a passage to keep it in sight. Drag a round handle between cards to connect them. Press N to write a note, or select a paper and choose Go To → Add Linked Note. To show a note already attached in Zotero, choose Go To → Add Zotero Note to Canvas. Removing a card leaves the paper and the note in your library.
+
+A canvas saves automatically. The name in its toolbar opens a menu with the other canvases of the library and with New Canvas, Rename Canvas and Delete Canvas. [See how to compare passages, add images and format notes](CANVAS.md).
 
 ## Export
 
@@ -66,13 +83,15 @@ A lookup started in a graph tab covers papers loaded in that tab, including pape
 
 Lookups can send titles and DOIs to OpenAlex and, by default, Semantic Scholar. Showing missing references sends uncached work IDs to OpenAlex. Adding a paper may fetch its full author list. Optional email addresses and API keys go only to the service you entered them for.
 
-Citation Graph renders PDFs locally and never uploads them. Zotero manages PDF annotations and syncs them according to your library settings. The plugin stores citation data and saved Desks in the `citation-graph` folder inside your Zotero data directory. Desk notes and copies of images you add are saved locally. A linked Zotero note stays in your library and the Desk saves a reference to it.
+Citation Graph renders PDFs locally and never uploads them. Zotero manages PDF annotations and syncs them according to your library settings. The plugin stores citation data, saved views and canvases in the `citation-graph` folder inside your Zotero data directory. Canvases stay on this computer. Zotero does not sync them, and they take none of your Zotero storage. Notes on a canvas and copies of images you add are saved locally. A linked Zotero note stays in your library and the canvas saves a reference to it.
 
-## Recover a Desk
+## Recover a canvas
 
 If a save fails, choose Retry or Save a Copy before quitting Zotero. If you already closed the tab, reopen it in the same session to recover the pending edit.
 
-To restore a file, quit Zotero and back up `citation-graph/desks` first. The `.json.bak` file holds the previous good save. Conflicting edits from another window are saved separately in a `.conflict-*.json` file. Copy the version you want over the matching `.json` file, keep its original name and restart Zotero.
+To restore a file, quit Zotero and back up `citation-graph/boards` first. Each canvas is one `.json` file there. The `.json.bak` file beside it holds the previous good save. Conflicting edits from another window are saved separately in a `.conflict-*.json` file, and a canvas you deleted is kept as a `.deleted-*.json` file. Copy the version you want over the matching `.json` file, keep its original name and restart Zotero.
+
+Graph positions and the Desks of versions before 0.10 are in `citation-graph/desks`. A Desk from an earlier version appears in the list of canvases under the name of its collection. Its original file stays as it was, so an earlier version still opens it.
 
 ## License
 
