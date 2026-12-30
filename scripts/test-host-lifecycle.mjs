@@ -382,7 +382,7 @@ const scenarios = {
 		assert.deepEqual(refreshed, [1, 2], "unknown sources need a full refresh");
 	},
 
-	async "annotation edits and Zotero's own repaints leave the graphs alone"() {
+	async "annotation edits and indexed PDFs leave the graphs alone"() {
 		const { context, plugin, zotero, items, Paper } = createHost();
 		new Paper(1, [], { isAnnotation: () => false });
 		const addChild = (id, annotation) => items.set(id, { id, libraryID: 1, isAnnotation: () => annotation });
@@ -415,7 +415,7 @@ const scenarios = {
 		const quiet = [
 			["modify", "item", [highlight]], ["add", "item", [highlight, comment]],
 			["index", "item", [attachment]], ["refresh", "item", [attachment]], ["refresh", "item", [1]],
-			["redraw", "item", []], ["redraw", "item", [1]], ["refresh", "collection", [7]]
+			["refresh", "collection", [7]]
 		];
 		for (const notification of quiet) assert.equal(refreshesAfter(...notification), 0, notification.join(" "));
 
@@ -424,6 +424,8 @@ const scenarios = {
 			["add", "item", [1]], ["modify", "item", [1]], ["modify", "item", [highlight, 1]], ["modify", "item", [unloaded]],
 			["add", "item", [note]], ["modify", "item", [note]], ["add", "item", [attachment]], ["modify", "item", [attachment]],
 			["trash", "item", [1]], ["trash", "item", [highlight]], ["delete", "item", [erased]], ["delete", "item", [1]],
+			// All Zotero sends when a download has put a PDF on disk, where the Desk reads it.
+			["redraw", "item", [attachment]], ["redraw", "item", [1]], ["redraw", "item", []],
 			["add", "collection-item", ["7-1"]], ["remove", "collection-item", ["7-1"]],
 			["add", "item-tag", ["1-9"]], ["modify", "item-tag", ["1-9"]], ["remove", "item-tag", ["1-9"]],
 			["add", "collection", [7]], ["modify", "collection", [7]]
@@ -439,7 +441,7 @@ const scenarios = {
 		notify("modify", "item", [1]);
 		const due = timer;
 		notify("modify", "item", [comment]);
-		notify("redraw", "item", []);
+		notify("index", "item", [attachment]);
 		assert.equal(timer, due);
 		timer();
 		assert.equal(refreshes, 1);

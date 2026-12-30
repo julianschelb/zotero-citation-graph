@@ -37,10 +37,11 @@ var CitationGraphLibraryChanges = class {
 
 	/** Whether a notification can change a paper, its counts, its PDF or its place
 	 * in a collection. The Reader saves an annotation with every edit, and Zotero
-	 * announces each indexed PDF and each row it repaints: none of those can.
-	 * A deleted item is no longer there to ask, so deletions always count. */
+	 * announces each PDF it has indexed: neither can. A redraw does count, because
+	 * it is all Zotero sends once a download has put a PDF on disk. A deleted item
+	 * is no longer there to ask, so deletions always count. */
 	changesViews(event, type, ids) {
-		if (["index", "refresh", "redraw"].includes(event)) return false;
+		if (event === "index" || event === "refresh") return false;
 		if (type !== "item" || !["add", "modify"].includes(event) || !ids?.length) return true;
 		try {
 			return !ids.every(id => {
