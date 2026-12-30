@@ -1,6 +1,6 @@
 # Library pane refinements
 
-Plan and record for `feature/library-graph-pane`, with the 0.9.2 release as its base. This revises the [first experiment](LIBRARY-GRAPH-PLAN.md), particularly what happens when someone selects a different paper. The branch is in the main repository and on GitHub. Its version is 0.10.0, which is not released.
+Plan and record for `feature/library-graph-pane`, with the 0.9.2 release as its base. This revises the [first experiment](LIBRARY-GRAPH-PLAN.md), particularly what happens when someone selects a different paper. The branch was merged into `main` and released as 0.10.0 on 2026-12-30.
 
 ## Status
 
@@ -351,7 +351,7 @@ The parts were built in the order above on 2026-12-30. This section records wher
 - **Commands on notes and pages.** Add Linked Note, Add Zotero Note to Canvas and Pin Page exist only on a canvas page, so they need no rule for which canvas they go to. A graph page does not offer them.
 - **Earlier boards.** An earlier Desk is copied to its own file at the first save of its page. That is normally the first edit.
 - **Reading position.** The pane remembers the page of each PDF, not the place within the page.
-- **Version.** The branch is 0.10.0, so that an upgrade from the released 0.9.2 can be tested. `updates.json` on the branch names the branch build, which CI requires.
+- **Version.** The branch became 0.10.0 before it was finished, so that an upgrade from the released 0.9.2 could be tested. CI requires `updates.json` to name the build it tests, so the branch committed it for each run.
 - **Videos.** The demonstrations are stepped loops made from screenshots, one frame per action. Zotero’s test window cannot be recorded as video from a scenario.
 - **Lines in the panel Timeline.** A straight line from the selected paper ran through the labels of the rows between, like a strike-through. The lines now leave a paper through the gap under its row, follow that gap and turn in just before the column of the other paper. Timeline in a full tab keeps its curves.
 

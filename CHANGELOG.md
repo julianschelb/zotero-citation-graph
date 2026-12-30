@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.10.0 - not yet released
+## 0.10.0 - 2026-12-30
 
 - Citation Graph opens inside Zotero’s library. The toolbar button shows a panel beside or below your item list, which follows the list’s collection, search and selection. Its two tabs are Citation Graph, with Graph and Timeline, and Canvas.
 - The Desk is now called Canvas, and a library can have several. Canvases are listed below the collection tree. A canvas keeps its cards while you browse, takes papers from any collection of the library and opens in a tab of its own beside a graph tab. Desks from earlier versions appear as canvases named after their collection, with everything in place. Their original files are not changed.
