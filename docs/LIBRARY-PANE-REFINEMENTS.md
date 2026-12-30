@@ -13,7 +13,7 @@ Plan and record for `feature/library-graph-pane`, with the 0.9.2 release as its 
 | C. Two panel tabs, named canvases, separate full-size tabs (1, 2) | Built. |
 | D. Canvases list in the left pane | Built as the plugin’s own section below the collection tree. |
 | 7. Sidebar graph for a single paper | Built. |
-| E. Documentation and media (8) | Guides are written. See [What was built and measured](#what-was-built-and-measured) for the media. |
+| E. Documentation and media (8) | Done. The guides are written. `npm run docs:media` retakes every picture and the three stepped loops from the sample library, in the light and the dark theme. |
 
 All five decisions were taken as recommended.
 
@@ -353,6 +353,7 @@ The parts were built in the order above on 2026-12-30. This section records wher
 - **Reading position.** The pane remembers the page of each PDF, not the place within the page.
 - **Version.** The branch is 0.10.0, so that an upgrade from the released 0.9.2 can be tested. `updates.json` on the branch names the branch build, which CI requires.
 - **Videos.** The demonstrations are stepped loops made from screenshots, one frame per action. Zotero’s test window cannot be recorded as video from a scenario.
+- **Lines in the panel Timeline.** A straight line from the selected paper ran through the labels of the rows between, like a strike-through. The lines now leave a paper through the gap under its row, follow that gap and turn in just before the column of the other paper. Timeline in a full tab keeps its curves.
 
 ### Defects found on the way
 
@@ -361,6 +362,8 @@ The parts were built in the order above on 2026-12-30. This section records wher
 - Reading a PDF made Zotero save the attachment, and every such save rebuilt the open graphs. With a PDF that follows the selection this happened for each paper read.
 - From a canvas tab, the return arrow after Show in Library opened a graph of the board’s papers, and Show in Citation Graph took the canvas tab for the paper’s graph.
 - The embedded reader reports the first page of every document before it has gone to its place. Page memory therefore reads the page when a document that was seen leaves the pane.
+- A collection chosen before the page of the previous one was ready lost the view of the panel, which fell back from Timeline to Graph. Found by CI on Windows with Zotero 8, where the 3,000-paper step timed out in two of three runs.
+- A PDF opened from a dot or a card while another row was selected was replaced when Zotero announced the unchanged selection again. Found while taking the pictures.
 - The citations scenario compared a row count that Zotero 8 and 9 do not have. `library-pane` had never run in CI.
 
 ### Measurements
