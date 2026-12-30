@@ -13,7 +13,6 @@ const context = vm.createContext({
 	window: page, CustomEvent, clearTimeout, setTimeout, console,
 	CGAnalysis: { clusters() { return { run: ++runs }; } }
 });
-loadScript(context, "content/navigation.js");
 loadScript(context, "content/app.js");
 const app = page.CitationGraphPage.app;
 

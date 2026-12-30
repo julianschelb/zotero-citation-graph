@@ -17,7 +17,6 @@ const window = {
 	postMessage() {}
 };
 const context = vm.createContext({ window, document, console, setTimeout, clearTimeout });
-loadScript(context, "content/navigation.js");
 loadScript(context, "content/app.js");
 const app = window.CitationGraphPage.app;
 const renderToolbarState = app.renderToolbarState;

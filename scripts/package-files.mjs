@@ -14,7 +14,7 @@ export const prerequisites = {
 	"src/plugin.js": ["graphPane", "graphBridge", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "libraryChanges"],
 	"content/graphview.js": ["timelineLayout", "graphLabels", "graphDetail", "landmarkMotion", "graphDensity"],
 	"content/deskview.js": ["deskPages", "canvasState", "canvasnotes", "canvaspdf", "deskcanvas"],
-	"content/app.js": ["pageTools", "pageBridge", "viewState", "paperList", "pageCommands", "shortcuts"]
+	"content/app.js": ["navigation", "pageTools", "pageBridge", "viewState", "paperList", "pageCommands", "shortcuts"]
 };
 
 // Keep this list explicit. Local screenshots, scratch files, test hooks and
@@ -28,7 +28,7 @@ export const files = [
 	...["citations", "desk", "graphReader", "libraryReader", "model", "plugin", "preview", "resolver"].map(name => `src/${name}.js`),
 	...[
 		"analysis.js", "app.css", "app.js", "canvasnotes.css", "deskcanvas.css", "desknotes.css", "desknotes.js", "deskview.js", "graph.html",
-		"graphlayouts.js", "graphview.js", "navigation.js", "preferences.js", "preferences.xhtml",
+		"graphlayouts.js", "graphview.js", "preferences.js", "preferences.xhtml",
 		"scopepicker.js", "viewport.js", "zotero.css", "lib/LICENSE-d3.txt", "lib/d3.min.js",
 		"icons/fetch16.svg", "icons/glyph16.svg", "icons/glyph20.svg", "icons/icon.svg",
 		"icons/icon48.png", "icons/icon96.png", "icons/open16.svg", "icons/preview.svg", "icons/section16-dark.svg",
