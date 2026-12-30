@@ -26,8 +26,8 @@ const expected = {
 	"graph-reader": [
 		"opt in and follow selection", "place a note with the native PDF tool", "annotate and immediately change papers",
 		"hand page two to Zotero and sync annotations both ways", "latest selection wins",
-		"unattached missing and multiple papers", "resize and return from overview",
-		"save a pending comment and restore the item pane on close", "close the graph during selection"
+		"unattached and missing papers, and a PDF kept without one selected paper", "resize and return from overview",
+		"save a pending comment and restore the item pane on close", "close the graph with unsaved comments during selection"
 	],
 	citations: [
 		"headings, icons and totals", "sort all groups without another lookup", "file in nested collection and library",
