@@ -571,6 +571,14 @@ const inPane = (view, id) => {
 	assert.deepEqual([...app.selected], [list.papers.at(-1).id]);
 	assert.equal(list.rows.children.at(-1).attributes["aria-posinset"], "40");
 	assert.equal(new Set(list.papers).size, 40, "every paper of the year is in its list");
+
+	// Zotero's list follows the selection and can take the focus with it. The
+	// list then keeps the keyboard. Once the selection has rested, leaving closes it.
+	document.activeElement = null;
+	list.blurred({ relatedTarget: null });
+	assert.equal(panel.list, list, "a selection made in the list does not close it");
+	await wait(20);
+	assert.equal(document.activeElement, list.root, "the list takes the keyboard back");
 	key("Escape");
 	assert.equal(panel.list, null);
 	assert.deepEqual([document.activeElement, busy.attributes["aria-expanded"]], [busy, "false"], "Escape returns to the count");

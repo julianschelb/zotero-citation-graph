@@ -131,6 +131,10 @@
 		/** Selecting a row selects the paper, as in Zotero's item list. */
 		choose(index, add = false) {
 			this.active = index;
+			// Zotero's list follows this selection. Where it takes the focus with
+			// it, the list keeps the keyboard: the user is still moving through it.
+			clearTimeout(this.choosing);
+			this.choosing = setTimeout(() => { this.choosing = null; }, 300);
 			this.app.select([this.papers[index].id], { add });
 			this.show(index);
 		}
@@ -162,10 +166,16 @@
 		blurred(event) {
 			const next = event.relatedTarget;
 			if (next === this.chip || (next && this.root.contains(next))) return;
+			if (this.choosing && this.root.isConnected) {
+				requestAnimationFrame(() => this.root.isConnected && this.root.focus({ preventScroll: true }));
+				return;
+			}
 			this.panel.closeList();
 		}
 
 		close(returnFocus) {
+			clearTimeout(this.choosing);
+			this.choosing = null;
 			this.root.remove();
 			this.chip.setAttribute("aria-expanded", "false");
 			if (returnFocus && this.chip.isConnected) this.chip.focus({ preventScroll: true });

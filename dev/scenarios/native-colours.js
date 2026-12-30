@@ -94,10 +94,19 @@ async function scenario(dev) {
 		const stylesheet = copies(page);
 		const sent = names.filter(name => name in native.colours);
 		check(sent.length >= 10, where + ": Zotero resolved only " + sent.join(", "));
+		// The search field of Windows is transparent in some states of the window and
+		// coloured in others. What the page holds is then what Zotero showed when it last
+		// sent its colours, which a later reading here need not repeat.
+		const stateful = ["--color-search-background", "--color-search-border"];
+		const matched = new Set();
 		for (const name of names) {
 			const value = doc.documentElement.style.getPropertyValue(name);
+			if (stateful.includes(name) && value !== (native.colours[name] || "")) {
+				check(!value || /^rgba?\([\d., ]+\)$/.test(value), where + ": " + name + " is not a plain colour: " + value);
+				continue;
+			}
+			matched.add(name);
 			// A colour that this platform leaves transparent is not sent. The page keeps its own copy.
-			// The search field of Windows is one.
 			if (!sent.includes(name)) {
 				check(!value, where + ": " + name + " is set without a value from Zotero");
 				continue;
@@ -122,10 +131,10 @@ async function scenario(dev) {
 			same(computed(part("#sidebar"), "backgroundColor"), expected.sidepane, "sidebar");
 			same(computed(part("#sidebar"), "borderInlineEndColor"), expected.divider, "sidebar divider");
 			const field = expected.searchField;
-			if (field && sent.includes("--color-search-background")) {
+			if (field && sent.includes("--color-search-background") && matched.has("--color-search-background")) {
 				same(computed(part("#search"), "backgroundColor"), computed(field, "backgroundColor"), "search field");
 			}
-			if (field && sent.includes("--color-search-border") && computed(field, "borderTopStyle") !== "none") {
+			if (field && sent.includes("--color-search-border") && matched.has("--color-search-border") && computed(field, "borderTopStyle") !== "none") {
 				same(computed(part("#search"), "borderTopColor"), computed(field, "borderTopColor"), "search field border");
 			}
 		}
