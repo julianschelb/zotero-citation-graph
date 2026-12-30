@@ -800,24 +800,7 @@ var CitationGraph = {
 			if (open.key !== key || (win && open.win !== win)) {
 				continue;
 			}
-			if (select) {
-				open.win.Zotero_Tabs.select(tabID);
-				open.win.focus();
-			}
-			if (graphOnly) {
-				if (open.iframe._cgReady) this.post(open.iframe, { cg: "expandGraph", focus });
-				else {
-					open.graphOnly = true;
-					open.focus = focus;
-				}
-			}
-			else if (focus) {
-				this.post(open.iframe, { cg: "select", ids: [focus], centre: true });
-			}
-			else if (detail && !open.detail) {
-				open.detail = true;
-				this.post(open.iframe, { cg: "refresh" });
-			}
+			this.revisitTab(tabID, open, { select, focus, detail, graphOnly });
 			return tabID;
 		}
 		const opening = this.createGraphTab(scope, key, { select, focus, win, detail, graphOnly });
@@ -827,6 +810,34 @@ var CitationGraph = {
 		}
 		finally {
 			this._opening.delete(key);
+		}
+	},
+
+	/** Sends an open tab where a new one would start. A page that is still loading
+	 * would miss a message, so its first request for settings carries the destination. */
+	revisitTab(tabID, open, { select, focus, detail, graphOnly }) {
+		const listening = open.iframe._cgReady;
+		if (select) {
+			open.win.Zotero_Tabs.select(tabID);
+			open.win.focus();
+		}
+		if (graphOnly) {
+			if (listening) this.post(open.iframe, { cg: "expandGraph", focus });
+			else {
+				open.graphOnly = true;
+				open.focus = focus;
+			}
+		}
+		else if (focus) {
+			if (listening) this.post(open.iframe, { cg: "select", ids: [focus], centre: true });
+			else {
+				open.focus = focus;
+				open.detail = true;
+			}
+		}
+		else if (detail && !open.detail) {
+			open.detail = true;
+			this.post(open.iframe, { cg: "refresh" });
 		}
 	},
 

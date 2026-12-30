@@ -284,6 +284,28 @@ const scenarios = {
 		assert.equal(refreshes, 1);
 	},
 
+	async "a jump to a paper reaches a tab whose page is still loading"() {
+		const { plugin } = createHost();
+		const posted = [];
+		const style = { fontSize: "13px", fontFamily: "sans-serif" };
+		const ownerDocument = { documentElement: { getAttribute: () => null }, defaultView: { getComputedStyle: () => style } };
+		// Messages are built in the plugin's realm. Compare them as the page receives them.
+		const iframe = { ownerDocument, contentWindow: { postMessage: message => posted.push(JSON.stringify(message)) } };
+		const entry = { key: JSON.stringify(library), scope: library, iframe, pane: {} };
+		plugin._tabs.set("restored", entry);
+		const host = plugin.makeHost("restored", entry);
+
+		// Until the page reports ready it has no listener, so a message would be lost.
+		assert.equal(await plugin.openGraph(library, { focus: "7", select: false }), "restored");
+		assert.deepEqual(posted, []);
+		assert.equal(host.getSettings().focus, "7", "the page's first request carries the jump");
+		assert.equal(entry.detail, true, "and opens the graph that shows the paper");
+
+		iframe._cgReady = true;
+		await plugin.openGraph(library, { focus: "8", select: false });
+		assert.deepEqual(posted.map(JSON.parse), [{ cg: "select", ids: ["8"], centre: true }]);
+	},
+
 	async "a tab closes when its own collection is deleted or moved to the trash"() {
 		const { plugin, zotero, collection, Paper } = createHost();
 		const prefs = new Map();
