@@ -181,8 +181,6 @@
 			const same = !first && signature === this.signature;
 			this.signature = signature;
 			this.data = data;
-			this.topicInputs = null;
-			this.topics = null;
 			this.updatePapers(data.nodes, same);
 			if (first) this.selected = new Set(this.state.selected.map(k => this.byKey.get(k)).filter(Boolean).map(n => n.id));
 			else this.selected = new Set([...this.selected].filter(id => this.byID.has(id)));
@@ -225,9 +223,12 @@
 			};
 			if (sameLayout) {
 				incoming.forEach(mergePaper);
+				// Topics come from fields of the layout signature. Keep them for the new data.
+				if (this.topicInputs) this.topicInputs.data = this.data;
 				return;
 			}
 
+			this.topics = this.topicInputs = null;
 			this.nodes = incoming.map(mergePaper);
 			this.byID = new Map(this.nodes.map(paper => [paper.id, paper]));
 			this.byKey = new Map(this.nodes.map(paper => [paper.key, paper]));

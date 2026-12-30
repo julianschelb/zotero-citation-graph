@@ -579,10 +579,28 @@ assert.equal(graph.links[0]._p.getAttribute("d"), "", "touching dots must never 
 	const pairs = fixtures(25);
 	pairs.relations.citation = Array.from({ length: 12 }, (_, pair) => ({ s: String(2 * pair + 1), t: String(2 * pair + 2) }));
 	app.state = app.merge(app.defaults(), { colorBy: "topic" });
-	app.setData(pairs, { first: true });
+	app.setData(structuredClone(pairs), { first: true });
 	assert.equal(app.groups.length, 11);
 	const { name, colour, count } = app.groups.at(-1);
 	assert.deepEqual([name, colour, count], ["Other Topics", "--tag-gray", 5]);
+
+	// Naming topics reads every abstract. A refresh that changes neither
+	// the text nor the relations of a paper keeps the topics it has.
+	const clusters = context.CGAnalysis.clusters;
+	let runs = 0;
+	context.CGAnalysis.clusters = (...inputs) => {
+		runs++;
+		return clusters(...inputs);
+	};
+	const topics = app.topics;
+	pairs.nodes[0].tags = ["review"];
+	app.setData(structuredClone(pairs));
+	assert.equal(runs, 0, "a new tag leaves the topics alone");
+	assert.equal(app.topicClusters(), topics);
+	pairs.nodes[0].title = "Another subject";
+	app.setData(structuredClone(pairs));
+	assert.equal(runs, 1, "a new title names the topics again");
+	context.CGAnalysis.clusters = clusters;
 }
 const finalNode = node(1), finalLink = graph.links[0];
 graph.unmount();
