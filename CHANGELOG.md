@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.10.1 - not yet released
+## 0.10.1 - 2026-12-30
 
 - In the panel’s Timeline, every arrow ends on a straight piece along its row, with a larger head whose tip stays clear of the paper. Each year keeps a strip free for these lines before its papers, and its heading stands over them.
 - The lines that arrive at a selected paper and the lines that leave it have a lane each. Orange and blue no longer lie on each other, also with several papers selected.
