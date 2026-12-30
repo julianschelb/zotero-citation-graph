@@ -192,6 +192,9 @@ img.ti { flex: none; width: 15px; height: 15px; }
 .r.two .ttl { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 500; }
 .r.two .sub { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .btn { height: 24px; padding: 0 10px; border-radius: 5px; border: 0; background: var(--color-button); box-shadow: 0 0 0 .5px var(--fill-tertiary), 0 .5px 1px rgba(0, 0, 0, .15); color: var(--fill-primary); }
+/* The button's own shadow takes the place of the page's focus ring, so it gets an outline.
+   The gap keeps the ring apart from a button that is itself blue. */
+.btn:focus-visible { outline: 2px solid var(--color-focus-border); outline-offset: 1px; }
 .btn:active { background: var(--fill-quinary); }
 .btn:disabled { opacity: .5; }
 .btn.small { height: 20px; padding: 0 7px; font-size: 12px; }
@@ -317,7 +320,6 @@ svg.graph:focus-visible { box-shadow: none; outline: 2px solid var(--color-focus
 .scope-picker h3 { font-size: 1em; font-weight: 600; margin-inline-end: auto; }
 .scope-picker p { line-height: 1.5; color: var(--fill-secondary); }
 .scope-picker .btn { flex: none; height: auto; min-height: 26px; padding-block: 4px; }
-.scope-picker .btn:focus-visible { outline: 2px solid var(--color-focus-border); }
 .scope-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
   padding: 14px var(--scope-edge) 14px 16px; border-bottom: var(--material-panedivider); background: var(--material-toolbar); }
 .scope-heading p { margin-top: 3px; }
