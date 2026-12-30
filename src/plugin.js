@@ -318,7 +318,7 @@ var CitationGraph = {
 		button.className = `zotero-tb-button ${this.BUTTON_ID}`;
 		button.setAttribute("tabindex", "-1");
 		button.setAttribute("data-l10n-id", "citation-graph-toolbar-open");
-		button.addEventListener("command", () => this.openGraphForSelection(win, libraryView));
+		button.addEventListener("command", () => this.runFetchCommand(() => this.openGraphForSelection(win, libraryView)));
 		const after = libraryView ? libraryView.getElement("zotero-tb-note-add") : doc.getElementById("zotero-tb-note-add");
 		if (after && after.parentNode === toolbar) after.after(button);
 		else toolbar.appendChild(button);
@@ -396,13 +396,13 @@ var CitationGraph = {
 				l10nID: "citation-graph-tools-submenu",
 				icon,
 				menus: [
-					{ menuType: "menuitem", l10nID: "citation-graph-menu-open-selection", onCommand: (ev) => this.openGraphForSelection(ev.target.ownerDocument.defaultView) },
-					{ menuType: "menuitem", l10nID: "citation-graph-menu-open-items", onShowing: needsItems, onCommand: (ev, ctx) => this.openGraph(this.scopeForItems(ctx.items), { win: ev.target.ownerDocument.defaultView }) },
+					{ menuType: "menuitem", l10nID: "citation-graph-menu-open-selection", onCommand: (ev) => this.runFetchCommand(() => this.openGraphForSelection(ev.target.ownerDocument.defaultView)) },
+					{ menuType: "menuitem", l10nID: "citation-graph-menu-open-items", onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.openGraph(this.scopeForItems(ctx.items), { win: ev.target.ownerDocument.defaultView })) },
 					{ menuType: "separator" },
 					{ menuType: "menuitem", l10nID: "citation-graph-menu-fetch-selection", onCommand: (ev) => this.runFetchCommand(() => this.fetchForSelection(ev.target.ownerDocument.defaultView)) },
 					{ menuType: "menuitem", l10nID: "citation-graph-menu-fetch-items", onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchItems(ctx.items)) },
 					{ menuType: "separator" },
-					{ menuType: "menuitem", l10nID: "citation-graph-menu-clear-cache", onCommand: () => this.clearCache() },
+					{ menuType: "menuitem", l10nID: "citation-graph-menu-clear-cache", onCommand: () => this.runFetchCommand(() => this.clearCache()) },
 					{ menuType: "menuitem", l10nID: "citation-graph-menu-preferences", onCommand: () => this.openPreferences() }
 				]
 			}]
@@ -412,7 +412,7 @@ var CitationGraph = {
 			pluginID: this.pluginID,
 			target: "main/library/collection",
 			menus: [
-				{ menuType: "menuitem", l10nID: "citation-graph-collection-open", icon, onCommand: (ev, ctx) => this.openGraph(this.scopeForRows(ctx.collectionTreeRows), { win: ev.target.ownerDocument.defaultView }) },
+				{ menuType: "menuitem", l10nID: "citation-graph-collection-open", icon, onCommand: (ev, ctx) => this.runFetchCommand(() => this.openGraph(this.scopeForRows(ctx.collectionTreeRows), { win: ev.target.ownerDocument.defaultView })) },
 				{ menuType: "menuitem", l10nID: "citation-graph-collection-fetch", icon, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchScope(this.scopeForRows(ctx.collectionTreeRows))) }
 			]
 		});
@@ -421,8 +421,8 @@ var CitationGraph = {
 			pluginID: this.pluginID,
 			target: "main/library/item",
 			menus: [
-				{ menuType: "menuitem", l10nID: "citation-graph-item-focus", icon, onShowing: needsPaper, onCommand: (ev, ctx) => this.openGraphForItem(ctx.items[0], ev.target.ownerDocument.defaultView) },
-				{ menuType: "menuitem", l10nID: "citation-graph-item-open", icon, onShowing: needsItems, onCommand: (ev, ctx) => this.openGraph(this.scopeForItems(ctx.items), { win: ev.target.ownerDocument.defaultView }) },
+				{ menuType: "menuitem", l10nID: "citation-graph-item-focus", icon, onShowing: needsPaper, onCommand: (ev, ctx) => this.runFetchCommand(() => this.openGraphForItem(ctx.items[0], ev.target.ownerDocument.defaultView)) },
+				{ menuType: "menuitem", l10nID: "citation-graph-item-open", icon, onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.openGraph(this.scopeForItems(ctx.items), { win: ev.target.ownerDocument.defaultView })) },
 				{ menuType: "menuitem", l10nID: "citation-graph-item-fetch", icon, onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchItems(ctx.items)) }
 			]
 		});
@@ -465,7 +465,7 @@ var CitationGraph = {
 					type: "cg-open",
 					icon: this.rootURI + "content/icons/open16.svg",
 					l10nID: "citation-graph-section-button-open",
-					onClick: ({ item, doc }) => this.openGraphForItem(item, doc?.defaultView?.top)
+					onClick: ({ item, doc }) => this.runFetchCommand(() => this.openGraphForItem(item, doc?.defaultView?.top))
 				},
 				{
 					type: "cg-fetch",
@@ -578,8 +578,9 @@ var CitationGraph = {
 	},
 
 	// ------------------------------------------------------------------ fetching
-	// Zotero menu callbacks do not consume rejected promises. The progress window already
-	// reports lookup failures; also log errors that happen before it opens (e.g. a missing scope).
+	// Zotero's menus and buttons do not consume rejected promises. A lookup reports its failures
+	// in the progress window. Log what a command throws without one: a missing scope before a
+	// lookup starts, a graph tab that could not be built.
 	async runFetchCommand(action) {
 		try {
 			return await action();

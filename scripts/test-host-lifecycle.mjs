@@ -163,6 +163,42 @@ const scenarios = {
 		assert.equal(reopened.recoveryWarning().retry, true, "the draft waits for a retry");
 	},
 
+	async "a command that cannot open its graph is logged"() {
+		const { plugin, zotero, Paper } = createHost();
+		const paper = new Paper(1);
+		const commands = new Map();
+		const collect = menus => {
+			for (const menu of menus) {
+				if (menu.onCommand) commands.set(menu.l10nID, menu.onCommand);
+				collect(menu.menus || []);
+			}
+		};
+		zotero.MenuManager = { registerMenu(options) {
+			collect(options.menus);
+			return options.menuID;
+		} };
+		zotero.ItemPaneManager = { registerSection(options) {
+			commands.set("section", () => options.sectionButtons[0].onClick({ item: paper, doc: null }));
+			return options.paneID;
+		} };
+		plugin.rootURI = "resource://test/";
+		plugin.registerMenus();
+		plugin.registerSection();
+		plugin.openGraph = async () => { throw new Error("The collection no longer exists."); };
+		plugin.clearCache = async () => { throw new Error("The cache could not be cleared."); };
+		const event = { target: { ownerDocument: { defaultView: { ZoteroPane: { getCollectionTreeRows: () => [] } } } } };
+		const context = { items: [paper], collectionTreeRows: [] };
+		const started = [
+			"citation-graph-menu-open-selection", "citation-graph-menu-open-items", "citation-graph-collection-open",
+			"citation-graph-item-focus", "citation-graph-item-open", "section", "citation-graph-menu-clear-cache"
+		];
+		// Zotero drops the promise of a command, so a rejection would go unreported.
+		for (const id of started) assert.equal(await commands.get(id)(event, context), undefined, id);
+		assert.deepEqual(errors.splice(0).map(error => error.message), [
+			...Array(6).fill("The collection no longer exists."), "The cache could not be cleared."
+		]);
+	},
+
 	async "a PDF is handed to the page without a second copy"() {
 		const { plugin } = createHost();
 		const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
