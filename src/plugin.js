@@ -10,7 +10,7 @@
 /* global CitationGraphSection, CitationGraphPreview, CitationGraphReader, CitationGraphLibraryReader */
 /* global CitationGraphLibraryLayout, CitationGraphLibraryPane, CitationGraphLibraryColours, CitationGraphLibraryTabs */
 /* global CitationGraphBridge, CitationGraphPane, CitationGraphNavigation, CitationGraphReferenceImport, CitationGraphLibraryChanges */
-/* global CitationGraphNativeColours, CitationGraphBoards, CitationGraphCanvases */
+/* global CitationGraphNativeColours, CitationGraphBoards, CitationGraphCanvases, CitationGraphCanvasList */
 
 "use strict";
 
@@ -37,6 +37,7 @@ var CitationGraph = {
 	_previewPaneID: null,
 	_libraryReaders: new Map(),
 	_libraryPanes: new Map(),
+	_canvasLists: new Map(),              // library view -> the list of canvases below its collection tree
 	libraryColours: CitationGraphLibraryColours,
 	nativeColours: CitationGraphNativeColours,
 	boards: CitationGraphBoards,
@@ -378,6 +379,7 @@ var CitationGraph = {
 		}
 		// The first session after an earlier version finds that version's Desks.
 		const first = this.firstCanvasSession();
+		const canvases = this.savedCanvases();
 		if (first) await CitationGraphBoards.scanLegacy();
 		for (const scope of Array.isArray(scopes) ? scopes.filter(Boolean) : []) {
 			try {
@@ -393,7 +395,7 @@ var CitationGraph = {
 				this.log(`a tab of the last session could not be restored: ${e.message || e}`);   // e.g. the collection is gone
 			}
 		}
-		await this.restoreCanvases();
+		await this.restoreCanvases(canvases);
 		this.rememberTabs();
 	},
 
@@ -461,6 +463,7 @@ var CitationGraph = {
 			: view.getElement("zotero-items-tree");
 		if (!tree) return;
 
+		this._canvasLists.set(view, new CitationGraphCanvasList(this, win, view));
 		// The native list and both optional neighbours belong to one library tab.
 		const layout = new CitationGraphLibraryLayout(win, tree);
 		const pane = new CitationGraphLibraryPane(this, win, view, tree, layout);
@@ -471,6 +474,8 @@ var CitationGraph = {
 	},
 
 	stopWatchingLibrary(view) {
+		this._canvasLists.get(view)?.destroy();
+		this._canvasLists.delete(view);
 		this._libraryPanes.get(view)?.close();
 		this._libraryPanes.delete(view);
 		this._libraryReaders.get(view)?.destroy();

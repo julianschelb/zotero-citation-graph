@@ -76,19 +76,24 @@ var CitationGraphCanvases = {
 		return this.pref("openCanvasTabs", null) === null;
 	},
 
-	async restoreCanvases() {
-		let saved = [];
+	/** The canvases that were open, read before any tab is restored: opening a
+	 * tab writes the list of open tabs again. */
+	savedCanvases() {
 		try {
-			saved = JSON.parse(String(this.pref("openCanvasTabs", "[]")));
+			const saved = JSON.parse(String(this.pref("openCanvasTabs", "[]")));
+			return Array.isArray(saved) ? saved.filter(Array.isArray) : [];
 		}
 		catch {
 			this.log("Ignored invalid canvas tab preference");
+			return [];
 		}
-		for (const [libraryID, id] of Array.isArray(saved) ? saved.filter(Array.isArray) : []) {
+	},
+
+	async restoreCanvases(saved) {
+		for (const [libraryID, id] of saved) {
 			const board = await CitationGraphBoards.get(Number(libraryID), String(id));
 			if (board && !await this.openCanvas(board, { select: false })) return;
 		}
-		this.rememberCanvases();
 	},
 
 	// ------------------------------------------------------------------ after the list of boards changed
@@ -100,6 +105,7 @@ var CitationGraphCanvases = {
 			else if (board.name !== entry.board.name) this.renameCanvas(entry, board.name);
 		}
 		for (const pane of this._libraryPanes.values()) pane.boardsChanged?.();
+		for (const list of this._canvasLists.values()) list.refresh();
 	},
 
 	renameCanvas(entry, name) {

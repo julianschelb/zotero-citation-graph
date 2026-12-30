@@ -77,7 +77,7 @@ var CitationGraphLibraryPane = class {
 		this.entry = this.canvas = this.table = null;
 		this.plugin.libraryColours.clear(this.view);
 		this.layout.unmount();
-		CitationGraphLibraryTabs.changed(this.plugin, this.win);
+		this.tabChanged();
 	}
 
 	// Take the final snapshot of a page before its frame goes.
@@ -90,7 +90,7 @@ var CitationGraphLibraryPane = class {
 		if (!this.table || name === this.tab) return;
 		this.layout.showTab(name);
 		// The page that is hidden saves and then rests. The other one wakes up.
-		CitationGraphLibraryTabs.changed(this.plugin, this.win);
+		this.tabChanged();
 		if (name === "canvas") await this.openCanvasTab();
 		else this.refresh();
 	}
@@ -123,7 +123,7 @@ var CitationGraphLibraryPane = class {
 		if (current?.libraryID !== board.libraryID || current.id !== board.id) this.mountCanvas(board);
 		if (this.tab !== "canvas") {
 			this.layout.showTab("canvas");
-			CitationGraphLibraryTabs.changed(this.plugin, this.win);
+			this.tabChanged();
 		}
 		return this.canvas;
 	}
@@ -155,7 +155,13 @@ var CitationGraphLibraryPane = class {
 		}
 		this.layout.setFrame("canvas", this.canvas?.iframe || null);
 		this.layout.setBoard(board?.name || "");
+		this.tabChanged();
+	}
+
+	// Another page edits now, and the list beside the tree marks another board.
+	tabChanged() {
 		CitationGraphLibraryTabs.changed(this.plugin, this.win);
+		this.plugin._canvasLists?.get(this.view)?.render();
 	}
 
 	canvasRenamed(entry) {

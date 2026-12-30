@@ -17,5 +17,6 @@ pref("extensions.zotero.citationgraph.openCanvasTabs", "");  // the canvases tha
 pref("extensions.zotero.citationgraph.sectionSort", "oldest");
 pref("extensions.zotero.citationgraph.libraryReader", true);
 pref("extensions.zotero.citationgraph.libraryLayout", "");
+pref("extensions.zotero.citationgraph.canvasList", "open");   // the list of canvases below the collection tree: open or closed
 pref("extensions.zotero.citationgraph.paneOpen", true);
 pref("extensions.zotero.citationgraph.paneWidth", 360);

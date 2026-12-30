@@ -17,6 +17,11 @@ const expected = {
 	"small-motion": ["small graph", "label fade", "link fade", "same layout"],
 	"density-baseline": [1, 4, 50, 100, 150, 250, 350, 500, 700, 999, 1250].map(count => "density " + count),
 	demo: ["sample library", "open collection"],
+	"canvas-boards": [
+		"canvases below the collection tree", "open from the list and from the chooser",
+		"papers from two collections on one canvas", "a canvas tab beside a graph tab",
+		"one board in the panel and in its tab", "rename and delete", "restore both kinds of tab"
+	],
 	"library-load": ["large library", "virtual selection", "views and search"],
 	"library-pane": [
 		"library graph", "independent paper preview", "views and layouts", "linked selection",

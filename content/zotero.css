@@ -23,6 +23,94 @@
 	fill: currentColor;
 }
 
+/* The canvases of the selected library, below Zotero's collection tree. Rows
+   have the height, inset and highlight of the rows of that tree. */
+.cg-canvases {
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	max-height: 40%;
+	padding: 2px 8px 6px;
+	border-top: var(--material-panedivider);
+	background: var(--material-sidepane);
+	color: var(--fill-primary);
+	--cg-row: 28px;
+}
+:root[zoteroUIDensity="compact"] .cg-canvases { --cg-row: 22px; }
+.cg-canvases button {
+	appearance: none;
+	margin: 0;
+	padding: 0;
+	border: none;
+	background: transparent;
+	font: inherit;
+	color: inherit;
+}
+.cg-canvases-head { display: flex; align-items: center; gap: 2px; }
+.cg-canvases-toggle {
+	flex: 1;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+	height: var(--cg-row);
+	padding-inline: 4px;
+	border-radius: 5px;
+	text-align: start;
+	color: var(--fill-secondary);
+	font-weight: 590;
+}
+.cg-canvases-twisty, .cg-canvases-icon, .cg-canvases-new::before {
+	flex: none;
+	width: 16px;
+	height: 16px;
+	background-color: currentColor;
+}
+.cg-canvases-twisty {
+	mask: url("chrome://zotero/skin/8/universal/chevron-8.svg") center / 8px no-repeat;
+	transition: transform .12s ease-out;
+}
+.cg-canvases-toggle[aria-expanded="false"] .cg-canvases-twisty { transform: rotate(-90deg); }
+.cg-canvases-toggle[aria-expanded="false"] .cg-canvases-twisty:dir(rtl) { transform: rotate(90deg); }
+.cg-canvases-new {
+	display: grid;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	border-radius: 5px;
+	color: var(--fill-secondary);
+}
+.cg-canvases-new::before {
+	content: "";
+	mask: url("chrome://zotero/skin/16/universal/plus.svg") center / contain no-repeat;
+}
+.cg-canvases-new:hover { background-color: var(--fill-quinary); }
+.cg-canvases :is(button, .cg-canvases-row):focus-visible { outline: 2px solid var(--color-focus-border); outline-offset: -2px; }
+.cg-canvases-list { overflow-y: auto; min-height: 0; }
+.cg-canvases-list[hidden] { display: none; }
+.cg-canvases-row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	height: var(--cg-row);
+	padding-inline: 24px 6px;
+	border-radius: 5px;
+	cursor: default;
+}
+.cg-canvases-icon {
+	color: var(--fill-secondary);
+	background: url("icons/canvas16.svg") no-repeat center / contain;
+	-moz-context-properties: fill, fill-opacity;
+	fill: currentColor;
+}
+.cg-canvases-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cg-canvases-row[aria-current="true"] { background-color: var(--color-quarternary-on-sidepane, var(--fill-quinary)); }
+.cg-canvases-empty { padding-inline: 24px 6px; line-height: var(--cg-row); color: var(--fill-tertiary); }
+@media (prefers-reduced-motion: reduce) {
+	.cg-canvases-twisty { transition: none; }
+}
+
 /* Graph and optional PDF | item pane | Zotero section buttons */
 .citation-graph-tab { min-width: 0; min-height: 0; background-color: var(--material-sidepane); }
 .citation-graph-tab > .citation-graph-splitter[state="collapsed"] { background-color: var(--material-sidepane); }
