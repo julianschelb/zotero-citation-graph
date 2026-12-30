@@ -46,14 +46,20 @@ assert.equal(app.topicClusters().run, 3);
 const events = [];
 app.view = { key: event => event.key === "Escape", zoom: factor => events.push(factor) };
 app.select = () => events.push("select");
+app.command = (...command) => events.push(command.join(" "));
+app.selected = new Set(["1"]);
+const within = selector => ({ closest: query => query === selector });
 const press = (key, target = {}) => app.key({ key, target, preventDefault() { events.push("handled"); } });
 press("Escape", { isContentEditable: true });
 press("+", { tagName: "INPUT" });
-press("Enter", { closest: () => true });
-assert.deepEqual(events, []);
-press("Escape");
+press("+", { tagName: "TEXTAREA" });
+press("Enter", within("button"));
+press("+", within(".sidebar"));
+assert.deepEqual(events, [], "editors, buttons and the sidebar keep their own keys");
+press("Escape", within(".sidebar"));
 press("+");
-assert.deepEqual(events, ["handled", 1.25, "handled"]);
+press("Enter");
+assert.deepEqual(events, ["handled", 1.25, "handled", "open 1", "handled"]);
 console.log("ok - closing snapshots, superseded builds, topic cache and shortcut ownership");
 
 // A control that asks for an icon without a drawing renders an empty box and an uneven gap.
