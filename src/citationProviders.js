@@ -6,11 +6,12 @@
 var CitationGraphProviders = {
 	OPENALEX: "https://api.openalex.org",
 	S2: "https://api.semanticscholar.org/graph/v1",
-	OA_SELECT: "id,doi,title,publication_year,cited_by_count,referenced_works,abstract_inverted_index,primary_location,authorships,primary_topic",
+	OA_SELECT: "id,doi,title,publication_year,cited_by_count,referenced_works,abstract_inverted_index,primary_location,primary_topic",
 	S2_FIELDS: "paperId,title,year,citationCount,externalIds,references.paperId,references.title,references.year,references.externalIds",
 	OA_BATCH: 40,
 	S2_BATCH: 50,
 	OA_PAUSE: 150,                       // ms after each OpenAlex request; Semantic Scholar's depends on the API key
+	MAX_ABSTRACT: 900,                   // characters of an abstract that the views show; no more are stored
 	RETRY_DELAYS: [2000, 5000, 12000],   // pauses before the retries of a throttled or failed request
 	RETRY_AFTER_MAX: 30,                 // a longer Retry-After (seconds) means "come back later", not "wait"
 
@@ -148,7 +149,7 @@ var CitationGraphProviders = {
 				if (Number.isInteger(position) && position >= 0 && position < 100000) words[position] = word;
 			}
 		}
-		return words.filter(Boolean).join(" ");
+		return words.filter(Boolean).join(" ").slice(0, this.MAX_ABSTRACT);
 	},
 
 	validateOpenAlexWork(work) {
@@ -171,7 +172,6 @@ var CitationGraphProviders = {
 			referenced_works: work.referenced_works || [],
 			abstract: this.readOpenAlexAbstract(work.abstract_inverted_index),
 			venue: work.primary_location?.source?.display_name || null,
-			authors: (work.authorships || []).map(authorship => (authorship.author || {}).display_name).filter(Boolean),
 			topic: work.primary_topic ? {
 				name: work.primary_topic.display_name,
 				subfield: work.primary_topic.subfield?.display_name || null,
@@ -304,8 +304,7 @@ var CitationGraphProviders = {
 				paperId: reference.paperId,
 				title: reference.title || "",
 				year: reference.year || null,
-				doi: this.normDOI(reference.externalIds?.DOI),
-				arxiv: reference.externalIds?.ArXiv || null
+				doi: this.normDOI(reference.externalIds?.DOI)
 			}))
 		};
 	},

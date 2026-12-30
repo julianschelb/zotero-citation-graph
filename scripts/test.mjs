@@ -129,6 +129,25 @@ await test("OpenAlex abstract is rebuilt from the inverted index", () => {
 	const w = R._oaWork({ id: "W", abstract_inverted_index: { the: [0, 3], cat: [1], sat: [2], mat: [4] }, referenced_works: [] });
 	assert.equal(w.abstract, "the cat sat the mat");
 });
+await test("stored records hold what a view reads: no catalogue authors, arXiv numbers or abstract beyond its excerpt", async () => {
+	const words = Array.from({ length: 400 }, (_, position) => [`word${position}`, [position]]);
+	const row = { id: "W", abstract_inverted_index: Object.fromEntries(words), authorships: [{ author: { display_name: "A. Author" } }] };
+	const work = R._oaWork(row);
+	assert.equal(work.abstract.length, R.MAX_ABSTRACT);
+	assert.ok(work.abstract.startsWith("word0 word1 "));
+	assert.deepEqual(Object.keys(work).sort(), ["abstract", "cited_by_count", "doi", "id", "ids", "referenced_works", "title", "topic", "venue", "year"]);
+	assert.ok(!R.OA_SELECT.includes("authorships"), "what is not stored is not requested");
+	const paper = R._s2Paper({ paperId: "P", references: [{ paperId: "Q", externalIds: { DOI: "10.1/Q", ArXiv: "2001.00001" } }] });
+	assert.deepEqual({ ...paper.references[0] }, { paperId: "Q", title: "", year: null, doi: "10.1/q" });
+
+	// A record written by an earlier version keeps its extra fields and reads the same.
+	const item = new MockItem({ id: 40, key: "EEEE0040", fields: { title: "A paper stored by an earlier version", date: "2020" } });
+	const full = words.map(([word]) => word).join(" ");
+	R._cache.items["1/EEEE0040"] = { openalex: { id: "W40", abstract: full, authors: ["A. Author"], referenced_works: [] }, s2: null };
+	const node = await M.nodeOf(item, "G");
+	assert.equal(node.abstract, work.abstract);
+	delete R._cache.items["1/EEEE0040"];
+});
 await test("load does not replace a cache cleared while disk is being read", async () => {
 	const previous = R._cache;
 	let finishRead;

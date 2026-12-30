@@ -170,7 +170,7 @@ var CitationGraphModel = {
 			year: metadata.year || openAlex.year || entry?.s2?.year || null,
 			venue: this.venueOf(item) || openAlex.venue || "",
 			doi: metadata.doi || openAlex.doi || "",
-			abstract: (item.getField("abstractNote") || openAlex.abstract || "").slice(0, 900)
+			abstract: (item.getField("abstractNote") || openAlex.abstract || "").slice(0, CitationGraphResolver.MAX_ABSTRACT)
 		};
 	},
 
