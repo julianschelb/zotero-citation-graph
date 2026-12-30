@@ -48,6 +48,7 @@ The page posts to its own window. The plugin listens on the page's `<browser>` e
 | `itemIcons(types)` | Zotero's item-type icons as data URLs |
 | `pdfVersion(id)`, `thumb(id, page, version)`, `saveThumb(id, page, bytes, version)`, `pdf(id)`, `pdfLib()`, `pdfFile(kind, name)` | read PDF bytes, the renderer, one of its decoders, character maps or fonts by name, and the Desk’s page images. A file version prevents an old render from overwriting a newer thumbnail |
 | `suggestions()`, `addWork(doi)` | list frequently cited works missing from the collection and add one with Zotero’s lookup. A work the library already holds is filed in the collection instead |
+| `boards()`, `chooseBoard(id)`, `newBoard()`, `renameBoard()`, `deleteBoard()`, `addSelection()` | only on the page of a canvas: list the boards of its library, show another one in its place, and create, rename or delete a board after a native prompt. `addSelection()` lets the canvas in the library pane show the papers that are selected in Zotero’s list and returns their IDs |
 | `makeCollection(name, ids)` | a subcollection from a topic |
 | `exportImage(name)`, `exportText(name, text)` | save a picture of the page or a CSV through a file dialog |
 

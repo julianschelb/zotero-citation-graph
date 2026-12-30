@@ -135,6 +135,21 @@ function fixture() {
 	assert.deepEqual([...app.selected], ["2"]);
 }
 
+// The page of a graph has no canvas. Its menu offers no notes of a board to go
+// to or to add, although the saved view of an earlier version still holds some.
+{
+	const { app, nav } = fixture();
+	app.hasCanvas = () => false;
+	app.host.choice = null;
+	await nav.menu();
+	const labels = app.host.items.map(entry => entry.label || "");
+	assert.ok(labels.some(label => label.startsWith("References")));
+	assert.equal(labels.some(label => /Canvas|Linked Note/.test(label)), false);
+	assert.equal(nav.hasNote("linked"), false);
+	app.hasCanvas = () => true;
+	assert.equal(nav.hasNote("linked"), true);
+}
+
 {
 	const { app, nav } = fixture();
 	app.host.choice = "sticky:linked";
@@ -142,15 +157,15 @@ function fixture() {
 	const items = app.host.items;
 	const group = label => items.find(entry => entry.label?.startsWith(label)).items;
 	assert.ok(items.some(entry => entry.id === "open"));
-	assert.ok(items.some(entry => entry.label === "Add Zotero Note to Desk…"));
+	assert.ok(items.some(entry => entry.label === "Add Zotero Note to Canvas…"));
 	assert.equal(group("References")[0].id, "paper:2");
 	assert.equal(group("References")[0].itemType, "book");
 	assert.match(group("References")[1].label, /in Library/);
 	assert.equal(group("Cited by")[0].id, "paper:3");
 	assert.equal(group("Zotero Notes")[0].label, "Reading group");
 	assert.equal(group("Collections")[0].id, "collection:5");
-	assert.equal(group("Desk Notes").length, 1, "show only Desk notes linked to the selected key");
-	assert.equal(group("Desk Notes")[0].label, "Check proof");
+	assert.equal(group("Canvas Notes").length, 1, "show only Desk notes linked to the selected key");
+	assert.equal(group("Canvas Notes")[0].label, "Check proof");
 	assert.deepEqual(app.destination, ["1", "sticky", "linked"]);
 	app.host.items = null;
 	await nav.menu(nav.controls.go, "notes");

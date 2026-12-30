@@ -151,12 +151,12 @@
 				if (desk.canvas.cards.length) this.app.save();
 			}
 			const { version, cards, links } = desk.canvas;
-			if (version !== 1) throw new Error("Unsupported Desk version.");
+			if (version !== 1) throw new Error("Unsupported canvas version.");
 			let nextID = 1, remaining = imageBudget;
 			for (const card of cards) {
 				nextID = Math.max(nextID, card.id + 1);
 				if (card.kind !== "image") continue;
-				if (!validImage(card.src) || card.src.length > remaining) throw new Error("Invalid Desk image.");
+				if (!validImage(card.src) || card.src.length > remaining) throw new Error("Invalid canvas image.");
 				remaining -= card.src.length;
 			}
 			for (const link of links) nextID = Math.max(nextID, link.id + 1);

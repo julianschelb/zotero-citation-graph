@@ -7,6 +7,11 @@
 	-moz-context-properties: fill, fill-opacity;
 	fill: var(--fill-secondary);
 }
+.icon-item-type[data-item-type="citation-graph-canvas"] {
+	background: url("icons/canvas16.svg") no-repeat center/contain;
+	-moz-context-properties: fill, fill-opacity;
+	fill: var(--fill-secondary);
+}
 #citation-graph-tb, .citation-graph-tb {
 	list-style-image: url("icons/glyph20.svg");
 	-moz-context-properties: fill, fill-opacity;
@@ -433,15 +438,81 @@
 	background: var(--material-background);
 	color: var(--fill-primary);
 }
-.cg-library-panel > browser {
+/* One page per tab. The hidden one takes no part in layout and painting. */
+.cg-library-page {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	min-width: 0;
+}
+.cg-library-page[hidden] { display: none; }
+.cg-library-page > browser {
 	flex: 1;
 	min-height: 0;
 	min-width: 0;
 }
 .cg-library-panel .cg-reader-bar {
 	gap: 5px;
-	padding-inline: 10px 6px;
+	padding-inline: 6px;
 	min-height: max(36px, 2.3em);
+}
+.cg-library-space { flex: 1; }
+/* Two tabs that are local to the panel, drawn as the tabs of Zotero's own tab bar:
+   the chosen one is raised in the button colour, the other lies flat. */
+.cg-library-panel .cg-reader-bar { background-color: var(--material-tabbar, var(--material-toolbar)); }
+.cg-library-tabs {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	min-width: 0;
+}
+.cg-library-panel button.cg-library-tab {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	height: 28px;
+	min-height: 28px;
+	min-width: 0;
+	padding-inline: 8px 10px;
+	border-radius: 5px;
+	white-space: nowrap;
+	color: var(--fill-primary);
+	transition: background-color .1s ease-out;
+}
+/* The same icons, drawn the same way, as on the full tabs of the two views. */
+.cg-library-panel button.cg-library-tab::before {
+	content: "";
+	flex: none;
+	width: 16px;
+	height: 16px;
+	background: no-repeat center / contain;
+	-moz-context-properties: fill, fill-opacity;
+	fill: var(--fill-secondary);
+}
+#cg-library-tab-graph::before { background-image: url("icons/glyph16.svg"); }
+#cg-library-tab-canvas::before { background-image: url("icons/canvas16.svg"); }
+.cg-library-panel button.cg-library-tab[aria-selected="true"] {
+	background-color: var(--material-button, var(--material-background));
+	box-shadow: 0 0 0 .5px rgb(0 0 0 / .05), 0 .5px 2.5px 0 rgb(0 0 0 / .3);
+}
+.cg-library-panel button.cg-library-tab[aria-selected="true"]:hover {
+	background-color: var(--material-button, var(--material-background));
+}
+.cg-library-panel:-moz-window-inactive .cg-library-tabs { opacity: .6; }
+.cg-library-empty {
+	margin: auto;
+	padding: 16px;
+	max-width: 26em;
+	text-align: center;
+	color: var(--fill-secondary);
+}
+.cg-library-empty[hidden] { display: none; }
+.cg-library-panel button.cg-library-new {
+	margin-top: 8px;
+	color: var(--fill-primary);
+	background-color: var(--color-button, var(--material-background));
+	box-shadow: 0 0 0 0.5px var(--fill-quarternary), 0 0.5px 2.5px rgb(0 0 0 / .3);
 }
 .cg-library-arrange {
 	display: flex;

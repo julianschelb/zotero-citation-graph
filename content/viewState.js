@@ -31,7 +31,8 @@
 		restoreState(saved) {
 			const state = this.merge(this.defaults(), saved);
 			delete state.rings;
-			if (!Object.hasOwn(strings.views, state.view)) state.view = "graph";
+			// A graph page has no Canvas and a canvas page nothing else.
+			if (!Object.hasOwn(strings.views, state.view)) state.view = Object.keys(strings.views)[0];
 
 			// A tab restored directly from an older session may bypass the file reader.
 			const cameras = state.graph.transforms;

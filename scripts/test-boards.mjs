@@ -41,6 +41,7 @@ const context = vm.createContext({
 	IOUtils, Zotero, CitationGraphResolver: { dir: "/data" },
 	PathUtils: { join: (...parts) => parts.join("/"), filename: path => path.slice(path.lastIndexOf("/") + 1) }
 });
+loadScript(context, "src/desk.js");
 loadScript(context, "src/boards.js");
 const boards = context.CitationGraphBoards, desk = context.CitationGraphDesk;
 // Values from the plugin's realm have other prototypes than the test's own.

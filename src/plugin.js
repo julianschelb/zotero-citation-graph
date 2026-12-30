@@ -10,7 +10,7 @@
 /* global CitationGraphSection, CitationGraphPreview, CitationGraphReader, CitationGraphLibraryReader */
 /* global CitationGraphLibraryLayout, CitationGraphLibraryPane, CitationGraphLibraryColours, CitationGraphLibraryTabs */
 /* global CitationGraphBridge, CitationGraphPane, CitationGraphNavigation, CitationGraphReferenceImport, CitationGraphLibraryChanges */
-/* global CitationGraphNativeColours */
+/* global CitationGraphNativeColours, CitationGraphBoards, CitationGraphCanvases */
 
 "use strict";
 
@@ -20,6 +20,7 @@ var CitationGraph = {
 	...CitationGraphPane,
 	...CitationGraphNavigation,
 	...CitationGraphReferenceImport,
+	...CitationGraphCanvases,
 
 	pluginID: "citation-graph@julianschelb.github.io",
 	TAB_TYPE: "citationgraph",          // no "-" allowed: Zotero splits tab types on it
@@ -38,6 +39,7 @@ var CitationGraph = {
 	_libraryPanes: new Map(),
 	libraryColours: CitationGraphLibraryColours,
 	nativeColours: CitationGraphNativeColours,
+	boards: CitationGraphBoards,
 	_neighbourRequests: new WeakMap(),
 	_prefPaneID: null,
 	_notifierID: null,
@@ -104,6 +106,10 @@ var CitationGraph = {
 		await step("preferences", () => this.registerPrefPane());
 		await step("notifier", () => this.registerNotifier());
 		await step("graph colour column", () => this.libraryColours.register(this.pluginID));
+		// Rename the tabs of a renamed board and close those of a deleted one.
+		CitationGraphBoards.onChange = () => this.boardsChanged().catch(e => Zotero.logError(e));
+		// The Desks of earlier versions are found in the background, never during startup.
+		Zotero.uiReadyPromise.then(() => !this._shuttingDown && CitationGraphBoards.scanLegacy()).catch(e => Zotero.logError(e));
 		for (const win of Zotero.getMainWindows()) {
 			this.onMainWindowLoad(win);
 		}
@@ -187,12 +193,15 @@ var CitationGraph = {
 		this.unregisterControls(release);
 		for (const win of this._windows) release(() => this.onMainWindowUnload(win));
 		release(() => this.libraryColours.unregister());
+		CitationGraphBoards.onChange = null;
 		delete Zotero.CitationGraph;
 
 		// A disabled plugin can immediately start again in the same scope.
 		// Drain all accepted writes, including cache updates still being prepared.
 		release(() => CitationGraphReader.flush());
 		release(() => CitationGraphDesk.flush());
+		// The next start reads the list of boards from disk again.
+		release(() => CitationGraphBoards.reset());
 		release(() => CitationGraphResolver.flush?.());
 		for (const result of await Promise.allSettled(pending)) {
 			if (result.status === "rejected") Zotero.logError(result.reason);
@@ -347,7 +356,9 @@ var CitationGraph = {
 	/** The scopes of the tabs that are open, so that the next session can bring them back. */
 	rememberTabs() {
 		if (this._shuttingDown) return;
-		const scopes = [...this._tabs.values()].map(tab => tab.scope);
+		// A canvas tab is listed on its own, so that a previous version restores only the graphs.
+		this.rememberCanvases();
+		const scopes = [...this._tabs.values()].filter(tab => !tab.board).map(tab => tab.scope);
 		const selectionDesks = scopes.filter(scope => scope.type === "items")
 			.map(scope => [JSON.stringify(scope), CitationGraphModel.scopeKey(scope)]);
 		// Keep openTabs readable by the previous version, which compares entire
@@ -365,17 +376,24 @@ var CitationGraph = {
 		catch (error) {
 			this.log("Ignored invalid tab preferences");
 		}
+		// The first session after an earlier version finds that version's Desks.
+		const first = this.firstCanvasSession();
+		if (first) await CitationGraphBoards.scanLegacy();
 		for (const scope of Array.isArray(scopes) ? scopes.filter(Boolean) : []) {
 			try {
 				CitationGraphModel.restoreSelection(scope, selectionDesks.get(JSON.stringify(scope)));
+				// A tab that was left on its Desk comes back as the canvas of that board.
+				const board = first ? await CitationGraphBoards.leftOnDesk(CitationGraphModel.scopeKey(scope)) : null;
 				// Nothing opens without a window, which Zotero can lack on macOS, or
 				// during shutdown. Keep the list for a session that can show the graphs.
-				if (!await this.openGraph(scope, { select: false })) return;
+				const opened = board ? await this.openCanvas(board, { select: false }) : await this.openGraph(scope, { select: false });
+				if (!opened) return;
 			}
 			catch (e) {
 				this.log(`a tab of the last session could not be restored: ${e.message || e}`);   // e.g. the collection is gone
 			}
 		}
+		await this.restoreCanvases();
 		this.rememberTabs();
 	},
 
@@ -430,7 +448,8 @@ var CitationGraph = {
 			menus: [
 				{ menuType: "menuitem", l10nID: "citation-graph-item-focus", icon, onShowing: needsPaper, onCommand: (ev, ctx) => this.runFetchCommand(() => this.openGraphForItem(ctx.items[0], ev.target.ownerDocument.defaultView)) },
 				{ menuType: "menuitem", l10nID: "citation-graph-item-open", icon, onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.openGraph(this.scopeForItems(ctx.items), { win: ev.target.ownerDocument.defaultView })) },
-				{ menuType: "menuitem", l10nID: "citation-graph-item-fetch", icon, onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchItems(ctx.items)) }
+				{ menuType: "menuitem", l10nID: "citation-graph-item-fetch", icon, onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchItems(ctx.items)) },
+				{ menuType: "menuitem", l10nID: "citation-graph-item-canvas", icon: this.rootURI + "content/icons/canvas16.svg", onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.chooseBoardFor(ctx.items, ev.target.ownerDocument.defaultView)) }
 			]
 		});
 	},
@@ -867,14 +886,15 @@ var CitationGraph = {
 		}
 	},
 
-	async createGraphTab(scope, key, { select, focus, win = null, detail, graphOnly, handoff }) {
+	async createGraphTab(scope, key, { select, focus, win = null, detail, graphOnly, handoff, board = null }) {
 		win = win || Zotero.getMainWindow();
-		const name = await CitationGraphModel.scopeName(scope);
+		const name = board ? board.name : await CitationGraphModel.scopeName(scope);
 		if (this._shuttingDown || !win || win.closed) return null;
 		const tab = win.Zotero_Tabs.add({
 			type: this.TAB_TYPE,
 			title: name,
-			data: { icon: "citation-graph" },                 // content/zotero.css gives this "item type" our icon
+			// content/zotero.css gives these "item types" our icons. A canvas has its own.
+			data: { icon: board ? "citation-graph-canvas" : "citation-graph" },
 			select,
 			onClose: () => {
 				const closed = this._tabs.get(tab.id);
@@ -888,6 +908,7 @@ var CitationGraph = {
 		});
 		const entry = this.buildTab(win, tab, scope);
 		entry.key = key;
+		if (board) Object.assign(entry, this.canvasFields({ ...board }));
 		entry.title = name;
 		entry.focus = focus;
 		entry.graphOnly = graphOnly;

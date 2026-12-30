@@ -43,12 +43,13 @@ var CitationGraphLibraryLayout = class {
 		return button;
 	}
 
-	mount(frame, { onClose, onOpenTab }) {
+	/** The panel: two tabs, the layout and tab actions, and one page per tab. */
+	mount({ onClose, onOpenTab, onTab, onNewCanvas }) {
 		if (this.root) this.unmount();
-		this.frame = frame;
+		this.onTab = onTab;
 		this.root = this.element("section", "cg-library-panel");
 		const bar = this.element("div", "cg-reader-bar");
-		this.title = this.element("span", "cg-reader-title");
+		this.tabs = this.tabList();
 		const split = this.element("div", "cg-library-arrange", "Position in library");
 		split.setAttribute("role", "group");
 		this.beside = this.button("beside", "Beside list", () => this.setLayout("beside"));
@@ -56,9 +57,19 @@ var CitationGraphLibraryLayout = class {
 		split.append(this.beside, this.below);
 		this.openButton = this.button("library-open cg-icon", "", onOpenTab);
 		const close = this.button("library-close cg-icon", "Close this pane", onClose);
-		this.setView("graph");
-		bar.append(this.title, split, this.openButton, close);
-		this.root.append(bar, frame);
+		const space = this.element("span", "cg-library-space");
+		bar.append(this.tabs.root, space, split, this.openButton, close);
+
+		// Each tab keeps its own page. Only the chosen one is shown.
+		this.pages = { graph: this.element("div", "cg-library-page"), canvas: this.element("div", "cg-library-page") };
+		for (const [name, page] of Object.entries(this.pages)) {
+			page.id = "cg-library-page-" + name;
+			page.setAttribute("role", "tabpanel");
+			page.setAttribute("aria-labelledby", "cg-library-tab-" + name);
+		}
+		this.empty = this.emptyCanvas(onNewCanvas);
+		this.pages.canvas.append(this.empty);
+		this.root.append(bar, this.pages.graph, this.pages.canvas);
 
 		// A grid can share a column between two rows without moving the
 		// item tree. Native XUL splitters only resize adjacent siblings.
@@ -68,19 +79,97 @@ var CitationGraphLibraryLayout = class {
 		this.tree.classList.add("cg-library-tree");
 		this.tree.after(this.listDivider, this.root, this.pdfDivider);
 		this.host.classList.add("cg-library-grid");
+		this.labels = { graph: "Citation Graph", canvas: "Canvas" };
+		this.showTab(this.sizes.tab === "canvas" ? "canvas" : "graph", false);
 		this.resize();
 		this.observer = new this.win.ResizeObserver(() => this.resize());
 		this.observer.observe(this.host);
 	}
 
+	// Two tabs that are local to the panel. Arrow keys move between them, as in
+	// any tab list, and Tab goes on to the controls.
+	tabList() {
+		const root = this.element("div", "cg-library-tabs", "Views");
+		root.setAttribute("role", "tablist");
+		const buttons = {};
+		for (const [name, label] of [["graph", "Citation Graph"], ["canvas", "Canvas"]]) {
+			const tab = buttons[name] = this.button("library-tab", "", () => this.onTab(name));
+			tab.id = "cg-library-tab-" + name;
+			tab.textContent = label;
+			tab.setAttribute("role", "tab");
+			tab.setAttribute("aria-controls", "cg-library-page-" + name);
+			root.append(tab);
+		}
+		root.addEventListener("keydown", event => {
+			if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+			event.preventDefault();
+			event.stopPropagation();
+			const next = event.key === "Home" ? "graph" : event.key === "End" ? "canvas" : this.tab === "graph" ? "canvas" : "graph";
+			buttons[next].focus();
+			this.onTab(next);
+		});
+		return { root, buttons };
+	}
+
+	// A library without a canvas offers to make the first one.
+	emptyCanvas(onNewCanvas) {
+		const box = this.element("div", "cg-library-empty");
+		const text = this.element("p", "");
+		text.textContent = "A canvas holds papers, pages and notes from any collection of this library.";
+		const create = this.button("library-new", "", onNewCanvas);
+		create.textContent = "New Canvas";
+		box.append(text, create);
+		return box;
+	}
+
+	/** Puts the page of a tab into its place, or shows the offer for a first canvas. */
+	setFrame(name, frame) {
+		if (!this.root) return;
+		const page = this.pages[name];
+		for (const child of [...page.children]) {
+			if (child !== this.empty) child.remove();
+		}
+		if (frame) page.append(frame);
+		if (name === "canvas") this.empty.hidden = !!frame;
+	}
+
+	showTab(name, remember = true) {
+		if (!this.root || !this.pages[name]) return;
+		this.tab = name;
+		for (const [key, page] of Object.entries(this.pages)) {
+			const chosen = key === name;
+			page.hidden = !chosen;
+			const tab = this.tabs.buttons[key];
+			tab.setAttribute("aria-selected", String(chosen));
+			tab.tabIndex = chosen ? 0 : -1;
+		}
+		this.label();
+		if (!remember || this.sizes.tab === name) return;
+		this.sizes.tab = name;
+		this.save();
+	}
+
+	/** What the chosen tab shows: Graph or Timeline, or the name of the board. */
 	setView(view) {
 		if (!this.root) return;
-		const name = view === "timeline" ? "Timeline" : view === "desk" ? "Desk" : "Citation Graph";
-		this.title.textContent = name;
-		this.root.setAttribute("aria-label", name);
+		this.labels.graph = view === "timeline" ? "Timeline" : "Citation Graph";
+		this.label();
+	}
+
+	setBoard(name) {
+		if (!this.root) return;
+		this.labels.canvas = name ? `the canvas “${name}”` : "Canvas";
+		this.label();
+	}
+
+	label() {
+		const name = this.labels[this.tab];
+		this.root.setAttribute("aria-label", this.tab === "graph" ? name : "Canvas");
 		const open = `Open ${name} in a new tab`;
 		this.openButton.title = open;
 		this.openButton.setAttribute("aria-label", open);
+		// A library without a canvas has nothing to open in a tab.
+		this.openButton.disabled = this.tab === "canvas" && !this.empty.hidden;
 	}
 
 	setLayout(layout) {
@@ -193,7 +282,7 @@ var CitationGraphLibraryLayout = class {
 		this.listDivider.remove();
 		this.pdfDivider.remove();
 		this.root.remove();
-		this.root = this.frame = this.observer = this.listDivider = this.pdfDivider = null;
-		this.beside = this.below = this.title = this.openButton = null;
+		this.root = this.observer = this.listDivider = this.pdfDivider = null;
+		this.beside = this.below = this.openButton = this.tabs = this.pages = this.empty = null;
 	}
 };

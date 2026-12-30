@@ -22,6 +22,7 @@
 		...window.CGPageCommands,
 		...window.CGShortcuts,
 		...window.CGLibraryView,
+		...window.CGBoardView,
 		host,
 		navigation: null,      // history and Go To: attached below, once App exists
 		el: null,              // the elements of the shell, set by build()
@@ -101,6 +102,7 @@
 
 		preparePage(settings, stored) {
 			this.settings = settings || {};
+			this.limitViews(this.settings.views);
 			this.pendingLibraryView ??= this.settings.initialView;
 			this.pendingLibrarySelection ??= this.settings.initialSelection;
 			if (this.pendingLibraryView) this.settings.libraryResults = true;
@@ -525,6 +527,7 @@
 			});
 			this.el = { toolbar: findElement("#toolbar"), sidebar: findElement("#sidebar"), stage: findElement("#stage"), status: findElement("#statusbar") };
 			this.buildToolbar();
+			this.bindBoardControl();
 			if (this.settings.embedded) this.bindLibraryControls();
 			else this.buildSidebar();
 			this.buildStatusBar();
@@ -537,7 +540,8 @@
 		buildToolbar() {
 			this.el.toolbar.innerHTML = `
 				<button class="tb" id="tb-sidebar" title="${strings.sidebar}" aria-label="${strings.sidebar}">${icon("sidebar")}</button>
-				<div class="views" role="group" aria-label="View">${Object.entries(strings.views).map(([k, v]) => `<button data-view="${k}" aria-pressed="false" aria-label="${v}" title="${v}">${icon(k)}<span>${v}</span></button>`).join("")}</div>
+				${this.boardControl()}
+				<div class="views" role="group" aria-label="View" ${Object.keys(strings.views).length < 2 ? "hidden" : ""}>${Object.entries(strings.views).map(([k, v]) => `<button data-view="${k}" aria-pressed="false" aria-label="${v}" title="${v}">${icon(k)}<span>${v}</span></button>`).join("")}</div>
 				<button class="tb text" id="tb-overview" aria-label="Overview and Filters" title="Filter by collection, publication year or item type" hidden>${icon("sort")}<span>Overview</span></button>
 				<span class="grow"></span>
 				<button class="tb text" id="tb-reader" title="Show or hide the selected paper’s PDF" aria-label="PDF reader" aria-pressed="${!!this.settings.readerOpen}" ${this.settings.readerAvailable ? "" : "hidden"}>${icon("pane")}<span>PDF</span></button>
@@ -560,7 +564,7 @@
 			this.el.status.innerHTML = `<nav class="paper-navigation" aria-label="Paper navigation">
 				<button class="tb" id="paper-back" title="Back" aria-label="Back" hidden>${icon("left")}</button>
 				<button class="tb" id="paper-forward" title="Forward" aria-label="Forward" hidden>${icon("right")}</button>
-				<button class="tb text" id="paper-go" title="Go to references, citing papers, Zotero notes, Desk notes or collections" aria-haspopup="menu" hidden>Go To${icon("caret", "caret")}</button>
+				<button class="tb text" id="paper-go" title="Go to references, citing papers, notes or collections" aria-haspopup="menu" hidden>Go To${icon("caret", "caret")}</button>
 				</nav><span class="msg" id="status-msg"></span><span class="grow"></span>
 				<button class="tb" id="zoom-out" title="Zoom Out" aria-label="Zoom Out">${icon("minus")}</button><span class="zoom" id="zoom-level">100%</span>
 				<button class="tb" id="zoom-in" title="Zoom In" aria-label="Zoom In">${icon("plus")}</button>
@@ -650,7 +654,7 @@
 		},
 
 		setView(name, { first = false } = {}) {
-			if (!Object.hasOwn(strings.views, name)) name = "graph";
+			if (!Object.hasOwn(strings.views, name)) name = Object.keys(strings.views)[0];
 			if (!first && name === this.state.view && this.view) return;
 			if (this.view) this.view.unmount();
 			this.state.view = name;
@@ -883,7 +887,7 @@
 			else html += paper.notFound ? " · not found in the catalogues. Citations may be missing." : " · not looked up yet";
 			if (paper.notes) html += " · " + link("notes", "Show Zotero notes", `${paper.notes} Zotero ${paper.notes === 1 ? "note" : "notes"}`);
 			const count = this.navigation.linkedNotes(paper).length;
-			if (count) html += " · " + link("sticky", "Show linked Desk notes", `${count} Desk ${count === 1 ? "note" : "notes"}`);
+			if (count) html += " · " + link("sticky", "Show linked notes on this canvas", `${count} canvas ${count === 1 ? "note" : "notes"}`);
 			if (paper.editable === false) html += " · Read-only";
 			return html;
 		},

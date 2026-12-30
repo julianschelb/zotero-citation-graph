@@ -4,12 +4,10 @@
  * read from that file until its first save here. The original is never changed, and a
  * previous version still opens it.
  */
-/* global IOUtils, PathUtils, Zotero, CitationGraphDesk, CitationGraphDeskSession */
+/* global IOUtils, PathUtils, Zotero, CitationGraphDesk, CitationGraphDeskSession, CitationGraphResolver */
 "use strict";
 
 var CitationGraphBoards = {
-	// Disk access, validation and the save queue are those of the saved views.
-	__proto__: CitationGraphDesk,
 	MAX_NAME: 100,
 	_index: null,                       // { version, boards: [{ libraryID, id, name, legacy?, hidden? }], scanned: { file name: modified } }
 	_loading: null,
@@ -17,6 +15,44 @@ var CitationGraphBoards = {
 	onChange: null,                     // called after the list of boards changed
 
 	folder: "boards",
+
+	get dir() {
+		return PathUtils.join(CitationGraphResolver.dir, this.folder);
+	},
+
+	// Disk access, validation, the save queue and the revisions are those of the
+	// saved views, so that one flush and one conflict check cover both folders.
+	get MAX_STATE() {
+		return CitationGraphDesk.MAX_STATE;
+	},
+
+	get _revisions() {
+		return CitationGraphDesk._revisions;
+	},
+
+	get _recoveries() {
+		return CitationGraphDesk._recoveries;
+	},
+
+	enqueue(file, operation) {
+		return CitationGraphDesk.enqueue(file, operation);
+	},
+
+	checkState(json, allowOversize) {
+		return CitationGraphDesk.checkState(json, allowOversize);
+	},
+
+	copyName(file, reason) {
+		return CitationGraphDesk.copyName(file, reason);
+	},
+
+	readState(file, session) {
+		return CitationGraphDesk.readState.call(this, file, session);
+	},
+
+	writeState(file, json) {
+		return CitationGraphDesk.writeState.call(this, file, json);
+	},
 
 	get indexFile() {
 		return PathUtils.join(this.dir, "index.json");
@@ -215,6 +251,23 @@ var CitationGraphBoards = {
 		});
 	},
 
+	/** The board of a saved view that an earlier version left on its Desk. Such a
+	 * tab comes back as the canvas of that board. An empty Desk has no board. */
+	async leftOnDesk(scopeKey) {
+		const { boards } = await this.index();
+		const board = boards.find(entry => entry.legacy === scopeKey && !entry.hidden);
+		if (!board) return null;
+		try {
+			const file = this.legacyFile(board);
+			const saved = await CitationGraphDesk.enqueue(file, () => CitationGraphDesk.readState(file, {}));
+			return saved && JSON.parse(saved.restored).view === "desk" ? this.get(board.libraryID, board.id) : null;
+		}
+		catch (error) {
+			Zotero.logError(error);
+			return null;
+		}
+	},
+
 	/** What is on the board right now, after every pending save. */
 	async currentState(board) {
 		const file = this.boardFile(board);
@@ -240,6 +293,13 @@ var CitationGraphBoards = {
 	scanLegacy() {
 		this._scan ||= this.readLegacy().catch(error => Zotero.logError(error)).finally(() => { this._scan = null; });
 		return this._scan;
+	},
+
+	/** Forget the list once a running scan has ended. The next start reads it from disk. */
+	async reset() {
+		await this._scan;
+		await this._loading?.catch(() => {});
+		this._index = null;
 	},
 
 	async readLegacy() {

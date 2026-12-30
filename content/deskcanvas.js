@@ -66,10 +66,10 @@
 			const root = this.root = document.createElement("section");
 			root.className = "scratch";
 			root.tabIndex = 0;
-			root.setAttribute("aria-label", "Desk");
+			root.setAttribute("aria-label", "Canvas");
 			root.innerHTML = [
 				'<div class="world"><svg class="links"><defs><marker id="scratch-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z"/></marker></defs><g></g></svg><div class="pieces"></div></div>',
-				'<div class="scratch-hint"><strong>Add a paper to your Desk</strong>Drag a paper from Items or select one and choose Add Paper.<br>Pin pages, add notes and connect cards with their round handles.</div>',
+				'<div class="scratch-hint"><strong>Add a paper to this canvas</strong>In your library, right-click papers and choose Add to Canvas.<br>Pin pages, add notes and connect cards with their round handles.</div>',
 				'<div class="scratch-tools" role="toolbar" aria-label="Canvas tools">',
 				'<button class="tb text" data-tool="paper">Add Paper</button>',
 				'<span class="scratch-pin"><button class="tb text" data-tool="page">Pin Page</button>',
@@ -148,7 +148,7 @@
 					case "note": this.addNote(); break;
 					case "image": input.click(); break;
 					case "paper":
-						if (this.app.settings?.embedded) this.addLibraryPapers(this.app.selected);
+						if (this.app.settings?.embedded) this.app.addLibrarySelection();
 						else this.addPaper(this.selectedPaper());
 						break;
 					case "page": this.pinPage(); break;
@@ -264,8 +264,8 @@
 			if (!paper) return [];
 			return [
 				{ separator: true },
-				{ id: "desk:canvas-paper", label: "Add Paper to Desk" },
-				{ id: "desk:canvas-page", label: "Pin This Page to Desk", disabled: !paper.pdf }
+				{ id: "desk:canvas-paper", label: "Add Paper to Canvas" },
+				{ id: "desk:canvas-page", label: "Pin This Page to Canvas", disabled: !paper.pdf }
 			];
 		}
 
@@ -298,7 +298,8 @@
 
 		updateTools() {
 			const paper = this.selectedPaper();
-			this.root.querySelector('[data-tool="paper"]').disabled = this.app.settings?.embedded ? !this.app.selected.size : !paper;
+			// Beside Zotero's list the button takes what is selected there, which the page cannot see.
+			this.root.querySelector('[data-tool="paper"]').disabled = !this.app.settings?.embedded && !paper;
 			const pin = this.root.querySelector('[data-tool="page"]');
 			const page = this.root.querySelector(".scratch-pin input");
 			pin.disabled = page.disabled = !paper?.pdf;
@@ -401,7 +402,7 @@
 		add(kind, fields, at) {
 			this.notes.finish();
 			if (this.cards.length >= 500) {
-				this.message("Remove cards to bring this Desk below 500 before adding another.");
+				this.message("Remove cards to bring this canvas below 500 before adding another.");
 				return;
 			}
 			const card = this.makeCard(kind, fields, at);
@@ -475,7 +476,7 @@
 				return;
 			}
 			if (this.cards.length + papers.length > 500) {
-				this.message("Choose fewer papers. The Desk holds up to 500 cards.");
+				this.message("Choose fewer papers. A canvas holds up to 500 cards.");
 				return;
 			}
 			this.notes.finish();
@@ -543,7 +544,7 @@
 					image.getContext("2d").drawImage(bitmap, 0, 0, image.width, image.height);
 					const src = image.toDataURL("image/webp", 0.9);
 					if (!this.state.canAddImage(this.cards, src)) {
-						this.message("Images on this Desk can use up to 4 MB in total.");
+						this.message("Images on this canvas can use up to 4 MB in total.");
 						return;
 					}
 					this.add("image", { title: file.name || "Image", src }, at);
@@ -912,7 +913,7 @@
 			if (!this.cards.some(c => c.id === from) || !this.cards.some(c => c.id === to)) return;
 			if (to === from || this.links.some(l => l.from === from && l.to === to)) return;
 			if (this.links.length >= 30000) {
-				this.message("This Desk has reached its limit of 30,000 connections.");
+				this.message("This canvas has reached its limit of 30,000 connections.");
 				return;
 			}
 			this.checkpoint();

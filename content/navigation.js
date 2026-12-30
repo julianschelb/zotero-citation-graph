@@ -17,7 +17,7 @@
 			this.forward = [];
 			this.moving = false;
 			this.menuRequest = null;
-			this.noteAction = { id: "choose-note", label: "Add Zotero Note to Desk…" };
+			this.noteAction = { id: "choose-note", label: "Add Zotero Note to Canvas…" };
 		}
 
 		/** A destination is either a single paper or a sticky note on the Desk. */
@@ -38,7 +38,13 @@
 
 		// Before the first Desk visit, older collections still use their original
 		// note IDs. After import the Canvas is authoritative, even when empty.
+		// The page of a graph has no canvas, and so no notes to go to or to add.
+		get hasCanvas() {
+			return this.app.hasCanvas ? this.app.hasCanvas() : true;
+		}
+
 		deskNotes() {
+			if (!this.hasCanvas) return [];
 			const { canvas, notes } = this.app.state.desk;
 			return canvas ? canvas.cards.filter(card => card.kind === "note") : notes;
 		}
@@ -169,7 +175,7 @@
 				{ key: "cites", label: "References", items: references(data.cites) },
 				{ key: "citedBy", label: "Cited by", items: references(data.citedBy) },
 				{ key: "notes", label: "Zotero Notes", items: data.notes.map(note => ({ id: "note:" + note.id, label: menuTitle(note.title) || "Untitled Note" })) },
-				{ key: "sticky", label: "Desk Notes", items: this.deskNoteItems(paper, data.notes) },
+				...(this.hasCanvas ? [{ key: "sticky", label: "Canvas Notes", items: this.deskNoteItems(paper, data.notes) }] : []),
 				{ key: "collections", label: "Collections", items: data.collections.map(item => ({ id: "collection:" + item.id, label: compact(item.title) })) }
 			];
 		}
@@ -182,9 +188,8 @@
 				...groups.map(group => group.items.length
 					? { label: group.label + " (" + group.items.length + ")", items: group.items }
 					: { label: group.label + " (0)", disabled: true }),
-				{ separator: true },
-				{ id: "new-note", label: "Add Linked Desk Note" },
-				...(groups.some(group => group.key === "notes" && group.items.length) ? [this.noteAction] : [])
+				...(this.hasCanvas ? [{ separator: true }, { id: "new-note", label: "Add Linked Note" }] : []),
+				...(this.hasCanvas && groups.some(group => group.key === "notes" && group.items.length) ? [this.noteAction] : [])
 			];
 		}
 
@@ -203,7 +208,7 @@
 			const { notes } = await app.host.navigation(paper.id, "notes");
 			if (!active()) return;
 			if (!notes.length) {
-				app.host.showText("Add Zotero Note to Desk", "This paper has no attached notes.");
+				app.host.showText("Add Zotero Note to Canvas", "This paper has no attached notes.");
 				return;
 			}
 			const pinned = new Set(this.linkedNotes(paper).map(note => note.zoteroKey));
@@ -284,7 +289,7 @@
 			}
 			catch (error) {
 				if (choice === this.noteAction.id && this.menuRequest === request && app.selected.has(id)) {
-					app.host.showText("Add Zotero Note to Desk", "The note could not be opened. Check that it is still attached to this paper.");
+					app.host.showText("Add Zotero Note to Canvas", "The note could not be opened. Check that it is still attached to this paper.");
 				}
 				else if (active()) app.host.showText("Go To", String(error.message || error));
 			}

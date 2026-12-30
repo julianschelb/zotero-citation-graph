@@ -13,6 +13,7 @@ pref("extensions.zotero.citationgraph.devPDFs", "");        // developers only: 
 pref("extensions.zotero.citationgraph.devQuit", false);      // developers only: quit when the scenario is done
 pref("extensions.zotero.citationgraph.selectionDesks", "[]"); // original desk IDs for restored selections
 pref("extensions.zotero.citationgraph.openTabs", "[]");      // the views that were open, to bring them back
+pref("extensions.zotero.citationgraph.openCanvasTabs", "");  // the canvases that were open. Empty until this version has run once
 pref("extensions.zotero.citationgraph.sectionSort", "oldest");
 pref("extensions.zotero.citationgraph.libraryReader", true);
 pref("extensions.zotero.citationgraph.libraryLayout", "");

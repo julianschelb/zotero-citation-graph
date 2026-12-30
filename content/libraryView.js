@@ -68,11 +68,15 @@
 			this.select(selected, { record: false, notify: false });
 		},
 
-		dropLibraryPapers(ids, x, y) {
-			if (!this.settings.embedded || !this.view?.canvas?.active || !Array.isArray(ids)) return;
-			if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-			const canvas = this.view.canvas;
-			canvas.addLibraryPapers(ids, canvas.point({ clientX: x, clientY: y }));
+		/** Papers that the host has just allowed on this board, from a drop on the
+		 * page or from a command in Zotero. Without a place they go beside the cards. */
+		async dropLibraryPapers(ids, x, y) {
+			if (!this.settings.board || !Array.isArray(ids) || !ids.length) return;
+			if (ids.some(id => !this.byID.has(String(id)))) await this.refresh("detail");
+			const canvas = this.view?.canvas;
+			if (!canvas?.active) return;
+			const placed = Number.isFinite(x) && Number.isFinite(y);
+			canvas.addLibraryPapers(ids, placed ? canvas.point({ clientX: x, clientY: y }) : undefined);
 		},
 
 		// Open in Tab may reuse a matching tab that is still starting up.

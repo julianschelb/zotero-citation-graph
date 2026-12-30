@@ -398,20 +398,27 @@ test("Outlines select the source paper and redraw keeps a pending link on the bo
 	assert.equal(board.links.length, 0);
 });
 
-test("A library drop places distinct papers in one undo step and mirrors native row selection", () => {
+test("A library drop places distinct papers in one undo step and mirrors native row selection", async () => {
 	const { app, context, page, view, board, saved } = fixture();
-	for (const file of ["pageTools", "pageBridge", "libraryView"]) loadScript(context, "content/" + file + ".js");
-	Object.assign(app, page.CGLibraryView);
+	for (const file of ["pageTools", "pageBridge", "libraryView", "boardView"]) loadScript(context, "content/" + file + ".js");
+	Object.assign(app, page.CGLibraryView, page.CGBoardView);
 	app.settings = { embedded: true };
 	app.hidden = new Set();
 	board.viewport.fit = () => {};
 	const bridge = new page.CGPageBridge();
 	const drop = { cg: "libraryDrop", ids: ["1", "2", "2", "999"], x: 350, y: 97 };
-	bridge.handleCommand(app, { ...drop, x: NaN });
-	assert.equal(board.cards.length, 0);
+	// The host has allowed these papers. The page loads the ones it does not know yet.
+	let refreshes = 0;
+	app.refresh = async () => { refreshes++; };
+	await bridge.handleCommand(app, drop);
+	assert.equal(board.cards.length, 0, "a page without a board takes no papers");
+	app.settings.board = { id: "B1", name: "Review" };
+	await bridge.handleCommand(app, { ...drop, ids: [] });
+	assert.deepEqual([board.cards.length, refreshes], [0, 0]);
 	// The panel toolbar occupies the first 37 px inside the frame.
 	board.point = event => event ? { x: event.clientX, y: event.clientY - 37 } : { x: 100, y: 120 };
-	bridge.handleCommand(app, drop);
+	await bridge.handleCommand(app, drop);
+	assert.equal(refreshes, 1, "one refresh for a paper that is new to the page");
 	const [first, second] = board.cards;
 	assert.equal(board.cards.length, 2);
 	assert.equal(saved().length, 2);
@@ -431,11 +438,25 @@ test("A library drop places distinct papers in one undo step and mirrors native 
 	board.undo(true);
 	assert.equal(saved().length, 2);
 
-	app.select(["1"]);
+	// Add Paper takes what is selected in Zotero's own list, which only the host
+	// knows. Without a place the paper goes beside the cards.
+	let selection = [];
+	let feedback;
+	app.host = { addSelection: async () => selection };
+	board.message = text => { feedback = text; };
 	board.bindTools();
-	board.root.onclick({ target: { dataset: { tool: "paper" } } });
+	const addPaper = async () => {
+		board.root.onclick({ target: { dataset: { tool: "paper" } } });
+		await new Promise(setImmediate);
+	};
+	await addPaper();
+	assert.equal(board.cards.length, 2);
+	assert.match(feedback, /Select a paper in the list first/);
+	selection = ["1"];
+	await addPaper();
 	assert.equal(board.cards.length, 3);
 	assert.equal(saved().at(-1).key, "PAPER1");
+	assert.equal(refreshes, 1, "a paper that the page already has needs no refresh");
 });
 
 test("An oversized library drop leaves the Desk and its undo history untouched", () => {

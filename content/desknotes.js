@@ -108,7 +108,7 @@
 		const bar = document.createElement("div");
 		bar.className = "note-tools";
 		bar.setAttribute("role", "toolbar");
-		bar.setAttribute("aria-label", "Format Desk note");
+		bar.setAttribute("aria-label", "Format note");
 		const update = () => {
 			for (const button of bar.children) {
 				const name = button.dataset.format;

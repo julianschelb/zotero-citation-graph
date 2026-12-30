@@ -20,7 +20,7 @@ const expected = {
 	"library-load": ["large library", "virtual selection", "views and search"],
 	"library-pane": [
 		"library graph", "independent paper preview", "views and layouts", "linked selection",
-		"Desk transfer", "collection change", "close and reopen"
+		"Canvas transfer", "collection change", "close and reopen"
 	],
 	"native-colours": [
 		"embedded page has Zotero's colours", "embedded views beside and below the list",

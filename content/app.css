@@ -405,6 +405,10 @@ svg.graph:focus-visible { box-shadow: none; outline: var(--focus-ring) solid var
 .library-mode .toolbar .tb { padding: 0 4px; gap: 3px; }
 .library-mode .toolbar .tb:enabled { color: var(--fill-secondary); }
 .library-mode .toolbar .tb .i:not(.caret) { width: 18px; height: 18px; }
+/* The name of the open canvas stays readable at every width of the panel. */
+.toolbar #tb-board { min-width: 0; flex-shrink: 1; color: var(--fill-primary); font-weight: 600; }
+.toolbar #tb-board .board-name { display: inline; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library-mode .toolbar #tb-board .caret { display: inline; }
 .library-mode .statusbar { padding: 0 6px; gap: 3px; min-height: 26px; }
 .library-mode .statusbar:has(.msg button) { flex-wrap: nowrap; padding-block: 0; }
 .library-mode .statusbar .msg:has(button) { flex-basis: auto; order: 0; white-space: nowrap; }

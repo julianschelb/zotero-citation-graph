@@ -78,7 +78,7 @@ var CitationGraphNativeColours = {
 	publish(plugin, win) {
 		const theme = this.read(win);
 		if (!theme || plugin._shuttingDown) return;
-		const panes = Array.from(plugin._libraryPanes.values(), pane => pane.entry);
+		const panes = Array.from(plugin._libraryPanes.values()).flatMap(pane => [pane.entry, pane.canvas]);
 		for (const entry of [...plugin._tabs.values(), ...panes]) {
 			if (entry && !entry.closed && entry.win === win && entry.iframe?._cgReady) {
 				plugin.post(entry.iframe, { cg: "colours", ...theme });

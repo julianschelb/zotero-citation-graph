@@ -110,7 +110,7 @@ assert.equal(storage.restore().camera, null, "repair a bad camera without discar
 app.state = { desk: { canvas: { version: 2 } } };
 assert.throws(() => storage.restore(), /Unsupported/);
 app.state = { desk: { canvas: { ...canvas, cards: [{ ...image, src: "file:///test" }], links: [] } } };
-assert.throws(() => storage.restore(), /Invalid Desk image/);
+assert.throws(() => storage.restore(), /Invalid canvas image/);
 
 // An older note can keep formatting ranges after its text was cleared.
 const cleared = { notes: [{ id: "n3", x: 4, y: 8, marks: [{ start: 0, end: 4, style: "b" }] }] };

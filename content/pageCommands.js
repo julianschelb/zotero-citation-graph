@@ -51,6 +51,7 @@
 		"lookup-all": app => app.lookup(null, true),
 		open: (app, paperID) => app.openPaper(paperID),
 		export: (app, format) => app.exportAs(format),
+		board: (app, action) => app.boardCommand(action),
 		desk(app, command) {
 			if (app.state.view === "desk") app.views.desk?.command(command);
 		}

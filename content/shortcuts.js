@@ -37,7 +37,9 @@
 	function runPageShortcut(app, event) {
 		const unmodified = !event.metaKey && !event.ctrlKey;
 		if (unmodified && !event.altKey && ["1", "2", "3"].includes(event.key)) {
-			app.setView(["graph", "timeline", "desk"][Number(event.key) - 1]);
+			// The numbers follow the views of this page: Graph and Timeline, or the Canvas alone.
+			const view = Object.keys(window.CGPageTools.strings.views)[Number(event.key) - 1];
+			if (view) app.setView(view);
 		}
 		else if (unmodified && event.key.toLowerCase() === "l" && app.selected.size === 2) {
 			const [sourceID, targetID] = app.selected;

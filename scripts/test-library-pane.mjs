@@ -46,8 +46,16 @@ const win = {
 	}
 };
 let reloads = 0;
+// A page asks for its settings, which the host reads from the frame's window.
+const ownerDocument = {
+	documentElement: { getAttribute: () => null },
+	defaultView: { getComputedStyle: () => ({ fontSize: "13px", fontFamily: "sans-serif" }) }
+};
+context.CitationGraphNativeColours.read = () => null;
 plugin.createFrame = () => ({
-	addEventListener() {},
+	ownerDocument,
+	getBoundingClientRect: () => ({ left: 300, top: 80 }),
+	addEventListener() {}, removeEventListener() {},
 	contentWindow: Object.assign(new EventTarget(), {
 		Event, postMessage: message => messages.push(structuredClone(message)),
 		location: { reload() { reloads++; } }
@@ -68,7 +76,15 @@ function snapshot(entry, note, edit) {
 	entry.iframe.contentWindow.dispatchEvent(new CustomEvent("citation-graph-snapshot", { detail }));
 }
 
-const layout = { mount() {}, setView() {}, unmount() {} };
+// The panel's two tabs without a window. The real header is checked in Zotero.
+const layout = {
+	tab: "graph", sizes: {}, frames: {}, boardName: "", saves: 0,
+	mount() {}, setView() {}, unmount() {},
+	setFrame(name, frame) { this.frames[name] = frame; },
+	setBoard(name) { this.boardName = name; },
+	showTab(name) { this.tab = name; },
+	save() { this.saves++; }
+};
 const pane = new context.CitationGraphLibraryPane(plugin, win, view, tree, layout);
 plugin._libraryPanes.set(view, pane);
 pane.open();
@@ -162,3 +178,149 @@ pane.refresh();
 assert.equal(pane.entry, null);
 assert.equal(listeners.size, 0);
 console.log("ok - native selections, filtered graph tabs and suspended Desk snapshots");
+
+// ---------------------------------------------------------------- the Canvas tab
+// One board of the library stays open while the list changes. It shows the papers
+// on it, whichever collection they are in, and takes new ones only from Zotero.
+{
+	const boards = context.CitationGraphBoards;
+	const review = { libraryID: 1, id: "BREVIEW1", name: "Literature review" };
+	const methods = { libraryID: 1, id: "BMETHOD1", name: "Methods" };
+	let listed = [review, methods];
+	const onBoard = new Map([[review.id, ["00000001"]], [methods.id, []]]);
+	const copy = board => board ? { ...board } : null;
+	Object.assign(boards, {
+		list: async libraryID => listed.filter(board => board.libraryID === libraryID).map(copy),
+		get: async (libraryID, id) => copy(listed.find(board => board.libraryID === libraryID && board.id === id)),
+		paperKeys: async board => new Set(onBoard.get(board.id)),
+		session: () => ({ revision: 1, currentRevision: 1, load: async () => null, save: async () => {} })
+	});
+	zotero.Items.getIDFromLibraryAndKey = (libraryID, key) => zotero.Items.getByLibraryAndKey(libraryID, key)?.id || false;
+	const ids = async page => (await graph(page)).nodes.map(node => node.id);
+	messages.length = 0;
+	table.collectionTreeRows = [row(root)];
+	table.rows = [first, second, third];
+	table.selected = [first];
+	layout.tab = "graph";
+	pane.open();
+	const graphEntry = pane.entry;
+	const graphHost = startPage(graphEntry);
+	assert.equal(pane.canvas, null, "no canvas is loaded until its tab is shown");
+	assert.deepEqual(Array.from(graphHost.getSettings().views), ["graph", "timeline"], "a graph page has no Canvas view");
+	assert.equal(graphHost.getSettings().board, null);
+	assert.throws(() => graphHost.boards(), /not a canvas/);
+
+	await pane.showTab("canvas");
+	const canvas = pane.canvas;
+	assert.equal(canvas.board.id, review.id);
+	assert.equal(layout.frames.canvas, canvas.iframe);
+	assert.deepEqual([layout.boardName, layout.sizes.boards[1]], ["Literature review", review.id]);
+	assert.equal(pane.activeEntry, canvas);
+	assert.equal(context.CitationGraphLibraryTabs.selectedPage(plugin, win), canvas, "only the page that is shown edits and saves");
+	const canvasHost = startPage(canvas);
+	const settings = canvasHost.getSettings();
+	assert.deepEqual([Array.from(settings.views), settings.board.name, settings.embedded], [["desk"], "Literature review", true]);
+	assert.deepEqual(await ids(canvasHost), ["1"], "the papers on the board, not those of the list");
+	assert.deepEqual(JSON.parse(await canvasHost.boards()), {
+		current: review.id, boards: [{ id: review.id, name: "Literature review" }, { id: methods.id, name: "Methods" }]
+	});
+	assert.throws(() => canvasHost.select(["2"]), /no longer in this view/, "the page cannot name a paper it was not given");
+
+	// A drop from Zotero's list puts papers of this library on the board. Child
+	// rows count as their paper, and an unknown row is left out.
+	const drop = type => pane.handleDrag({
+		type, view: canvas.iframe.contentWindow, clientX: 40, clientY: 50,
+		dataTransfer: { types: ["zotero/item"], getData: () => "2,3,99" },
+		preventDefault() {}, stopPropagation() {}
+	});
+	drop("drop");
+	assert.deepEqual(messages, [], "a page that is not ready takes no drop");
+	canvasHost.libraryReady("desk");
+	drop("dragover");
+	assert.deepEqual(messages, []);
+	drop("drop");
+	assert.deepEqual(messages.pop(), { cg: "libraryDrop", ids: ["2", "3"], x: 40, y: 50 });
+	assert.deepEqual(await ids(canvasHost), ["1", "2", "3"]);
+	table.selected = [note];
+	assert.deepEqual(Array.from(canvasHost.addSelection()), ["1"], "Add Paper takes the paper of the row that is selected in the list");
+
+	// The canvas stays while the list moves to another collection. Only the graph is rebuilt.
+	const frame = canvas.iframe;
+	table.collectionTreeRows = [row(alpha)];
+	table.rows = [first];
+	table.selected = [first];
+	pane.refresh();
+	assert.notEqual(pane.entry, graphEntry);
+	assert.equal(graphEntry.closed, true);
+	assert.deepEqual([pane.canvas, pane.canvas.iframe, layout.frames.canvas], [canvas, frame, frame]);
+	assert.equal(canvas.closed, undefined);
+	startPage(pane.entry);
+	messages.length = 0;
+
+	// A card selects its row where the list holds the paper. For a paper from
+	// another collection the list keeps its selection and the PDF follows the card.
+	const followed = [];
+	plugin._libraryReaders.set(view, { reader: { select: items => followed.push(Array.from(items, item => item.id)) } });
+	table.selected = [];
+	await canvasHost.select(["1"]);
+	assert.equal(table.selected[0], first);
+	await canvasHost.select(["3"]);
+	assert.equal(table.selected[0], first, "a paper outside the list leaves the list alone");
+	assert.deepEqual(followed, [[3]]);
+	await canvasHost.select([]);
+	assert.equal(table.selected[0], first, "clearing the cards keeps the row");
+	plugin._libraryReaders.delete(view);
+	let shown;
+	win.ZoteroPane = { selectItem: id => { shown = id; } };
+	canvasHost.showInLibrary("3");
+	assert.equal(shown, 3, "Show in Library is an explicit request and may change the collection");
+	messages.length = 0;
+
+	// Each tab opens its own kind of full tab. A canvas never replaces a graph tab.
+	const opened = [];
+	plugin.openCanvas = async (board, options) => opened.push([board.id, options.win === win]);
+	await pane.openTab();
+	assert.deepEqual(opened, [[review.id, true]]);
+
+	// Renaming reaches the header and the page. Another board replaces the frame.
+	review.name = "Review 2027";
+	await plugin.boardsChanged();
+	assert.deepEqual([canvas.board.name, layout.boardName], ["Review 2027", "Review 2027"]);
+	canvas.iframe._cgReady = true;
+	review.name = "Review";
+	await plugin.boardsChanged();
+	assert.deepEqual(messages.pop(), { cg: "board", name: "Review" });
+	await canvasHost.chooseBoard(methods.id);
+	assert.equal(pane.canvas.board.id, methods.id);
+	assert.notEqual(pane.canvas.iframe, frame);
+	assert.equal(canvas.closed, true, "the page of the board that left took its last snapshot");
+	assert.equal(layout.sizes.boards[1], methods.id, "the library remembers the board that was open last");
+	assert.throws(() => canvasHost.chooseBoard(review.id), /not a canvas/, "the page that was replaced has no say any more");
+
+	// Deleting the open board shows the next one, and at last the offer for a first canvas.
+	listed = [review];
+	await plugin.boardsChanged();
+	await new Promise(setImmediate);
+	assert.equal(pane.canvas.board.id, review.id);
+	listed = [];
+	const last = pane.canvas;
+	await plugin.boardsChanged();
+	await new Promise(setImmediate);
+	assert.deepEqual([pane.canvas, layout.frames.canvas, layout.boardName], [null, null, ""]);
+	assert.equal(last.suspended, true, "a deleted board is not written again");
+	await pane.openTab();
+	assert.equal(opened.length, 1, "nothing to open without a canvas");
+
+	// A first board fills the empty tab. The graph tab leaves it loaded.
+	listed = [methods];
+	await plugin.boardsChanged();
+	await new Promise(setImmediate);
+	assert.equal(pane.canvas.board.id, methods.id);
+	const kept = pane.canvas;
+	await pane.showTab("graph");
+	assert.deepEqual([pane.activeEntry, pane.canvas], [pane.entry, kept]);
+	assert.equal(context.CitationGraphLibraryTabs.selectedPage(plugin, win), pane.entry);
+	pane.close();
+	assert.deepEqual([pane.entry, pane.canvas, kept.closed], [null, null, true]);
+	console.log("ok - the Canvas tab keeps one board of the library, takes papers from Zotero and follows renames and deletions");
+}

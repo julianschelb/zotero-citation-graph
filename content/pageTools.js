@@ -68,7 +68,7 @@
 
 	const SHORTCUTS = [
 		"Cmd/Ctrl+F    Filter items",
-		"1, 2, 3    Switch to Graph, Timeline or Desk",
+		"1, 2       Switch between Graph and Timeline",
 		"Alt+Left / Right    Go back or forward",
 		"Arrow keys    Select the next item. Hold Shift to extend the selection.",
 		"Enter    Open the PDF or show the item in the library",
@@ -77,7 +77,7 @@
 		"Escape    Clear the selection",
 		"+  −  0    Zoom in, zoom out or fit the view",
 		"",
-		"On the Desk",
+		"On a Canvas",
 		"Page Down / Page Up    Turn pages on the selected card",
 		"N    Add a note",
 		"Delete    Remove the selected card or connection",
@@ -87,7 +87,7 @@
 	// Labels of the views, options and sidebar sections. The keys of views, layouts,
 	// colourBy, itemDisplays and sorts are also the values kept in a saved view.
 	const strings = {
-		views: { graph: "Graph", timeline: "Timeline", desk: "Desk" },
+		views: { graph: "Graph", timeline: "Timeline", desk: "Canvas" },
 		layout: "Layout",
 		layouts: {
 			force: "Constellation",

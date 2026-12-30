@@ -9,7 +9,8 @@ var CitationGraphLibraryTabs = {
 	selectedPage(plugin, win) {
 		const tab = win.Zotero_Tabs.selectedID;
 		for (const [view, pane] of plugin._libraryPanes) {
-			if (pane.win === win && tab === (view.tabID || "zotero-pane")) return pane.entry || null;
+			// Of the pane's two pages only the one that is shown edits and saves.
+			if (pane.win === win && tab === (view.tabID || "zotero-pane")) return pane.activeEntry || null;
 		}
 		const full = plugin._tabs.get(tab);
 		return full?.win === win ? full : null;

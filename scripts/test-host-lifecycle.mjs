@@ -21,6 +21,8 @@ function createHost() {
 	loadScript(context, "src/plugin.js");
 	// The windows below have no styles to resolve. test-native-colours.mjs has one that does.
 	context.CitationGraphNativeColours.read = () => null;
+	// These hosts have no folder of boards. test-boards.mjs reads and writes one.
+	Object.assign(context.CitationGraphBoards, { async scanLegacy() {}, async reset() {}, async index() { return { boards: [] }; } });
 	return { ...data, plugin: context.CitationGraph, context, errors };
 }
 

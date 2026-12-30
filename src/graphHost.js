@@ -12,6 +12,7 @@ var CitationGraphHost = {
 			...this.dataCommands(session),
 			...this.navigationCommands(session),
 			...this.deskCommands(session),
+			...this.boardCommands(session),
 			...this.windowCommands(session)
 		};
 	},
@@ -62,6 +63,9 @@ var CitationGraphHost = {
 			navigate: (sourceID, kind, targetID, preferLocal) => plugin.navigate(entry, sourceID, kind, targetID, preferLocal),
 			showInLibrary(itemID) {
 				const paper = plugin.sourcePaper(entry, itemID);
+				// A card can show a paper that the current list does not hold. Going
+				// to it is an explicit request, which may change the collection.
+				if (entry.libraryPane && entry.board) return entry.libraryPane.showInLibrary(paper.id);
 				if (entry.libraryPane) return entry.libraryPane.selectRows(entry, [paper.id]);
 				return plugin.showFromGraph(entry, paper.id, paper.id);
 			},
@@ -78,6 +82,24 @@ var CitationGraphHost = {
 				return plugin.openPDF(id, pageIndex, entry.iframe.ownerDocument.defaultView);
 			},
 			itemIcons: types => plugin.itemIcons([].concat(types || []))
+		};
+	},
+
+	// Only the page of a canvas has a board to list, rename or delete.
+	boardCommands(session) {
+		const { entry, plugin } = session;
+		const board = action => (...args) => {
+			if (!entry.board || session.closed) throw new Error("This view is not a canvas.");
+			return action(...args);
+		};
+		return {
+			boards: board(() => plugin.boardList(entry)),
+			chooseBoard: board(id => plugin.chooseBoard(entry, id)),
+			newBoard: board(() => plugin.newBoardFor(entry)),
+			renameBoard: board(() => plugin.renameBoard(entry)),
+			deleteBoard: board(() => plugin.deleteBoard(entry)),
+			// Papers selected in Zotero's own list, for the canvas in the library pane.
+			addSelection: board(() => entry.libraryPane?.addSelection(entry) || [])
 		};
 	},
 

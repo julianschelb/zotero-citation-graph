@@ -1,7 +1,7 @@
 /* One session owns the tab's active graph request, overview query, item
  * permissions and saved view. The graph page can only call graphHost's API.
  */
-/* global CitationGraphModel, CitationGraphDesk, CitationGraphResolver, CitationGraphNativeColours, Zotero */
+/* global CitationGraphModel, CitationGraphDesk, CitationGraphBoards, CitationGraphResolver, CitationGraphNativeColours, Zotero */
 "use strict";
 
 var CitationGraphTabSession = class {
@@ -32,6 +32,9 @@ var CitationGraphTabSession = class {
 		const preferred = this.focus ? new Set([Number(this.focus)]) : new Set(this.selection || entry.selected?.map(Number));
 		const display = entry.detail === false ? "overview" : "detail";
 		const shouldCancel = () => this.closed || sequence !== this.sequence;
+		// A canvas shows the papers on its board, whichever collections they are in.
+		if (entry.board) await this.plugin.boardPapers(entry);
+		if (shouldCancel()) return null;
 		const data = await CitationGraphModel.build(entry.scope, { mode: display, shouldCancel, preferred, resultIDs: entry.resultIDs });
 		if (!data || shouldCancel()) return null;
 
@@ -77,7 +80,8 @@ var CitationGraphTabSession = class {
 		entry.limited = !!data.limited;
 		entry.libraryID = data.libraryID;
 		// The tab outlives a new name for its collection, library or single paper.
-		if (!entry.libraryPane && data.name && data.name !== entry.title) {
+		// A canvas is named by its board, not by the papers on it.
+		if (!entry.libraryPane && !entry.board && data.name && data.name !== entry.title) {
 			entry.title = data.name;
 			entry.win?.Zotero_Tabs?.rename?.(entry.tabID, data.name);
 		}
@@ -159,6 +163,9 @@ var CitationGraphTabSession = class {
 			nativeColours: CitationGraphNativeColours.read(doc.defaultView),
 			platform: Zotero.isMac ? "mac" : Zotero.isWin ? "win" : "linux",
 			embedded: !!entry.libraryPane,
+			// A graph and a canvas are separate pages. Each offers only its own views.
+			views: entry.board ? ["desk"] : ["graph", "timeline"],
+			board: entry.board ? { id: entry.board.id, name: entry.board.name } : null,
 			libraryResults: !!entry.resultIDs,
 			initialView: entry.initialView,
 			initialSelection: entry.initialSelection,
@@ -174,7 +181,8 @@ var CitationGraphTabSession = class {
 			this.reloading = false;
 			this.entry.suspended = false;
 		}
-		this.desk ||= CitationGraphDesk.session(CitationGraphModel.scopeKey(this.entry.scope));
+		const { board, scope } = this.entry;
+		this.desk ||= board ? CitationGraphBoards.session(board) : CitationGraphDesk.session(CitationGraphModel.scopeKey(scope));
 		this.lastEdit = 0;
 		return this.desk.load();
 	}
