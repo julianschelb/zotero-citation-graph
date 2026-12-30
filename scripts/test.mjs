@@ -220,10 +220,26 @@ await test("resolveItems: the next fetch completes those items and then leaves t
 	assert.equal(summary.incomplete, 0);
 	assert.equal(R.entry(gector).failed, undefined);
 	assert.equal(R.needsFetch(gector), false);
-	assert.equal(R.needsFetch(lone), true, "found nowhere: tried again whenever asked");
+	assert.equal(R.needsFetch(lone), false, "found nowhere: an answer too, for now");
 	http.calls = [];
-	assert.equal((await R.resolveItems([gector, pie])).attempted, 0);
+	assert.equal((await R.resolveItems([gector, pie, lone])).attempted, 0);
 	assert.equal(http.calls.length, 0);
+});
+await test("resolveItems: a paper no catalogue knows is asked for again when forced or a month later", async () => {
+	http.calls = [];
+	assert.equal((await R.resolveItems([lone], { force: true })).attempted, 1);
+	assert.equal(http.calls.length, 2, "one title search per service");
+	const entry = R.entry(lone);
+	assert.equal(R.needsFetch(lone), false);
+	const daysAgo = days => new Date(Date.now() - days * 86400000).toISOString();
+	entry.updated = daysAgo(R.NOT_FOUND_RETRY_DAYS + 1);
+	assert.equal(R.needsFetch(lone), true);
+	assert.equal((await R.resolveItems([lone])).attempted, 1);
+	assert.equal(R.needsFetch(lone), false);
+	for (const undated of [daysAgo(-1), "", undefined]) {
+		R.entry(lone).updated = undated;
+		assert.equal(R.needsFetch(lone), true, "only a past lookup date postpones the next one");
+	}
 });
 await test("resolveItems: a forced re-fetch that fails keeps what the cache had", async () => {
 	const before = JSON.stringify([R.entry(gector).openalex, R.entry(gector).s2]);

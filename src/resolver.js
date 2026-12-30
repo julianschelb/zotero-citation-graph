@@ -22,6 +22,7 @@ var CitationGraphResolver = {
 
 	CACHE_VERSION: 1,
 	MAX_INDEX_REFERENCES: 500000,        // beyond this, index identities and compute immediate neighbours on demand
+	NOT_FOUND_RETRY_DAYS: 30,            // an ordinary lookup leaves a paper no catalogue knows alone for this long
 
 	_cache: null,
 	cacheReadError: "",
@@ -190,13 +191,17 @@ var CitationGraphResolver = {
 		return !!(e && (e.openalex || e.s2));
 	},
 
-	/** True if the item still needs a lookup: never looked up, found nowhere, or a service that is
-	 *  switched on did not answer the last time (as opposed to answering "unknown paper"). */
+	/** True if the item still needs a lookup: never looked up, or a service that is switched on did
+	 *  not answer the last time (as opposed to answering "unknown paper"). A paper that every service
+	 *  called unknown is asked for again once the catalogues had time to add it, or by a forced lookup. */
 	needsFetch(item) {
-		let e = this.entry(item);
-		if (!e || !(e.openalex || e.s2)) return true;
-		let failed = e.failed || {};
-		return !!(failed.openalex || (failed.s2 && this.pref("useSemanticScholar", true)));
+		const entry = this.entry(item);
+		if (!entry) return true;
+		const failed = entry.failed || {};
+		if (failed.openalex || (failed.s2 && this.pref("useSemanticScholar", true))) return true;
+		if (entry.openalex || entry.s2) return false;
+		const age = Date.now() - Date.parse(entry.updated);
+		return !(age >= 0 && age < this.NOT_FOUND_RETRY_DAYS * 86400000);
 	},
 
 	// ------------------------------------------------------------------ item metadata
@@ -255,7 +260,7 @@ var CitationGraphResolver = {
 	 * Resolve items against the two APIs and store the results.
 	 * @param {Zotero.Item[]} items
 	 * @param {Object} [options]
-	 * @param {boolean} [options.force] - re-fetch items that are already resolved
+	 * @param {boolean} [options.force] - also look up items that are resolved or were recently found nowhere
 	 * @param {Function} [options.progress] - progress(fraction 0..1, text)
 	 * @returns {Promise<{ attempted: number, resolved: number, incomplete: number, throttled: string[] }>}
 	 *     incomplete: items for which a service did not answer (they are looked up again by the next
