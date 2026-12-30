@@ -213,6 +213,8 @@ function fixture(canvas = { version: 1, cards: [], links: [] }) {
 	return { app, view, board, papers, document, row, pdfViews, element, press, runTimers, saved: () => app.state.desk.canvas };
 }
 
+// Compare elements by identity. A deep comparison would walk the whole tree.
+const same = (elements, expected) => elements.length === expected.length && elements.every((element, index) => element === expected[index]);
 const paperCard = (id, key, x) => ({ id, kind: "paper", key, attachment: "PDF" + key, page: 1, x, y: 0, w: 276, h: 414 });
 const noteCard = (id, x, text) => ({ id, kind: "note", text, paperKeys: [], x, y: 0, w: 212, h: 148 });
 
@@ -266,4 +268,33 @@ test("Panning writes nothing until an edit, a closing tab or leaving the view re
 	assert.deepEqual([...app.state.desk.transform], [12, 8, 2]);
 	view.mount(new Element("main"));
 	assert.deepEqual({ ...view.viewport.t }, { x: 12, y: 8, k: 2 });
+});
+
+test("A drag or resize moves the arrows of that card and leaves the others as they are", () => {
+	const { board, view, element } = fixture({
+		version: 1,
+		cards: [paperCard(1, "A", 0), paperCard(2, "B", 400), noteCard(3, 800, "Keep")],
+		links: [{ id: 4, from: 1, to: 2, label: "Compare" }, { id: 5, from: 2, to: 3 }]
+	});
+	const [first] = board.cards;
+	const drawn = [...board.lines.children];
+	const [arrow, label, other] = drawn;
+	const before = { arrow: arrow.d, label: label.x, other: other.d };
+	let drag, finish;
+	view.trackDrag = (_, move, up) => { drag = move; finish = up; };
+	element(first).onpointerdown({ button: 0, target: element(first), clientX: 0, clientY: 0 });
+	for (let x = 10; x <= 60; x += 10) drag({ clientX: x, clientY: 30 });
+	finish({});
+	assert.ok(first.x > 0 && first.y > 0);
+	assert.ok(same(board.lines.children, drawn), "the arrows on screen are moved, not replaced");
+	assert.notEqual(arrow.d, before.arrow);
+	assert.notEqual(label.x, before.label);
+	assert.equal(other.d, before.other);
+
+	const moved = arrow.d;
+	element(first).querySelector(".scratch-resize").onkeydown({ key: "ArrowDown", preventDefault() {}, stopPropagation() {} });
+	assert.equal(first.h, 422);
+	assert.notEqual(arrow.d, moved);
+	assert.ok(same(board.lines.children, drawn));
+	assert.equal(board.history.length, 2);
 });
