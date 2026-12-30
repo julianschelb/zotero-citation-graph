@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// Labels and connectors must stay readable on Zotero's plain backgrounds. Compute their
-// contrast from the stylesheets themselves, with the values a page has before Zotero's arrive.
+// Labels and the connectors that carry a selection must stay readable on Zotero's plain
+// backgrounds. Compute their contrast from the stylesheets themselves, with the values a page
+// has before Zotero's arrive. Text needs 4.5 to 1. A line that is brought forward needs 3 to 1,
+// as any graphic that has to be seen. Lines at rest are light on purpose and are not measured.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const MINIMUM = 4.5;
+const TEXT = 4.5, LINE = 3;
 const sheet = name => readFileSync(new URL("../content/" + name, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
 /** Every rule of a stylesheet as { selector, media, declarations }, one level of @media deep. */
@@ -140,48 +142,40 @@ const plain = { name: "the plain background", value: "var(--material-background)
 const lanes = palette.map(tag => ({ name: "the lane of " + tag, value: declared(".lane rect:first-child", "fill", "light"), extra: { "--lane-color": `var(${tag})` } }));
 const headings = palette.map(tag => ({ name: "the lane heading of " + tag, value: declared(".lane .heading", "fill", "light"), extra: { "--lane-color": `var(${tag})` } }));
 const everywhere = [plain, ...lanes];
-// The wheel draws each citation in the colour of the citing paper's group.
-const bundles = palette.map(tag => ({ name: "the plain background as a bundle of " + tag, value: plain.value, extra: { "--bundle-colour": `var(${tag})` } }));
 
-// [what it is, the selector that colours it, the property, where it lies, further selectors that apply at rest]
+// [what it is, the selector that colours it, the property, where it lies, the least contrast]
 const marks = [
-	["paper label", ".node .lab text", "fill", everywhere],
-	["title under a selected paper", ".node .lab text.sub", "fill", everywhere],
-	["lane heading", ".lane text", "fill", headings],
-	["year on the axis", ".axis text", "fill", [plain]],
-	["caption of a layout guide", ".graph .guides text", "fill", [plain]],
-	["citation", ".link", "stroke", everywhere, [":where(svg.graph:not(.timeline)) .link"]],
-	["citation in the wheel", ':where(svg.graph[data-layout="wheel"]) .link.citation', "stroke", bundles, [".link"]],
-	["shared authors", ".link.coauthor", "stroke", everywhere],
-	["shared references", ".link.coupling", "stroke", everywhere],
-	["related in Zotero", ".link.related", "stroke", everywhere],
-	["link drawn by hand", ".link.manual", "stroke", everywhere],
-	["reference of the selected paper", ".link.in", "stroke", everywhere],
-	["paper citing the selected paper", ".link.out", "stroke", everywhere],
-	["connector on the Desk", ".scratch svg.links g path", "stroke", [plain]],
-	["chosen connector on the Desk", ".scratch svg.links g path:is(:hover, .picked, .preview)", "stroke", [plain]],
-	["label of a connector on the Desk", ".scratch svg.links text", "fill", [plain]]
+	["paper label", ".node .lab text", "fill", everywhere, TEXT],
+	["title under a selected paper", ".node .lab text.sub", "fill", everywhere, TEXT],
+	["lane heading", ".lane text", "fill", headings, TEXT],
+	["year on the axis", ".axis text", "fill", [plain], TEXT],
+	["caption of a layout guide", ".graph .guides text", "fill", [plain], TEXT],
+	["label of a connector on the Desk", ".scratch svg.links text", "fill", [plain], TEXT],
+	["link drawn by hand", ".link.manual", "stroke", everywhere, LINE],
+	["reference of the selected paper", ".link.in", "stroke", everywhere, LINE],
+	["paper citing the selected paper", ".link.out", "stroke", everywhere, LINE],
+	["connector on the Desk", ".scratch svg.links g path", "stroke", [plain], LINE],
+	["chosen connector on the Desk", ".scratch svg.links g path:is(:hover, .picked, .preview)", "stroke", [plain], LINE]
 ];
 
 // Measure every mark before reporting, so that one colour does not hide the next.
 const lowest = new Map(), tooFaint = [];
 for (const theme of ["light", "dark"]) {
-	for (const [what, selector, property, grounds, others = []] of marks) {
+	for (const [what, selector, property, grounds, minimum] of marks) {
 		const value = declared(selector, property, theme);
 		assert.ok(value, `${selector} no longer sets ${property}. Name the rule that colours the ${what}.`);
 		// An opacity on the mark thins its colour out as much as an alpha in the colour does.
-		const opacity = [selector, ...others].reduce((product, name) =>
-			product * Number(declared(name, "opacity", theme) ?? 1) * Number(declared(name, property + "-opacity", theme) ?? 1), 1);
+		const opacity = Number(declared(selector, "opacity", theme) ?? 1) * Number(declared(selector, property + "-opacity", theme) ?? 1);
 		for (const ground of grounds) {
 			const values = tokens(theme, ground.extra);
 			const below = over(colour(ground.value, values), colour("var(--color-background)", values));
 			const ratio = contrast(over(colour(value, values), below, opacity), below);
-			if (ratio < MINIMUM) tooFaint.push(`${what} (${selector}: ${value}) has ${ratio.toFixed(2)} to 1 on ${ground.name} in the ${theme} theme`);
+			if (ratio < minimum) tooFaint.push(`${what} (${selector}: ${value}) has ${ratio.toFixed(2)} to 1 on ${ground.name} in the ${theme} theme, below ${minimum}`);
 			lowest.set(what, Math.min(lowest.get(what) ?? Infinity, ratio));
 		}
 	}
 }
-assert.deepEqual(tooFaint, [], `below ${MINIMUM} to 1`);
+assert.deepEqual(tooFaint, [], "too faint");
 const report = Array.from(lowest, ([what, ratio]) => `${what} ${ratio.toFixed(2)}`);
 
 // The stage is the plain background. A gradient or a tint would change every number above.
@@ -199,14 +193,4 @@ for (const rule of rules) {
 	}
 }
 
-// No rule may thin out a resting line again. A link beside a selection steps back on
-// purpose, and a large Constellation fades its marks in and out while the user zooms.
-const receding = [".link.dim", '.graph[data-detail="landmarks"] :is(.node, .link):not(.dim)'];
-for (const rule of rules) {
-	if (!/\.link\b/.test(rule.selector) || receding.includes(rule.selector)) continue;
-	for (const property of ["opacity", "stroke-opacity"]) {
-		const value = rule.declarations.get(property);
-		assert.ok(value === undefined || Number(value) === 1, `${rule.selector} sets ${property} to ${value}`);
-	}
-}
-console.log(`ok - ${marks.length} labels and connectors keep ${MINIMUM} to 1 on plain backgrounds in both themes (lowest: ${report.join(", ")})`);
+console.log(`ok - ${marks.length} labels keep ${TEXT} to 1 and emphasised connectors ${LINE} to 1 on plain backgrounds in both themes (lowest: ${report.join(", ")})`);

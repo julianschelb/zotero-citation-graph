@@ -185,7 +185,7 @@ In both full-size tabs, match the neighbouring Zotero library or reader window. 
 
 - The graph page cannot read Zotero’s styles. `content/app.css` carries its own copies of the colour values, and those have drifted. The host reads a fixed list of values from the window and sends them when the page loads and when the theme changes. The copies in the stylesheet stay as the fallback.
 - The list is short: background, side pane, toolbar, pane divider, the five text and fill levels, accent, focus ring, and the search field’s background and border.
-- Graph labels and connectors keep a contrast of at least 4.5 to 1 against the new neutral backgrounds in both themes.
+- Graph labels keep a contrast of at least 4.5 to 1 against the new neutral backgrounds in both themes. The lines that carry a selection, hand-drawn links and Canvas connectors keep at least 3 to 1. Lines at rest stay as light as before, so that a dense collection remains readable. Bringing every line to 4.5 to 1 was tried and made the graph visibly heavier.
 
 ### 7. Show the sidebar graph for a single paper
 

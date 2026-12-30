@@ -66,7 +66,7 @@ Switch between Graph, Timeline and Desk. Use the two icons beside the new-tab ic
 
 The demo enables the Graph colour column. In another profile, right-click Zotero’s column headings to enable it. Colours appear while the pane is open. The toolbar button toggles the pane. The new-tab icon expands the current view with the current results. The library pane closes for Trash, Duplicate Items or selections across different libraries.
 
-Run `library-pane` to test both layouts, the PDF, native filtering, selection, Desk edits and tab changes. With `--xpi` it also restarts the plugin. Run `library-load` for 3,000 synthetic papers without a PDF, including fast changes of search text and selection outside the first screen.
+Run `native-colours` once with `CG_TEST_THEME=light` and once with `dark`. It compares the page’s background, toolbar, dividers and search field with Zotero’s own panes, embedded and in a full tab, and changes the theme under open pages. Run `library-pane` to test both layouts, the PDF, native filtering, selection, Desk edits and tab changes. With `--xpi` it also restarts the plugin. Run `library-load` for 3,000 synthetic papers without a PDF, including fast changes of search text and selection outside the first screen.
 
 ### Check a saved Desk
 
