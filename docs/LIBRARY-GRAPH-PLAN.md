@@ -1,5 +1,7 @@
 # Citation graph in the Zotero library
 
+For the next iteration, see [Library pane refinements](LIBRARY-PANE-REFINEMENTS.md). It specifies the Canvases section, the Citation Graph and Canvas tabs, and how the PDF follows selection. The original experiment is described below.
+
 Local experiment for the library tab, based on Citation Graph 0.9.1. The branch includes Graph, Timeline and Desk in both arrangements. [Try the demo or run the checks](DEVELOPMENT.md#try-the-library-pane). [Compare the two layouts in a browser](library-graph-layout.html). The sketch uses the five papers in the example and illustrates how selection would work.
 
 ## One list, two layouts

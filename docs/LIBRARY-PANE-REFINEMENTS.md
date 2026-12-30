@@ -4,23 +4,60 @@ Draft for review on `feature/library-graph-pane`, based on local commit `14a98a3
 
 ## A reading session
 
-Open a PDF beside the list and move down the rows with the arrow keys. The reader follows the selected paper without taking keyboard focus. Switch to Timeline below the list. Its rows occupy the height of the pane, and scrolling takes you through the years. Select a paper there to update the list, item details and PDF. Clear the selection and continue reading the same page. Open Timeline in its own tab for more space.
+Open a PDF beside the list and move down the rows with the arrow keys. The reader follows the selected paper without taking keyboard focus. Choose Timeline in the Citation Graph tab below the list. Its rows occupy the height of the pane, and scrolling takes you through the years. Select a paper there to update the list, item details and PDF. Clear the selection and continue reading the same page. Open Timeline in its own tab for more space.
 
 ## Requirements
 
-### View name and existing boards
+### 1. Two tabs in the library panel
 
-Rename the user-facing view from Desk to Canvas. The switcher reads Graph, Timeline, Canvas. Update the pane title, menus, tooltips, accessibility labels and user documentation. Keep existing storage keys and filenames so previously saved cards, notes, connections and positions reopen automatically.
+The existing panel has exactly two top-level tabs in both layouts. These are local to the panel. Selecting either keeps the user in Zotero’s library tab.
 
-Today My Library has its own canvas, as does each group library. Every collection and subcollection also has an independent canvas. A full tab opened specifically for a set of selected papers has a canvas for that set. Selecting rows or filtering the current list keeps the current canvas. The embedded pane and its expanded tab share the same saved work. The rename alone preserves these rules.
+| Panel tab | Controls and content |
+| --- | --- |
+| Citation Graph | A Graph / Timeline switch changes how the current list of papers is displayed. Keep colour, relation and layout controls here. |
+| Canvas | Show the active canvas by name, with a chooser for other canvases, a New Canvas action and editing tools. |
 
-### 1. Dividers and headers
+```text
+┌─────────────────────────────────────┐   ┌─────────────────────────────────────┐
+│ [Citation Graph]  Canvas   ◫ ⊟ ↗ ×  │   │  Citation Graph  [Canvas]  ◫ ⊟ ↗ ×  │
+├─────────────────────────────────────┤   ├─────────────────────────────────────┤
+│ [Graph] Timeline  Colour  Relations │   │ Literature review ▾    + New Canvas │
+└─────────────────────────────────────┘   └─────────────────────────────────────┘
+```
+
+Open Citation Graph first on a new installation. Returning to Citation Graph restores Graph or Timeline and its settings. Returning to Canvas restores the open board and its position. Switching tabs preserves the native list, search, PDF, right sidebar and divider positions. The shared Open in Tab action expands whichever view is active. The PDF header still opens the document separately.
+
+### 2. Canvases in the library tree
+
+Give each library a collapsible **Canvases** section alongside its collections. Each entry opens a named board in the panel’s Canvas tab. The tree and the panel chooser open the same saved boards. Opening a board leaves the current collection and paper list available as sources.
+
+```text
+▾ My Library
+    ▾ Research
+        Text editing
+        Evaluation
+    ▾ Canvases
+        Literature review
+        Method comparison
+    Duplicate Items
+    Unfiled Items
+    Trash
+```
+
+- Create and rename multiple canvases in one library. If none exists, show New Canvas. Opening an empty tab alone creates no saved board.
+- Keep the chosen canvas open while browsing other collections, applying filters or switching to Citation Graph. Users can drag papers from several collections in the same library onto one board. Changing the list never removes cards.
+- If a card’s paper is outside the current results, keep its card usable and offer Show in Library. Only an explicit navigation action can change the current collection or clear a filter.
+- Save edits automatically. Switching libraries restores each library’s own canvas. The embedded panel and its expanded tab share one board. Avoid duplicate saves and preserve focused note edits.
+- Rename Desk to Canvas in menus, titles, tooltips, accessibility labels and documentation. Keep existing library, collection and selection boards accessible under their original storage keys. Give them recognisable names and preserve their cards, notes, connections and positions.
+- For this iteration, the plugin manages the boards. No new bibliographic item type, standalone attachment, external file format or sync mechanism is required.
+
+### 3. Dividers and headers
 
 - Match the single thin rule beside Zotero’s item details. Use Zotero’s native pane divider colour and one CSS pixel in both orientations. Remove the filled gutter and parallel borders. Keep at least six CSS pixels of invisible drag area, a resize cursor, keyboard arrows and a visible focus indication.
 - Replace the Open in Tab text in the view and PDF headers with Zotero’s new-tab icon beside Close. Give both buttons the same size, alignment, colour and hover treatment. Keep descriptive tooltips and accessible names such as “Open Timeline in a new tab” and “Open PDF in a new tab”.
 - Retain the two layout controls, saved divider positions, narrow-window fallback and rightmost item details. Opening a full tab keeps the current view and selection, or the document and page for the PDF action.
 
-### 2. PDF follows selection
+### 4. PDF follows selection
 
 The proposed default is to follow selection while the library reader is open, including when the graph pane is closed. Double-click still opens a closed reader. Closing it keeps it closed until an explicit open action.
 
@@ -36,7 +73,7 @@ The proposed default is to follow selection while the library reader is open, in
 
 An explicit open still honours Zotero’s reader preferences. Deleting the displayed attachment must release it. Each library tab follows its own selection.
 
-### 3. Timeline behaves like a panel
+### 5. Timeline behaves like a panel
 
 - Apply the new behaviour to embedded Timeline in both layouts. Keep the existing zoomable Timeline in the full tab. Graph and Canvas retain their current pan and zoom controls.
 - Keep the year axis at the top. Allocate the remaining height to paper rows and group headings. Recompute on window, divider, sidebar, PDF and font-size changes. Keep labels readable at Zotero’s text size.
@@ -45,7 +82,7 @@ An explicit open still honours Zotero’s reader preferences. Deleting the displ
 - Keep group lanes when they fit. In a short or dense pane, use additional columns within each year and retain the group colour on each item. In the densest cases show a count with a keyboard-accessible paper list for that year or group. Do not discard papers or shrink labels to illegibility. Keep undated papers reachable at the end.
 - For an empty result, show a simple empty message. For one paper or one year, use the available width without stretching the dot or leaving a scrollable blank area.
 
-### 4. Match the surrounding library
+### 6. Match the surrounding library
 
 Use Zotero’s actual background, toolbar, text, border, selection and focus colours in both themes. Remove the tinted gradients in the embedded views. Keep Graph’s collection colours, reduce decorative shadows, and leave a subtle dot grid on Canvas. Keep the native PDF content and annotation colours intact. Honour Zotero’s text size, density and reduced-motion preferences. No changes to the saved Canvas format or paper positions.
 
@@ -58,13 +95,17 @@ Use Zotero’s actual background, toolbar, text, border, selection and focus col
 
 ## Implementation order
 
-1. Share header controls and replace visible gutters in `src/libraryLayout.js`, `src/graphReader.js` and `content/zotero.css`. Pass a small set of native theme values to the embedded page and update them when the theme changes.
-2. Follow the native tree from `src/libraryReader.js` for the lifetime of the reader. Route automatic changes through a cancellable local-file path. Reuse the save and annotation checks in `src/graphReader.js`. Keep explicit opens and page jumps higher priority.
-3. Give embedded Timeline its own bounded horizontal scrolling and height-aware layout in `content/timelineLayout.js` and `content/graphview.js`. Reuse selection and drawing code. Keep the free camera and its saved transform separate.
-4. Update the old tests that deliberately kept the PDF fixed on row selection. Add regression tests, verify the local package and compare screenshots in a disposable Zotero profile.
+1. Give each named canvas a stable identity within its library. Index existing boards without moving or overwriting them. Keep canvas identity separate from the graph’s current collection and search results.
+2. Connect the Canvases section and the Canvas chooser to the same list of boards. Check native tree integration on supported Zotero versions. Keep the two panel tabs keyboard accessible and remember their state independently.
+3. Share header controls and replace visible gutters in `src/libraryLayout.js`, `src/graphReader.js` and `content/zotero.css`. Pass a small set of native theme values to the embedded page and update them when the theme changes.
+4. Follow the native tree from `src/libraryReader.js` for the lifetime of the reader. Route automatic changes through a cancellable local-file path. Reuse the save and annotation checks in `src/graphReader.js`. Keep explicit opens and page jumps higher priority.
+5. Give embedded Timeline its own bounded horizontal scrolling and height-aware layout in `content/timelineLayout.js` and `content/graphview.js`. Reuse selection and drawing code. Keep the free camera and its saved transform separate.
+6. Update the old tests that deliberately kept the PDF fixed on row selection. Add regression tests, verify the local package and compare screenshots in a disposable Zotero profile.
 
 ## Acceptance checks
 
+- Verify exactly two panel tabs. Select Timeline, open Canvas, edit a note and return. Confirm that Timeline and the edited canvas each retain their state, including after opening either in a full tab.
+- Create two canvases. Open one from the tree and the other from the panel chooser. Add papers from two collections to one canvas, rename it and restart Zotero. Check that the other canvas is unchanged and previous Desk boards still open.
 - Inspect Graph, Timeline and Canvas beside and below the list, with and without a PDF, in light and dark themes. Verify resizing, icon labels, tab expansion, keyboard navigation and right sidebar actions.
 - Exercise mouse and keyboard selection, clearing, multiple selection, rapid A to B to C changes, missing attachments, explicit page jumps, failed annotation saves and closing during a pending load. Confirm that selection never opens a closed reader.
 - Exercise empty, single-paper, undated, same-year, many-group, 32-paper and 3,000-paper timelines. Check the first and last scroll positions, resize at each end, and select an off-screen paper. Confirm there is no vertical movement or blank overscroll.
