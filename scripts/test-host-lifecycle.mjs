@@ -233,7 +233,7 @@ const scenarios = {
 		const forwarded = [];
 		const reader = { async notify(event, ids) { forwarded.push([event, ...ids].join(" ")); } };
 		const iframe = { contentWindow: { postMessage() { refreshes++; } }, _cgHost: {} };
-		const entry = { libraryID: 1, iframe, reader };
+		const entry = { scope: library, libraryID: 1, iframe, reader };
 		plugin._tabs.set("tab", entry);
 		let notify, timer;
 		zotero.Notifier = { registerObserver(observer) { notify = observer.notify; } };
@@ -282,6 +282,62 @@ const scenarios = {
 		assert.equal(timer, due);
 		timer();
 		assert.equal(refreshes, 1);
+	},
+
+	async "a tab closes when its own collection is deleted or moved to the trash"() {
+		const { plugin, zotero, collection, Paper } = createHost();
+		const prefs = new Map();
+		zotero.Prefs = { get: name => prefs.get(name), set: (name, value) => prefs.set(name, value) };
+		const parent = collection("Methods"), child = collection("Surveys", parent), kept = collection("Kept");
+		const erased = collection("Erased");
+		new Paper(1, [child]);
+		new Paper(2, [kept, erased]);
+
+		const closers = new Map();
+		const win = { removeEventListener() {}, Zotero_Tabs: {
+			add({ onClose }) {
+				const tab = { id: "tab-" + (closers.size + 1) };
+				closers.set(tab.id, onClose);
+				return tab;
+			},
+			close(id) {
+				const onClose = closers.get(id);
+				closers.delete(id);
+				onClose();
+			}
+		} };
+		plugin.buildTab = (owner, tab, scope) => ({ tabID: tab.id, win: owner, scope, iframe: {} });
+		plugin.attachHost = () => {};
+		const ofCollection = ({ id }) => ({ type: "collection", id });
+		const selection = { type: "items", libraryID: 1, itemIDs: [1] };
+		const scopes = [ofCollection(parent), ofCollection(child), ofCollection(kept), ofCollection(erased), library, selection];
+		for (const scope of scopes) await plugin.openGraph(scope, { win, select: false });
+		const open = () => Array.from(plugin._tabs.values(), entry => entry.scope);
+		const remembered = () => JSON.parse(prefs.get("citationgraph.openTabs"));
+		let notify;
+		zotero.Notifier = { registerObserver(observer) { notify = observer.notify; } };
+		plugin.registerNotifier();
+
+		// Zotero moves the subcollections to the trash too, and names only the parent.
+		const [parentTab, childTab] = plugin._tabs.values();
+		parent.deleted = child.deleted = true;
+		notify("trash", "collection", [parent.id]);
+		assert.deepEqual(open(), scopes.slice(2), "a selection, a library and other collections stay");
+		assert.ok(parentTab.closed && childTab.closed, "closed tabs give up their papers");
+		assert.equal(closers.size, 4);
+		assert.deepEqual(remembered(), scopes.slice(2), "the next session does not reopen them");
+
+		const collections = zotero.Collections.get;
+		zotero.Collections.get = id => id !== erased.id && collections(id);
+		notify("delete", "collection", [erased.id]);
+		assert.deepEqual(open(), [scopes[2], library, selection]);
+		assert.deepEqual(remembered(), open());
+
+		// The papers of a deleted selection are gone as well, but that tab keeps its Desk.
+		notify("delete", "item", [1]);
+		notify("modify", "collection", [kept.id]);
+		assert.equal(plugin._tabs.size, 3);
+		clearTimeout(plugin._refreshTimer);
 	},
 
 	async "closing a tab stops outstanding attachment requests"() {

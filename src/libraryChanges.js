@@ -54,9 +54,26 @@ var CitationGraphLibraryChanges = class {
 		}
 	}
 
+	/** Zotero closes a reader when its attachment is deleted. A graph whose own
+	 * collection is deleted or in the trash has nothing left to show either.
+	 * Zotero names only the topmost collection, so look at each tab's own. */
+	closeTabsWithoutCollection() {
+		for (const [tabID, entry] of [...this.plugin._tabs]) {
+			if (entry.scope.type !== "collection") continue;
+			try {
+				const collection = Zotero.Collections.get(entry.scope.id);
+				if (!collection || collection.deleted) entry.win.Zotero_Tabs.close(tabID);
+			}
+			catch (error) {
+				Zotero.logError(error);
+			}
+		}
+	}
+
 	notify(event, type, ids, extraData) {
 		const plugin = this.plugin;
 		if (plugin._shuttingDown) return;
+		if (type === "collection") this.closeTabsWithoutCollection();
 		const libraries = this.affectedLibraries(event, type, ids);
 
 		// Reader edits must arrive in order, even while the graph waits for the
