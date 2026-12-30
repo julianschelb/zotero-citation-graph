@@ -191,6 +191,17 @@ table.collectionTreeRows = [row(alpha), row(beta)];
 pane.refresh();
 assert.deepEqual(finalSave, { note: "final", closing: true });
 
+// The next list opens in the view that was shown. Its page is not ready yet,
+// and a list chosen in the meantime still opens in that view.
+assert.deepEqual([pane.entry.initialView, pane.entry.activeView], ["timeline", undefined]);
+table.collectionTreeRows = [row(beta)];
+pane.refresh();
+assert.equal(pane.entry.scope.type, "collection");
+assert.equal(pane.entry.initialView, "timeline", "a page that was replaced before it was ready passes its view on");
+table.collectionTreeRows = [row(alpha), row(beta)];
+pane.refresh();
+assert.equal(pane.entry.initialView, "timeline");
+
 // Multiple collections can share one library, but mixed libraries cannot.
 assert.equal(pane.entry.scope.type, "library");
 assert.deepEqual([...pane.entry.resultIDs], [1, 2]);

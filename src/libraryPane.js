@@ -226,7 +226,8 @@ var CitationGraphLibraryPane = class {
 		const key = CitationGraphModel.scopeKey(scope);
 		const entry = this.entry;
 		if (!entry || entry.key !== key) {
-			this.mountGraph(scope, key, ids, entry?.activeView);
+			// A page that was replaced before it was ready passes on the view it was to show.
+			this.mountGraph(scope, key, ids, entry?.activeView || entry?.initialView);
 			return;
 		}
 		const changed = ids.size !== entry.resultIDs.size || items.some(item => !entry.resultIDs.has(item.id));

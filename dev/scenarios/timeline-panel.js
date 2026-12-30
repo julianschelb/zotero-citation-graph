@@ -412,7 +412,8 @@ async function scenario(dev) {
 	await dev.step("3,000 papers", async () => {
 		const large = await dev.seedSynthetic({ n: 3000, seed: 137 });
 		await dev.selectCollection(large.collection);
-		const app = await dev.until(() => page()?.nodes.length === 3000 && timeline()?.plan && page(), 150000, "large Timeline");
+		const app = await dev.until(() => page()?.nodes.length === 3000 && timeline()?.plan && page(), 60000, "large Timeline")
+			.catch(() => { throw Error("No Timeline of 3,000 papers: " + (page()?.nodes.length ?? "no") + " papers in " + (page()?.state?.view ?? "no view") + ", " + panel.entry?.resultIDs?.size + " listed"); });
 		await dev.wait(800);
 		const clock = () => frame().win.performance.now();
 		const facts = sound("3,000 below");
