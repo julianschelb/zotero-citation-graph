@@ -84,7 +84,7 @@ assert.deepEqual(validate(app.state).desk.canvas, { version: 1, cards: [], links
 
 const image = canvas.cards.at(-1);
 assert.ok(storage.canAddImage([], image.src));
-assert.ok(CanvasState.canAddImage([image], raster));
+assert.ok(storage.canAddImage([image], raster));
 const large = "data:image/png;base64," + "A".repeat(2 * 1024 * 1024);
 assert.ok(!storage.canAddImage([{ ...image, src: large }], large));
 for (const src of ["https://example.com/image.jpg", "file:///test", "data:image/svg+xml;base64,PHN2Zz4=", "data:image/png;base64,<script>"]) {

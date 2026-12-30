@@ -90,13 +90,14 @@
 
 		bindViewport() {
 			const root = this.root;
+			// Moving the camera saves nothing: that would copy and write the whole
+			// board after each pan. The next edit, leaving the view and closing
+			// the tab record where it stands.
 			this.viewport = new window.CGViewport(root, t => {
 				this.world.style.transform = "translate(" + t.x + "px," + t.y + "px) scale(" + t.k + ")";
 				this.app.setZoom(t.k);
 				this.notes.place();
 				this.refineSoon();
-				// The next edit, leaving the view and closing the tab record the
-				// camera. A save after each pan would copy and write the whole board.
 			}, { isBackground: e => e.target === root, min: 0.1, max: 4 });
 			if (this.camera) {
 				this.viewport.min = Math.min(this.viewport.min, this.camera.k);
@@ -250,7 +251,6 @@
 		command(action) {
 			if (action === "canvas-paper") this.addPaper(this.selectedPaper());
 			else if (action === "canvas-page") this.addPaper(this.selectedPaper(), true);
-			else if (action === "note") this.addNote();
 			else if (action === "undo") this.undo();
 		}
 

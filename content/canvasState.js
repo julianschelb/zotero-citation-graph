@@ -133,17 +133,13 @@
 			this.app = app;
 		}
 
-		static canAddImage(cards, src) {
+		canAddImage(cards, src) {
 			if (!validImage(src)) return false;
 			let remaining = imageBudget - src.length;
 			for (const card of cards) {
 				if (card.kind === "image") remaining -= card.src.length;
 			}
 			return remaining >= 0;
-		}
-
-		canAddImage(cards, src) {
-			return CanvasState.canAddImage(cards, src);
 		}
 
 		restore() {
