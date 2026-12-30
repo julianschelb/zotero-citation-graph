@@ -10,6 +10,7 @@
   <a href="https://github.com/julianschelb/zotero-citation-graph/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/julianschelb/zotero-citation-graph/build.yml?branch=main" alt="Build status on main"></a>
   <a href="https://github.com/julianschelb/zotero-citation-graph/releases"><img src="https://img.shields.io/github/downloads/julianschelb/zotero-citation-graph/total" alt="Total release downloads"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  <a href="https://zoteroplugins.org/p/zotero-citation-graph--julianschelb"><img src="https://zoteroplugins.org/badge/zotero-citation-graph--julianschelb.svg" alt="Zotero Plugins grade"></a>
 </p>
 
 [![Citation Graph in dark mode with the graph on the left, a PDF in the middle and the paper’s citations on the right](docs/citation-graph.png)](docs/PDF-READER.md)
