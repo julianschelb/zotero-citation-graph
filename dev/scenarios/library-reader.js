@@ -274,17 +274,22 @@ async function scenario(dev) {
 	if ([otherPDF, ...passed.map(item => item.getAttachments()[0])].some(lastRead)) throw Error("A paper that was only selected counts as read");
 
 	// Scrolling the PDF is reading it. So is staying on it for three seconds.
+	// The reader counts the file at once. Zotero holds its notice back while a
+	// database transaction is open, so the notice gets more time than the reader.
 	const inner = panel().browser.contentDocument.querySelector("iframe").contentWindow;
+	if (panel().openedFile === otherPDF) throw Error("The followed PDF counted as read before it was scrolled");
 	inner.document.body.dispatchEvent(new inner.WheelEvent("wheel", { bubbles: true, deltaY: 40 }));
-	await dev.until(() => lastRead(otherPDF), 1500, "read after scrolling");
+	if (panel().openedFile !== otherPDF) throw Error("Scrolling the PDF did not count as reading it");
+	await dev.until(() => lastRead(otherPDF), 10000, "notice after scrolling");
 	if (passed.map(item => item.getAttachments()[0]).some(lastRead)) throw Error("Scrolling marked another paper");
 	await selectRow(passed[0]);
 	const passedPDF = passed[0].getAttachments()[0];
 	await waitFor("next followed PDF", () => shownFile() === passedPDF);
 	const shownAt = Date.now();
 	await dev.wait(1500);
-	if (lastRead(passedPDF)) throw Error("Marked as read after " + (Date.now() - shownAt) + " ms");
-	await dev.until(() => lastRead(passedPDF), 4000, "read after staying on the paper");
+	if (lastRead(passedPDF) || panel().openedFile === passedPDF) throw Error("Marked as read after " + (Date.now() - shownAt) + " ms");
+	await dev.until(() => panel().openedFile === passedPDF, 4000, "read after staying on the paper");
+	await dev.until(() => lastRead(passedPDF), 10000, "notice after staying on the paper");
 	Zotero.Notifier.unregisterObserver(readObserver);
 
 	// Coming back resumes at the page where this PDF was left in the pane.
