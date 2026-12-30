@@ -15,13 +15,12 @@ function connect(host) {
 	// Like the real channel, hand over a copy that belongs to the receiving side.
 	page.postMessage = message => posted.push(structuredClone(message));
 	const frame = { contentWindow: page, contentDocument: { documentURI: plugin.PAGE } };
-	host ??= {
-		echo(...args) { calls.push(args); return args[0]; },
-		async saveState(...args) { calls.push(args); }
-	};
-	plugin.attachHost(frame, host);
+	host ??= { echo(...args) { calls.push(args); return args[0]; } };
+	// The session stays on the host's side. It takes the snapshot of a closing page.
+	const session = { closed: false, async saveState(...args) { calls.push(args); } };
+	plugin.attachHost(frame, host, session);
 	const deliver = (data, source = page) => plugin.handleMessage({ source, data }, frame);
-	return { page, frame, host, posted, calls, deliver };
+	return { page, frame, host, session, posted, calls, deliver };
 }
 const call = (method, args, id = 1) => ({ cg: "call", id, method, args });
 const refused = error => [{ cgReply: 1, ok: false, error }];
@@ -119,13 +118,18 @@ const refused = error => [{ cgReply: 1, ok: false, error }];
 // A document that announces itself twice is started once and saves one closing snapshot.
 {
 	logged.length = 0;
-	const { page, frame, posted, calls, deliver } = connect();
+	const { page, frame, session, posted, calls, deliver } = connect();
 	const snapshot = detail => page.dispatchEvent(new CustomEvent("citation-graph-snapshot", { detail }));
 	await deliver({ cg: "ready" });
 	await deliver({ cg: "ready" });
 	assert.deepEqual(posted.splice(0), [{ cg: "start" }]);
+	// Only the host decides that a tab is closing. A page that sends the event
+	// on its own gets an ordinary save, with its size limit.
 	snapshot(JSON.stringify({ state: { view: "desk" }, edit: 3 }));
-	assert.deepEqual(calls.splice(0), [['{"view":"desk"}', 3, true]]);
+	assert.deepEqual(calls.splice(0), [['{"view":"desk"}', 3, false]]);
+	session.closed = true;
+	snapshot(JSON.stringify({ state: { view: "desk" }, edit: 4 }));
+	assert.deepEqual(calls.splice(0), [['{"view":"desk"}', 4, true]]);
 
 	// The page controls the event: anything but one JSON string is dropped before the host sees it.
 	snapshot({ state: { view: "desk" }, edit: 4 });
