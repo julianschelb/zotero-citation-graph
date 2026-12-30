@@ -195,6 +195,10 @@ async function scenario(dev) {
 				assert(title?.textContent === item.getField("title") && node.title.includes(title.textContent),
 					"Missing title or tooltip for " + item.id);
 				const label = title.getBoundingClientRect();
+				// The first word stays in one piece, also when it is wider than its column.
+				const word = title.querySelector(".cg-mini-word")?.getBoundingClientRect();
+				assert(word && word.right <= label.right + 1 && word.height <= parseFloat(win.getComputedStyle(title).lineHeight) + 2,
+					"First word of a title is cut in two for " + item.id);
 				assert(label.width && label.height && label.left >= bounds.left - 1 && label.right <= bounds.right + 1 &&
 					label.top >= bounds.top - 1 && label.bottom <= bounds.bottom + 1, "Title outside preview button");
 				const rect = icon.getBoundingClientRect();

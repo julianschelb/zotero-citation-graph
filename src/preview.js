@@ -18,6 +18,20 @@ var CitationGraphPreview = class extends CitationGraphSection {
 		return this.plugin.openLocalGraph(this.item, win);
 	}
 
+	/**
+	 * The title of a paper. Its first word may be wider than the column. It then ends in an
+	 * ellipsis. Cut in two, it would leave a single letter on the second line. A later word
+	 * that is too wide starts a line of its own, and the end of the title cuts it off.
+	 */
+	title(text) {
+		const heading = this.element("span", "cg-mini-title");
+		// A word may break after its first hyphen, as text does.
+		const first = text.match(/^\S*?[-\u2010-\u2015]|^\S+/)?.[0] || "";
+		if (first) heading.append(this.element("span", "cg-mini-word", first));
+		if (first.length < text.length) heading.append(text.slice(first.length));
+		return heading;
+	}
+
 	node(paper, side, position) {
 		const { title, year } = CitationGraphResolver.meta(paper);
 		const displayTitle = title || this.text("untitled");
@@ -27,7 +41,7 @@ var CitationGraphPreview = class extends CitationGraphSection {
 		button.dataset.item = paper.id;
 		button.style.top = position + "%";
 		const label = this.element("span", "cg-mini-label");
-		label.append(this.element("span", "cg-mini-title", displayTitle));
+		label.append(this.title(displayTitle));
 		const meta = this.element("span", "cg-mini-meta");
 		meta.append(this.itemIcon(paper));
 		if (author) meta.append(this.element("span", "cg-mini-name", author));

@@ -40,11 +40,13 @@ const plugin = {
 const focus = { id: 11, libraryID: 1, title: "Focus", getField: () => "Jones" };
 const section = new Preview(plugin, body, focus);
 body._cgSection = section;
+// A title is its first word in an element of its own, then the rest as text.
+const pieces = title => title.children.map(child => typeof child === "string" ? child : [child.className, child.textContent]);
 for (const [side, itemType, year] of [["focus", "conferencePaper", 2007], ["citing", "book"], ["references"]]) {
 	const node = section.node({ id: 5, getField: () => "Lee et al.", itemType, year, title: "Test" }, side, 36);
 	const [title, meta] = node.children[0].children;
 	const [icon, name, date] = meta.children;
-	assert.equal(title.textContent, "Test");
+	assert.deepEqual(pieces(title), [["cg-mini-word", "Test"]]);
 	assert.equal(name.textContent, "Lee");
 	assert.equal(icon.dataset.itemType, itemType || "journalArticle");
 	assert.equal(icon["aria-hidden"], "true");
@@ -53,6 +55,19 @@ for (const [side, itemType, year] of [["focus", "conferencePaper", 2007], ["citi
 }
 assert.equal(section.node({ id: 5, getField: () => "" }, "references", 50)["aria-label"], "untitled");
 console.log("ok - item icons in preview labels retain names, years and accessible titles");
+
+// A first word that is wider than its column ends in an ellipsis and is not cut in two.
+// It may still break after its first hyphen, and the pieces together are the title.
+for (const [text, first] of [["Levenshtein Transformer", "Levenshtein"], ["Semi-Autoregressive Text Editing", "Semi-"],
+	["Transformation‐Based Learning", "Transformation‐"], ["EdiT5: Semi-Autoregressive", "EdiT5:"], ["– A dash first", "–"], ["Word", "Word"]]) {
+	const parts = pieces(section.title(text));
+	assert.deepEqual(parts[0], ["cg-mini-word", first], text);
+	assert.equal(parts.map(part => typeof part === "string" ? part : part[1]).join(""), text, "nothing of the title is lost");
+	assert.equal(parts.length, first.length < text.length ? 2 : 1);
+}
+assert.deepEqual(pieces(section.title("  leading space")), ["  leading space"]);
+assert.deepEqual(pieces(section.title("")), []);
+console.log("ok - the first word of a preview title stays in one piece");
 
 // Each side has its own five-paper limit, even when the other side is empty.
 for (const [left, right] of [[0, 0], [1, 0], [4, 5], [3, 6], [9, 0], [10, 7]]) {
