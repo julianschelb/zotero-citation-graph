@@ -19,8 +19,10 @@ var CitationGraphDesk = {
 	_revisions: new Map(),
 	_copyID: 0,
 
+	folder: "desks",                      // named in messages that point the user to a file
+
 	get dir() {
-		return PathUtils.join(CitationGraphResolver.dir, "desks");
+		return PathUtils.join(CitationGraphResolver.dir, this.folder);
 	},
 
 	get thumbDir() {
@@ -69,7 +71,7 @@ var CitationGraphDesk = {
 				// Recovering the backup would later set the newer file aside.
 				if (error.message === CitationGraphDeskState.NEWER_FORMAT) throw error;
 				if (!(await IOUtils.exists(file + ".bak"))) {
-					throw new Error("The saved view is damaged. The original file has been kept in citation-graph/desks.");
+					throw new Error(`The saved view is damaged. The original file has been kept in citation-graph/${this.folder}.`);
 				}
 			}
 		}

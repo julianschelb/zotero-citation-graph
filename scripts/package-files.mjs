@@ -9,6 +9,7 @@ export const prerequisites = {
 	"src/resolver.js": ["citationCache", "citationProviders", "citationIndex"],
 	"src/model.js": ["scopeMembership", "scopeSearch", "graphRelations"],
 	"src/desk.js": ["deskState", "deskFiles"],
+	"src/boards.js": ["deskState", "deskFiles", "desk"],
 	"src/graphReader.js": ["nativeReader"],
 	"src/libraryReader.js": ["nativeReader", "libraryLayout"],
 	"src/plugin.js": ["graphPane", "graphBridge", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "libraryChanges", "libraryColours", "libraryTabs", "libraryPane"],
@@ -25,7 +26,7 @@ export const files = [
 	...new Set(Object.entries(prerequisites).flatMap(([entry, names]) =>
 		names.map(name => entry.split("/")[0] + "/" + name + ".js")
 	)),
-	...["citations", "desk", "graphReader", "libraryReader", "model", "plugin", "preview", "resolver"].map(name => `src/${name}.js`),
+	...["boards", "citations", "graphReader", "libraryReader", "model", "plugin", "preview", "resolver"].map(name => `src/${name}.js`),
 	...[
 		"analysis.js", "app.css", "app.js", "canvasnotes.css", "deskcanvas.css", "desknotes.css", "desknotes.js", "deskview.js", "graph.html",
 		"graphlayouts.js", "graphview.js", "preferences.js", "preferences.xhtml",

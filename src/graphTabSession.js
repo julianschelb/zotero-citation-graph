@@ -180,7 +180,7 @@ var CitationGraphTabSession = class {
 	recoveryWarning() {
 		const retry = !!this.desk?.recovery;
 		const recovery = retry && (this.desk.otherDrafts
-			? "Several windows could not save. Retry before quitting Zotero to save this draft and keep the others as conflict copies in citation-graph/desks."
+			? "Several windows could not save. Retry before quitting Zotero to save this draft and keep the others as conflict copies in citation-graph/" + this.desk.store.folder + "."
 			: "The last save failed. Your edits are in memory. Retry or save a copy before quitting Zotero.");
 		return { retry, message: [recovery, this.desk?.warning, CitationGraphResolver.cacheReadError].filter(Boolean).join(" ") };
 	}

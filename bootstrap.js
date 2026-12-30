@@ -21,7 +21,7 @@ var lifecycle = null;                  // the startup or shutdown still running,
 var hostScripts = [
 	"citationCache", "citationProviders", "citationIndex", "resolver",
 	"scopeMembership", "scopeSearch", "graphRelations", "model",
-	"deskState", "deskFiles", "desk", "citations", "preview",
+	"deskState", "deskFiles", "desk", "boards", "citations", "preview",
 	"nativeReader", "graphReader", "libraryLayout", "libraryReader", "libraryColours", "libraryTabs", "libraryPane",
 	"graphPane", "graphBridge", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "libraryChanges", "plugin"
 ];

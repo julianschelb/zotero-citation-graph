@@ -309,6 +309,6 @@ var CitationGraphDeskSession = class {
 		if (json !== this.lastConflict) await this.store.writeState(this.conflict, json);
 		this.lastConflict = json;
 		const name = this.conflict.slice(this.store.dir.length + 1);
-		throw new Error(`Another window saved this view. This window's edits are kept separately in citation-graph/desks/${name}`);
+		throw new Error(`Another window saved this view. This window's edits are kept separately in citation-graph/${this.store.folder}/${name}`);
 	}
 };
