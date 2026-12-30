@@ -384,7 +384,7 @@ The parts were built in the order above on 2026-12-30. This section records wher
 - Unit suites: 47, all passing, with the syntax, lint, structural review, build and package checks.
 - Zotero 10.0.11 on macOS: every scenario named in this plan, in the light theme, and the pane, reader, colour and Timeline scenarios in the dark theme.
 - Zotero 8.0, 9.0 and 11.0 on macOS, from local copies: `library-reader`, `library-pane`, `canvas-boards`, `timeline-panel`, `graph-reader` and `citations`.
-- CI on Windows and Linux with Zotero 8 to 11: see the last run of the build workflow on the branch.
+- CI on Windows and Linux with Zotero 8 to 11: all eight jobs pass the thirteen scenarios of the workflow, in two runs in a row on 2026-12-30 after the last fix. Before it, Windows with Zotero 8 failed two runs of three.
 
 ## Not in this iteration
 
