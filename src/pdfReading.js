@@ -121,6 +121,7 @@ var CitationGraphPDFRun = class {
 		if (!this.dirty) return;
 		this.dirty = 0;
 		await this.records.commit();
+		this.summary.changed = true;
 		CitationGraphPDFs.snapshots.delete(this.records.libraryID);
 	}
 
@@ -205,7 +206,7 @@ var CitationGraphPDFs = {
 	async run(items, options, progress) {
 		const summary = {
 			read: 0, cached: 0, scanned: 0, searched: 0, extracted: 0, long: 0, missing: 0,
-			empty: 0, truncated: 0, error: 0, possible: 0, links: 0, stopped: false
+			empty: 0, truncated: 0, error: 0, possible: 0, links: 0, stopped: false, changed: false
 		};
 		const libraries = new Map();
 		for (const item of items) {

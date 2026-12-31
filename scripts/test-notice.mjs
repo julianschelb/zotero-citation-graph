@@ -197,3 +197,38 @@ const plain = value => JSON.parse(JSON.stringify(value));
 	note.hide();
 	console.log("ok - PDF reading can be stopped and its report separates unread files and possible matches");
 }
+
+// A background read can offer an online check, but cannot start one.
+{
+	const commands = [];
+	const app = { pendingLookups: () => 3, command: id => commands.push(id), host: { stopReading: () => {} } };
+	const note = new CGNotice(app, new Element("footer"));
+	const summary = { links: 2, read: 3, cached: 0 };
+	const tell = phase => note.lookup({ phase, summary, pdf: true, automatic: true });
+	tell("start");
+	assert.equal(note.action.textContent, "Stop");
+	tell("idle");
+	assert.equal(note.shown, false);
+	tell("done");
+	assert.deepEqual(commands, []);
+	assert.equal(note.action.hidden, true);
+	assert.equal(note.action.onclick, null, "releasing Stop cannot trigger a request");
+	assert.equal(note.sheet.hidden, true);
+	note.more.onclick();
+	const lookup = note.sheet.lastElementChild.children.at(-1);
+	assert.notEqual(lookup, note.action);
+	assert.equal(lookup.textContent, "Look Up Online");
+	assert.match(note.sheet.children.at(-1).textContent, /titles or DOIs/);
+	lookup.onclick();
+	assert.deepEqual(commands, ["lookup"]);
+	note.lookup({ phase: "start", count: 3 });
+	for (const phase of ["progress", "done", "idle"]) tell(phase);
+	assert.equal(note.shown, true);
+	assert.equal(note.text.textContent, "Looking up 3 items…");
+	note.hide();
+	app.pendingLookups = () => 0;
+	tell("done");
+	assert.equal(note.sheet.lastElementChild.children.length, 0, "No refinement for an offline or fully looked-up graph");
+	note.hide();
+	console.log("ok - optional catalogue refinement needs a click and keeps its status line");
+}

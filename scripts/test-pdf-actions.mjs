@@ -56,7 +56,7 @@ test("Settings separate visible sources, cancel stale work, and apply the networ
 	const { plugin, resolver, context, settings, paper, observers, refresh } = prepare();
 	const prefs = context.CitationGraphPrefs;
 	prefs.init();
-	assert.deepEqual({ ...plugin.citationSources() }, { pdf: true, catalogue: true, readOnOpen: false });
+	assert.deepEqual({ ...plugin.citationSources() }, { pdf: true, catalogue: true, readOnOpen: true });
 	assert.equal(settings.get("cg-sources").value, "both");
 	const before = resolver._lookupEpoch;
 	prefs.chooseSources("pdf");
@@ -235,4 +235,109 @@ test("The graph in front receives the result if a collection switch replaces the
 	assert.ok(messages.length < 50, "avoid flooding the page with one update per paper");
 	assert.equal(messages.at(-1).page, current);
 	assert.equal(messages.at(-1).message.phase, "done");
+});
+
+// Advance collection opening explicitly so fast switching is deterministic.
+function opening() {
+	const fixture = prepare();
+	const { plugin, context, shelf, win } = fixture;
+	const timers = new Map();
+	context.setTimeout = (run, ms) => { timers.set(run, ms); return run; };
+	context.clearTimeout = run => timers.delete(run);
+	const entry = {
+		win, iframe: { _cgReady: true }, libraryID: shelf.libraryID, scope: { type: "collection", id: shelf.id },
+		itemIDs: new Set(["1"])
+	};
+	plugin._tabs.set("graph", entry);
+	plugin.makeHost("graph", entry);
+	function select(id) {
+		win.Zotero_Tabs.selectedID = id;
+		plugin.editors.changed(plugin, win);
+	}
+	const start = () => {
+		const [timer] = [...timers.keys()];
+		assert.equal(timers.get(timer), 600);
+		timers.delete(timer);
+		return timer();
+	};
+	return { ...fixture, timers, entry, select, start };
+}
+
+test("Only a visible collection starts a read, once, after navigation settles", async () => {
+	const { plugin, entry, timers, select, start, read, messages, refresh, files } = opening();
+	const readFiles = files.read;
+	files.read = async (...args) => ({ ...await readFiles(...args), cached: 1, scanned: 0, changed: false });
+	plugin.schedulePDFRead(entry);
+	assert.equal(timers.size, 0, "restored in a background tab");
+	select("graph");
+	assert.equal(timers.size, 1);
+	select("zotero-pane");
+	assert.equal(timers.size, 0, "quickly passing through cancels the timer");
+	select("graph");
+	plugin.schedulePDFRead(entry);
+	assert.equal(timers.size, 1, "a metadata refresh cannot duplicate the read");
+	await start();
+	plugin.schedulePDFRead(entry);
+	assert.equal(timers.size, 0);
+	assert.equal(read.length, 1);
+	assert.equal(refresh.length, 0, "reusing a saved reading does not refresh every open view");
+	assert.equal(plugin._pdfReads.size, 0);
+	assert.deepEqual(messages.map(row => row.message.phase), ["idle"]);
+	assert.ok(messages.every(row => row.page === entry.iframe && row.message.automatic));
+});
+
+test("Switching to Canvas pauses local work and returning to the graph resumes it", async () => {
+	const { plugin, entry, win, files, timers, start, select, messages, refresh } = opening();
+	const canvas = { win, board: {}, iframe: { _cgReady: true } };
+	const pane = { win, activeEntry: canvas };
+	plugin._libraryPanes.set({}, pane);
+	const show = visible => { pane.activeEntry = visible; select("zotero-pane"); };
+	show(canvas);
+	plugin.schedulePDFRead(entry);
+	assert.equal(timers.size, 0);
+	show(entry);
+	let finish;
+	const reading = new Promise(resolve => {
+		files.read = (items, { stopped }) => new Promise(complete => {
+			finish = () => complete({ ...summary, changed: true, stopped: stopped() });
+			resolve(stopped);
+		});
+	});
+	const pending = start();
+	const stopped = await reading;
+	pane.activeEntry = canvas;
+	assert.equal(stopped(), true, "the native selection may change before its notification");
+	show(canvas);
+	assert.equal(stopped(), true);
+	show(entry);
+	assert.equal(stopped(), true, "the old job cannot start again");
+	finish();
+	await pending;
+	assert.equal(refresh.length, 1, "partial findings are available");
+	assert.deepEqual(messages.map(row => row.message.phase), ["idle"]);
+	assert.ok(messages.every(row => row.page === entry.iframe));
+	files.read = async () => ({ ...summary, scanned: 1, changed: true });
+	await start();
+	assert.equal(messages.at(-1).message.phase, "done");
+	assert.equal(timers.size, 0);
+	assert.equal(plugin._pdfReads.size, 0);
+});
+
+test("Stop, opting out and opening a non-collection never enqueue a later background read", async () => {
+	const { plugin, entry, timers, select, read } = opening();
+	select("graph");
+	plugin.stopReading();
+	plugin.schedulePDFRead(entry);
+	assert.equal(timers.size, 0);
+	for (const change of [{ limited: true }, { scope: { type: "library" } }, { board: {} }, { itemIDs: new Set() }]) {
+		plugin.schedulePDFRead({ ...entry, readOnOpenHandled: false, ...change });
+	}
+	assert.equal(timers.size, 0);
+	entry.readOnOpenHandled = false;
+	plugin.schedulePDFRead(entry);
+	assert.equal(timers.size, 1);
+	plugin.setPref("readOnOpen", false);
+	assert.equal(timers.size, 0);
+	await plugin.readPDFScope(entry.scope, { entry });
+	assert.equal(read.length, 1, "the explicit Read PDFs command still works");
 });

@@ -10,7 +10,7 @@ var CitationGraphEvidence = {
 		return {
 			pdf: mode !== "catalogue",
 			catalogue: mode !== "pdf",
-			readOnOpen: !!this.pref("readOnOpen", false)
+			readOnOpen: !!this.pref("readOnOpen", true)
 		};
 	},
 

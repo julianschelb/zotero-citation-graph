@@ -105,7 +105,7 @@ test("A hot read neither rescans nor rewrites. A new or edited target is searche
 	const { source, target, paper, reader, hits, calls, writes } = setup();
 	assert.equal((await reader.read([source])).links, 1);
 	const hot = await reader.read([source]);
-	assert.deepEqual([hot.cached, hot.scanned, hot.searched, hot.stopped, writes.length], [1, 0, 0, false, 1]);
+	assert.deepEqual([hot.cached, hot.scanned, hot.searched, hot.stopped, hot.changed, writes.length], [1, 0, 0, false, false, 1]);
 	const next = paper("N", "Cited");
 	const incremental = await reader.read([source]);
 	assert.deepEqual([incremental.links, incremental.searched, incremental.extracted], [2, 1, 0]);
@@ -117,7 +117,7 @@ test("A hot read neither rescans nor rewrites. A new or edited target is searche
 	assert.equal(calls.at(-1).searched.join(), "T");
 	next.deleted = true;
 	const deleted = await reader.read([source]);
-	assert.deepEqual([deleted.cached, deleted.searched, deleted.links], [1, 0, 0]);
+	assert.deepEqual([deleted.cached, deleted.searched, deleted.links, deleted.changed], [1, 0, 0, true]);
 	reader.snapshots.clear();
 	assert.equal((await hits()).length, 0);
 	next.deleted = false;

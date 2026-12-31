@@ -650,7 +650,8 @@ var CitationGraph = {
 		const requested = visible ? new Set(Array.from(visible, Number)) : null;
 		const items = local || visible ? await CitationGraphModel.scopeItems(scope, requested) : null;
 		const data = local ? { items } : await CitationGraphModel.collect(scope, items);
-		resolver.checkLookup(epoch);
+		// Switching to PDFs only cancels catalogue requests, not local work.
+		if (!local) resolver.checkLookup(epoch);
 		if (this._shuttingDown || entry?.closed) throw new Error("The view has closed.");
 		if (entry && (entry.limited || data.items.some(item => !entry.itemIDs.has(String(item.id))))) {
 			throw new Error("The graph changed. Start the lookup again.");

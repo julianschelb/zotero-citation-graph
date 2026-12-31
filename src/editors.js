@@ -65,6 +65,11 @@ var CitationGraphEditors = {
 		const next = this.selectedPage(plugin, win);
 		const previous = this.shown.get(win);
 		this.shown.set(win, next);
+		// Restored tabs and the graph behind Canvas first become eligible here.
+		if (previous !== next) {
+			if (previous) plugin.pausePDFRead(previous);
+			if (next) plugin.schedulePDFRead(next);
+		}
 		// A page that leaves the front saves once more and then rests, also when it has its file to itself.
 		if (previous && previous !== next && !previous.closed) this.rest(previous);
 		const file = next && !next.closed && this.file(next);

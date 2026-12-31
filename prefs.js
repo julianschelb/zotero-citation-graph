@@ -3,7 +3,7 @@
 // Settings → Citation Graph.
 
 pref("extensions.zotero.citationgraph.sources", "both");
-pref("extensions.zotero.citationgraph.readOnOpen", false);
+pref("extensions.zotero.citationgraph.readOnOpen", true);
 pref("extensions.zotero.citationgraph.useSemanticScholar", true);
 pref("extensions.zotero.citationgraph.s2ApiKey", "");
 pref("extensions.zotero.citationgraph.openalexApiKey", "");

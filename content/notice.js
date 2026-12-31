@@ -120,6 +120,7 @@
 		 */
 		show({ text, details = [], tone = "done", fraction = null, action = null, settings = false }) {
 			clearTimeout(this.timer);
+			this.automatic = false;
 			this.root.dataset.tone = tone;
 			this.text.textContent = this.text.title = text;
 			this.more.hidden = !details.length;
@@ -172,17 +173,44 @@
 			this.bar.classList.remove("noting");
 		}
 
+		// Never turn the focused Stop control into a network action. Put the
+		// optional lookup in Details, beside what it would send.
+		showPDFResult(summary, automatic) {
+			const result = readingResult(summary);
+			const offer = automatic && !summary.stopped && this.app.pendingLookups();
+			if (offer) result.details.push("For additional links and citation counts, send titles or DOIs from this view to the enabled catalogues.");
+			this.show(result);
+			if (!offer) return;
+			const lookup = document.createElement("button");
+			lookup.className = "link";
+			lookup.textContent = "Look Up Online";
+			lookup.onclick = () => {
+				this.hide();
+				if (this.app.pendingLookups()) this.app.command("lookup");
+			};
+			this.sheet.lastElementChild.append(" ", lookup);
+		}
+
+		pdfProgress({ phase, fraction, text, summary, message, automatic }, retry) {
+			if (phase === "idle") this.hide();
+			else if (phase === "done") this.showPDFResult(summary, automatic);
+			else if (phase === "failed") this.failure("Could not read PDFs", message, retry);
+			else if (phase === "start" || phase === "progress") this.show({
+				text: text || "Reading PDFs…", tone: "busy", fraction: Number(fraction) || 0,
+				action: { label: "Stop", run: () => this.app.host.stopReading(!!automatic) }
+			});
+		}
+
 		/** A lookup as the host reports it: its start, each step, its result or its failure. */
-		lookup({ phase, count, fraction, text, summary, message, pdf }, retry = null) {
-			if (pdf) {
-				if (phase === "done") this.show(readingResult(summary));
-				else if (phase === "failed") this.failure("Could not read PDFs", message, retry);
-				else if (phase === "start" || phase === "progress") this.show({
-					text: text || "Reading PDFs…", tone: "busy", fraction: Number(fraction) || 0,
-					action: { label: "Stop", run: () => this.app.host.stopReading() }
-				});
+		lookup(update, retry = null) {
+			// A background check must never cover or dismiss an explicit lookup.
+			if (update.automatic && this.shown && !this.automatic) return;
+			if (update.pdf) {
+				this.pdfProgress(update, retry);
+				this.automatic = !!update.automatic;
 				return;
 			}
+			const { phase, count, fraction, text, summary, message } = update;
 			if (phase === "start") this.show({ text: `Looking up ${count === 1 ? "1 item" : count + " items"}…`, tone: "busy", fraction: 0 });
 			else if (phase === "progress") this.show({ text: String(text || "Looking up citations…"), tone: "busy", fraction: Number(fraction) || 0 });
 			else if (phase === "done") this.show(lookupResult(summary, this.app.nodes?.some(paper => paper.hasPDFLink)));

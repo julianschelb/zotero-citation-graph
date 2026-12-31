@@ -127,14 +127,6 @@
 		},
 
 
-		// Once per collection opening. A refresh after Stop, a tag change or an
-		// overview round trip must not start another read.
-		readOnOpen(data) {
-			if (!data.collectionID || this.openedCollection === data.collectionID || !data.nodes.length) return;
-			this.openedCollection = data.collectionID;
-			if (data.sources?.pdf && data.sources.readOnOpen) this.readPDFs();
-		},
-
 		readPDFs(ids = null, force = false) {
 			if (this.view?.showingLookup) this.view.dismissLookup();
 			return this.requestCitations("#tb-read", "Could not read PDFs", () => this.host.readPDFs(ids, force));

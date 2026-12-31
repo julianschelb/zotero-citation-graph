@@ -25,6 +25,7 @@ editors.REFRESH_DELAY = 5;
 
 const plugin = {
 	_libraryPanes: new Map(), _tabs: new Map(), _windows: new Set(), _shuttingDown: false,
+	pausePDFRead() {}, schedulePDFRead() {},
 	deliverDrops(entry) { log.push("drops to " + entry.name); }
 };
 const makeWindow = name => {

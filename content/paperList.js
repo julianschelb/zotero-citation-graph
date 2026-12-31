@@ -118,7 +118,7 @@
 			if (!this.state.sidebar.showCounts) return "";
 			const overall = this.state.sort === "total";
 			if (!paper.resolved && (overall || !paper.hasPDFLink)) {
-				const reason = this.data?.sources?.catalogue === false
+				const reason = this.data?.sources?.pdf
 					? (overall ? "No catalogue total available" : "No PDF links in this view")
 					: (paper.notFound ? "Not found in the catalogues" : "Not looked up yet");
 				return `<span class="n" title="${reason}">–</span>`;

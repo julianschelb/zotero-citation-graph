@@ -53,7 +53,9 @@ var CitationGraphTabSession = class {
 		data.sequence = sequence;
 		this.updateScope(data);
 		if (entry.deck) await this.syncItemPane();
-		return shouldCancel() ? null : data;
+		if (shouldCancel()) return null;
+		this.plugin.schedulePDFRead(entry);
+		return data;
 	}
 
 	updateScope(data) {

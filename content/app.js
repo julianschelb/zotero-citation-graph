@@ -284,7 +284,6 @@
 			this.restorePaperSelection(first);
 			this.derive();
 			this.displayData(first, same);
-			this.readOnOpen(data);
 			this.loadIcons(this.nodes.map(n => n.type));
 			if (this.pendingFocus) {
 				this.goToPaper(this.pendingFocus);
@@ -734,8 +733,10 @@
 			// Only shown while there is something to look up.
 			const n = this.pendingLookups();
 			findElement("#tb-lookup").hidden = !n;
-			findElement("#tb-lookup .badge").textContent = n;
-			findElement("#tb-lookup").title = `${n} of the ${this.nodes.length} items need a lookup or retry`;
+			const badge = findElement("#tb-lookup .badge");
+			badge.hidden = !!this.settings.sources?.pdf;
+			badge.textContent = badge.hidden ? "" : n;
+			findElement("#tb-lookup").title = this.onlineLookupTitle(n);
 			findElement("#tb-sidebar").setAttribute("aria-pressed", this.el.sidebar.hidden ? "false" : "true");
 		},
 
@@ -840,7 +841,7 @@
 				return;
 			}
 			if (!this.data.missing) {
-				box.innerHTML = `<div class="hint">${!this.nodes.length ? "There are no papers here yet." : this.data.unresolved === this.nodes.length ? "Look up the citations first." : "Nothing that several papers here cite is missing from this collection."}</div>`;
+				box.innerHTML = `<div class="hint">${!this.nodes.length ? "There are no papers here yet." : this.data.unresolved === this.nodes.length ? "Choose Look Up Online to find references outside this collection." : "Nothing that several papers here cite is missing from this collection."}</div>`;
 				return;
 			}
 			if (!this.suggestions) {
@@ -930,7 +931,7 @@
 					marker("out") + here(strings.citedByHere(paper.local)));
 				if (paper.cited) html += `<span class="wide"> · ${paper.cited.toLocaleString()} citations overall</span>`;
 			}
-			else if (this.data?.sources?.catalogue === false) html += " · no PDF links in this view";
+			else if (this.data?.sources?.pdf) html += " · no citation links in this view";
 			else html += paper.notFound ? " · not found in the catalogues. Citations may be missing." : " · not looked up yet";
 			if (paper.notes) html += " · " + link("notes", "Show Zotero notes", `${paper.notes} <span class="wide">Zotero </span>${paper.notes === 1 ? "note" : "notes"}`);
 			const count = this.navigation.linkedNotes(paper).length;
@@ -956,10 +957,17 @@
 			return this.nodes.filter(needsLookup).length;
 		},
 
+		onlineLookupTitle(count) {
+			const items = count === 1 ? "1 item" : count + " items";
+			return "Find additional citations for " + items + " in OpenAlex and Semantic Scholar (if enabled). Sends titles or DOIs.";
+		},
+
 		citationStatusActions(pending) {
 			const read = this.settings.sources?.pdf && this.nodes.length
 				? ' · <button class="link" id="status-read">Read PDFs</button>' : "";
-			return read + (pending ? ` · ${pending} need a lookup or retry <button class="link" id="status-lookup">Look Up Online</button>` : "");
+			if (!pending) return read;
+			const detail = read ? "" : pending + (pending === 1 ? " needs a lookup " : " need a lookup ");
+			return read + ` · ${detail}<button class="link" id="status-lookup" title="${this.onlineLookupTitle(pending)}">Look Up Online</button>`;
 		},
 
 		renderStatus() {
@@ -1017,7 +1025,7 @@
 		// ---------------------------------------------------------------- tooltip of a paper
 		citationTip(paper) {
 			if (!paper.resolved && !paper.hasPDFLink) {
-				if (this.data?.sources?.catalogue === false) return "No PDF links in this view";
+				if (this.data?.sources?.pdf) return "No citation links in this view";
 				return paper.notFound ? "Not found in the catalogues" : "Not looked up yet";
 			}
 			const count = (label, sources) => sources ? label + " from " + sources : label;

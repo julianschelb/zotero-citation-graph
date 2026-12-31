@@ -16,6 +16,7 @@ var CitationGraphPDFActions = {
 		const changed = () => {
 			const sources = this.citationSources();
 			if (!sources.pdf) this.stopReading();
+			else if (!sources.readOnOpen) this.stopOpeningReads();
 			if (!sources.catalogue) CitationGraphResolver.cancelLookups();
 			this.refreshViews();
 		};
@@ -24,16 +25,111 @@ var CitationGraphPDFActions = {
 		}
 	},
 
+	// Decide once for each collection page. A graph may load in the background,
+	// and a completed read causes a refresh of that same graph.
+	schedulePDFRead(entry) {
+		if (entry.scope?.type !== "collection" || entry.board || entry.limited || !entry.itemIDs?.size) return;
+		if (entry.readOnOpenHandled || entry.closed || this._shuttingDown) return;
+		if (!entry.win?.Zotero_Tabs || !entry.iframe?._cgReady || this.pageInFront(entry.win) !== entry.iframe) return;
+		entry.readOnOpenHandled = true;
+		const sources = this.citationSources();
+		if (!sources.pdf || !sources.readOnOpen) return;
+
+		// Do not queue collections the user passes while navigating the tree.
+		const task = { entry, stopped: false };
+		this._pdfReads.add(task);
+		task.timer = setTimeout(() => this.readOpenedCollection(task), 600);
+	},
+
+	// Leaving a page pauses only its automatic work. Explicit Stop, manual
+	// reads and clearing the cache keep it paused until a new opening.
+	pausePDFRead(entry) {
+		for (const task of this._pdfReads) {
+			if (task.entry !== entry || task.stopped) continue;
+			entry.readOnOpenHandled = false;
+			this.cancelPDFRead(task);
+		}
+	},
+
+	stopOpeningReads(frame = null) {
+		for (const task of this._pdfReads) {
+			if (task.entry && (!frame || task.entry.iframe === frame)) this.cancelPDFRead(task);
+		}
+	},
+
+	cancelPDFRead(task) {
+		task.stopped = true;
+		if (task.timer !== undefined) {
+			clearTimeout(task.timer);
+			this._pdfReads.delete(task);
+		}
+	},
+
+	// A tab can lose visibility before Zotero delivers its selection event.
+	// Only a navigation pause should resume. Stop and opt-out are final.
+	openingReadStopped(task) {
+		if (task.stopped) return true;
+		const { entry } = task;
+		if (!this._shuttingDown && !entry.closed && !entry.limited && this.pageInFront(entry.win) === entry.iframe) return false;
+		entry.readOnOpenHandled = false;
+		task.stopped = true;
+		return true;
+	},
+
+	async readOpenedCollection(task) {
+		delete task.timer;
+		const { entry } = task;
+		const frame = entry.iframe;
+		const stopped = () => this.openingReadStopped(task);
+		// Never move an automatic report to a different collection or a popup.
+		const post = message => {
+			if (!entry.closed && !this._shuttingDown && frame.isConnected !== false) {
+				this.post(frame, { cg: "lookup", pdf: true, automatic: true, ...message });
+			}
+		};
+		let summary, showProgress;
+		try {
+			if (stopped()) return;
+			const { items } = await this.collectForLookup(entry.scope, entry, { local: true });
+			if (!items.length || stopped()) return;
+			// A quick check of saved results should leave the status line alone.
+			// A single long book can take seconds before the first page update.
+			showProgress = setTimeout(() => {
+				if (!stopped()) post({ phase: "start" });
+			}, 250);
+			let nextUpdate = Date.now() + 250;
+			const progress = (fraction, text) => {
+				if (Date.now() < nextUpdate || stopped()) return;
+				clearTimeout(showProgress);
+				nextUpdate = Date.now() + 100;
+				post({ phase: "progress", fraction, text });
+			};
+			summary = await this.pdfs().read(items, { stopped, progress });
+			if (!stopped() && (summary.scanned || summary.error)) post({ phase: "done", summary });
+			else post({ phase: "idle" });
+		}
+		catch (error) {
+			if (stopped()) post({ phase: "idle" });
+			else post({ phase: "failed", message: this.shortError(error) });
+		}
+		finally {
+			clearTimeout(showProgress);
+			this._pdfReads.delete(task);
+			if (summary?.changed) this.refreshViews(null, new Set([entry.libraryID]));
+		}
+	},
+
 	// Menu commands and page commands both join the reader's serial queue.
 	// Stop includes work waiting in that queue, but never a subsequent request.
 	stopReading() {
-		for (const task of this._pdfReads) task.stopped = true;
+		for (const task of this._pdfReads) this.cancelPDFRead(task);
 	},
 
 	async readPDFs(items, { force = false, except = null, win = null } = {}) {
 		items = CitationGraphModel.topLevel(items);
 		if (!items.length || this._shuttingDown) return;
 		if (!this.citationSources().pdf) throw new Error("Enable PDFs in Citation Graph Settings first.");
+		if (except) this.stopOpeningReads(except);
 		const report = this.lookupReport(items.length, except, win, true);
 		const task = { stopped: false };
 		this._pdfReads.add(task);

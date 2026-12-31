@@ -170,12 +170,14 @@
 			}
 			const pending = this.pendingLookups();
 			if (pending) {
-				const items = pending === 1 ? "1 item" : pending + " items";
-				const title = "Look up the citations of " + items + " in OpenAlex and Semantic Scholar (if enabled)";
-				const detail = document.createElement("span");
-				detail.className = "pending-count";
-				detail.textContent = pending + (pending === 1 ? " needs a lookup " : " need a lookup ");
-				message.append("\u00a0· ", detail, action("lookup", strings.lookup, title));
+				message.append("\u00a0· ");
+				if (!this.settings.sources?.pdf) {
+					const detail = document.createElement("span");
+					detail.className = "pending-count";
+					detail.textContent = pending + (pending === 1 ? " needs a lookup " : " need a lookup ");
+					message.append(detail);
+				}
+				message.append(action("lookup", strings.lookup, this.onlineLookupTitle(pending)));
 			}
 			if (this.linkSources) {
 				const links = document.createElement("span");

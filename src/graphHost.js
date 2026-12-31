@@ -48,8 +48,10 @@ var CitationGraphHost = {
 					: await plugin.readPDFs(Zotero.Items.get(session.paperIDs(ids)), { force: !!force, except });
 				return JSON.stringify({ summary, graph: await session.buildGraph() });
 			},
-			stopReading() {
-				if (!session.closed) plugin.stopReading();
+			stopReading(automatic = false) {
+				if (session.closed) return;
+				if (automatic) plugin.stopOpeningReads(except);
+				else plugin.stopReading();
 			},
 			suggestions: () => session.suggestions(),
 			addWork: doi => session.addWork(doi),

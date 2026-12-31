@@ -681,24 +681,16 @@ console.log("ok - a paper chosen in Zotero leaves the overview for the graph");
 	assert.deepEqual(commands(), ["read", "read-all"]);
 	assert.equal(app.pendingLookups(), 0);
 
-	// Reading starts on request by default. When enabled for a future
-	// collection it is never retriggered by resulting graph refreshes.
-	app.readOnOpen(app.data);
-	sources.readOnOpen = true;
-	app.readOnOpen(app.data);
-	assert.equal(calls.length, 2);
-	app.data.collectionID++;
-	app.readOnOpen(app.data);
-	await settled();
-	app.readOnOpen(app.data);
-	assert.equal(calls.length, 3);
-	sources.pdf = false;
+	// When local matching is enabled, online enrichment is optional.
 	sources.catalogue = true;
-	app.data.collectionID++;
-	app.readOnOpen(app.data);
-	assert.equal(calls.length, 3);
+	const actions = app.citationStatusActions(app.pendingLookups());
+	assert.doesNotMatch(actions, /need.*lookup/);
+	assert.match(actions, /Look Up Online/);
+	assert.match(actions, /Sends titles or DOIs/);
+	assert.ok(!panel.children.some(item => item.className === "pending-count"));
+	sources.pdf = false;
 	assert.deepEqual(commands(), ["lookup", "lookup-all"]);
-	console.log("ok - reading is separate from looking online and runs at most once per collection opening when enabled");
+	console.log("ok - reading is separate from looking online, without counting local papers as missing");
 }
 
 // In one graph a paper can cite a catalogue reference and receive a PDF
