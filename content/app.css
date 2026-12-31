@@ -204,7 +204,7 @@ img.ti { flex: none; width: 15px; height: 15px; }
 .statusbar.noting .msg { display: none; }
 .statusbar .note { display: flex; flex: 0 1 auto; align-items: center; gap: 8px; min-width: 0; color: var(--fill-primary); }
 .statusbar .note[hidden] { display: none; }
-.statusbar .note-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.statusbar .note-text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .statusbar .note[data-tone="busy"] .note-text { color: var(--fill-secondary); }
 .statusbar .note[data-tone="error"] .note-text { color: var(--accent-red); }
 .statusbar .note .link, .statusbar .note .tb { flex: none; }
@@ -456,6 +456,20 @@ body > :is(.app, .scope-picker) { min-height: 0; }
 .library-mode .statusbar { padding: 0 6px; gap: 3px; min-height: 26px; }
 .library-mode .statusbar:has(.msg button) { flex-wrap: nowrap; padding-block: 0; }
 .library-mode .statusbar .msg:has(button) { flex-basis: auto; order: 0; white-space: nowrap; }
+/* At the library's minimum width the counts can bury the only lookup action.
+   Keep the action and each result on their own row above the zoom controls. */
+@media (max-width: 460px) {
+  .statusbar.noting, .library-mode .statusbar:has(#status-lookup, #status-note:not([hidden])) {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-block: 2px;
+  }
+  .statusbar.noting .note, .library-mode .statusbar .msg:has(#status-lookup) {
+    order: -1;
+    flex-basis: 100%;
+  }
+  .library-mode .statusbar .msg:has(#status-lookup) { white-space: normal; }
+}
 .library-mode .tip { max-width: min(340px, calc(100vw - 20px)); max-height: 75vh; overflow: hidden; }
 
 

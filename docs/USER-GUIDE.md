@@ -93,6 +93,8 @@ The PNG shows the current view. The CSV exports include the papers or links load
 
 Citation Graph matches reference lists from [OpenAlex](https://openalex.org) and [Semantic Scholar](https://www.semanticscholar.org) to items in your library. Coverage varies, especially for books and older papers. A paper without a match stays in the graph. If a catalogue fails to answer or sends an unusable reply, the plugin tries that paper again the next time you choose Look Up.
 
+In a narrow panel, Look Up and its results have their own row above the zoom controls. Click Details to read a shortened message.
+
 Lookups started from Zotero’s menus report in the open graph or canvas. If neither is in front, a small Zotero progress window shows the result. It counts papers to retry separately from papers with no match. A ✕ marks a failed lookup. For long errors, the window suggests what to check or points to Zotero’s error log. Disabling the plugin stops the lookup and closes the progress window.
 
 If a catalogue limits your requests, choose Details → Open Settings from the status line. You can also go to Settings → Citation Graph at any time. There you can turn off Semantic Scholar or enter optional API keys for [OpenAlex](https://openalex.org/settings/api) and [Semantic Scholar](https://www.semanticscholar.org/product/api).

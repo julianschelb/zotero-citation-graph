@@ -6,6 +6,7 @@
 - An empty graph or Timeline suggests how to find papers. Tooltips identify controls, long titles and canvas names. The status line, item pane and progress window use singular wording for one item.
 - On Zotero 8 and 9, Show Citation Graph and Look Up Citations in a collection’s menu now use that collection. Previously they could select the entire personal library.
 - Hover over Look Up or use Tab to see what the lookup sends and where. Open graphs reflect changes to the Semantic Scholar setting straight away. Turning it on applies to the next lookup. Results name only the catalogues checked.
+- In a narrow panel, Look Up and the result stay visible above the navigation and zoom buttons.
 - Cancel stops a lookup from the status line and keeps completed batches. Unanswered or unusable replies leave papers available to retry. Disabling the plugin closes its lookup window.
 - Zotero’s progress window separates papers to retry from papers with no match. Request limits, service outages and long errors now fit in a short message. A ✕ marks failures in both themes.
 - Settings → Citation Graph shows the stored item count again. Confirm or cancel deletion beside the count. If deletion fails, Settings shows how many items remain and lets you try again.

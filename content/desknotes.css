@@ -14,10 +14,10 @@
 .scratch-card.scratch-note[data-colour="neutral"] { --tint: #c6cbd3; --surface: #fdfdfd; }
 .scratch-card.scratch-note[data-size="small"] { font-size: 13px; }
 .scratch-card.scratch-note[data-size="large"] { font-size: 18px; }
-.note-text { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.4em; flex: 1; }
-.note-text[contenteditable="true"] { user-select: text; cursor: text; box-shadow: none; }
-.note-text:empty::before { content: attr(data-placeholder); opacity: .65; pointer-events: none; }
-.note-text[contenteditable="true"]:empty::before { content: "Write a note…"; }
+.scratch-note .note-text { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.4em; flex: 1; }
+.scratch-note .note-text[contenteditable="true"] { user-select: text; cursor: text; box-shadow: none; }
+.scratch-note .note-text:empty::before { content: attr(data-placeholder); opacity: .65; pointer-events: none; }
+.scratch-note .note-text[contenteditable="true"]:empty::before { content: "Write a note…"; }
 .note-paper .ti { width: 14px; height: 14px; vertical-align: -3px; margin-inline-end: 5px; pointer-events: none; }
 .note-paper:not(:has(.ti:not([hidden])))::before { content: "↗"; margin-inline-end: 5px; }
 .note-tools {
