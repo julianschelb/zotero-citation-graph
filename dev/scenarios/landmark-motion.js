@@ -83,11 +83,23 @@ function checkHome(view, home) {
 async function gesture(dev, tab, view, paper, clip, name, duration, input, home) {
 	const edges = Array.from(view.gLinks.children);
 	if (!edges.length) throw Error("Missing links before " + name);
-	let error = 0, events = 0;
+	// A stalled animation frame can put a pause between two wheel events.
+	// Keep the identity check strict and report which side of input changed.
+	const sameLinks = () => view.gLinks.childElementCount === edges.length &&
+		edges.every(edge => edge.parentNode === view.gLinks);
+	let error = 0, events = 0, previous, maxGapMs = 0;
 	await clip.record(duration, step => {
+		const now = tab.win.performance.now();
+		const gap = events ? now - previous : 0;
+		maxGapMs = Math.max(maxGapMs, gap);
+		previous = now;
+		const moving = view.density.camera.moving;
+		const before = sameLinks();
 		sendWheel(tab, view, input(step));
-		if (view.gLinks.childElementCount !== edges.length || edges.some(edge => edge.parentNode !== view.gLinks)) {
-			throw Error("Rebuilt links during " + name);
+		if (!before || !sameLinks() || (events && !moving)) {
+			const phase = before ? "on" : "before";
+			throw Error("Interrupted links during " + name + " " + phase + " wheel " + (events + 1)
+				+ ", gap " + gap + " ms, camera moving " + moving);
 		}
 		error = Math.max(error, projectionError(view, paper));
 		events++;
@@ -96,7 +108,7 @@ async function gesture(dev, tab, view, paper, clip, name, duration, input, home)
 	await clip.hold(580);
 	const settled = projectionError(view, paper);
 	if (home) checkHome(view, home);
-	const result = { events, maxErrorPx: error, settledErrorPx: settled, zoom: view.viewport.t.k,
+	const result = { events, maxGapMs, maxErrorPx: error, settledErrorPx: settled, zoom: view.viewport.t.k,
 		links: view.density.current.links.length, fades };
 	if (home && !clip.enabled) result.reversal = await reverseDuringFade(tab, view, paper, clip, home);
 	dev.ok(name, result);
@@ -144,14 +156,23 @@ async function observeTransition(tab, view, clip, reverse) {
 async function reverseDuringFade(tab, view, paper, clip, home) {
 	const { x, y } = centralLandmark(view);
 	const zoom = factor => sendWheel(tab, view, { ctrlKey: true, clientX: x, clientY: y, deltaY: -100 * Math.log(factor) });
+	// In contrast to continuous input, a pause must let the graph add
+	// detail before another wheel event reverses the unfinished fade.
+	const initial = view.density.current;
+	const start = tab.win.performance.now();
+	let pauseMs, addedLinks;
 	zoom(3);
+	if (view.density.current !== initial) throw Error("Detail changed on the first wheel event");
 	const fades = await observeTransition(tab, view, clip, () => {
+		pauseMs = tab.win.performance.now() - start;
+		addedLinks = view.density.current.links.length - initial.links.length;
+		if (view.density.current === initial || addedLinks <= 0) throw Error("No new links after pausing");
 		zoom(1 / 3);
 		projectionError(view, paper);
 	});
 	checkHome(view, home);
 	if (view.gNodes.childElementCount !== view.density.current.points.length) throw Error("Obsolete paper after reversal");
-	return { fades, errorPx: projectionError(view, paper) };
+	return { fades, pauseMs, addedLinks, errorPx: projectionError(view, paper) };
 }
 
 async function recorder(dev) {
@@ -184,9 +205,25 @@ async function recorder(dev) {
 		} while (now() - start < 5000);
 		throw Error("The graph still has pending detail or retiring marks");
 	}
+	// A background window can wait hundreds of milliseconds for a frame.
+	// Drive the continuous gesture independently of paint, with the next
+	// event queued before rendering can consume the camera’s rest interval.
+	async function continuous(action) {
+		let previous = 0;
+		const events = 18;
+		for (let index = 1; index <= events; index++) {
+			const next = index < events ? dev.wait(16) : null;
+			const phase = index / events;
+			const progress = phase * phase * (3 - 2 * phase);
+			action(progress - previous);
+			previous = progress;
+			if (next) await next;
+		}
+	}
 	async function record(ms, action) {
+		if (!enabled) return continuous(action);
 		const start = now();
-		const duration = enabled ? ms : 280;
+		const duration = ms;
 		let previous = 0;
 		while (previous < 1) {
 			await new Promise(resolve => dev.win.requestAnimationFrame(resolve));
