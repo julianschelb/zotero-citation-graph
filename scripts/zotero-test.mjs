@@ -129,8 +129,8 @@ if (interactive) console.log("Using a disposable Zotero library. Quit the demo w
 const executable = resolve(binary);
 const foreground = ["sequences", "editor-journeys", "workspace-checks", "reading-journeys", "library-faults", "settings-journeys"].includes(name);
 const launchApp = (interactive || foreground) && process.platform === "darwin" && executable.endsWith(".app/Contents/MacOS/zotero");
-// An upgrade is two genuine launches. Both use the same test data, preferences
-// and driver. No part of the second launch may seed a missing first-run state.
+// All four upgrade launches reuse the same data and preferences. Only the
+// original release may seed the library on the first launch.
 async function launch(version, phase, installer) {
 	if (archive) {
 		copyFileSync(join(root, "build", installer), plugin + ".xpi");
@@ -184,16 +184,22 @@ function discardLibrary() {
 const everything = "Kept the test profile, library, report and screenshots in " + run;
 try {
 	if (name === "upgrade") {
-		await launch(previous, "upgrade-seed", "citation-graph-" + previous + ".xpi");
 		const folder = join(data, "citation-graph");
-		renameSync(join(folder, "dev/report.json"), join(folder, "dev/baseline.json"));
-		renameSync(join(folder, "status.json"), join(folder, "baseline-status.json"));
+		const preserve = phase => {
+			renameSync(join(folder, "dev/report.json"), join(folder, "dev/" + phase + ".json"));
+			renameSync(join(folder, "status.json"), join(folder, phase + "-status.json"));
+		};
+		const earlier = "citation-graph-" + previous + ".xpi";
+		await launch(previous, "upgrade-seed", earlier);
+		preserve("baseline");
 		const upgraded = await launch(manifest.version, name, filename);
 		if (upgraded.upgrade.from !== previous) throw Error("Restored the wrong baseline");
 		// Going back, the earlier release must find its own files as it left them.
-		renameSync(join(folder, "dev/report.json"), join(folder, "dev/upgraded.json"));
-		renameSync(join(folder, "status.json"), join(folder, "upgraded-status.json"));
-		await launch(previous, "upgrade-back", "citation-graph-" + previous + ".xpi");
+		preserve("upgraded");
+		await launch(previous, "upgrade-back", earlier);
+		preserve("rollback");
+		const reopened = await launch(manifest.version, "upgrade-reopen", filename);
+		if (reopened.upgrade.from !== previous) throw Error("Reopened the wrong baseline");
 	}
 	else await launch(manifest.version, name, filename);
 }

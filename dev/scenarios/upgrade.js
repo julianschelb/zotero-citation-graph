@@ -1,7 +1,7 @@
 /* global CitationGraph, IOUtils, PathUtils, Zotero */
 /* exported scenario */
-// External XPI driver for three launches on one profile: an earlier release saves its work,
-// this version opens and edits it, and the earlier release comes back. Reuse only the
+// Four launches on one profile. An earlier release saves its work, this version
+// edits it, the earlier release comes back, then this version reopens its edit. Reuse only the
 // isolated test fixture between launches.
 //
 // A release before 0.10 makes a Desk. This version opens it as a canvas with a file of its
@@ -12,9 +12,8 @@ async function scenario(dev) {
 	const path = PathUtils.join(dev.out, "expected.json");
 	const { plugin } = dev;
 	const expected = (await IOUtils.exists(path)) ? await IOUtils.readJSON(path) : null;
-	// The release that made the work runs first and last.
-	const phase = !expected ? "seed" : expected.version === plugin.version ? "back" : "upgrade";
-	if (phase === "upgrade") dev.report.upgrade = { from: expected.version, to: plugin.version };
+	const phase = !expected ? "seed" : expected.version === plugin.version ? "back" : expected.returned ? "reopen" : "upgrade";
+	if (phase === "upgrade" || phase === "reopen") dev.report.upgrade = { from: expected.version, to: plugin.version };
 	if (phase === "back" && !expected.upgraded) throw Error("A different release must open the work in between");
 	const boards = expected ? expected.format === "boards" : !!plugin.boards;
 	const run = (boards ? { seed: seedBoard, upgrade: upgradeBoard, back: backBoard } : { seed, upgrade, back })[phase];
@@ -30,9 +29,42 @@ async function scenario(dev) {
 	});
 	const step = dev.step.bind(dev);
 	dev.step = (name, action) => step(name, () => dev.action(name, action));
-	await run(dev, path, expected);
+	if (phase === "reopen") await reopen(dev, expected);
+	else await run(dev, path, expected);
+	if (dev.report.steps.some(step => !step.ok)) return;
+	// The first upgrade takes its picture before it edits the note.
+	if (phase !== "upgrade") await inspectBoard(dev, phase, expected || await IOUtils.readJSON(path));
 	await checkGraphView(dev, phase);
 	await dev.shot("upgrade-" + phase + "-" + plugin.version);
+}
+
+// Check the mounted note as well as the saved object. On a rollback to 0.9
+// the original Desk remains unedited. Only a separate canvas holds the edit.
+async function inspectBoard(dev, phase, expected) {
+	const oldDesk = expected.format !== "boards" && (phase === "back" || phase === "seed");
+	const edited = phase === "reopen" || phase === "back" && !oldDesk;
+	const text = edited ? expected.updated : expected.text;
+	await dev.action("Inspect the restored board and its note", async () => {
+		const { frame, app } = await page(dev, entry => oldDesk ? entry.scope?.type === "collection" : entry.board, "board");
+		dev.win.Zotero_Tabs.select(frame.id);
+		const left = Zotero.Items.get(expected.ids[0]);
+		if (!left.hasTag("project:translation")) throw Error("Missing Zotero tag");
+		const pdfs = app.nodes.filter(node => node.pdf).length;
+		if (pdfs !== (oldDesk ? expected.collectionPDFs : expected.cardPDFs)) throw Error("Missing PDF after " + phase);
+		const canvas = app.view.canvas;
+		if (canvas) {
+			await dev.until(() => canvas.root?.clientWidth, 8000, "visible board");
+			canvas.fit(false);
+			const { note } = canvasParts(canvas, expected, expected.ids[0]);
+			const selector = '[data-piece="' + note.id + '"] .note-text';
+			await dev.until(() => {
+				const label = canvas.root.querySelector(selector);
+				return label?.getBoundingClientRect().width && label.textContent === text;
+			}, 8000, "visible note " + text);
+		}
+		dev.report.board = { text, pdfs, tagged: left.key, cards: canvas?.cards.length };
+		await dev.shot("board-" + phase + "-" + dev.plugin.version);
+	});
 }
 
 // Both upgrade paths include a graph of two selected papers in a second tab.
@@ -141,7 +173,8 @@ async function seed(dev, path) {
 		if (!Zotero.Items.get(Number(a)).hasTag("project:translation")) throw Error("Missing Zotero tag");
 		if (app.nodes.filter(n => n.pdf).length !== pdfs) throw Error("Wrong PDF count");
 		// What the two papers of the Desk hold, for the canvas that shows only them.
-		expected.cardPDFs = [a, b].filter(id => app.byID.get(id).pdf).length;
+		expected.collectionPDFs = pdfs;
+		expected.cardPDFs = expected.format === "lists" ? pdfs : [a, b].filter(id => app.byID.get(id).pdf).length;
 		return { items: app.nodes.length, pdfs, format: expected.format };
 	});
 	if (dev.report.steps.some(step => !step.ok)) return;
@@ -174,6 +207,7 @@ async function upgrade(dev, path, expected) {
 	dev.win.Zotero_Tabs.select(tab.id);
 	await dev.wait(600);
 	const own = plugin.boards.boardFile(entry.board);
+	expected.board = { id: entry.board.id, name: entry.board.name };
 	await dev.step("board, tags and attachments", async () => {
 		const canvas = app.view?.canvas;
 		const left = Zotero.Items.get(Number(a)), right = Zotero.Items.get(Number(b));
@@ -202,6 +236,7 @@ async function upgrade(dev, path, expected) {
 
 	// The first edit goes to the board's own file. The file of the earlier
 	// version stays byte for byte as it was.
+	await inspectBoard(dev, "upgrade", expected);
 	expected.updated = expected.text + " ✓";
 	const canvas = app.view.canvas;
 	canvasParts(canvas, expected, a).note.text = expected.updated;
@@ -275,13 +310,17 @@ function boardHolds(canvas, expected, text) {
 /** One graph tab and one canvas tab, each listed for its kind and for the right work. */
 async function boardTabs(dev, expected) {
 	const { plugin } = dev;
-	await dev.until(() => plugin._tabs.size === 2, 12000, "two open tabs");
+	// The rollback to 0.9 also reopened the original collection.
+	const graphsExpected = expected.scopes.filter(Boolean);
+	await dev.until(() => plugin._tabs.size === graphsExpected.length + 1, 12000, "restored graph and canvas tabs");
 	const entries = [...plugin._tabs.values()];
 	const canvas = entries.find(entry => entry.board);
 	if (canvas?.board.id !== expected.board.id || canvas.board.name !== expected.board.name) throw Error("The canvas did not return");
-	if (!entries.some(entry => !entry.board && JSON.stringify(entry.scope) === JSON.stringify(expected.scopes[1]))) throw Error("Missing graph tab");
+	for (const scope of graphsExpected) {
+		if (!entries.some(entry => !entry.board && JSON.stringify(entry.scope) === JSON.stringify(scope))) throw Error("Missing graph tab");
+	}
 	const graphs = JSON.parse(plugin.pref("openTabs", "[]")), canvases = JSON.parse(plugin.pref("openCanvasTabs", "[]"));
-	if (graphs.length !== 1 || canvases.length !== 1 || canvases[0][1] !== expected.board.id) {
+	if (graphs.length !== graphsExpected.length || canvases.length !== 1 || canvases[0][1] !== expected.board.id) {
 		throw Error("Tabs are not listed by kind: " + JSON.stringify([graphs, canvases]));
 	}
 	return { version: plugin.version, canvas: canvas.board.name };
@@ -336,6 +375,7 @@ async function upgradeBoard(dev, path, expected) {
 	if (dev.report.steps.some(step => !step.ok)) return;
 
 	// This version saves to the file that the earlier release reads.
+	await inspectBoard(dev, "upgrade", expected);
 	expected.updated = expected.text + " ✓";
 	const canvas = app.view.canvas, file = plugin.boards.boardFile(entry.board);
 	canvasParts(canvas, expected, expected.ids[0]).note.text = expected.updated;
@@ -355,4 +395,18 @@ async function backBoard(dev, path, expected) {
 	});
 	expected.returned = true;
 	await IOUtils.writeJSON(path, expected);
+}
+
+// The rollback must not shadow or replace the board written by the upgrade.
+async function reopen(dev, expected) {
+	await dev.step("restore tabs after rollback", () => boardTabs(dev, expected));
+	await dev.step("recover the newer edit", async () => {
+		const { app, entry } = await page(dev, open => open.board, "restored canvas");
+		const file = dev.plugin.boards.boardFile(entry.board);
+		const stored = (await IOUtils.readJSON(file)).desk.canvas;
+		if (!boardHolds(stored, expected, expected.updated)) throw Error("Rollback replaced the board file");
+		const canvas = await dev.until(() => app.view.canvas, 8000, "reopened board");
+		if (!boardHolds(canvas, expected, expected.updated)) throw Error("The new tab did not restore the newer edit");
+		return { text: expected.updated };
+	});
 }

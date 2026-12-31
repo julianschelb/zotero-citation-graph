@@ -138,6 +138,7 @@ const expected = {
 	"upgrade-seed": ["seed both tabs", "board, tags and attachments"],
 	upgrade: ["restore both tabs", "board, tags and attachments"],
 	"upgrade-back": ["tabs of the earlier version", "work of the earlier version"],
+	"upgrade-reopen": ["restore tabs after rollback", "recover the newer edit"],
 	"current-paper": [
 		"a paper chosen in the list", "a cleared selection keeps the PDF and the item pane", "a paper without a PDF",
 		"several papers, and a PDF kept on purpose", "another collection", "a card of a paper that the list does not hold",
@@ -183,7 +184,8 @@ export function verify(status, report, scenario, version = manifest.version, maj
 		assert.equal(status.menuIDs.length, 3);
 		assert.equal(new Set(status.menuIDs.filter(Boolean)).size, 3, "duplicate native menu");
 	}
-	if (scenario === "upgrade") {
+	const reopen = scenario === "upgrade-reopen";
+	if (scenario === "upgrade" || reopen) {
 		assert.ok(report.upgrade?.from && report.upgrade.from !== version, "no previous release restored");
 		assert.equal(report.upgrade.to, version);
 	}
@@ -194,7 +196,7 @@ export function verify(status, report, scenario, version = manifest.version, maj
 	assert.ok(Date.parse(status.started) <= Date.parse(deadline), "stale report");
 	assert.ok(Date.parse(report.finished) >= Date.parse(report.started), "incomplete report");
 	const script = report.scenario.split(/[\\/]/).at(-1).replace(/\.js$/, "");
-	assert.equal(script, earlier ? "upgrade" : scenario);
+	assert.equal(script, earlier || reopen ? "upgrade" : scenario);
 	assert.ok(Object.hasOwn(expected, scenario), "unknown scenario");
 	for (const [index, step] of report.steps.entries()) {
 		// An uncaught driver error is reported as "scenario". Include the action
