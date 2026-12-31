@@ -51,6 +51,15 @@ const prefs = {
 	"extensions.zotero.citationgraph.devQuit": !interactive, "extensions.zotero.citationgraph.devDataDir": data,
 	"extensions.zotero.citationgraph.devPDFs": pdfs
 };
+// These scenarios assert the first lookup prompt, pending count and catalogue rows.
+if (["edgecases", "lookup-notice", "citations"].includes(name)) {
+	prefs["extensions.zotero.citationgraph.sources"] = "catalogue";
+}
+// Start timing before any PDFs are read. The installer scenario pdf-citations
+// uses the real preferences and checks the automatic first read.
+if (["pdf-scale", "pdf-public", "benchmark"].includes(name)) {
+	prefs["extensions.zotero.citationgraph.readOnOpen"] = false;
+}
 // Keep Zotero’s retraction checks and sync websocket out of the request counter.
 if (["pdf-scale", "pdf-citations", "pdf-public"].includes(name)) {
 	prefs["extensions.zotero.retractions.enabled"] = false;

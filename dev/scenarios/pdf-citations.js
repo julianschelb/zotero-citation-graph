@@ -68,21 +68,64 @@ function checkLocalGraph(app, expected) {
 	check(Array.from(app.nodes).every(paper => !paper.resolved && !paper.cited && !paper.refs), "PDF changed a catalogue field");
 }
 
+// Observe the installed reader without initiating a command. Count every
+// request, including a duplicate queued by a refresh of the same graph.
+async function observeReads(reader, run) {
+	const read = reader.read;
+	const calls = [];
+	reader.read = async function (...args) {
+		const call = {};
+		calls.push(call);
+		const before = Date.now();
+		call.result = await read.apply(this, args);
+		call.elapsed = Date.now() - before;
+		return call.result;
+	};
+	try {
+		return await run(calls);
+	}
+	finally {
+		reader.read = read;
+	}
+}
+
+async function openWithDefaults(dev, collection, expected) {
+	return observeReads(dev.plugin.pdfs(), async calls => {
+		const tab = await openCollection(dev, collection);
+		await dev.until(() => calls[0]?.result && tab.app.links.citation.length === expected.length,
+			30000, "automatic PDF links on the first opening");
+		checkLocalGraph(tab.app, expected);
+		check(!tab.frame.doc.querySelector("#tb-lookup").hidden, "Online refinement unavailable");
+		const note = tab.app.note;
+		check(note.action.hidden && note.sheet.hidden, "Automatic reading exposed an immediate network action");
+		note.more.click();
+		const refine = note.sheet.querySelector("button");
+		check(!note.sheet.hidden && refine?.textContent === "Look Up Online" && refine !== note.action,
+			"Online refinement should be a separate action in Details");
+		note.more.click();
+		await dev.wait(1200);
+		check(calls.length === 1, "The collection started more than one read");
+		await closeCollection(dev, tab);
+		return calls[0];
+	});
+}
+
 async function readSample(dev, sample, expected) {
 	const reader = dev.plugin.pdfs();
 	const { items, collection } = sample;
 	check(sample.pdfs === 49, "Missing sample attachments");
 	await Zotero.FullText.indexItems(items.flatMap(item => item.getAttachments()));
-	const before = Date.now();
-	const result = await reader.read(items);
-	const elapsed = Date.now() - before;
+	const { result, elapsed } = await openWithDefaults(dev, collection, expected);
 	const records = await reader.findings(collection.libraryID);
 	check(result.scanned === items.length && result.links === expected.length && !result.possible,
 		"Unexpected sample result " + JSON.stringify(result));
 	check(items.every(item => records.has(item.id)), "A sample paper has no findings record");
 	compare(paperLinks(items, records), expected);
-	dev.ok("find the sample bibliography", { elapsed, ...result });
+	dev.ok("find the sample bibliography", { automatic: true, elapsed, ...result });
 
+	// Even with automatic reading off, the saved links are available offline.
+	dev.plugin.setPref("readOnOpen", false);
+	dev.plugin.setPref("sources", "pdf");
 	const tab = await openCollection(dev, collection);
 	checkLocalGraph(tab.app, expected);
 	check(!tab.frame.doc.querySelector("#tb-read").hidden, "Missing local read command");
@@ -100,6 +143,16 @@ async function resume(dev, sample, expected) {
 	const { plugin } = dev;
 	const reader = plugin.pdfs();
 	await reader.clear();
+	// With the saved readings gone, this graph needs every PDF again.
+	// Wait through two opening delays to catch an unwanted scheduled read.
+	await observeReads(reader, async calls => {
+		const tab = await openCollection(dev, sample.collection);
+		await dev.wait(1200);
+		check(!calls.length, "A collection started reading despite the opt-out");
+		checkLocalGraph(tab.app, []);
+		await closeCollection(dev, tab);
+	});
+
 	let stopped = false;
 	const partial = await reader.read(sample.items, {
 		stopped: () => stopped,
@@ -150,20 +203,12 @@ async function replacePDF(dev, sample, tab, pdfDir, expected) {
 	check(PathUtils.parent(path) === storage, "Expected a stored, disposable attachment");
 	const replacement = await IOUtils.readUTF8(PathUtils.join(pdfDir, "replacement.pdf"));
 	await IOUtils.writeUTF8(path, replacement + "\n");
-	const reader = plugin.pdfs();
-	const read = reader.read;
-	let result;
-	try {
-		reader.read = async function (...args) {
-			result = await read.apply(this, args);
-			return result;
-		};
+	const result = await observeReads(plugin.pdfs(), async calls => {
 		await dev.until(() => !tab.frame.doc.querySelector("#tb-read").disabled, 8000, "read command ready");
 		await dev.call(tab.frame, "command", "read");
-	}
-	finally {
-		reader.read = read;
-	}
+		check(calls.length === 1, "Unexpected number of manual reads");
+		return calls[0].result;
+	});
 	check(result?.scanned === 1 && result.cached === sample.items.length - 1,
 		"Replacement refreshed the wrong files " + JSON.stringify(result));
 	const changed = expected.filter(pair => !pair.endsWith(">" + citing.id));
@@ -253,9 +298,7 @@ async function citationsFor(dev, tab, paper) {
 	}, 8000, "paper's own citation section");
 }
 
-async function enableCatalogue(dev, sample, expected) {
-	const { plugin } = dev;
-	const resolver = plugin.resolver();
+async function saveCatalogueFixture(resolver, sample) {
 	const cache = await resolver.load();
 	for (const [index, item] of sample.items.entries()) {
 		const { openalex, title, doi, year } = sample.sample.items[index];
@@ -266,8 +309,37 @@ async function enableCatalogue(dev, sample, expected) {
 	resolver._stamp++;
 	resolver._libraryIndex.clear();
 	await resolver.save();
-	plugin.setPref("sources", "catalogue");
+}
+
+// Exercise the normal button and both sets of results. Only the provider
+// response is simulated. A PDF link must not mark a paper as looked up.
+async function enableCatalogue(dev, sample, expected) {
+	const { plugin } = dev;
+	const resolver = plugin.resolver();
+	plugin.setPref("sources", "both");
 	const tab = await openCollection(dev, sample.collection);
+	const resolveItems = resolver.resolveItems;
+	let calls = 0;
+	try {
+		resolver.resolveItems = async items => {
+			calls++;
+			compare(items.map(item => item.id), sample.items.map(item => item.id));
+			await saveCatalogueFixture(resolver, sample);
+			return { attempted: items.length, resolved: items.length, incomplete: 0, throttled: [] };
+		};
+		const button = tab.frame.doc.querySelector("#tb-lookup");
+		check(!button.hidden && !button.disabled && button.querySelector(".badge").hidden, "Missing optional online lookup");
+		button.click();
+		await dev.until(() => tab.app.links.citation.length === expected.length + 1 &&
+			tab.app.links.citation.some(edge => edge.via.includes("pdf") && edge.via.includes("openalex")),
+			12000, "merged graph after explicit online lookup");
+		check(calls === 1, "Expected a single catalogue lookup");
+	}
+	finally {
+		resolver.resolveItems = resolveItems;
+	}
+	plugin.setPref("sources", "catalogue");
+	await dev.until(() => tab.app.data.sources.catalogue && !tab.app.data.sources.pdf, 12000, "catalogue alone");
 	const baseline = tab.app.links.citation;
 	compare(Array.from(baseline, edge => edge.s + ">" + edge.t), expected);
 	check(Array.from(baseline).every(edge => edge.via.join() === "openalex"), "Local links remained enabled");
@@ -322,8 +394,7 @@ async function scenario(dev) {
 	const { plugin } = dev;
 	const pdfDir = plugin.pref("devPDFs");
 	const defaults = plugin.citationSources();
-	check(defaults.pdf && defaults.catalogue && !defaults.readOnOpen, "Unexpected source defaults");
-	plugin.setPref("sources", "pdf");
+	check(defaults.pdf && defaults.catalogue && defaults.readOnOpen, "Unexpected source defaults");
 	plugin.setPref("paneWidth", 320);
 	await dev.resize(1400, 900);
 	try {
