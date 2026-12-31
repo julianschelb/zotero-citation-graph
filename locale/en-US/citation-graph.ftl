@@ -90,13 +90,33 @@ citation-graph-section-untitled = Untitled
 
 ## Looking up citations
 citation-graph-progress-title = Citation Graph
-citation-graph-progress-start = Looking up { $count } items…
-citation-graph-progress-done = { $found } of { $count } items found
+citation-graph-progress-start =
+    { $count ->
+        [one] Looking up 1 item…
+       *[other] Looking up { $count } items…
+    }
+citation-graph-progress-done =
+    { $count ->
+        [one] { $found } of 1 item found
+       *[other] { $found } of { $count } items found
+    }
 citation-graph-progress-nothing = All items had been looked up already
 # Each of these is one short line of Zotero's small progress window.
-citation-graph-progress-not-found = { $count } items are in neither OpenAlex nor Semantic Scholar.
-citation-graph-progress-throttled = { $services } limited requests. { $count } items will be looked up again next time.
-citation-graph-progress-incomplete = A service did not answer. { $count } items will be looked up again next time.
+citation-graph-progress-not-found =
+    { $count ->
+        [one] 1 item is in neither OpenAlex nor Semantic Scholar.
+       *[other] { $count } items are in neither OpenAlex nor Semantic Scholar.
+    }
+citation-graph-progress-throttled =
+    { $count ->
+        [one] { $services } limited requests. 1 item will be looked up again next time.
+       *[other] { $services } limited requests. { $count } items will be looked up again next time.
+    }
+citation-graph-progress-incomplete =
+    { $count ->
+        [one] A service did not answer. 1 item will be looked up again next time.
+       *[other] A service did not answer. { $count } items will be looked up again next time.
+    }
 citation-graph-progress-failed = The lookup failed
 citation-graph-clear-confirm = Delete the stored citation data of { $count } items and all page thumbnails? Nothing in your library is changed.
 citation-graph-export-title = Export

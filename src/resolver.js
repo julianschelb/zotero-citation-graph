@@ -303,7 +303,7 @@ var CitationGraphResolver = {
 			result.incomplete += stored.incomplete;
 			result.throttled = stored.throttled;        // the shared breakers remember earlier slices
 		}
-		progress?.(1, `${result.resolved} of ${total} items found`);
+		progress?.(1, `${result.resolved} of ${this.lookupQuantity(total, "item")} found`);
 		return result;
 	},
 

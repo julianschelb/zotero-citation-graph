@@ -146,3 +146,17 @@ test("time out and shut down only our own progress windows, returning their nati
 	assert.equal(plugin._lookupWindows.size, 0);
 	assert.deepEqual([unrelated.closed, timedOut.closed, busy.closed], [0, 1, 1]);
 });
+
+test("every stage of a one-paper lookup uses the singular", async () => {
+	const { resolver, zotero, papers: [paper] } = setup();
+	paper.title = "An example";
+	const messages = [];
+	zotero.Prefs.get = () => undefined;
+	zotero.HTTP.request = async (method, url) => ({
+		status: 200,
+		response: method === "POST" ? [null] : url.includes("semanticscholar") ? { data: [] } : { results: [] }
+	});
+	await resolver.resolveItems([paper], { progress: (_, text) => messages.push(text) });
+	assert.equal(messages.length, 5);
+	assert.doesNotMatch(messages.join("\n"), /\b1 (items|DOIs|titles)\b/);
+});

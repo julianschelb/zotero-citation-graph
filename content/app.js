@@ -944,10 +944,10 @@
 				const lists = this.nodes.filter(x => x.refs > 0).length;
 				const count = this.data.total > this.nodes.length
 					? `Showing ${this.nodes.length.toLocaleString()} of ${this.data.total.toLocaleString()} items · <button class="link" id="status-overview" title="Papers ranked by cached citation counts. Filter the entire collection.">Overview</button>`
-					: `${this.nodes.length} items`;
-				html = `${count} · ${cites} citation links` +
+					: this.nodes.length === 1 ? "1 item" : `${this.nodes.length} items`;
+				html = `${count} · ${cites === 1 ? "1 citation link" : cites + " citation links"}` +
 					(lists && lists < this.nodes.length ? ` · <span title="If a reference list is missing, you can still see which papers cite that item.">reference lists known for ${lists}</span>` : "") +
-					(pending ? ` · ${pending} need a lookup or retry <button class="link" id="status-lookup">Look Up</button>` : "") +
+					(pending ? ` · ${this.lookupCount(pending)} or retry <button class="link" id="status-lookup">Look Up</button>` : "") +
 					(unknown ? ` · <span title="Books, older works and works without a DOI are often not in the catalogues. They stay in the view; link them by hand.">${unknown} not found in the catalogues</span>` : "");
 			}
 			// The line of one paper is the longest. A narrow graph gives it a row of its own sooner.

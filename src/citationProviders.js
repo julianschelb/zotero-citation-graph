@@ -16,6 +16,11 @@ var CitationGraphProviders = {
 	RETRY_DELAYS: [2000, 5000, 12000],   // pauses before the retries of a throttled or failed request
 	RETRY_AFTER_MAX: 30,                 // a longer Retry-After (seconds) means "come back later", not "wait"
 
+	// Short progress lines are shared by the graph and Zotero’s native progress window.
+	lookupQuantity(count, noun) {
+		return count + " " + noun + (count === 1 ? "" : "s");
+	},
+
 	// ------------------------------------------------------------------ HTTP
 	/** Remove contact details, lookup text and credentials from diagnostic URLs. */
 	redact(url) {
@@ -285,7 +290,7 @@ var CitationGraphProviders = {
 				if (work) works.set(item.id, work);
 				else if (work === null) failed.add(item.id);
 			}
-			report(`OpenAlex: ${offset + chunk.length} of ${withDOI.length} DOIs looked up`);
+			report(`OpenAlex: ${offset + chunk.length} of ${this.lookupQuantity(withDOI.length, "DOI")} looked up`);
 			await this.pace("openalex", this.OA_PAUSE, epoch);
 		}
 	},
@@ -336,7 +341,7 @@ var CitationGraphProviders = {
 				service.fail(error);
 				failed.add(item.id);
 			}
-			report(`OpenAlex: ${index + 1} of ${queue.length} titles searched`);
+			report(`OpenAlex: ${index + 1} of ${this.lookupQuantity(queue.length, "title")} searched`);
 			await this.pace("openalex", this.OA_PAUSE, epoch);
 		}
 	},
@@ -451,7 +456,7 @@ var CitationGraphProviders = {
 				service.fail(error);
 				failed.add(item.id);
 			}
-			report(`Semantic Scholar: ${index + 1} of ${items.length} titles searched`);
+			report(`Semantic Scholar: ${index + 1} of ${this.lookupQuantity(items.length, "title")} searched`);
 			await this.pace("s2", this.s2Pause, epoch);
 		}
 		return matches;
@@ -466,7 +471,7 @@ var CitationGraphProviders = {
 		// Exact DOI results do not need an additional title query.
 		const withDOI = items.filter(item => identities.get(item.id).doi);
 		if (withDOI.length) {
-			report(`Semantic Scholar: looking up ${withDOI.length} DOIs`);
+			report(`Semantic Scholar: looking up ${this.lookupQuantity(withDOI.length, "DOI")}`);
 			const keyFor = item => "DOI:" + identities.get(item.id).doi;
 			const batch = await this.s2Batch(withDOI.map(keyFor), service);
 			for (const item of withDOI) {

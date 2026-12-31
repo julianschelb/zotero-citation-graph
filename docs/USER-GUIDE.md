@@ -17,7 +17,9 @@ The two icons in the panel header place it beside the list or below it. Drag a d
 
 Click the PDF button beside it, or double-click a paper, to read its PDF between the list and Zotero’s item details. [The PDF then follows the paper you select](#read-and-annotate-a-pdf).
 
-When papers have no citation data yet, the status line of the panel says how many need a lookup. Click Look Up there. The line shows the progress and then what was found. Click Details to read what is left.
+To find your first links, clear the selection in Zotero’s item list. The status line shows how many papers need a lookup. Hover over Look Up or press Tab until it has focus to see which catalogues will receive the paper titles and DOIs. Click Look Up or press Enter to start. You can try this without an API key.
+
+The status line shows progress. Choose Cancel to stop a lookup in this panel or a graph tab. Completed batches stay saved. If the connection drops, choose Details to see what happened. Dismiss the message and choose Look Up when you’re back online to retry unfinished papers.
 
 A graph or a canvas can be open in the panel and in a tab at once, also in two windows. The one in front edits. The others show the change when you return to them.
 
@@ -79,7 +81,7 @@ The PNG shows the current view. The CSV exports include the papers or links load
 
 Citation Graph matches reference lists from [OpenAlex](https://openalex.org) and [Semantic Scholar](https://www.semanticscholar.org) to items in your library. Coverage varies, especially for books and older papers. If a service limits requests, retry later. The plugin keeps the results it already has.
 
-In Settings → Citation Graph, you can turn off Semantic Scholar or add optional API keys for [OpenAlex](https://openalex.org/settings/api) and [Semantic Scholar](https://www.semanticscholar.org/product/api).
+If a catalogue limits your requests, choose Details → Open Settings from the status line. You can also go to Settings → Citation Graph at any time. There you can turn off Semantic Scholar or enter optional API keys for [OpenAlex](https://openalex.org/settings/api) and [Semantic Scholar](https://www.semanticscholar.org/product/api).
 
 ## Privacy
 

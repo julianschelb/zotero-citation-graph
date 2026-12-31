@@ -169,8 +169,10 @@ async function scenario(dev) {
 				}, 3000, "keyboard focus on Look Up");
 				await shot("privacy");
 				observations.disclosure = button.title;
+				const style = frame().win.getComputedStyle(button);
 				observations.focus = { active: frame().doc.activeElement?.id, attached: button.isConnected,
-					focused: frame().doc.hasFocus(), shown: !find("#note-details").hidden };
+					focused: frame().doc.hasFocus(), shown: !find("#note-details").hidden,
+					keyboard: button.matches(":focus-visible"), shadow: style.boxShadow };
 				observations.readyMs = Date.now() - started;
 				check(!service.calls.length, "A lookup ran before consent");
 				const explained = /OpenAlex/.test(button.title) && /Semantic Scholar/.test(button.title) && /title/i.test(button.title)
@@ -279,6 +281,7 @@ async function scenario(dev) {
 				const popup = await dev.until(() => progressWindows().find(other => /Looking up/.test(other.document.documentElement.textContent))
 					&& resolver._requests.size && progressWindows()[0], 5000, "Zotero progress window");
 				await dev.until(() => popup.innerWidth === 300 && popup.innerHeight > 0, 3000, "progress window layout");
+				observations.progressLine = popup.document.documentElement.textContent.trim().replace(/\s+/g, " ");
 				await captureProgress(dev, popup);
 			});
 		});
@@ -302,6 +305,10 @@ async function scenario(dev) {
 				const current = Zotero.CitationGraph.resolver();
 				check(!current.needsFetch(items[0]) && !current.needsFetch(items[1]) && current.needsFetch(items[2]), "The wrong papers need a retry");
 				await shot("resumed");
+				observations.resumed = find("#status-msg").textContent;
+				check(/Looking up 1 item\b/.test(observations.progressLine) && /1 needs a lookup/.test(observations.resumed),
+					"Singular forms: " + observations.progressLine + " / " + observations.resumed);
+				check(observations.focus.keyboard && observations.focus.shadow.includes("inset"), "Look Up lost its focus ring to clipping");
 			});
 		});
 	}

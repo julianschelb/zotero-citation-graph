@@ -197,6 +197,8 @@ img.ti { flex: none; width: 15px; height: 15px; }
 .statusbar .msg:has(button) { white-space: normal; line-height: 1.65; overflow-wrap: anywhere; }
 .statusbar .msg:has(button) b { display: inline-block; vertical-align: bottom; max-width: min(32vw, 24em); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .statusbar .msg button { white-space: nowrap; max-width: 100%; text-overflow: ellipsis; overflow: hidden; vertical-align: bottom; line-height: inherit; }
+/* The status line clips a ring drawn outside the button. */
+.statusbar .msg button:focus-visible { box-shadow: inset 0 0 0 2px var(--color-focus-border); }
 /* What happens in the background takes the place of the message: one line, and its sentences above the bar on request. */
 .statusbar { position: relative; }
 .statusbar.noting .msg { display: none; }

@@ -132,6 +132,10 @@
 			viewport.set({ x: x + (width - oldWidth) / 2, y: y + (height - oldHeight) / 2, k });
 		},
 
+		lookupCount(count) {
+			return count === 1 ? "1 needs a lookup" : count + " need a lookup";
+		},
+
 		// Native tooltips are hard to discover from a keyboard. Show the
 		// same disclosure above the status bar before a lookup is started.
 		describeLookup(button, count) {
@@ -161,7 +165,7 @@
 				lookup.textContent = "Look Up";
 				this.describeLookup(lookup, pending);
 				lookup.onclick = () => this.command("lookup");
-				message.append("\u00a0· " + pending + " need a lookup ", lookup);
+				message.append("\u00a0· " + this.lookupCount(pending) + " ", lookup);
 			}
 			if (!paper || !this.hidden.has(paper.g)) return;
 
