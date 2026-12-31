@@ -119,7 +119,8 @@ async function captureProgress(dev, popup) {
 
 // Registering a column starts a native refresh without awaiting it. Zotero
 // restores the old selection at the end of that refresh. Observe both sides
-// of the item tree's priority-50 listener before trying to clear a row.
+// of the tree's listener for both removal and registration. The second
+// refresh can start after the first has finished on Zotero 10.
 async function restartAndWaitForRows(dev, observations) {
 	const rows = observations.columnRefresh = { started: 0, finished: 0 };
 	const observe = (key, priority) => Zotero.Notifier.registerObserver({
@@ -132,7 +133,7 @@ async function restartAndWaitForRows(dev, observations) {
 	try {
 		await dev.restartPlugin();
 		dev.report.restarted = true;
-		await dev.until(() => rows.started && rows.started === rows.finished, 3000, "native column refresh after restart");
+		await dev.until(() => rows.finished >= 2 && rows.started === rows.finished, 3000, "column removal and registration");
 	}
 	finally {
 		Zotero.Notifier.unregisterObserver(after);

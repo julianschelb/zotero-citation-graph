@@ -17,8 +17,8 @@
 - Narrow graphs make more room for paper labels. Returning from Canvas to Graph brings the selected paper into view if it belongs to the graph.
 - The Citations section has a clearer heading for references missing from your library. Hiding citation lines also hides their colour key. Both counts remain available.
 - In read-only groups, Link in This View changes only the saved view. The topic menu disables New Subcollection from These Items.
-- Canvas connections bend around cards that are too close for the label. Tab reaches connections with or without a label. Deleting the focused canvas leaves the Canvases list reachable by keyboard. A paper and its pinned pages count as one item in the tab’s sidebar.
-- A save warning leaves the Canvas tools accessible. Closing a tab during a save no longer causes an error when the save finishes.
+- Canvas connections bend around cards that are too close for the label. On a restored Desk, a label can move to the side when another card covers it. Tab reaches connections with or without a label. Deleting the focused canvas leaves the Canvases list reachable by keyboard. A paper and its pinned pages count as one item in the tab’s sidebar.
+- A save warning leaves the Canvas tools accessible. Closing a tab during a save or while it restores a selection no longer causes an error.
 
 ## 0.11.0 - 2026-12-31
 

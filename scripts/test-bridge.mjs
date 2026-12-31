@@ -34,6 +34,21 @@ const refused = error => [{ cgReply: 1, ok: false, error }];
 	assert.deepEqual(posted, [{ cgReply: 1, ok: true, result: "a" }, { cgReply: 2, ok: true, result: null }]);
 }
 
+// The first paint of a restored board posts its selection. A quick close
+// can retire the session before the queued message reaches the browser.
+{
+	const entry = { itemIDs: new Set(["7"]), libraryPane: { selectRows() { throw Error("changed a closed view"); } } };
+	const { deliver, posted } = connect(plugin.makeHost("canvas", entry));
+	await deliver(call("select", [["8"]]));
+	assert.deepEqual(posted.splice(0), refused("A selected paper is no longer in this view."));
+	logged.length = 0;
+	entry.closed = true;
+	await deliver(call("select", [["7"]]));
+	assert.deepEqual(posted, [{ cgReply: 1, ok: true, result: null }]);
+	assert.deepEqual(logged, []);
+	assert.equal(entry.heard, 1, "only an active selection counts");
+}
+
 // Other messages passing through the browser are not host calls.
 {
 	const { posted, calls, deliver } = connect();

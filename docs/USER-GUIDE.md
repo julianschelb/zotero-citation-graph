@@ -79,7 +79,7 @@ Drag papers onto a canvas from any collection in the library. You can also selec
 
 Drag a corner to resize a card. If the author, title or publication name ends in an ellipsis, hover over that line to read it in full. Turn pages and pin a passage to keep it in sight. A paper and its pinned pages count as one item in the tab’s sidebar. When you switch from Canvas to Graph, the graph brings the selected paper into view if it belongs to the current list.
 
-Drag a round handle between cards to connect them. When a label won’t fit between two cards, the line bends around them to show it. Hover over an unlabelled line to see which cards it connects. To select a connection, press Tab until the line has focus, then press Enter or Space.
+Drag a round handle between cards to connect them. When a label won’t fit between two cards, the line bends around them to show it. If another card covers the label, Canvas can place it on the right without moving the papers. Hover over an unlabelled line to see which cards it connects. To select a connection, press Tab until the line has focus, then press Enter or Space.
 
 Press N to write a note, or select a paper and choose Go To → Add Linked Note. To show a note already attached in Zotero, choose Go To → Add Zotero Note to Canvas. Removing a card leaves the paper and the note in your library.
 

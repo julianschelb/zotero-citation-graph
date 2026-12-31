@@ -307,6 +307,24 @@ test("Panning writes nothing until an edit, a closing tab or leaving the view re
 	assert.deepEqual({ ...view.viewport.t }, { x: 12, y: 8, k: 2 });
 });
 
+test("A connection on a migrated 0.8 Desk clears the paper above it and the collection frames", () => {
+	const cards = [
+		{ id: 1, kind: "paper", key: "C", x: 293, y: 346, w: 160, h: 268 },
+		{ id: 2, kind: "paper", key: "A", x: 16, y: 630, w: 160, h: 268 },
+		{ id: 3, kind: "paper", key: "B", x: 192, y: 62, w: 160, h: 268 },
+		{ id: 4, kind: "frame", x: 0, y: 0, w: 368, h: 914, title: "First group" },
+		{ id: 5, kind: "frame", x: 0, y: 942, w: 544, h: 914, title: "Second group" }
+	];
+	const links = [{ id: 6, from: 1, to: 2, label: "Verify statement" }];
+	const { board, app } = fixture({ version: 1, cards, links });
+	const [arrow] = board.arrows;
+	assert.ok(Number(arrow.label.x) > 453, "the only free route is on the right");
+	assert.match(arrow.label.getAttribute("transform"), /^rotate/);
+	assert.equal(Number(arrow.label.y), 622);
+	assert.deepEqual(Array.from(board.cards, ({ x, y }) => [x, y]), cards.map(({ x, y }) => [x, y]));
+	assert.equal(app.saves, 0);
+});
+
 test("A labelled connection clears the five-pixel gap on a restored 0.9.2 board", () => {
 	const cards = [
 		{ id: 1, kind: "paper", key: "C", x: -5, y: -73, w: 212, h: 146 },

@@ -18,8 +18,11 @@
 			const sign = Math.sign(bx - ax), x0 = ax + sign * a.w / 2, x1 = bx - sign * (b.w / 2 + 3);
 			const mid = (x0 + x1) / 2;
 			if (arrow?.label) {
-				if ((x1 - x0) * sign < arrow.width + 16) return aroundCards(arrow, ax, bx);
-				placeCaption(arrow.label, mid + sign * 1.5, (ay + by) / 2 + 4);
+				const x = mid + sign * 1.5, y = (ay + by) / 2;
+				if ((x1 - x0) * sign < arrow.width + 16 || !captionFits(arrow, x, y)) {
+					return aroundCards(arrow, ax, bx);
+				}
+				placeCaption(arrow.label, x, y + 4);
 			}
 			return "M" + x0 + " " + ay + " C" + mid + " " + ay + " " + mid + " " + by + " " + x1 + " " + by;
 		}
@@ -32,6 +35,15 @@
 		return "M" + ax + " " + y0 + " C" + ax + " " + mid + " " + bx + " " + mid + " " + bx + " " + y1;
 	}
 
+	// A restored Desk can have a third card or a collection frame over the
+	// label. Check the visible cards in board coordinates, without a DOM read.
+	function captionFits(arrow, x, y, vertical = false) {
+		const halfLength = arrow.width / 2 + 4;
+		const dx = vertical ? 12 : halfLength, dy = vertical ? halfLength : 12;
+		return !arrow.obstacles.some(card => x - dx < card.x + card.w && x + dx > card.x
+			&& y - dy < card.y + card.h && y + dy > card.y);
+	}
+
 	function placeCaption(label, x, y, vertical = false) {
 		label.setAttribute("x", x);
 		label.setAttribute("y", y);
@@ -40,7 +52,8 @@
 
 	// On saved boards the gap can be narrower than the caption. Route the
 	// arrow outside the two cards without touching either saved position.
-	function aroundCards({ from, to, label }, x0, x1) {
+	function aroundCards(arrow, x0, x1) {
+		const { from, to, label } = arrow;
 		// Leave from the exposed end of the source card when the two are offset.
 		const below = from.y + from.h > to.y + to.h;
 		const y0 = below ? from.y + from.h : from.y;
@@ -48,13 +61,24 @@
 		const turn = below ? Math.max(y0, y1) + 26 : Math.min(y0, y1) - 26;
 		const corner = below ? turn - 12 : turn + 12;
 		const bend = Math.sign(x1 - x0) * 12;
-		placeCaption(label, (x0 + x1) / 2, turn + (below ? 17 : -5));
+		const x = (x0 + x1) / 2, y = turn + (below ? 17 : -5);
+		const start = from.y + from.h / 2, end = to.y + to.h / 2;
+		if (Math.abs(end - start) >= 24 && !captionFits(arrow, x, y - 4)
+			&& captionFits(arrow, sideTurn(arrow) + 12, (start + end) / 2, true)) {
+			return besideCards(arrow, start, end);
+		}
+		placeCaption(label, x, y);
 		return `M${x0} ${y0} V${corner} Q${x0} ${turn} ${x0 + bend} ${turn}
 			H${x1 - bend} Q${x1} ${turn} ${x1} ${corner} V${y1 + (below ? 3 : -3)}`;
 	}
 
-	function besideCards({ from, to, label }, y0, y1) {
-		const right = Math.max(from.x + from.w, to.x + to.w) + 26;
+	function sideTurn({ from, to }) {
+		return Math.max(from.x + from.w, to.x + to.w) + 26;
+	}
+
+	function besideCards(arrow, y0, y1) {
+		const { from, to, label } = arrow;
+		const right = sideTurn(arrow);
 		const bend = Math.sign(y1 - y0) * 12;
 		placeCaption(label, right + 16, (y0 + y1) / 2, true);
 		return `M${from.x + from.w} ${y0} H${right - 12} Q${right} ${y0} ${right} ${y0 + bend}
@@ -938,9 +962,10 @@
 			this.lines.replaceChildren();
 			this.arrows = [];
 			const visible = new Set([...this.pieces.children].map(el => Number(el.dataset.piece)));
+			const obstacles = Array.from(visible, id => cards.get(id)).filter(Boolean);
 			for (const edge of this.links) {
 				if (!visible.has(edge.from) && !visible.has(edge.to)) continue;
-				const arrow = { from: cards.get(edge.from), to: cards.get(edge.to) };
+				const arrow = { from: cards.get(edge.from), to: cards.get(edge.to), obstacles };
 				if (!arrow.from || !arrow.to) continue;
 				const line = arrow.line = document.createElementNS(svg, "path");
 				line.setAttribute("marker-end", "url(#scratch-arrow)");
