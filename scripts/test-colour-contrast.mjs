@@ -37,7 +37,7 @@ function parseRules(css, media = "") {
 	return rules;
 }
 
-const rules = ["app.css", "deskcanvas.css", "canvasnotes.css", "desknotes.css"].flatMap(name => parseRules(sheet(name)));
+const rules = ["zotero.css", "app.css", "deskcanvas.css", "canvasnotes.css", "desknotes.css"].flatMap(name => parseRules(sheet(name)));
 const DARK = "@media (prefers-color-scheme: dark)";
 const applies = (rule, theme) => !rule.media || (rule.media === DARK && theme === "dark");
 
@@ -145,7 +145,12 @@ const headings = palette.map(tag => ({ name: "the lane heading of " + tag, value
 const everywhere = [plain, ...lanes];
 
 // [what it is, the selector that colours it, the property, where it lies, the least contrast]
+// The item-pane links sit on the native sidebar rather than the graph.
+const sidebar = theme => ({ name: "the Zotero item pane", value: theme === "light" ? "#f2f2f2" : "#303030", extra: { "--accent-blue": "#4072e5" } });
 const marks = [
+	["outside references", ".citation-graph-section .cg-more", "color", [sidebar], TEXT],
+	["more neighbours", ".cg-mini-overflow .cg-mini-more", "color", [sidebar], TEXT],
+	["open graph", ".cg-mini-footer button.cg-mini-open", "color", [sidebar], TEXT],
 	["lookup link", ".statusbar .link", "color", [toolbar], TEXT],
 	["settings link", ".note-details .link", "color", [toolbar], TEXT],
 	["paper navigation", ".statusbar .paper-navigation #paper-go", "color", [toolbar], TEXT],
@@ -171,7 +176,8 @@ for (const theme of ["light", "dark"]) {
 		assert.ok(value, `${selector} no longer sets ${property}. Name the rule that colours the ${what}.`);
 		// An opacity on the mark thins its colour out as much as an alpha in the colour does.
 		const opacity = Number(declared(selector, "opacity", theme) ?? 1) * Number(declared(selector, property + "-opacity", theme) ?? 1);
-		for (const ground of grounds) {
+		for (const surface of grounds) {
+			const ground = typeof surface === "function" ? surface(theme) : surface;
 			const values = tokens(theme, ground.extra);
 			const below = over(colour(ground.value, values), colour("var(--color-background)", values));
 			const ratio = contrast(over(colour(value, values), below, opacity), below);

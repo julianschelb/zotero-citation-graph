@@ -195,7 +195,7 @@
 	vertical-align: 3px;
 	margin-inline: 6px 2px;
 }
-.citation-graph-section .cg-more { color: var(--accent-blue); }
+.citation-graph-section .cg-more { color: #2f64cc; }
 .citation-graph-section .cg-next { align-self: flex-start; margin-inline-start: 10px; }
 .citation-graph-section .cg-add {
 	width: 22px;
@@ -315,11 +315,17 @@
 	.cg-mini-node:not(.focus) .cg-mini-meta { flex-wrap: nowrap; }
 	.cg-mini-node:not(.focus) .cg-mini-name { order: 0; flex-basis: auto; }
 }
-.cg-mini-overflow .cg-mini-more { color: var(--accent-blue); padding: 2px 4px; }
+.cg-mini-overflow .cg-mini-more { color: #2f64cc; padding: 2px 4px; }
 .cg-mini-more.citing { margin-left: auto; }
 .cg-mini-footer button.cg-mini-open {
 	display: flex; gap: 6px; align-items: center; margin-inline-start: auto; padding: 3px 4px;
-	color: var(--accent-blue);
+	color: #2f64cc;
+}
+/* Use the page's text blue on the darker item-pane surface. */
+@media (prefers-color-scheme: dark) {
+	.citation-graph-section .cg-more,
+	.cg-mini-overflow .cg-mini-more,
+	.cg-mini-footer button.cg-mini-open { color: #8eb6ff; }
 }
 .cg-mini-open::after {
 	content: ""; height: 12px; width: 12px; background: url("icons/open16.svg") center/contain no-repeat;
