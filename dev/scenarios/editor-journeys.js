@@ -28,13 +28,13 @@ async function scenario(dev) {
 	const controls = selector => find(panelBoard, selector);
 	const tool = id => controls('[data-tool="' + id + '"]').click();
 	const card = (surface, kind) => canvas(surface)?.cards.find(piece => piece.kind === kind);
-	const hasPen = surface => surface() && !surface().closed && !surface().suspended && plugin.editors.edits(surface());
-	const editable = (surface, ready, label) => wait(() => hasPen(surface) && app(surface)?.view && ready(), label);
+	const ownsFile = surface => surface() && !surface().closed && !surface().suspended && plugin.editors.edits(surface());
+	const editable = (surface, ready, label) => wait(() => ownsFile(surface) && app(surface)?.view && ready(), label);
 	const stored = surface => wait(() => app(surface).edit === app(surface).saved && !app(surface).failedSave, "automatic save");
 	const disk = async () => (await IOUtils.readJSON(file)).desk.canvas;
 	const memo = state => state.cards.find(piece => piece.kind === "note");
 	const boardReady = (surface, text) => editable(surface, () => {
-		return card(surface, "note")?.text === text && find(surface, ".note-text")?.textContent === text;
+		return card(surface, "note")?.text === text && find(surface, ".scratch-note .note-text")?.textContent === text;
 	}, "the editor shows " + text);
 
 	// Compare geometry and connections as well as text across each save or reload.
@@ -56,6 +56,8 @@ async function scenario(dev) {
 		const saved = await disk();
 		check(memo(saved).text === expected, "The file lost the latest note");
 		check(arrangement(saved) === layout && arrangement(canvas(surface)) === layout, "A card, pin or link changed");
+		await wait(() => find(surface, ".scratch-page canvas") && find(surface, ".scratch-paper canvas")
+			&& find(surface, ".links g path")?.getAttribute("d"), "restored pages and connection");
 	}
 
 	function drag(selector, dx, dy) {
@@ -259,13 +261,13 @@ async function scenario(dev) {
 			await act("Open the board behind the library", async () => {
 				canvasTab = full(await plugin.openCanvas(board, { win, select: false }));
 				await wait(() => card(canvasTab, "note")?.text === revision, "restored board");
-				check(tabs.selectedID === library && hasPen(panelBoard) && !hasPen(canvasTab), "A background tab took the board");
+				check(tabs.selectedID === library && ownsFile(panelBoard) && !ownsFile(canvasTab), "A background tab took the board");
 			});
 			await act("Switch tabs while typing in the pane", async () => {
 				type(panelBoard, summary);
 				tabs.select(canvasTab().tabID);
 				await verifyBoard(canvasTab, summary);
-				check(!hasPen(panelBoard), "The library pane still owns the board");
+				check(!ownsFile(panelBoard), "The library pane still owns the board");
 			});
 		});
 		await shared("E10", "Correct a note while an older edit is still saving", async act => {
@@ -288,7 +290,6 @@ async function scenario(dev) {
 			await act("Open the board again and inspect both pages", async () => {
 				canvasTab = full(await plugin.openCanvas(board, { win }));
 				await verifyBoard(canvasTab, conclusion);
-				await wait(() => find(canvasTab, ".scratch-page canvas") && find(canvasTab, ".scratch-paper canvas"), "restored pages");
 			});
 		});
 	}
@@ -325,7 +326,14 @@ async function scenario(dev) {
 			await act("Open the same board alongside the original", async () => {
 				secondBoard = full(await plugin.openCanvas(board, { win: other }));
 				await verifyBoard(secondBoard, conclusion);
-				check(secondBoard().win === other && !hasPen(canvasTab) && !hasPen(panelBoard), "Two windows can write the same board");
+				check(secondBoard().win === other && !ownsFile(canvasTab) && !ownsFile(panelBoard), "Two windows can write the same board");
+			});
+			await act("Check the count for a paper with a separate page pin", async () => {
+				await dev.call(frame(secondBoard), "select", []);
+				const { text, deck, message } = secondBoard();
+				await wait(() => deck.selectedPanel === message && text.textContent, "one-paper board count");
+				await dev.shot("one-paper-count", { element: text, scale: 3 });
+				check(text.textContent.trim() === "1 item in this view", "Unexpected one-paper count: " + text.textContent);
 			});
 		});
 		await shared("E13", "Follow a revision without clicking the other window", async act => {
@@ -333,8 +341,8 @@ async function scenario(dev) {
 				type(secondBoard, translation);
 				await finish(secondBoard);
 				await verifyBoard(secondBoard, translation);
-				await wait(() => find(canvasTab, ".note-text")?.textContent === translation, "resting tab follows the edit");
-				check(Services.focus.activeWindow === other && hasPen(secondBoard), "Refreshing a resting tab stole focus");
+				await wait(() => find(canvasTab, ".scratch-note .note-text")?.textContent === translation, "resting tab follows the edit");
+				check(Services.focus.activeWindow === other && ownsFile(secondBoard), "Refreshing a resting tab stole focus");
 			});
 		});
 		await shared("E14", "Finish a thought in the first window before autosave", async act => {
@@ -342,7 +350,7 @@ async function scenario(dev) {
 				type(secondBoard, answer);
 				await focus(win);
 				await verifyBoard(canvasTab, answer);
-				check(!hasPen(secondBoard), "The window behind still edits the note");
+				check(!ownsFile(secondBoard), "The window behind still edits the note");
 			});
 			await act("Return to the original library pane and inspect the saved arrangement", async () => {
 				tabs.select(library);
@@ -374,7 +382,7 @@ async function scenario(dev) {
 				await graphReady(panelGraph);
 				graphTab = full(await plugin.openGraph(panelGraph().scope, { win, select: false }));
 				await wait(() => app(graphTab)?.view && app(graphTab).nodes.length === items.length, "background graph tab");
-				check(hasPen(panelGraph) && !hasPen(graphTab), "The restored tab took over the collection");
+				check(ownsFile(panelGraph) && !ownsFile(graphTab), "The restored tab took over the collection");
 			});
 			await act("Show shared authors and switch to the graph tab", async () => {
 				expected.coauthor = toggle(panelGraph, "coauthor");
@@ -385,7 +393,7 @@ async function scenario(dev) {
 				await focus(other);
 				secondGraph = full(await plugin.openGraph(panelGraph().scope, { win: other }));
 				await graphReady(secondGraph, expected);
-				check(secondGraph().win === other && !hasPen(graphTab), "The second graph did not take over");
+				check(secondGraph().win === other && !ownsFile(graphTab), "The second graph did not take over");
 			});
 			await act("Add shared references and return to the first window", async () => {
 				expected.coupling = toggle(secondGraph, "coupling");

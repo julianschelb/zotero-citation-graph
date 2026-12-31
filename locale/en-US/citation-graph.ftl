@@ -40,7 +40,11 @@ citation-graph-toolbar-back =
     .aria-label = Back to Citation Graph
 
 ## The tab's item pane
-citation-graph-pane-none = { $count } items in this view
+citation-graph-pane-none =
+    { $count ->
+        [one] 1 item in this view
+       *[other] { $count } items in this view
+    }
 citation-graph-pane-several = { $count } items selected
 
 ## Item pane section
