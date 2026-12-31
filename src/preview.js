@@ -88,7 +88,15 @@ var CitationGraphPreview = class extends CitationGraphSection {
 				path.setAttribute("class", side);
 				path.setAttribute("d", this.connector(x, y, mid));
 				lines.append(path);
-				plot.append(this.node(paper, side, y / height * 100));
+				const button = this.node(paper, side, y / height * 100);
+				const group = side === "references" ? "cites" : "citedBy";
+				const via = this.info.links?.[group].get(paper.id)?.via;
+				if (via) {
+					if (via.length === 1 && via[0] === "pdf") path.setAttribute("data-pdf-only", "");
+					button.title += "\n" + this.sourceNames(via);
+					button.setAttribute("aria-label", button.title);
+				}
+				plot.append(button);
 			}
 		};
 		branch(left, "references", 31);
@@ -113,12 +121,18 @@ var CitationGraphPreview = class extends CitationGraphSection {
 		return row;
 	}
 
-	render({ cites = [], citedBy = [] }) {
+	render(info) {
+		this.info = info;
+		const { cites = [], citedBy = [] } = info;
 		const graph = this.element("div", "cg-mini");
 		if (cites.length || citedBy.length) {
 			const labels = this.element("div", "cg-mini-head");
 			labels.append(this.element("span", "references", this.text("cites", { count: cites.length })),
 				this.element("span", "citing", this.text("cited-by", { count: citedBy.length })));
+			if (info.links) {
+				const source = this.text("links-" + this.linkSources(info.links));
+				graph.append(this.element("div", "cg-mini-caption", source));
+			}
 			graph.append(labels, this.diagram(cites, citedBy));
 			if (Math.max(cites.length, citedBy.length) > CitationGraphPreview.limit) {
 				graph.append(this.overflow(cites, citedBy));

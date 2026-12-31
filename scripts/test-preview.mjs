@@ -119,3 +119,19 @@ body._cgSection = null;
 await centre.click();
 assert.equal(opened.length, 0);
 console.log("ok - preview clicks respect the active paper and target");
+
+{
+	const links = {
+		cites: new Map([[1, { via: ["pdf"] }]]),
+		citedBy: new Map([[2, { via: ["openalex", "pdf"] }]])
+	};
+	section.render({ cites: [papers[0]], citedBy: [papers[1]], links });
+	const child = name => body.graph.children.find(node => node.className === name);
+	assert.equal(child("cg-mini-caption").textContent, "links-both");
+	const [svg, pdf, joint] = child("cg-mini-plot").children;
+	assert.equal(svg.children[0]["data-pdf-only"], "");
+	assert.equal(svg.children[1]["data-pdf-only"], undefined);
+	assert.match(pdf["aria-label"], /PDF$/);
+	assert.match(joint["aria-label"], /OpenAlex, PDF$/);
+}
+console.log("ok - the preview names mixed sources and exposes them on each keyboard target");

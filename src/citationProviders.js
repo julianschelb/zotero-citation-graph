@@ -24,6 +24,8 @@ var CitationGraphProviders = {
 	/** Each request belongs to one lookup. Zotero's own retry logic can wait
 	 * for hours, so getJSON applies the bounded retry policy instead. */
 	async requestJSON(url, options, epoch) {
+		// A retry or a menu that predates a change to local-only mode must stay offline.
+		if (Zotero.Prefs.get("citationgraph.sources") === "pdf") throw new Error("Catalogue lookups are disabled.");
 		let cancel;
 		try {
 			return await Zotero.HTTP.request(options.method || "GET", url, {
