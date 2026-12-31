@@ -22,14 +22,14 @@
 		boardControl() {
 			const board = this.settings.board;
 			if (!board) return "";
-			return `<button class="tb text" id="tb-board" aria-haspopup="menu" title="Choose, add, rename or delete a canvas">
+			return `<button class="tb text" id="tb-board" aria-haspopup="menu">
 				${icon("desk")}<span class="board-name">${escapeHTML(board.name)}</span>${icon("caret", "caret")}</button>`;
 		},
 
 		bindBoardControl() {
 			const button = document.querySelector("#tb-board");
 			if (!button) return;
-			button.setAttribute("aria-label", "Canvas: " + this.settings.board.name);
+			this.setBoardName(this.settings.board.name);
 			button.onclick = () => this.openBoardMenu(button).catch(error => this.host.showText("Canvas", error.message));
 		},
 
@@ -64,6 +64,7 @@
 			if (!button) return;
 			button.querySelector(".board-name").textContent = name;
 			button.setAttribute("aria-label", "Canvas: " + name);
+			button.title = name + "\nChoose, add, rename or delete a canvas";
 		},
 
 		/** Add Paper beside Zotero's list takes the papers that are selected there. */

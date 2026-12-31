@@ -42,6 +42,7 @@ var CitationGraphSection = class {
 	button(className, label, action) {
 		const button = this.element("button", "cg-button " + className, label);
 		button.type = "button";
+		button.title = label;
 		button.addEventListener("click", () => this.run(() => action(button)));
 		return button;
 	}
@@ -68,6 +69,7 @@ var CitationGraphSection = class {
 			this.body.append(this.element("div", "cg-note", this.text(info.incomplete ? "incomplete" : "unknown")));
 			if (info.citedBy.length) this.list("cited-by", info.citedBy, true);
 			const button = this.element("button", "cg-lookup", this.text("lookup"));
+			button.title = button.textContent;
 			button.addEventListener("click", async () => {
 				if (!this.active()) return;
 				button.disabled = true;
@@ -169,7 +171,7 @@ var CitationGraphSection = class {
 			}
 			this.visibleRows.set(key, shown);
 			if (shown === rows.length) button.remove();
-			else button.textContent = label();
+			else button.title = button.textContent = label();
 			first.querySelector(".box").focus({ preventScroll: true });
 		});
 		this.body.append(next);

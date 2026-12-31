@@ -128,6 +128,7 @@ var CitationGraphBridge = {
 			if (item.items) {
 				const menu = doc.createXULElement("menu");
 				menu.setAttribute("label", String(item.label));
+				menu.setAttribute("tooltiptext", String(item.label));
 				const submenu = doc.createXULElement("menupopup");
 				if (typeof item.items === "function") {
 					// Build only the branches the user opens, even in a deeply nested library.
@@ -147,6 +148,7 @@ var CitationGraphBridge = {
 			}
 			const entry = doc.createXULElement("menuitem");
 			entry.setAttribute("label", String(item.label));
+			entry.setAttribute("tooltiptext", String(item.label));
 			if (item.itemType) {
 				theme ??= doc.defaultView.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 				const icon = this.itemIconURI(item.itemType, theme);

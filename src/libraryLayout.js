@@ -93,7 +93,7 @@ var CitationGraphLibraryLayout = class {
 		root.setAttribute("role", "tablist");
 		const buttons = {};
 		for (const [name, label] of [["graph", "Citation Graph"], ["canvas", "Canvas"]]) {
-			const tab = buttons[name] = this.button("library-tab", "", () => this.onTab(name));
+			const tab = buttons[name] = this.button("library-tab", label, () => this.onTab(name));
 			tab.id = "cg-library-tab-" + name;
 			tab.textContent = label;
 			tab.setAttribute("role", "tab");
@@ -116,8 +116,8 @@ var CitationGraphLibraryLayout = class {
 		const box = this.element("div", "cg-library-empty");
 		const text = this.element("p", "");
 		text.textContent = "A canvas holds papers, pages and notes from any collection of this library.";
-		const create = this.button("library-new", "", onNewCanvas);
-		create.textContent = "New Canvas";
+		const create = this.button("library-new", "New Canvas", onNewCanvas);
+		create.textContent = create.title;
 		box.append(text, create);
 		return box;
 	}

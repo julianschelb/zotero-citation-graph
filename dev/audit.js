@@ -265,7 +265,7 @@ class Audit {
 			else if (snapshot.pageSelection.join() !== String(selected[0])) state.issues.push("The page did not follow " + selected[0]);
 		}
 		this.checkPage(state, entry, frame, kind, open);
-		this.controls(state, frame.doc, "#toolbar button, #statusbar button, .scratch-tools button, #save-alert button");
+		this.controls(state, frame.doc, "#toolbar button, #statusbar button, .scratch-tools button, #save-alert button, .note-details button");
 	}
 
 	checkPage(state, entry, frame, kind, open) {
@@ -293,6 +293,7 @@ class Audit {
 			const title = element.getAttribute("title") || element.getAttribute("tooltiptext");
 			const name = element.getAttribute("aria-label") || title || element.textContent.trim();
 			if (!name) state.issues.push("Unnamed button " + element.className);
+			if (!this.previousRelease && !title) state.issues.push("Missing tooltip on " + (element.id || name));
 			if (element.scrollWidth > element.clientWidth + 1 && element.textContent.trim() && !title) {
 				state.issues.push("Clipped control without a tooltip: " + name);
 			}

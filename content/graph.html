@@ -31,10 +31,10 @@
 		<aside class="scope-filters" aria-label="Filter papers">
 			<div class="scope-actions">
 				<h2>Filters</h2>
-				<button class="tb text" id="scope-reset">Reset</button>
+				<button class="tb text" id="scope-reset" title="Reset filters">Reset</button>
 			</div>
 			<div>
-				<input id="scope-find" type="search" placeholder="Find a collection" aria-label="Find a collection" hidden>
+				<input id="scope-find" title="Find a collection" type="search" placeholder="Find a collection" aria-label="Find a collection" hidden>
 				<section aria-label="Collections" id="scope-group"></section>
 				<p id="scope-empty" hidden>No matching collections</p>
 			</div>
@@ -42,18 +42,18 @@
 			<p>Each paper counts once, under its first collection alphabetically at this level.</p>
 		</aside>
 		<section class="scope-papers" aria-label="Papers">
-			<input id="scope-query" type="search" placeholder="Search by title, creator, year, DOI or key" aria-label="Search papers" spellcheck="false">
+			<input id="scope-query" title="Search by title, creator, year, DOI or key" type="search" placeholder="Search by title, creator, year, DOI or key" aria-label="Search papers" spellcheck="false">
 			<section aria-label="Publication years" id="scope-year"></section>
 			<div id="scope-active" class="scope-actions" hidden></div>
 			<div class="scope-actions">
 				<span role="status" id="scope-status"></span>
-				<button class="btn" id="scope-prev" disabled>Previous</button>
-				<button class="btn" id="scope-next" disabled>Next</button>
+				<button class="btn" id="scope-prev" title="Previous page" disabled>Previous</button>
+				<button class="btn" id="scope-next" title="Next page" disabled>Next</button>
 			</div>
 			<div id="scope-results"></div>
 			<div class="scope-actions">
 				<button class="btn" id="scope-page" disabled>Select This Page</button>
-				<button class="btn" id="scope-clear">Clear Selection</button>
+				<button class="btn" id="scope-clear" title="Clear selection">Clear Selection</button>
 				<button class="btn" id="scope-matches" hidden>Open Matches</button>
 				<button class="btn" id="scope-open" disabled>Open Selection</button>
 			</div>
@@ -62,9 +62,9 @@
 </main>
 <div id="save-alert" class="save-alert" role="alert" hidden>
 	<span></span>
-	<button class="btn" id="save-retry">Retry</button>
-	<button class="btn" id="save-copy">Save a Copy…</button>
-	<button class="btn" id="save-dismiss">Dismiss</button>
+	<button class="btn" id="save-retry" title="Try saving again">Retry</button>
+	<button class="btn" id="save-copy" title="Save a separate copy of your changes">Save a Copy…</button>
+	<button class="btn" id="save-dismiss" title="Dismiss this warning">Dismiss</button>
 </div>
 <script src="lib/d3.min.js"></script>
 <script src="analysis.js"></script>

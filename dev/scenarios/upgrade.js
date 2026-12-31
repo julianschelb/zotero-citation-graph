@@ -19,6 +19,9 @@ async function scenario(dev) {
 	const run = (boards ? { seed: seedBoard, upgrade: upgradeBoard, back: backBoard } : { seed, upgrade, back })[phase];
 	// Preserve non-default settings independently of the files and tab list.
 	dev.audit.goal = "Upgrade " + phase;
+	// Older installers lack some tooltips. Check the original layout on those
+	// launches, and require the improved labels every time the candidate opens.
+	dev.audit.previousRelease = phase === "seed" || phase === "back";
 	await dev.action(phase === "seed" ? "Change sort order and relation settings" : "Check personal settings", () => {
 		const settings = { sectionSort: "title", includeRelated: false };
 		for (const [name, value] of Object.entries(settings)) {

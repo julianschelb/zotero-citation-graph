@@ -39,6 +39,8 @@ var CitationGraphPane = {
 
 		const splitter = doc.createXULElement("splitter");
 		splitter.className = "citation-graph-splitter";
+		splitter.setAttribute("aria-label", "Resize item pane");
+		splitter.setAttribute("tooltiptext", "Resize item pane");
 		splitter.setAttribute("resizebefore", "closest");
 		splitter.setAttribute("resizeafter", "closest");
 		splitter.setAttribute("collapse", "after");

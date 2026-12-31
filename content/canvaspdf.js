@@ -33,7 +33,7 @@
 			bar.className = "scratch-pages";
 			bar.innerHTML = [
 				'<button class="tb" aria-label="Previous page" title="Previous page (Page Up)">‹</button>',
-				'<input type="number" min="1" step="1" required aria-label="Go to page">',
+				'<input type="number" min="1" step="1" required aria-label="Go to page" title="Go to page">',
 				'<span></span>',
 				'<button class="tb" aria-label="Next page" title="Next page (Page Down)">›</button>',
 				'<button class="tb text" aria-label="Pin current page" title="Pin a separate copy of this page">Pin</button>'

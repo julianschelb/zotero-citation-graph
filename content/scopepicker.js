@@ -132,13 +132,13 @@
 			const first = this.root.hidden;
 			this.root.hidden = false;
 			this.limit = Math.min(data.subsetLimit, data.total - 1);
-			this.title.textContent = data.name;
+			this.title.title = this.title.textContent = data.name;
 			const count = data.total.toLocaleString();
 			const action = data.total > data.subsetLimit
 				? "Filter or select up to " + this.limit + " papers to open in a new tab."
 				: "Filter the list or select papers to open a smaller set in a new tab.";
 			this.summary.textContent = count + " papers. " + action;
-			this.detail.textContent = data.ranked ? "Return to Graph" : "Show All " + count + " Papers";
+			this.detail.title = this.detail.textContent = data.ranked ? "Return to Graph" : "Show All " + count + " Papers";
 			if (first) this.input.focus();
 			// Don't restart a long scan on every import burst. Paint this page,
 			// then catch up once with changes made during the scan.
@@ -170,13 +170,13 @@
 			}
 			const remaining = this.limit - this.chosen.size;
 			this.page.disabled = full || !available;
-			this.page.textContent = !full && available > remaining ? "Select First " + remaining : "Select This Page";
+			this.page.title = this.page.textContent = !full && available > remaining ? "Select First " + remaining : "Select This Page";
 			this.clear.disabled = !this.chosen.size;
-			this.open.textContent = this.chosen.size ? "Open Selection (" + this.chosen.size + ")" : "Open Selection";
+			this.open.title = this.open.textContent = this.chosen.size ? "Open Selection (" + this.chosen.size + ")" : "Open Selection";
 			this.open.disabled = this.opening || !this.chosen.size || remaining < 0;
 			this.matches.hidden = !this.matchIDs?.length || this.matchIDs.length > this.limit;
 			this.matches.disabled = this.opening;
-			this.matches.textContent = "Open Matches (" + (this.matchIDs?.length || 0) + ")";
+			this.matches.title = this.matches.textContent = "Open Matches (" + (this.matchIDs?.length || 0) + ")";
 			this.open.hidden = !this.chosen.size && !this.matches.hidden;
 		}
 
@@ -211,8 +211,8 @@
 				const button = element("button", this.labels[key] + " ×");
 				button.className = "tb text";
 				button.dataset.filter = key;
-				button.title = "Remove filter";
-				button.setAttribute("aria-label", "Remove " + FACET_NAMES[key] + " filter " + this.labels[key]);
+				button.title = "Remove " + FACET_NAMES[key] + " filter " + this.labels[key];
+				button.setAttribute("aria-label", button.title);
 				button.onclick = () => this.filter(key);
 				this.active.append(button);
 			}
@@ -242,7 +242,8 @@
 				next.disabled = start + size >= rows.length;
 				for (const [button, step, name] of [[prev, -size, "Previous"], [next, size, "Next"]]) {
 					button.className = "tb";
-					button.setAttribute("aria-label", name + " " + FACET_NAMES[key].toLowerCase());
+					button.title = name + " " + FACET_NAMES[key].toLowerCase();
+					button.setAttribute("aria-label", button.title);
 					button.onclick = () => {
 						this.renderChart(key, rows, start + step);
 						section.querySelector(".scope-bar").focus();
@@ -326,6 +327,7 @@
 			const rows = document.createDocumentFragment();
 			for (const item of items) {
 				const row = element("label");
+				row.title = [item.title || "Untitled", item.label || item.key].join("\n");
 				const box = element("input");
 				box.type = "checkbox";
 				box.value = item.id;

@@ -30,6 +30,8 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 		this.onUnload = () => this.destroy();
 		win.addEventListener("unload", this.onUnload, { once: true });
 		this.splitter = doc.createXULElement("splitter");
+		this.splitter.setAttribute("aria-label", "Resize PDF reader");
+		this.splitter.setAttribute("tooltiptext", "Resize PDF reader");
 		this.splitter.setAttribute("orient", "horizontal");
 		this.splitter.setAttribute("resizebefore", "closest");
 		this.splitter.setAttribute("resizeafter", "closest");

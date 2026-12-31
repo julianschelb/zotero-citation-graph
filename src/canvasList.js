@@ -57,6 +57,7 @@ var CitationGraphCanvasList = class {
 
 	setOpen(open, remember = true) {
 		this.open = open;
+		this.toggle.title = open ? "Collapse Canvases" : "Expand Canvases";
 		this.toggle.setAttribute("aria-expanded", String(open));
 		this.list.hidden = !open;
 		if (remember) this.plugin.setPref("canvasList", open ? "open" : "closed");
@@ -105,12 +106,14 @@ var CitationGraphCanvasList = class {
 	render() {
 		if (!this.root) return;
 		const focused = this.list.contains(this.win.document.activeElement) ? this.win.document.activeElement.dataset.board : null;
+		// Deleting the focused board must leave a reachable row in the list.
+		const tabStop = focused && this.boards.some(board => board.id === focused) ? focused : this.boards[0]?.id;
 		const current = this.current();
-		const rows = this.boards.map((board, index) => {
+		const rows = this.boards.map(board => {
 			const row = this.element("div", "cg-canvases-row");
 			row.setAttribute("role", "listitem");
 			row.dataset.board = board.id;
-			row.tabIndex = (focused ? board.id === focused : index === 0) ? 0 : -1;
+			row.tabIndex = board.id === tabStop ? 0 : -1;
 			row.title = board.name;
 			if (board.id === current) row.setAttribute("aria-current", "true");
 			row.append(this.element("span", "cg-canvases-icon"), this.element("span", "cg-canvases-name", board.name));
@@ -126,7 +129,7 @@ var CitationGraphCanvasList = class {
 			rows.push(empty);
 		}
 		this.list.replaceChildren(...rows);
-		if (focused) this.list.querySelector('[tabindex="0"]')?.focus();
+		if (focused) (this.list.querySelector('[tabindex="0"]') || this.toggle).focus();
 	}
 
 	// One tab stop for the list. Arrow keys move, Enter opens, the Menu key acts on the row.

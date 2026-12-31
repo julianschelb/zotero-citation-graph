@@ -31,6 +31,7 @@
 			text.className = "note-text";
 			text.tabIndex = 0;
 			text.dataset.placeholder = "Double-click to write";
+			text.title = card.zoteroKey ? "Zotero note" : "Press Enter or F2 to edit";
 			text.setAttribute("role", "textbox");
 			text.setAttribute("aria-label", "Note text");
 			text.setAttribute("aria-multiline", "true");
@@ -106,6 +107,7 @@
 			const open = document.createElement("button");
 			open.className = "note-open";
 			open.textContent = "Zotero note";
+			open.title = open.textContent;
 			open.disabled = true;
 			el.querySelector("header").append(open);
 			const text = el.querySelector(".note-text");
@@ -114,11 +116,12 @@
 			const data = paper && await app.host.deskNote(paper.id, card.zoteroKey).catch(() => null);
 			if (!el.isConnected || !this.board.cards.includes(card)) return;
 			if (!data || data.key !== card.zoteroKey) {
-				text.textContent = "Note unavailable";
+				text.title = open.title = text.textContent = "Note unavailable";
 				return;
 			}
 			this.board.desk.zoteroNotes.set(card.id, { title: data.title });
 			text.textContent = data.text || data.title;
+			text.title = open.title = data.title ? "Open in Zotero: " + data.title : "Open in Zotero";
 			open.disabled = false;
 			open.onclick = () => app.navigatePaper(paper.id, "note", data.id).catch(() => {
 				if (el.isConnected) this.board.message("Could not open this note in Zotero.");
@@ -158,6 +161,7 @@
 			this.board.pick(card.id);
 			const before = { text: card.text || "", marks: card.marks };
 			text.contentEditable = "true";
+			text.title = "Press Escape to cancel";
 			text.setAttribute("aria-readonly", "false");
 			text.focus({ preventScroll: true });
 			document.getSelection().selectAllChildren(text);
@@ -189,6 +193,7 @@
 			text.onblur = text.oninput = text.onkeydown = null;
 			const after = keep ? notes.read(text, card) : before;
 			text.contentEditable = "false";
+			text.title = "Press Enter or F2 to edit";
 			text.setAttribute("aria-readonly", "true");
 			// Checkpoint the unedited value once, even after many input events.
 			applyText(card, before);

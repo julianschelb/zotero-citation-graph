@@ -119,20 +119,21 @@
 				'<button class="tb text" data-tool="redo">Redo</button>',
 				'</div><div class="scratch-feedback" role="status"></div>'
 			].join("");
-			if (this.app.settings?.embedded) this.compactTools(root);
+			this.labelTools(root);
 			this.desk.stage.append(root);
 			this.world = root.querySelector(".world");
 			this.lines = root.querySelector("g");
 			this.pieces = root.querySelector(".pieces");
 		}
 
-		compactTools(root) {
-			root.querySelector(".scratch-hint").textContent = "Drag a paper here from Zotero, or select one and choose Add Paper.";
+		labelTools(root) {
+			const compact = this.app.settings?.embedded;
+			if (compact) root.querySelector(".scratch-hint").textContent = "Drag a paper here from Zotero, or select one and choose Add Paper.";
 			const icons = { page: "pin", image: "image", note: "note", remove: "trash", undo: "undo", redo: "undo" };
 			for (const button of root.querySelectorAll("[data-tool]")) {
 				const name = icons[button.dataset.tool];
-				if (!name) continue;
 				button.title = button.textContent;
+				if (!compact || !name) continue;
 				button.setAttribute("aria-label", button.title);
 				button.innerHTML = window.CGPageTools.icon(name, "i16") + "<span>" + button.title + "</span>";
 			}
@@ -356,7 +357,8 @@
 		}
 
 		message(text) {
-			this.root.querySelector(".scratch-feedback").textContent = text;
+			const feedback = this.root.querySelector(".scratch-feedback");
+			feedback.title = feedback.textContent = text;
 		}
 
 		pick(id) {
@@ -368,7 +370,7 @@
 				const selected = Number(el.dataset.piece) === id;
 				el.classList.toggle("picked", selected);
 				el.classList.toggle("selected", selected);
-				if (el.dataset.caption) el.setAttribute("aria-pressed", selected);
+				if (el.dataset.connection) el.setAttribute("aria-pressed", selected);
 			}
 			this.message("");
 			this.updateTools();
@@ -736,11 +738,11 @@
 				this.notes.render(el, card);
 			}
 			else if (card.kind === "frame" || card.kind === "label") {
-				heading.textContent = card.title;
+				heading.title = heading.textContent = card.title;
 				if (card.colour) el.style.setProperty("--frame-colour", "var(" + card.colour + ")");
 			}
 			else if (card.kind === "image") {
-				heading.textContent = card.title;
+				heading.title = heading.textContent = card.title;
 				const image = document.createElement("img");
 				image.src = card.src;
 				image.alt = card.title;
@@ -879,21 +881,33 @@
 			const { line } = arrow;
 			const label = arrow.label = document.createElementNS(svg, "text");
 			label.textContent = text;
-			for (const target of [line, label]) {
-				const title = document.createElementNS(svg, "title");
-				title.textContent = text;
-				target.append(title);
-			}
+			const title = document.createElementNS(svg, "title");
+			title.textContent = text;
+			label.append(title);
 			label.setAttribute("aria-hidden", "true");
 			label.onpointerdown = line.onpointerdown;
 			this.lines.append(label);
+		}
 
-			// Give the arrow and its caption a single keyboard stop.
-			const id = Number(line.dataset.piece);
-			line.dataset.caption = "true";
+		connectionEndpoint(card) {
+			const paper = card.key && this.app.byKey.get(card.key);
+			const name = paper?.label || card.title || (card.kind || "card") + " " + card.id;
+			return card.kind === "page" ? name + ", page " + card.page : name;
+		}
+
+		// The line is the single keyboard stop, even without a visible caption.
+		bindConnection(arrow, edge) {
+			const { line } = arrow;
+			const id = edge.id;
+			const name = edge.label ? "Select connection: " + edge.label
+				: "Select connection from " + this.connectionEndpoint(arrow.from) + " to " + this.connectionEndpoint(arrow.to);
+			const title = document.createElementNS(svg, "title");
+			title.textContent = edge.label || name;
+			line.append(title);
+			line.dataset.connection = "true";
 			line.setAttribute("tabindex", "0");
 			line.setAttribute("role", "button");
-			line.setAttribute("aria-label", "Select connection: " + text);
+			line.setAttribute("aria-label", name);
 			line.setAttribute("aria-pressed", this.selection === id);
 			line.onkeydown = event => {
 				if (event.key !== "Enter" && event.key !== " ") return;
@@ -922,6 +936,7 @@
 					this.root.focus({ preventScroll: true });
 				};
 				this.lines.append(line);
+				this.bindConnection(arrow, edge);
 				if (edge.label) this.addCaption(arrow, edge.label);
 				this.arrows.push(arrow);
 			}

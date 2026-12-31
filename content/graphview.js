@@ -373,8 +373,8 @@
 					<p>To find links for ${count}, Citation Graph sends titles and DOIs to OpenAlex and, if enabled, Semantic Scholar.</p>
 					<p>You can browse your papers now and look up citations later from the toolbar.</p>
 					<div class="notice-actions">
-						<button class="btn" id="skip-lookup">Continue Without Lookup</button>
-						<button class="btn primary" id="start-lookup">Look Up Citations</button>
+						<button class="btn" id="skip-lookup" title="Continue without looking up citations">Continue Without Lookup</button>
+						<button class="btn primary" id="start-lookup" title="Look up citations for this view">Look Up Citations</button>
 					</div>`;
 				this.notice.querySelector("#skip-lookup").onclick = () => this.dismissLookup();
 				this.notice.querySelector("#start-lookup").onclick = () => app.command("lookup");

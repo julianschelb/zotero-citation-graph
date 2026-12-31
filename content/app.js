@@ -562,7 +562,7 @@
 
 		buildSidebar() {
 			this.el.sidebar.innerHTML = `
-				<div class="search">${icon("search")}<input id="search" type="text" placeholder="${strings.filter}" aria-label="${strings.filter}" spellcheck="false"><button class="tb clear" id="search-clear" hidden aria-label="Clear">${icon("close", "i16")}</button></div>
+				<div class="search">${icon("search")}<input id="search" type="text" title="${strings.filter}" placeholder="${strings.filter}" aria-label="${strings.filter}" spellcheck="false"><button class="tb clear" id="search-clear" title="Clear filter" hidden aria-label="Clear filter">${icon("close", "i16")}</button></div>
 				<div class="sections" id="sections"></div>`;
 			this.el.search = findElement("#search");
 			this.el.sections = findElement("#sections");
@@ -742,7 +742,7 @@
 			const sectionHTML = (id, title, body, { count = "", extra = "", hint = "" } = {}) => `
 				<section class="sec ${id}" data-open="${open[id] !== false}">
 					<div class="head" title="${escapeHTML(hint)}"><span class="title">${escapeHTML(title)}</span><span class="count">${count}</span><span class="grow"></span>${extra || ""}
-						<button class="tb" data-toggle="${id}" aria-label="Expand or Collapse ${escapeHTML(title)}" aria-expanded="${open[id] !== false}">${icon("twisty", "i16 twisty")}</button></div>
+						<button class="tb" data-toggle="${id}" title="Expand or Collapse ${escapeHTML(title)}" aria-label="Expand or Collapse ${escapeHTML(title)}" aria-expanded="${open[id] !== false}">${icon("twisty", "i16 twisty")}</button></div>
 					<div class="body">${body}</div>
 				</section>`;
 			const total = this.nodes.length;
@@ -815,11 +815,11 @@
 				return;
 			}
 			if (!this.suggestions) {
-				box.innerHTML = `<div class="hint">${this.data.missing} works are cited by several items here, but are not in this collection. Showing them looks their titles up in OpenAlex.</div><button class="btn small" id="missing-load">Show Them</button>`;
+				box.innerHTML = `<div class="hint">${this.data.missing} works are cited by several items here, but are not in this collection. Showing them looks their titles up in OpenAlex.</div><button class="btn small" id="missing-load" title="Look up these titles in OpenAlex">Show Them</button>`;
 				findElement("#missing-load").onclick = event => this.loadSuggestions(box, event.currentTarget);
 				return;
 			}
-			box.innerHTML = `<div class="rowlist">${this.suggestions.map((work, i) => `<button class="r two missing" data-i="${i}" title="Show the ${work.count} papers in this view that cite this work">
+			box.innerHTML = `<div class="rowlist">${this.suggestions.map((work, i) => `<button class="r two missing" data-i="${i}" title="${escapeHTML(work.title || "Untitled")}&#10;Show the ${work.count} papers in this view that cite this work">
 				${this.typeIcon({ type: work.itemType })}
 				<span class="main-text"><span class="ttl">${escapeHTML(work.title)}</span><span class="sub">${escapeHTML([(work.authors || []).map(a => a.split(" ").pop()).join(", ") + (work.more ? " et al." : ""), work.year].filter(Boolean).join(" · "))}</span></span>
 				<span class="n">${work.count}</span></button>`).join("")}</div><div class="hint">The number says how many items here cite the work. Right-click a work to add it.</div>`;
@@ -864,7 +864,7 @@
 		async loadSuggestions(box, button) {
 			if (!this.data?.missing || this.data.citationOnly) return;
 			button.disabled = true;
-			button.textContent = "Looking up…";
+			button.title = button.textContent = "Looking up…";
 			try {
 				const data = this.data;
 				const suggestions = await host.suggestions();
@@ -876,6 +876,7 @@
 				if (!box.isConnected) return;
 				this.suggestions = null;
 				button.disabled = false;
+				button.title = "Retry looking up these titles in OpenAlex";
 				button.textContent = "Retry";
 				host.log(`suggestions failed: ${err}`);
 				box.querySelector(".hint").textContent = "The titles could not be looked up right now. Try again later.";
@@ -959,6 +960,7 @@
 			msg.classList.toggle("paper", this.selected.size === 1);
 			// In a narrow window, a wrapped line ends with the separator instead of starting with it.
 			msg.innerHTML = html.replaceAll(" · ", "\u00a0· ");
+			msg.title = msg.textContent;
 			for (const button of msg.querySelectorAll("[data-go]")) {
 				button.onclick = () => this.navigation.menu(button, button.dataset.go);
 			}
