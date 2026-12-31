@@ -212,6 +212,14 @@ assert.equal(await desk.load("both"), saved("window zero"));
 	await editing.save(view("draft", [], null));
 	await looking.load();
 	await looking.save(view("draft", ["P"], [4, 5, 2]));
+	// A tab can zoom its Timeline. The library version only scrolls and must
+	// carry the new transform through its next save, even without an edit.
+	const tab = files.get(file);
+	assert.equal(editing.isUpToDate(tab), true, "no competing edit");
+	assert.equal(editing.isUpToDate(tab, { keepTimelineCamera: true }), false, "refresh the panel from the tab's camera");
+	const frameOnly = JSON.parse(tab);
+	frameOnly.timeline.transform = null;
+	assert.equal(editing.isUpToDate(JSON.stringify(frameOnly), { keepTimelineCamera: true }), true, "ignore a resize");
 	await editing.save(view("edited", [], null));
 	assert.equal(editing.conflict, null);
 	assert.equal(files.get(file), view("edited", [], null), "keep saving after the other window only looked");

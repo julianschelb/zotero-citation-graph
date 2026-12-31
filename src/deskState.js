@@ -130,12 +130,13 @@ var CitationGraphDeskState = {
 
 	// A window changes its selection, open view, sidebar and cameras just by
 	// being used. The rest of the saved view is the user's work.
-	contents(json) {
+	contents(json, { keepTimelineCamera = false } = {}) {
 		const state = JSON.parse(json);
 		// libraryFrames records the size used to centre each camera, including
 		// the space above the lookup row when no paper is selected.
 		for (const key of ["selected", "view", "sidebar", "libraryFrames"]) delete state[key];
-		for (const view of [state.graph, state.timeline, state.desk, state.desk?.own]) {
+		if (!keepTimelineCamera && state.timeline) delete state.timeline.transform;
+		for (const view of [state.graph, state.desk, state.desk?.own]) {
 			if (view) delete view.transform;
 		}
 		if (state.graph) delete state.graph.transforms;
@@ -276,10 +277,10 @@ var CitationGraphDeskSession = class {
 
 	// True while the file holds the work this window last read or wrote. A
 	// draft or backup recovered on load was never the file at this revision.
-	isUpToDate(current) {
+	isUpToDate(current, options) {
 		if (this.lastSaved === null || this.recovery || this.warning) return false;
 		try {
-			return CitationGraphDeskState.contents(current) === CitationGraphDeskState.contents(this.lastSaved);
+			return CitationGraphDeskState.contents(current, options) === CitationGraphDeskState.contents(this.lastSaved, options);
 		}
 		catch {
 			return false;

@@ -123,12 +123,14 @@ var CitationGraphEditors = {
 		if (this.shown.get(entry.win) === entry) this.shown.delete(entry.win);
 	},
 
-	// True when the file holds work that this page has not read. A selection or
-	// a camera that another page saved is no such work: the next save keeps it.
-	async behind(desk) {
+	// A tab keeps its own selection and cameras. The library Timeline only
+	// scrolls, so it must carry the tab's zoom through the next panel save.
+	async behind(entry) {
+		const desk = entry.session.desk;
 		if (!desk || desk.revision === undefined || desk.conflict || desk.revision === desk.currentRevision) return false;
 		try {
-			return !desk.isUpToDate(await IOUtils.readUTF8(desk.file));
+			const keepTimelineCamera = !!entry.libraryPane && !entry.board;
+			return !desk.isUpToDate(await IOUtils.readUTF8(desk.file), { keepTimelineCamera });
 		}
 		catch {
 			return true;
@@ -139,7 +141,7 @@ var CitationGraphEditors = {
 		await CitationGraphDesk.flush();
 		const current = () => !entry.closed && this.edits(entry);
 		if (!current()) return;
-		const behind = await this.behind(entry.session.desk);
+		const behind = await this.behind(entry);
 		if (!current()) return;
 		if (behind) this.reload(entry);
 		else this.wake(plugin, entry);
@@ -181,7 +183,7 @@ var CitationGraphEditors = {
 		for (const win of plugin._windows) {
 			const page = this.selectedPage(plugin, win);
 			if (!page || page.closed || this.file(page) !== file || this.edits(page)) continue;
-			if (await this.behind(page.session.desk) && !page.closed && !this.edits(page)) this.reload(page);
+			if (await this.behind(page) && !page.closed && !this.edits(page)) this.reload(page);
 		}
 	},
 
