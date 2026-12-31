@@ -159,13 +159,31 @@ async function scenario(dev) {
 		await dev.step("open a PDF in a separate tab", async () => {
 			await choose(local(pdf), ["Open in New Tab"], true);
 			const readerID = await dev.until(() => win.Zotero_Tabs.selectedID !== id && win.Zotero_Tabs.selectedID, 9000, "reader tab");
-			await dev.until(() => Zotero.Reader.getByTabID(readerID)?.itemID === pdf.getAttachments()[0], 8000, "expected PDF");
+			// A tab ID exists while the reader is still opening. Closing it at
+			// that point can transfer focus during the next context menu.
+			await dev.until(() => {
+				const reader = Zotero.Reader.getByTabID(readerID);
+				return reader?.itemID === pdf.getAttachments()[0]
+					&& Number.isInteger(reader._internalReader?._state.primaryViewStats?.pageIndex);
+			}, 8000, "expected PDF");
 			win.Zotero_Tabs.close(readerID);
 			win.Zotero_Tabs.select(id);
+			await dev.until(() => win.Zotero_Tabs.selectedID === id && !Zotero.Reader.getByTabID(readerID),
+				4500, "reader closed and original graph selected");
 			assert(entry.selected[0] === String(source.id), "Source selection changed");
 		});
 		await dev.step("open metadata in a separate tab", async () => {
-			await choose(local(metadata), ["Open in New Tab"], true);
+			// Require a real pointer target in the restored section, even if a
+			// tab change replaced the row since the last menu.
+			const row = await dev.until(() => {
+				const target = local(metadata);
+				if (!target?.isConnected || !body._cgSection?.active()) return false;
+				target.scrollIntoView({ block: "nearest" });
+				const box = target.getBoundingClientRect();
+				const hit = win.document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+				return target.contains(hit) && target;
+			}, 4500, "visible metadata row");
+			await choose(row, ["Open in New Tab"], true);
 			const newID = await dev.until(() => win.Zotero_Tabs.selectedID !== id && win.Zotero_Tabs.selectedID, 9000, "metadata tab");
 			if (win.Zotero_Tabs.addLibraryTab) {
 				const view = await win.ZoteroPane.waitForLibraryView(newID);
