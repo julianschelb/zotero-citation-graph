@@ -411,7 +411,12 @@ async function scenario(dev) {
 			await act("Inspect both changes in the library pane", async () => {
 				tabs.select(library);
 				await graphReady(panelGraph, expected);
+			});
+			await act("Check the settled author labels and icons after switching windows", async () => {
+				const result = await dev.inspectLabels(panelGraph().iframe);
 				await dev.shot("editor-shared-graph");
+				await dev.shot("editor-labels", { element: panelGraph().iframe, scale: 3 });
+				check(result.visible > 0 && !result.collisions.length, "Overlapping graph labels: " + JSON.stringify(result));
 			});
 		});
 		await shared("E16", "Keep a final graph change when closing a window", async act => {

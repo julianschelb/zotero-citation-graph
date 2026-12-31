@@ -45,13 +45,15 @@
 		}
 	}
 
-	// Use a consistent order for the initial layout and any necessary fallback.
-	function positions(x, y, radius, width, height) {
+	// Reserve the full SVG line including its outline. The subtitle shares
+	// the outline and sits 13px below the first baseline.
+	function positions(x, y, radius, width, withTitle = false) {
+		const height = withTitle ? 32 : 20;
 		return [
-			["below", { x0: x - width / 2, x1: x + width / 2, y0: y + radius + 2, y1: y + radius + 2 + height }],
-			["above", { x0: x - width / 2, x1: x + width / 2, y0: y - radius - 3 - height, y1: y - radius - 3 }],
-			["right", { x0: x + radius + 4, x1: x + radius + 4 + width, y0: y - 8, y1: y - 8 + height }],
-			["left", { x0: x - radius - 4 - width, x1: x - radius - 4, y0: y - 8, y1: y - 8 + height }]
+			["below", { x0: x - width / 2, x1: x + width / 2, y0: y + radius + 1.5, y1: y + radius + 1.5 + height }],
+			["above", { x0: x - width / 2, x1: x + width / 2, y0: y - radius - 1.5 - height, y1: y - radius - 1.5 }],
+			["right", { x0: x + radius + 4, x1: x + radius + 4 + width, y0: y - 12, y1: y - 12 + height }],
+			["left", { x0: x - radius - 4 - width, x1: x - radius - 4, y0: y - 12, y1: y - 12 + height }]
 		];
 	}
 
@@ -71,7 +73,7 @@
 	function positionWithTitle(paper, dot, preferred, moving, free) {
 		const line = paper._g._label.children[1];
 		const width = Math.max(paper._labelWidth, textWidth(paper._subtitle) * 0.9) + 4;
-		const candidates = positions(...dot, width, 29);
+		const candidates = positions(...dot, width, true);
 		if (moving && preferred) {
 			return line.textContent ? candidates.find(([side]) => side === preferred) : undefined;
 		}
@@ -79,6 +81,17 @@
 		const title = place ? paper._subtitle : "";
 		if (line.textContent !== title) line.textContent = title;
 		return place;
+	}
+
+	// A selected dot can be surrounded on every side in a narrow pane.
+	// Keep its caption as close as possible, moving out one half-line at a time.
+	function nearbyCaption([x, y, radius], width, preferred, free) {
+		for (let gap = 10; gap <= 100; gap += 10) {
+			const choices = positions(x, y, radius + gap, width);
+			const place = choosePosition(choices, preferred, false, free);
+			if (place) return { gap, place };
+		}
+		return null;
 	}
 
 	function reserveDots(papers, { x, y, k, scale, width, height }) {
@@ -99,32 +112,36 @@
 		arrange(order, papers, screen, { selected, hover, stableSides, animateMoves, moving }) {
 			const { x, y, k, scale, width, height } = screen;
 			const occupied = reserveDots(papers, screen);
-			const fits = box => box.x0 >= 3 && box.x1 <= width - 3 && box.y0 >= 3 && box.y1 <= height - 3;
-			const free = ([, box]) => fits(box) && !occupied.overlaps(box);
+			const fits = (box, margin) => box.x0 >= margin && box.x1 <= width - margin && box.y0 >= margin && box.y1 <= height - margin;
+			const free = ([, box]) => fits(box, 3) && !occupied.overlaps(box);
+			const freeToEdge = ([, box]) => fits(box, 0) && !occupied.overlaps(box);
 
 			for (const paper of order) {
 				const chosen = selected.has(paper.id);
 				// Landmark records are temporary. Their SVG groups survive zooms.
 				const preferred = stableSides && paper._g._labelSide;
 				const cx = paper.x * k + x, cy = paper.y * k + y, radius = paper._r * scale;
-				let place;
+				let place, gap = 0;
 				if (chosen && paper._subtitle) {
 					place = positionWithTitle(paper, [cx, cy, radius], preferred, moving, free);
 				}
 
 				// Keep the selected author and year visible even in a crowded graph.
 				if (!place) {
-					const candidates = positions(cx, cy, radius, paper._labelWidth + 4, 15);
+					const candidates = positions(cx, cy, radius, paper._labelWidth + 4);
 					place = choosePosition(candidates, preferred, moving, free);
 					if (!place && (chosen || paper === hover)) {
-						place = choosePosition(candidates, preferred, false, ([, box]) => fits(box)) || candidates[0];
+						const nearby = nearbyCaption([cx, cy, radius], paper._labelWidth + 4, preferred, freeToEdge);
+						if (nearby) ({ place, gap } = nearby);
+						else place = choosePosition(candidates, preferred, false, ([, box]) => fits(box, 3)) || candidates[0];
 					}
 				}
 				paper._g.classList.toggle("nolabel", !place);
 				if (!place) continue;
 				occupied.add(place[1]);
 				// draw() already follows the dot at the current scale while zooming.
-				if (moving && preferred === place[0] && paper._where === preferred) continue;
+				if (moving && preferred === place[0] && paper._where === preferred && paper._labelGap === gap) continue;
+				paper._labelGap = gap;
 				paper._g._labelSide = place[0];
 				this.placeLabel(paper, place[0], scale, chosen, animateMoves && !!preferred);
 			}
@@ -210,13 +227,13 @@
 
 		/** Puts the label of a paper under, above, right or left of its dot. */
 		placeLabel(paper, where, dotScale, selected, animate = false) {
-			const lab = paper._g._label, r = paper._r;
+			const lab = paper._g._label, r = paper._r + (paper._labelGap || 0) / dotScale;
 			paper._where = where;
 			this.placeIcon(paper, where);
 			lab.setAttribute("class", `lab ${where}`);
 			const lines = lab.children[1].textContent && selected ? 2 : 1;
 			const at = {
-				below: [0, r + 4 + 11 / dotScale],
+				below: [0, r + 16 / dotScale],
 				above: [0, -r - (lines === 2 ? 20 : 7) / dotScale],
 				right: [r + 5 / dotScale, 4 / dotScale],
 				left: [-r - 5 / dotScale, 4 / dotScale]

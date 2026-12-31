@@ -195,6 +195,43 @@ for (const where of ["left", "right", "above", "below"]) {
 	app.selected.clear();
 }
 
+// In the shared graph the title of the selected paper sits above its dot.
+// The line below the neighbour must leave room for both text outlines.
+{
+	const paper = { ...node(2), x: 129, y: 456, _r: 4, _labelWidth: 68, _subtitle: "Paraphrase type identification for…" };
+	const neighbour = { ...node(1), x: 137, y: 392, _r: 6.5, _labelWidth: 90 };
+	paper._g._labelSide = "above";
+	neighbour._g._labelSide = "below";
+	const screen = { x: 0, y: 0, k: 1, scale: 1, width: 617, height: 764 };
+	const options = { selected: new Set([paper.id]), stableSides: true };
+	graph.labels.arrange([paper, neighbour], [paper, neighbour], screen, options);
+	assert.equal(paper._where, "above");
+	assert.equal(paper._g._label.children[1].textContent, paper._subtitle);
+	assert.ok(!neighbour._g.classes.has("nolabel"));
+	assert.equal(neighbour._where, "above", "give the captions room instead of stacking their outlines");
+}
+
+// At 13% in a short pane a faded dot can occupy the top edge of the
+// selected caption. There is room to keep the caption just below that dot.
+{
+	const paper = { ...node(2), x: 216, y: 102, _r: 4, _labelWidth: 87, _subtitle: "" };
+	const screen = { x: 0, y: 0, k: 1, scale: .5, width: 483, height: 137 };
+	const dots = [paper, { x: 207, y: 93, _r: 9 }, { x: 239, y: 108, _r: 4 }];
+	const options = { selected: new Set([paper.id]) };
+	graph.labels.arrange([paper], dots, screen, options);
+	const label = paper._g._label;
+	assert.ok(!paper._g.classes.has("nolabel"));
+	assert.equal(paper._where, "below");
+	const labelTop = () => {
+		const baseline = Number(label.getAttribute("transform").match(/translate\(0,([^)]+)\)/)[1]);
+		// In the pane the 12px font and outline extend 16px above the baseline.
+		return paper.y + baseline * screen.scale - 16;
+	};
+	assert.ok(labelTop() > 110, "selected caption clears the dot");
+	graph.labels.arrange([paper], [paper], screen, options);
+	assert.ok(labelTop() < 110, "normal spacing returns when the dot is gone");
+}
+
 // A tab opened in the background has no size yet. Its labels wait for
 // one instead of all counting as clipped by the edge of the window.
 {

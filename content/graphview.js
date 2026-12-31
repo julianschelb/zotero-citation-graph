@@ -797,8 +797,9 @@
 			if (this.density) return this.density.draw();
 			if (this.panel) return this.panel.draw();
 			const zoom = this.scaled ? 1 : this.viewport.t.k;
-			// Zoomed far out there is not enough room for full-size dots: they shrink to half, the labels do not
-			const dotScale = this.scaled ? 1 : window.CGGraphDetail.dotScale(zoom);
+			// A split pane can fit a collection at only 13%. Keep neighbouring
+			// dots distinct there without shrinking the text or the landmarks.
+			const dotScale = this.scaled ? 1 : window.CGGraphDetail.dotScale(zoom, .32);
 			const timeline = this.mode === "timeline";
 			const wheel = this.structure?.spokes;
 			if (this.structure) this.drawGuides(zoom);

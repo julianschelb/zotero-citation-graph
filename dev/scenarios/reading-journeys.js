@@ -8,6 +8,42 @@ function check(condition, message) {
 	if (!condition) throw Error(message);
 }
 
+// Measure the painted SVG after transitions. Hidden labels keep their SVG
+// geometry, and the previous selection ring can outlast the selected class.
+function painted(element) {
+	const style = element.ownerDocument.defaultView.getComputedStyle(element);
+	return style.visibility === "visible" && Number(style.opacity) > 0 && element.getBoundingClientRect().width > 0;
+}
+
+function clippedText(graph, bounds) {
+	const clipped = [];
+	for (const text of graph.querySelectorAll(".lab text, .guides text")) {
+		if (!painted(text.parentElement) || !painted(text)) continue;
+		const box = text.getBoundingClientRect();
+		const overflow = Math.max(bounds.left - box.left, box.right - bounds.right, bounds.top - box.top, box.bottom - bounds.bottom);
+		if (overflow > 1) clipped.push({ text: text.textContent, overflow: Math.round(overflow) });
+	}
+	return clipped;
+}
+
+// A narrow graph can avoid label collisions by showing fewer captions,
+// yet still draw several papers on top of each other. Check the dots too.
+function crowdedDots(graph, bounds) {
+	const dots = [], overlaps = [];
+	for (const circle of graph.querySelectorAll(".node circle.body")) {
+		const box = circle.getBoundingClientRect();
+		if (!box.width || box.right < bounds.left || box.left > bounds.right || box.bottom < bounds.top || box.top > bounds.bottom) continue;
+		const id = circle.parentElement.dataset.item;
+		const radius = box.width / 2, x = box.left + radius, y = box.top + radius;
+		for (const other of dots) {
+			const overlap = radius + other.radius - Math.hypot(x - other.x, y - other.y);
+			if (overlap > 1) overlaps.push({ id, other: other.id, overlap: Math.round(overlap) });
+		}
+		dots.push({ id, x, y, radius });
+	}
+	return overlaps;
+}
+
 // Keep three real references from the fixture and two outside the collection.
 // The titles of the latter come from the offline cache, including on Show All.
 async function readingSample(dev) {
@@ -91,6 +127,38 @@ class ReadingSession {
 			&& this.entry.selected.join() === String(item.id) && this.entry.details.item?.id === item.id);
 	}
 
+	async inspectGraph(goal, item = null) {
+		const labels = await this.dev.inspectLabels(this.tab.iframe);
+		const graph = this.find("#stage svg.graph");
+		const bounds = graph.getBoundingClientRect();
+		const expected = item ? String(item.id) : "";
+		const rings = [...graph.querySelectorAll(".node circle.sel")].filter(painted);
+		const ringIDs = rings.map(ring => ring.parentElement.dataset.item);
+		const rows = [...this.tab.doc.querySelectorAll('#papers .paper[aria-selected="true"]')].map(row => row.dataset.item);
+		const zoom = Math.round(this.app.view.viewport.t.k * 100);
+		const clipped = clippedText(graph, bounds);
+		const crowded = crowdedDots(graph, bounds);
+		const results = this.dev.report.readingGraphs ||= {};
+		results[goal] = { labels, zoom, width: bounds.width, height: bounds.height, expected, ringIDs, rows, clipped, crowded };
+
+		const issues = [];
+		if (!labels.visible || labels.dots !== this.items.length) issues.push("Incomplete graph " + JSON.stringify(labels));
+		if (ringIDs.join() !== expected || rows.join() !== expected || [...this.app.selected].join() !== expected) {
+			issues.push("Expected paper " + (expected || "none") + ", rings " + ringIDs + ", rows " + rows + ", model " + [...this.app.selected]);
+		}
+		for (const ring of rings) {
+			const box = ring.getBoundingClientRect();
+			if (box.left < bounds.left || box.right > bounds.right || box.top < bounds.top || box.bottom > bounds.bottom) {
+				issues.push("Selection ring outside the drawing for " + ring.parentElement.dataset.item);
+			}
+			if (!painted(ring.parentElement.querySelector(".lab"))) issues.push("Missing caption on selected paper " + ring.parentElement.dataset.item);
+		}
+		if (clipped.length) issues.push("Clipped titles " + JSON.stringify(clipped));
+		if (labels.collisions.length) issues.push("Label collisions " + JSON.stringify(labels.collisions.slice(0, 3)));
+		if (crowded.length) issues.push(crowded.length + " overlapping paper pairs " + JSON.stringify(crowded.slice(0, 3)));
+		check(!issues.length, goal + " at " + zoom + "% in " + bounds.width + " × " + bounds.height + " px: " + issues.join(", "));
+	}
+
 	async paper(item) {
 		this.click('#papers [data-item="' + item.id + '"]');
 		await this.selected(item);
@@ -146,6 +214,7 @@ class ReadingSession {
 				this.entry = this.plugin._tabs.get(this.tab.id);
 				this.app = this.tab.page.CitationGraphPage.app;
 				check(this.entry.scope.id === this.collection.id && this.app.links.citation.length > 0, "Missing papers or relationships");
+				await this.inspectGraph("R01");
 			});
 		});
 	}
@@ -193,6 +262,7 @@ class ReadingSession {
 			await act("Find GECToR in Cited by", async () => {
 				await choose(this.dev, () => this.click('[data-go="citedBy"]'), 'menuitem[label*="GECToR"]');
 				await this.selected(this.source);
+				await this.inspectGraph("R04", this.source);
 			});
 		});
 	}
@@ -217,6 +287,7 @@ class ReadingSession {
 			await act("Select the cited paper and read its metadata", async () => {
 				await this.paper(this.reference);
 				check(this.entry.reader.displayed === this.source.id, "Changing the selection replaced a kept PDF");
+				await this.inspectGraph("R05", this.reference);
 			});
 		});
 		await student("R06", "Trace the reference through the rest of the collection", async act => {
@@ -233,6 +304,7 @@ class ReadingSession {
 				await this.choose(this.find("#tb-layout"), "Citation Pathways");
 				await this.wait("pathways", () => this.app.state.graph.layout === "pathways");
 				check(this.app.state.graph.anchor === this.reference.key, "Pathways changed the focal paper");
+				await this.inspectGraph("R06", this.reference);
 			});
 		});
 	}

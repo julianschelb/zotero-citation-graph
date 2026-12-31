@@ -7,7 +7,7 @@
 	const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 	const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 	const labelPriority = node => node.local * 100 + Math.log10(1 + Math.max(0, node.cited || 0));
-	const dotScale = zoom => clamp(zoom / .55, .5, 1);
+	const dotScale = (zoom, minimum = .5) => clamp(zoom / .55, minimum, 1);
 	const visible = (p, frame, margin = 30) => p.x >= -margin && p.y >= -margin
 		&& p.x <= frame.width + margin && p.y <= frame.height + margin;
 
