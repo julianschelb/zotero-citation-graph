@@ -51,9 +51,10 @@ const prefs = {
 	"extensions.zotero.citationgraph.devQuit": !interactive, "extensions.zotero.citationgraph.devDataDir": data,
 	"extensions.zotero.citationgraph.devPDFs": pdfs
 };
-// Importing the fixture DOIs can start Zotero's own retraction lookup.
+// Keep Zotero’s retraction checks and sync websocket out of the request counter.
 if (["pdf-scale", "pdf-citations", "pdf-public"].includes(name)) {
 	prefs["extensions.zotero.retractions.enabled"] = false;
+	prefs["extensions.zotero.streaming.enabled"] = false;
 	prefs["app.update.timerFirstInterval"] = 3600000;
 }
 if (publicSet) {
