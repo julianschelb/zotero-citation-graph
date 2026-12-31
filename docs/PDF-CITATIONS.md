@@ -90,3 +90,5 @@ For a separate private audit, run `node experiments/pdf-references/evaluate.mjs 
 ## Platform results
 
 The [branch runs](https://github.com/julianschelb/zotero-citation-graph/actions/workflows/build.yml?query=branch%3Afeature%2Fpdf-citations) test the same XPI on Ubuntu and Windows for Zotero 8 through 11. The manual workflow adds its numeric run ID and commit to the copy of this report in the run summary. The earlier [run 53013572527](https://github.com/julianschelb/zotero-citation-graph/actions/runs/53013572527) caught the sync attempts and a Timeline resize when clearing a selection. The compact Timeline now keeps its height when the PDF commands appear.
+
+[Run 53015033834](https://github.com/julianschelb/zotero-citation-graph/actions/runs/53015033834) passed all eight jobs with this installer. A subsequent run of Zotero 9 on Windows caught the library fixture opening a graph without its starting selection. Setup now waits for Zotero’s row map and verifies the native selection before opening the graph. The original graph assertion remains in place.

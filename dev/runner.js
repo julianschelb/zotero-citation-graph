@@ -351,7 +351,14 @@ var CitationGraphDev = {
 		if (at < 0) throw Error("Graph colour column not registered");
 		if (all[at].hidden) columns.toggleHidden(at);
 		if (at > 1) columns.setOrder(at, 1);
-		await view.itemsView.selectItem(paper.id);
+		// Changing columns can reload the native rows. Zotero 9 can discard
+		// a selection made before its row map exists. Finish setup before the
+		// graph is open so the test still catches a lost selection on opening.
+		const table = view.itemsView;
+		await table.waitForLoad();
+		await this.until(() => table.getSortedItems().some(row => row.id === paper.id), 8000, "native paper row");
+		await table.selectItem(paper.id);
+		await this.until(() => table.getSelectedItems()[0]?.id === paper.id, 8000, "native paper selection");
 		panel.open();
 		if (!panel.entry) throw Error("Missing library graph");
 		const frame = this.frame(panel.entry.iframe);
