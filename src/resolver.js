@@ -281,6 +281,9 @@ var CitationGraphResolver = {
 	 */
 	async resolveItems(items, { force = false, progress = null, job = this.newLookup() } = {}) {
 		const epoch = job;
+		// A running lookup may drop a catalogue, but never add one the user
+		// did not agree to when they started it.
+		job.openAlexOnly = !this.pref("useSemanticScholar", true);
 		const cache = await this.load();
 		this.checkLookup(epoch);
 		this.checkCache(cache);
@@ -328,11 +331,12 @@ var CitationGraphResolver = {
 	},
 
 	async fetchProviderAnswers(items, identities, { epoch, services, report }) {
-		const useSemanticScholar = !!this.pref("useSemanticScholar", true);
+		epoch.openAlexOnly ||= !this.pref("useSemanticScholar", true);
 		const during = share => message => report(share, message);
-		const openAlex = await this.resolveOpenAlex(items, identities, during(useSemanticScholar ? 0.25 : 0.5), services.openAlex);
+		const openAlex = await this.resolveOpenAlex(items, identities, during(epoch.openAlexOnly ? 0.5 : 0.25), services.openAlex);
 		this.checkLookup(epoch);
-		const semantic = useSemanticScholar
+		epoch.openAlexOnly ||= !this.pref("useSemanticScholar", true);
+		const semantic = !epoch.openAlexOnly
 			? await this.resolveSemanticScholar(items, identities, during(0.75), services.semantic)
 			: null;
 		return { openAlex, semantic };

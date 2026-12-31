@@ -106,6 +106,11 @@ citation-graph-progress-done =
     }
 citation-graph-progress-nothing = All items had been looked up already
 # Each of these is one short line of Zotero's small progress window.
+citation-graph-progress-no-openalex =
+    { $count ->
+        [one] 1 item is not in OpenAlex.
+       *[other] { $count } items are not in OpenAlex.
+    }
 citation-graph-progress-not-found =
     { $count ->
         [one] 1 item is in neither OpenAlex nor Semantic Scholar.

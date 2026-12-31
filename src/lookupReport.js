@@ -27,6 +27,7 @@ var CitationGraphLookupReport = {
 		}
 		try {
 			summary = await CitationGraphResolver.resolveItems(items, { force, progress: report.progress, job });
+			if (job.openAlexOnly) summary.openAlexOnly = true;
 			if (!this._shuttingDown) report.done(summary);
 		}
 		catch (error) {
@@ -121,7 +122,7 @@ var CitationGraphLookupReport = {
 	},
 
 	/** What a finished lookup found: one line, and a short sentence for each thing that is left. */
-	lookupSummary({ attempted, resolved, incomplete, throttled }) {
+	lookupSummary({ attempted, resolved, incomplete, throttled, openAlexOnly }) {
 		if (!attempted) return { text: this.string("citation-graph-progress-nothing"), details: [] };
 		const details = [];
 		if (incomplete) {
@@ -131,7 +132,10 @@ var CitationGraphLookupReport = {
 		}
 		// A paper that a service did not answer for may still be found. Only the rest is in neither catalogue.
 		const unknown = Math.max(0, attempted - resolved - incomplete);
-		if (unknown) details.push(this.string("citation-graph-progress-not-found", { count: unknown }));
+		if (unknown) {
+			const message = openAlexOnly ? "citation-graph-progress-no-openalex" : "citation-graph-progress-not-found";
+			details.push(this.string(message, { count: unknown }));
+		}
 		return { text: this.string("citation-graph-progress-done", { found: resolved, count: attempted }), details };
 	},
 

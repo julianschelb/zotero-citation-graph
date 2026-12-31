@@ -171,6 +171,18 @@ function catalogues(env, { beforeRequest = () => {}, semantic = null } = {}) {
 			({ paperId: "S" + id, externalIds: { DOI: id.slice(4) } })));
 	});
 }
+// A pending OpenAlex request must not unexpectedly enlist a second catalogue.
+for (const initiallyEnabled of [true, false]) {
+	const env = setup(201);
+	let enabled = initiallyEnabled;
+	env.zotero.Prefs.get = key => key.endsWith("useSemanticScholar") ? enabled : undefined;
+	catalogues(env, { beforeRequest() { enabled = !initiallyEnabled; } });
+	const job = env.resolver.newLookup();
+	await env.resolver.resolveItems(env.papers, { job });
+	assert.ok(env.calls.every(call => call.method === "GET"), "A settings change sent papers to a disabled service");
+	assert.equal(job.openAlexOnly, true);
+}
+
 const stored = ({ resolver, papers }) => papers.filter(paper => resolver.entry(paper)).length;
 
 {

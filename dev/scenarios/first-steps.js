@@ -378,6 +378,23 @@ async function scenario(dev) {
 					&& sent.posted.every(id => id === "DOI:" + last.doi), "The retry included a previously resolved paper");
 				observations.retry = sent;
 			});
+			await act("Check a fourth paper against OpenAlex alone", async () => {
+				find("#note-close").click();
+				Zotero.CitationGraph.setPref("useSemanticScholar", false);
+				await addPaper({ title: "Unknown to this catalogue", doi: "10.0000/104" });
+				await ready(4);
+				view.itemsView.selection.clearSelection();
+				await dev.until(() => lookup() && !lookup().title.includes("Semantic Scholar"), 5000, "one catalogue");
+				const at = service.calls.length;
+				start("ok");
+				await finish("done", "0 of 1 item found");
+				find("#note-more").click();
+				const detail = find("#note-details").textContent;
+				const requests = service.calls.slice(at);
+				await shot("unknown-one");
+				check(requests.length && requests.every(call => call.url.hostname === "api.openalex.org"), "Contacted a disabled service");
+				check(!detail.includes("Semantic Scholar") && detail.includes("OpenAlex"), "A result claims to have checked a disabled service");
+			});
 		});
 	}
 	finally {

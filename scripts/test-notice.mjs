@@ -47,6 +47,8 @@ const plain = value => JSON.parse(JSON.stringify(value));
 	assert.deepEqual(result({ attempted: 2, resolved: 1, incomplete: 0 }).details,
 		["1 item is in neither OpenAlex nor Semantic Scholar. It stays in the view, without links of its own."]);
 
+	assert.match(result({ attempted: 1, openAlexOnly: true }).details[0], /^1 item is not in OpenAlex\./);
+
 	// A paper that a service did not answer for may still be found. It is not said to be in neither catalogue.
 	const silent = result({ attempted: 12, resolved: 0, incomplete: 12 });
 	assert.deepEqual([silent.text, silent.tone, silent.settings], ["Service unavailable · 12 to retry", "warning", false]);

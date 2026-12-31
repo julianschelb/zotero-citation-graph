@@ -8,7 +8,7 @@
 	const LINGER = { done: 5000, warning: 14000 };
 
 	/** What a finished lookup found: one line, and the sentences behind it. */
-	function lookupResult({ attempted = 0, resolved = 0, incomplete = 0, throttled = [] } = {}) {
+	function lookupResult({ attempted = 0, resolved = 0, incomplete = 0, throttled = [], openAlexOnly = false } = {}) {
 		if (!attempted) return { text: "All items had been looked up already", details: [], tone: "done" };
 		const items = count => count === 1 ? "1 item" : `${count} items`;
 		let summary = `${resolved} of ${items(attempted)} found`;
@@ -25,7 +25,8 @@
 		// A paper that a service did not answer for may still be found. Only the rest is in neither catalogue.
 		const unknown = Math.max(0, attempted - resolved - incomplete);
 		if (unknown) {
-			details.push(`${items(unknown)} ${unknown === 1 ? "is" : "are"} in neither OpenAlex nor Semantic Scholar. ${unknown === 1 ? "It stays" : "They stay"} in the view, without links of ${unknown === 1 ? "its" : "their"} own.`);
+			const where = openAlexOnly ? "not in OpenAlex" : "in neither OpenAlex nor Semantic Scholar";
+			details.push(`${items(unknown)} ${unknown === 1 ? "is" : "are"} ${where}. ${unknown === 1 ? "It stays" : "They stay"} in the view, without links of ${unknown === 1 ? "its" : "their"} own.`);
 		}
 		return {
 			text: incomplete ? `${summary} · ${incomplete} to retry` : summary,

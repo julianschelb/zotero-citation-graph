@@ -437,6 +437,7 @@ await test("fetchItems: a lookup reports in the page in front, or in a small win
 
 	// What is left is told in short sentences, and an error without the folders it names.
 	const sentences = summary => Array.from(P.lookupSummary({ throttled: [], ...summary }).details);
+	assert.deepEqual(sentences({ attempted: 1, resolved: 0, incomplete: 0, openAlexOnly: true }), ["citation-graph-progress-no-openalex"]);
 	assert.deepEqual(sentences({ attempted: 12, resolved: 0, incomplete: 11 }),
 		["citation-graph-progress-incomplete", "citation-graph-progress-not-found"]);
 	assert.deepEqual(sentences({ attempted: 12, resolved: 0, incomplete: 12 }), ["citation-graph-progress-incomplete"]);
