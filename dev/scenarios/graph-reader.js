@@ -204,7 +204,7 @@ async function scenario(dev) {
 		}
 		finally {
 			win.Zotero_Tabs.select(id);
-			win.Zotero_Tabs.close(readerID);
+			await dev.closeReaderTab(separate);
 		}
 		await waitFor("original graph", () => ready(a) && win.Zotero_Tabs.selectedID === id);
 	});

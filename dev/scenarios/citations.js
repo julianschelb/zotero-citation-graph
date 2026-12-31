@@ -1,6 +1,27 @@
 /* Test the Citations pane and its native menus in a disposable profile. */
 /* global Zotero, CitationGraph */
 /* exported scenario */
+// The tab ID and page number can arrive before the first view is ready.
+// Use the native reader close path between writes so its close notification
+// can remove the reader before Zotero detaches the browser.
+async function checkAndCloseReader(dev, id, attachmentID) {
+	const started = Date.now();
+	const reader = await dev.until(() => {
+		const tab = Zotero.Reader.getByTabID(id);
+		return tab?.itemID === attachmentID && tab._internalReader?._primaryView
+			&& Number.isInteger(tab._internalReader._state.primaryViewStats?.pageIndex) && tab;
+	}, 8000, "expected PDF");
+	try {
+		const view = reader._internalReader._primaryView;
+		const remaining = Math.max(0, 8000 - (Date.now() - started));
+		const ready = await Promise.race([view.initializedPromise.then(() => true), dev.wait(remaining)]);
+		if (!ready) throw Error("The separate PDF did not initialise");
+	}
+	finally {
+		await dev.closeReaderTab(reader);
+	}
+}
+
 async function scenario(dev) {
 	const { plugin, win } = dev;
 	const resolver = plugin.resolver();
@@ -157,19 +178,12 @@ async function scenario(dev) {
 			assert(Zotero.Items.get(Number(imported.dataset.item)).getField("DOI") === missing[1].doi, "Missing DOI");
 		});
 		await dev.step("open a PDF in a separate tab", async () => {
+			const count = win.Zotero_Tabs.numTabs;
 			await choose(local(pdf), ["Open in New Tab"], true);
 			const readerID = await dev.until(() => win.Zotero_Tabs.selectedID !== id && win.Zotero_Tabs.selectedID, 9000, "reader tab");
-			// A tab ID exists while the reader is still opening. Closing it at
-			// that point can transfer focus during the next context menu.
-			await dev.until(() => {
-				const reader = Zotero.Reader.getByTabID(readerID);
-				return reader?.itemID === pdf.getAttachments()[0]
-					&& Number.isInteger(reader._internalReader?._state.primaryViewStats?.pageIndex);
-			}, 8000, "expected PDF");
-			win.Zotero_Tabs.close(readerID);
-			win.Zotero_Tabs.select(id);
-			await dev.until(() => win.Zotero_Tabs.selectedID === id && !Zotero.Reader.getByTabID(readerID),
-				4500, "reader closed and original graph selected");
+			await checkAndCloseReader(dev, readerID, pdf.getAttachments()[0]);
+			await dev.until(() => win.Zotero_Tabs.selectedID === id && win.Zotero_Tabs.numTabs === count
+				&& !Zotero.Reader.getByTabID(readerID), 4500, "reader closed and original graph selected");
 			assert(entry.selected[0] === String(source.id), "Source selection changed");
 		});
 		await dev.step("open metadata in a separate tab", async () => {
@@ -309,9 +323,10 @@ async function scenario(dev) {
 			}, 8000, "Citations in library");
 			await choose(row, ["Open in New Tab"], true);
 			const readerID = await dev.until(() => win.Zotero_Tabs.selectedID !== libraryID && win.Zotero_Tabs.selectedID);
-			await dev.until(() => Zotero.Reader.getByTabID(readerID)?.itemID === pdf.getAttachments()[0]);
-			win.Zotero_Tabs.close(readerID);
+			await checkAndCloseReader(dev, readerID, pdf.getAttachments()[0]);
 			win.Zotero_Tabs.select(libraryID);
+			await dev.until(() => win.Zotero_Tabs.selectedID === libraryID && !Zotero.Reader.getByTabID(readerID),
+				4500, "reader closed and original library selected");
 			assert(win.ZoteroPane.getSelectedItems(true).includes(source.id), "Library selection changed");
 			dev.mouse(row);
 			await dev.until(() => win.ZoteroPane.getSelectedItems(true).includes(pdf.id), 6000, "neighbour in the library");
