@@ -77,7 +77,10 @@
 				}
 			}
 			catch (error) {
-				if (edit > this.saved) this.saveAlert("Could not save this view. " + error.message, true);
+				if (edit > this.saved) {
+					const subject = this.settings?.board ? "canvas" : "view";
+					this.saveAlert("Could not save this " + subject + ". " + error.message, true);
+				}
 			}
 		},
 

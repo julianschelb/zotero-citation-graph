@@ -216,6 +216,14 @@ async function scenario(dev) {
 					check(controls("#save-alert span").textContent.includes(reason), "The warning omitted the reason");
 					check(!controls("#save-retry").hidden && memo(await disk()).text === question, "No retry or previous file lost");
 					await dev.shot("editor-save-warning", { element: panel.canvas.iframe, scale: 3 });
+					const tools = controls(".scratch-tools").getBoundingClientRect();
+					const warning = controls("#save-alert").getBoundingClientRect();
+					check(warning.top >= tools.bottom || warning.bottom <= tools.top, "Save warning covers Canvas tools");
+					for (const command of controls(".scratch-tools").querySelectorAll("button:enabled")) {
+						const box = command.getBoundingClientRect();
+						const hit = frame(panelBoard).doc.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+						check(command.contains(hit), "Hidden by warning: " + command.dataset.tool);
+					}
 				}
 				finally {
 					plugin.boards.writeState = write;

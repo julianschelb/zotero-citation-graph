@@ -329,8 +329,23 @@ svg.graph:focus-visible { box-shadow: none; outline: var(--focus-ring) solid var
 
 /* Recovery controls stay available even if the graph needs to be narrowed. */
 .layout-progress { position: absolute; right: 12px; bottom: 12px; padding: 5px 9px; border-radius: 6px; background: var(--material-background); color: var(--fill-secondary); font-size: 12px; pointer-events: none; }
-.save-alert { position: fixed; z-index: 100; inset: auto 8px 36px; padding: 10px; border: 1px solid var(--accent-orange); background: var(--material-toolbar); border-radius: 8px; overflow-wrap: anywhere; }
-.save-alert button { margin-inline-start: 8px; }
+/* Let the page give up space while a save needs attention. Floating a
+   warning over the bottom of the page blocks the Canvas editing tools. */
+body:has(> .save-alert:not([hidden])) { display: flex; flex-direction: column; }
+body > :is(.app, .scope-picker) { min-height: 0; }
+.save-alert {
+	flex: none;
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 6px 8px;
+	max-height: 40%;
+	overflow: auto;
+	border-top: 1px solid var(--accent-orange);
+	background: var(--material-toolbar);
+}
+.save-alert span { flex: 1 1 14em; overflow-wrap: anywhere; }
 
 /* ---------- large collections ---------- */
 /* The heading ends where the paper column ends, and starts where the filters start. */
