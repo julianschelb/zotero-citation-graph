@@ -34,6 +34,9 @@ const plugin = join(extensions, manifest.applications.zotero.id);
 for (const path of [extensions, data, pdfs]) mkdirSync(path, { recursive: true });
 
 const prefs = {
+	// A host restart can keep -profile but drop -datadir. Pin the same
+	// throwaway directory in the profile before the first launch.
+	"extensions.zotero.useDataDir": true, "extensions.zotero.dataDir": data,
 	// Older releases schedule a startup check after 30 seconds. Keep update
 	// checks outside the short UI scenarios, including on fresh installations.
 	"app.update.timerFirstInterval": 120000, "app.update.checkInstallTime": false,

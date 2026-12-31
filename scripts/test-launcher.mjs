@@ -95,6 +95,10 @@ try {
 		assert.ok(kept.left.includes(file), file);
 	}
 	assert.equal(limit(kept.run), 600000);
+	// A restart that drops -datadir must still point at the same isolated data.
+	const prefs = readFileSync(join(kept.run, "profile/prefs.js"), "utf8");
+	assert.ok(prefs.includes('user_pref("extensions.zotero.useDataDir", true);'));
+	assert.ok(prefs.includes('user_pref("extensions.zotero.dataDir", ' + JSON.stringify(join(kept.run, "data")) + ');'));
 	for (const [mode, reason] of [
 		["fail", /library toolbar opens the selected collection failed: no button/],
 		["silent", /Zotero started but no test report was written/], ["exit", /Zotero exited with 3/]
