@@ -1,6 +1,6 @@
 /* Incomplete bibliographies in the real Citations section. All links and
  * provider actions stop at the host boundary in this disposable profile. */
-/* global Services */
+/* global Services, Zotero */
 /* exported scenario */
 "use strict";
 
@@ -19,10 +19,22 @@ async function preparePapers(dev) {
 
 	// Choose exact edges so a paper with zero totals cannot acquire an
 	// incidental incoming citation from another fixture.
+	const longTitle = "شرح النصوص " + "翻訳と編集の比較 ".repeat(24) + "Appendix B";
+	newer.setField("title", longTitle + " (local edition)");
+	await newer.saveTx();
+	const destination = new Zotero.Collection();
+	destination.libraryID = collection.libraryID;
+	destination.name = "Research archives " + "研究資料 ".repeat(30) + "December";
+	await destination.saveTx();
+	const child = new Zotero.Collection();
+	child.libraryID = collection.libraryID;
+	child.parentID = destination.id;
+	child.name = "Reviewed";
+	await child.saveTx();
+
 	const cache = await resolver.load();
 	const workID = index => "https://openalex.org/W940091" + index;
 	const external = [workID(20), workID(21), workID(22)];
-	const longTitle = "شرح النصوص " + "翻訳と編集の比較 ".repeat(24) + "Appendix B";
 	const published = { title: longTitle, year: 2011, authors: ["Dara Park"], itemType: "book" };
 	cache.works ||= {};
 	cache.works[external[0]] = published;
@@ -37,23 +49,34 @@ async function preparePapers(dev) {
 	}
 	resolver.invalidateIndexes();
 	await resolver.save();
-	return { older, newer, missing, empty, unknown, incomplete, source, collection, longTitle, url: external[0] };
+	return { older, newer, missing, empty, unknown, incomplete, source, collection, destination, longTitle, url: external[0] };
 }
 
-async function choose(dev, control, label, key) {
+async function choose(dev, control, command, key) {
 	const { win } = dev;
+	const labels = Array.isArray(command) ? command : [command];
 	control.scrollIntoView({ block: "nearest" });
 	if (key) press(win, control, key);
 	else control.click();
 	const menu = await dev.until(() => [...win.document.querySelectorAll("menupopup")]
-		.find(popup => popup.state === "open" && popup.querySelector('[label="' + label + '"]')), 4500, label);
+		.find(popup => popup.state === "open" && popup.querySelector('[label="' + labels[0] + '"]')), 4500, labels[0]);
 	try {
-		menu.querySelector('[label="' + label + '"]').dispatchEvent(new win.Event("command"));
+		let branch = menu;
+		for (const label of labels) {
+			const item = await dev.until(() => [...branch.children].find(node => node.getAttribute("label") === label), 3000, label);
+			check(item.getAttribute("tooltiptext") === label, "Missing full menu tooltip " + label);
+			if (item.localName === "menu") {
+				branch = item.querySelector("menupopup");
+				item.open = true;
+				await dev.until(() => branch.state === "open", 2500, "submenu for " + label);
+			}
+			else item.dispatchEvent(new win.Event("command"));
+		}
 	}
 	finally {
 		menu.hidePopup();
 	}
-	await dev.until(() => !menu.isConnected, 4000, "dismissed " + label);
+	await dev.until(() => !menu.isConnected, 4000, "dismissed " + labels[0]);
 }
 
 function press(win, control, key) {
@@ -65,7 +88,8 @@ function press(win, control, key) {
 
 // Change the width of the live item pane so the graph shares the same space
 // it would have after moving Zotero's own splitter.
-async function checkWidths(dev, entry, body, longTitle, capture) {
+async function checkWidths(dev, entry, body, papers, capture) {
+	const { longTitle, newer } = papers;
 	const previous = entry.pane.style.width;
 	const sizes = [];
 	try {
@@ -85,7 +109,17 @@ async function checkWidths(dev, entry, body, longTitle, capture) {
 			for (const element of body().querySelectorAll(".cg-heading, .cg-footer")) {
 				check(element.scrollWidth <= element.clientWidth + 1, "Heading or citation totals extend beyond the pane");
 			}
-			sizes.push({ width, rowWidth: bounds.width, gap: plus.left - bounds.right });
+			const local = body().querySelector('.row[data-item="' + newer.id + '"] .box');
+			const localTitle = local.querySelector(".cg-title");
+			const localStyle = dev.win.getComputedStyle(localTitle);
+			const localBounds = local.getBoundingClientRect(), section = body().getBoundingClientRect();
+			check(localBounds.width && localBounds.left >= section.left - 1 && localBounds.right <= section.right + 1,
+				"Local citation extends beyond the section");
+			check(local.title === newer.getField("title") && localTitle.textContent === local.title, "Incomplete local tooltip");
+			check(localStyle.getPropertyValue("-webkit-line-clamp") === "2" && localStyle.overflow === "hidden"
+				&& localTitle.getBoundingClientRect().bottom <= local.querySelector(".cg-meta").getBoundingClientRect().top + 1,
+				"Long local title covers the author");
+			sizes.push({ width, rowWidth: bounds.width, localWidth: localBounds.width, gap: plus.left - bounds.right });
 		}
 		check(sizes[1].rowWidth > sizes[0].rowWidth, "Citation rows did not grow with the pane");
 		return sizes;
@@ -171,7 +205,7 @@ async function scenario(dev) {
 			await wait(() => rows().length === 1 && find(".cg-outside .cg-note"), "one title and unavailable count");
 			const note = find(".cg-outside .cg-note").textContent;
 			check(note.includes("no titles for 2 references") && !find(".cg-next"), "Missing titles counted incorrectly " + note);
-			const sizes = await checkWidths(dev, entry, body, papers.longTitle, capture);
+			const sizes = await checkWidths(dev, entry, body, papers, capture);
 			toggle().click();
 			check(toggle().getAttribute("aria-expanded") === "false" && !rows().length, "Hide left visible rows");
 			toggle().click();
@@ -185,6 +219,13 @@ async function scenario(dev) {
 			await choose(dev, link, "Open in Browser", "ContextMenu");
 			await wait(() => links.length === 3, "three browser handoffs");
 			check(links.every(url => url === papers.url), "A reference without a DOI opened the wrong destination");
+			// A collection with children has its own destination above the child list.
+			const { destination } = papers;
+			await choose(dev, find(".cg-add"), ["Add to Collection", destination.name, "Add to This Collection"]);
+			const saved = await wait(() => destination.getChildItems()[0], "saved reference in the parent collection");
+			check(saved.getCollections().join() === String(destination.id) && saved.getField("title") === papers.longTitle,
+				"Wrong collection or title after import");
+			await wait(() => find('.row[data-item="' + saved.id + '"]') && !find(".row[data-work]"), "local citation after import");
 			return links;
 		});
 		await dev.step("keyboard navigation", async () => {
