@@ -1,8 +1,8 @@
 # Simulated usability study
 
-These sessions used an earlier version of the plugin. Each of the two rounds used six personas. A separate language model session played each role. Participants saw screenshots of the plugin running in Zotero with a 49-paper test library and descriptions of menus and keyboard shortcuts.
+Each of the two rounds simulated six roles independently on an earlier version of the plugin. Each simulation used screenshots from Zotero with a 49-paper test library, plus descriptions of menus and keyboard shortcuts. No human participants were recruited.
 
-Each participant explored the collection, identified a key paper, checked its references, found an author's papers, traced changes over time, set a status and tried a collection without links. The tasks also covered returning the next day and, in round two, using the Desk.
+Each simulated role explored the collection, identified a key paper, checked its references, found an author's papers, traced changes over time, set a status and tried a collection without links. The tasks also covered returning the next day and, in round two, using the Desk.
 
 These observations suggest questions to test with people using their own libraries.
 

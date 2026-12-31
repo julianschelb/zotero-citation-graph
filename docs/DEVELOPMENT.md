@@ -31,6 +31,10 @@ Each command creates a new profile and an empty data directory with sync disable
 ```sh
 ZOTERO=/Applications/Zotero.app/Contents/MacOS/zotero
 node scripts/zotero-test.mjs "$ZOTERO" selftest
+node scripts/zotero-test.mjs "$ZOTERO" menu-access --xpi
+node scripts/zotero-test.mjs "$ZOTERO" graph-details --xpi
+node scripts/zotero-test.mjs "$ZOTERO" canvas-details --xpi
+node scripts/zotero-test.mjs "$ZOTERO" sidebar-details --xpi
 CG_TEST_THEME=dark node scripts/zotero-test.mjs "$ZOTERO" library-pane --xpi
 node scripts/zotero-test.mjs "$ZOTERO" library-load --xpi
 CG_TEST_THEME=dark node scripts/zotero-test.mjs "$ZOTERO" library-reader --xpi
@@ -56,7 +60,29 @@ node scripts/zotero-test.mjs "$ZOTERO" pdf-edges --xpi
 CG_BENCH_SIZE=1500 node scripts/zotero-test.mjs "$ZOTERO" benchmark --xpi
 ```
 
-The self-test runs from the checkout. With `--xpi`, a separate driver runs the scenario against the archive in `build/`. The release contains no test code.
+The self-test runs from the checkout. The menu test opens the item and collection menus, intercepts both collection commands and checks their destinations before any lookup can start. With `--xpi`, a separate driver runs the scenario against the archive in `build/`. The release contains no test code.
+
+### Replay the stability checks
+
+Build the XPI first. Set `ZOTERO` to the version to test and run one scenario at a time. On macOS, the library and window tests bring their own disposable instance to the front to test actual focus changes. Leave its windows alone until the launcher exits. The settings test uninstalls only the temporary copy.
+
+```sh
+for theme in light dark; do
+  for scenario in first-steps settings-journeys workspace-checks reading-journeys editor-journeys library-faults; do
+    CG_TEST_THEME=$theme node scripts/zotero-test.mjs "$ZOTERO" "$scenario" --xpi || exit 1
+  done
+done
+```
+
+[The review](REVIEW-0.11.0.md) maps each case to its steps and measurements. In `report.json`, look up the first unsuccessful entry in `actions`. Its label identifies the gesture. Its state records paper IDs, the displayed attachment, controls, busy indicators and any discrepancies. Check `windows` for dimensions of popups that may already have closed. The lookup fixtures never need an API key.
+
+To reproduce one generated sequence, set the starting seed and count. The following example repeats seed 3 from its first action.
+
+```sh
+CG_TEST_THEME=dark CG_SEED_START=3 CG_SEED_COUNT=1 node scripts/zotero-test.mjs "$ZOTERO" sequences --xpi
+```
+
+Each seed selects 40 actions. To reproduce a handoff between seeds, start at the beginning of the original batch. The review used batches of ten for seeds 1 through 100 on Zotero 10 and batches of five for seeds 1 through 25 on each of 8, 9 and 11. The launcher checks seed order and the action count. A failed sequence retains its profile for diagnosis.
 
 ### Try the library pane
 
@@ -106,17 +132,18 @@ Build the current XPI and put the [0.8.0 installer](https://github.com/juliansch
 CG_UPGRADE_FROM=0.8.0 node scripts/zotero-test.mjs "$ZOTERO" upgrade --xpi
 ```
 
-The scenario launches Zotero three times on one temporary profile.
+The scenario launches Zotero four times on one temporary profile.
 
 1. Version 0.8 opens a collection and a selection, changes the Desk of the collection, leaves that tab on its Desk and checks the file on disk.
 2. The new plugin is installed. The tab that was left on its Desk comes back as a canvas named after the collection, and the selection as a graph. The scenario checks the paper positions, link endpoints, tag and the original note shortcut. It then edits the imported note and confirms that the edit went to the board’s own file in `citation-graph/boards`, while the file of version 0.8 is byte for byte as before.
 3. Version 0.8 is installed again. It restores the graph it can read and opens the Desk as it was before the upgrade.
+4. The new plugin is installed again. It must restore the edited canvas and the graph’s Timeline along with the personal settings.
 
 Run it a second time from the last release that had a Desk, with `CG_UPGRADE_FROM=0.9.2` and `build/citation-graph-0.9.2.xpi`. Releases from 0.9 on save the Desk as a canvas. For those the first launch puts two papers, a note and a labelled connection on the Desk.
 
-Run it a third time from the newest release, for example with `CG_UPGRADE_FROM=0.10.0`. A release from 0.10 on has canvases of its own, so the first launch makes a canvas in a tab beside a graph tab. Both versions then read and write the same file in `citation-graph/boards`. The new plugin must restore both tabs with every card, and the earlier release must open the edit that the new one saved.
+Repeat with `CG_UPGRADE_FROM=0.10.2` and `CG_UPGRADE_FROM=0.11.0` using the matching installers. A release from 0.10 on has canvases of its own, so the first launch makes a canvas in a tab beside a graph tab. Both versions then read and write the same file in `citation-graph/boards`. The new plugin must restore both tabs with every card, and the earlier release must open the edit that the new one saved.
 
-Only import the old layout when `desk.canvas` is absent. An empty saved Desk is intentional. Compare `dev/baseline.json` and `dev/report.json` under the temporary `data/citation-graph/` directory.
+Only import the old layout when `desk.canvas` is absent. An empty saved Desk is intentional. Compare `dev/baseline.json`, `dev/upgraded.json`, `dev/rollback.json` and `dev/report.json` under the temporary `data/citation-graph/` directory.
 
 Use the `soak` scenario with `--xpi` for the two-hour endurance test. On Zotero 11, `zotero11-tabs` exercises multiple library tabs and windows.
 
