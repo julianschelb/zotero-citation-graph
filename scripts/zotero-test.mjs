@@ -55,7 +55,9 @@ const prefs = {
 if (["pdf-scale", "pdf-citations", "pdf-public"].includes(name)) {
 	prefs["extensions.zotero.retractions.enabled"] = false;
 	prefs["extensions.zotero.streaming.enabled"] = false;
-	prefs["app.update.timerFirstInterval"] = 3600000;
+	// Gecko clamps the first timer to two minutes. Public imports can take
+	// longer. Give the empty profile a recent check so the updater stays idle.
+	prefs["app.update.lastUpdateTime.background-update-timer"] = Math.floor(Date.now() / 1000);
 }
 if (publicSet) {
 	writeFileSync(join(pdfs, "public.json"), JSON.stringify(publicSet));
