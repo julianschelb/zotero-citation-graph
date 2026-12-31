@@ -37,7 +37,7 @@ Narrow the list by collection, year or item type and choose Open Matches. You ca
 
 An arrow from A to B means B cites A. By default, larger dots represent papers cited more often by the papers in this tab. A hollow dot means citation data is missing.
 
-Start in Constellation and drag papers into place. In a narrow panel the dots shrink and some labels disappear to make room for the selected paper. Zoom in to see more labels. The Layout menu also offers Research Neighborhoods, Bundled Citation Wheel and Citation Pathways. In Pathways, dots shrink as you zoom out so that neighbouring papers stay separate in each column. [Compare the four layouts](SCREENSHOTS.md#graph-layouts).
+Start in Constellation and drag papers into place. In a narrow panel the dots shrink and some labels disappear to make room for the selected paper. Zoom in to see more labels. If the selected paper’s title would cover a neighbour, it stays hidden through refreshes until there is room. The Layout menu also offers Research Neighborhoods, Bundled Citation Wheel and Citation Pathways. In Pathways, dots shrink as you zoom out so that neighbouring papers stay separate in each column. [Compare the four layouts](SCREENSHOTS.md#graph-layouts).
 
 When Constellation gets crowded, [Landmarks](GRAPH-DENSITY.md) shows some papers as small dots. Zoom in near a dot to reveal more detail, or click the paper in the Items list. Selecting a paper highlights its connections, including lines that continue beyond the window.
 

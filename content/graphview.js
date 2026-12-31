@@ -473,7 +473,10 @@
 			this.labelIcon(lab, paper.type);
 			if (this.scaled) this.labels.placeIcon(paper, "right");
 			if (lab.children[0].textContent !== paper._label) lab.children[0].textContent = paper._label;
-			if (lab.children[1].textContent !== paper._subtitle) lab.children[1].textContent = paper._subtitle;
+			// Only the label layout knows whether a second line fits. A refresh
+			// may remove stale text, but must not restore a hidden title.
+			const subtitle = lab.children[1];
+			if (subtitle.textContent && subtitle.textContent !== paper._subtitle) subtitle.textContent = "";
 		}
 
 		restyle() {

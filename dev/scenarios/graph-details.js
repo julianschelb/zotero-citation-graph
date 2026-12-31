@@ -263,13 +263,22 @@ async function crowdedPathways(dev) {
 		await choose(dev, tab.doc.querySelector("#tb-layout"), "Citation Pathways");
 		await dev.until(() => app.view.layoutName === "pathways" && !app.view.density, 5000, "individual papers");
 		const labels = await dev.inspectLabels(tab.iframe);
-		check(labels.dots === items.length && labels.visible && !labels.collisions.length, "Crowded labels " + JSON.stringify(labels));
+		dev.report.crowded = { hover: app.view.hover?.id, selection: [...app.selected], labels };
+		check(labels.dots === items.length && labels.visible && !labels.collisions.length, "Crowded labels " + JSON.stringify(dev.report.crowded));
 		const selected = tab.doc.querySelector('.node[data-item="' + focal.id + '"] .lab');
 		const style = tab.win.getComputedStyle(selected);
 		check(app.state.graph.anchor === focal.key && selected.getBoundingClientRect().width
 			&& style.visibility === "visible" && Number(style.opacity) > 0, "Missing focal paper");
 		await dev.shot("crowded-pathways", { element: tab.iframe, scale: 3 });
-		return { labels, ...checkPathwayBounds(tab), zoom: app.view.viewport.t.k };
+		const bounds = checkPathwayBounds(tab);
+		// Redrawing the same sizes must not restore a subtitle that the
+		// label layout hid. Check the first paint, before delayed placement.
+		dev.call(tab, "command", "size", app.state.sizeBy);
+		const redrawn = dev.measureLabels(tab.doc);
+		dev.report.crowded.redrawn = redrawn;
+		await dev.shot("crowded-redraw", { element: tab.iframe, scale: 3 });
+		check(!redrawn.collisions.length, "Redraw collisions " + JSON.stringify(redrawn));
+		return { labels, ...bounds, zoom: app.view.viewport.t.k };
 	}
 	finally {
 		dev.win.Zotero_Tabs.close(id);

@@ -187,6 +187,8 @@ for (const where of ["left", "right", "above", "below"]) {
 	graph.svg.getBoundingClientRect = () => ({ width: 320, height: 350 });
 	graph.thin();
 	assert.equal(subtitle.textContent, "");
+	graph.dress(paper);
+	assert.equal(subtitle.textContent, "", "a refresh must not paint the omitted title over a neighbour");
 	assert.ok(!paper._g.classes.has("nolabel"));
 	delete graph.svg.getBoundingClientRect;
 	graph.thin();

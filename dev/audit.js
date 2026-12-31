@@ -7,6 +7,7 @@ function startAudit(dev) {
 	const audit = new Audit(dev);
 	dev.action = audit.action.bind(audit);
 	dev.inspectLabels = iframe => inspectLabels(dev, iframe);
+	dev.measureLabels = measureLabels;
 	dev.use = audit.use.bind(audit);
 	audit.start();
 	return audit;
