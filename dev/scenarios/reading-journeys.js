@@ -321,6 +321,7 @@ class ReadingSession {
 				check(counts[0] === "5" && counts[2].includes("OpenAlex") && counts[3], "Missing provenance or incorrect total " + counts);
 			});
 			await act("Show the two references outside the library", async () => {
+				await this.dev.shot("source-section", { element: this.entry.details, scale: 3 });
 				this.section().querySelector(".cg-more").click();
 				await this.wait("two external references", () => outside().length === this.outside.length);
 				await this.dev.shot("outside-label", { scale: 3, element: this.entry.details });
@@ -349,6 +350,10 @@ class ReadingSession {
 				try {
 					await this.waitForPreviewStart();
 					await this.revealSection(this.plugin._paneID);
+					const preview = this.entry.details.getEnabledPane("attachments");
+					// Embedded elements can emit a resize before the PDF has finished.
+					preview.dispatchEvent(new this.win.Event("resize"));
+					check(this.entry.stopPreviewWatch, "An internal resize stopped tracking the requested section");
 					await this.wait("Citations stays aligned after preview", () => {
 						return this.previewReady() && Math.abs(this.citationsOffset()) < 2;
 					});

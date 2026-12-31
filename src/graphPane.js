@@ -170,7 +170,9 @@ var CitationGraphPane = {
 		// Match the native pane's three-second budget for a smooth scroll.
 		const timer = win.setTimeout(stop, 3000);
 		entry.stopPreviewWatch = stop;
-		for (const type of ["wheel", "pointerdown", "keydown", "resize"]) {
+		// Nested PDF previews dispatch resize events of their own. Those
+		// belong to the layout change we are waiting for, not a user action.
+		for (const type of ["wheel", "pointerdown", "keydown"]) {
 			win.addEventListener(type, stop, { capture: true, signal: cancel.signal });
 		}
 		section.parentElement.addEventListener("scrollend", align, { signal: cancel.signal });
