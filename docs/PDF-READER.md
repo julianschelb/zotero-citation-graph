@@ -2,7 +2,7 @@
 
 ## Library
 
-Click the PDF button in the toolbar above the item list, beside the Citation Graph button. The PDF of the selected paper opens beside the list. Click the button again to close it. A double-click on a paper opens its primary PDF there too. If the paper has several PDFs, expand the row and double-click the attachment you want.
+Click PDF beside Citation Graph in the toolbar above the item list. The PDF button stays highlighted while the reader is open. Click it again to close the reader. A double-click on a paper opens its primary PDF there too. If the paper has several PDFs, expand the row and double-click the attachment you want.
 
 ![Zotero library with a paper selected, its PDF in the middle and Info on the right.](screenshot-library.png)
 
@@ -14,11 +14,11 @@ A paper without a PDF on this computer takes the place of the last PDF. The pane
 
 A card on a canvas can show a paper that the current list does not hold. Selecting such a card moves the PDF and the item pane to that paper, while the list keeps its row. Click that row, or select another one, to return to the list.
 
-To hold one document while you look at other papers, click the pin in the PDF header (Keep This PDF). Selection then leaves the reader alone, and the item pane follows your selection. Double-clicking a paper still opens it and releases the pin.
+To compare a PDF with another paper’s details, click the pin in the PDF header (Keep This PDF). Select the other paper. The item pane changes and the reader stays put. Click the pin again and the reader switches to the selected paper straight away. Double-clicking a paper also opens it and releases the pin.
 
 A paper you only pass on the way does not count as read. Zotero records a PDF as read after it has been in the pane for three seconds, or as soon as you scroll or click in it.
 
-Drag the divider to adjust the width. If the list area is too narrow for both, the reader moves below it. The icon beside × opens the PDF at the current page in a full Zotero reader tab. Click × to give the list its full width again. Pressing Enter on a selected item still uses Zotero’s usual action.
+Drag the divider to resize the reader. You can also use Tab to focus the divider and the arrow keys to move it. If the list area is too narrow for both, the reader moves below it. The icon beside × opens the PDF at the current page in a full Zotero reader tab. Click × to give the list its full width again. Pressing Enter on a selected item still uses Zotero’s usual action.
 
 This behavior is on by default for local PDFs when you use Zotero’s built-in reader in tabs. If you prefer a separate reader window or an external PDF app, Zotero keeps your choice. Notes, other file types and files that need downloading keep their usual Zotero actions. You can turn the side reader off in Settings → Citation Graph by clearing “Open PDFs beside the library list on double-click”. The PDF button opens the side reader either way.
 
@@ -26,7 +26,11 @@ This behavior is on by default for local PDFs when you use Zotero’s built-in r
 
 ## Graph and canvas tabs
 
-Click PDF in a graph tab or a canvas tab and select a paper. Its PDF opens between the graph and Zotero’s item pane. The PDF stays open when you clear the selection or select several papers. With nothing selected, the item pane stays on the paper of the PDF. Both change when you select another paper. For a paper without a PDF on this computer, the pane says why there is nothing to read. The pin in the header keeps one PDF while you select other papers. Drag either divider to adjust the layout. Click × to close just the PDF.
+Click PDF in a graph or canvas tab and select a paper. Its PDF opens to the left of Zotero’s item pane. Drag either divider to adjust the layout. Click × to close just the PDF.
+
+The same selection and pin controls apply here. Clearing the selection leaves the PDF and item pane on the last paper. Selecting several papers keeps the PDF open and shows the selection count. Release Keep This PDF with one paper selected to see its PDF or the reason the file is unavailable.
+
+Use the icons on the far right to switch sections. If you return to Citations while the preview in Attachments is loading, the pane keeps Citations in view.
 
 ![A graph with the selected paper open in Zotero's PDF reader.](screenshot-reader.png)
 

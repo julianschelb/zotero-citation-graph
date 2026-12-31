@@ -4,7 +4,7 @@
 
 ## Work in the library
 
-Click the Citation Graph button in Zotero’s toolbar, beside New Note. A panel opens next to your item list. Zotero’s list stays in charge: its collection, search, tags and sort decide which papers the panel shows, and selecting a paper in either place selects it in the other.
+Click Citation Graph beside New Note in Zotero’s toolbar. The graph follows the collection, search and tags in Zotero’s item list. Select a paper in either place to select it in both. If the panel is empty, choose a collection with papers, clear the search or add an item to Zotero.
 
 The panel has two tabs.
 
@@ -15,17 +15,17 @@ The panel has two tabs.
 
 The two icons in the panel header place it beside the list or below it. Drag a divider to resize, or focus it and use the arrow keys. In a narrow window the panel moves below the list by itself. The icon beside × opens what the tab shows in a Zotero tab of its own, with the same papers, selection and settings. Click × or the toolbar button again to close the panel.
 
-Click the PDF button beside it, or double-click a paper, to read its PDF between the list and Zotero’s item details. [The PDF then follows the paper you select](#read-and-annotate-a-pdf).
+Click PDF beside Citation Graph, or double-click a paper, to [read its PDF](#read-and-annotate-a-pdf). Each toolbar button stays highlighted while its pane is open. Use Tab to move between controls. Look for a blue outline on buttons and a blue line on dividers. Hover over an icon to see its action or a shortened title to read it in full.
 
-To find your first links, clear the selection in Zotero’s item list. The status line shows how many papers need a lookup. Hover over Look Up or press Tab until it has focus to see which catalogues will receive the paper titles and DOIs. Click Look Up or press Enter to start. You can try this without an API key.
+To find your first links, open the Citation Graph tab of the panel. Click the graph background to clear the selection. The status line shows how many papers still need citation data. For example, “1 needs a lookup” means that only one paper remains to check. Hover over Look Up or press Tab until it has focus to see what the lookup sends and where. Press Escape to close the hint or Enter to start. You can try this without an API key.
 
-The status line shows progress. Choose Cancel to stop a lookup in this panel or a graph tab. Completed batches stay saved. If the connection drops, choose Details to see what happened. Dismiss the message and choose Look Up when you’re back online to retry unfinished papers.
+While a lookup runs, the status line shows progress and a Cancel button. Cancelling keeps the batches already saved. If a service is unavailable or you reach a request limit, choose Details. Dismiss the message and choose Look Up later to retry the unfinished papers.
 
-A graph or a canvas can be open in the panel and in a tab at once, also in two windows. The one in front edits. The others show the change when you return to them.
+You can open the same graph or canvas in the panel, in a tab and in a second window. Edit in the window you’re using. The others pick up the saved changes when you return.
 
 ## Start with a collection
 
-To open a graph in a tab directly, right-click a Zotero collection and choose Show Citation Graph. To compare a few papers instead, select them, right-click and choose Show Citation Graph of Selected Items.
+To open a graph in a tab directly, right-click a Zotero collection and choose Show Citation Graph. The collection menu’s Look Up Citations command uses that same collection, including on Zotero 8 and 9. To compare a few papers instead, select them, right-click and choose Show Citation Graph of Selected Items.
 
 Choose Look Up Citations to fetch reference lists, or press Escape to work with local data. You can run a lookup later from the toolbar. The status bar shows its progress and what it found, with the rest under Details. [What does a lookup send?](#privacy)
 
@@ -37,7 +37,7 @@ Narrow the list by collection, year or item type and choose Open Matches. You ca
 
 An arrow from A to B means B cites A. By default, larger dots represent papers cited more often by the papers in this tab. A hollow dot means citation data is missing.
 
-Start in Constellation and drag papers into place. The Layout menu also offers Research Neighborhoods, Bundled Citation Wheel and Citation Pathways. [Compare the four layouts](SCREENSHOTS.md#graph-layouts).
+Start in Constellation and drag papers into place. In a narrow panel the dots shrink and some labels disappear to make room for the selected paper. Zoom in to see more labels. The Layout menu also offers Research Neighborhoods, Bundled Citation Wheel and Citation Pathways. [Compare the four layouts](SCREENSHOTS.md#graph-layouts).
 
 When Constellation gets crowded, [Landmarks](GRAPH-DENSITY.md) shows some papers as small dots. Zoom in near a dot to reveal more detail, or click the paper in the Items list. Selecting a paper highlights its connections, including lines that continue beyond the window.
 
@@ -45,7 +45,9 @@ Choose Timeline to see the same papers by publication year. Select a paper to hi
 
 In the library pane, Timeline keeps Zotero’s row height and text size and scrolls sideways through the years. Use the scrollbar, the trackpad or the mouse wheel. Home and End show the first and the last year. Page Up and Page Down move by one pane. The arrow keys move from paper to paper. A tall pane shows one lane per group. A lower pane fills each year from top to bottom and keeps the group colours. A year with more papers than fit across the pane shows their number instead. Click the number, or move to it with the arrow keys and press Enter, to list its papers. When you select a paper in Zotero’s list, Timeline brings it into view. The lines of a selected paper run between the rows and reach each paper along a free strip before its year, so they don’t cross a label. References arrive in orange and the papers citing it leave in blue. Each colour has a lane of its own, and every arrow ends on a straight piece before its paper. Open in Tab shows Timeline with pan and zoom. Zoom to Fit there shows every lane, as long as the labels stay readable at that size.
 
-Press Cmd+F on Mac or Ctrl+F on Windows and Linux to filter papers by title, author, year, publication, DOI or tag. Use Relations to show shared authors, shared references or links you’ve drawn yourself. In Graph or Timeline, select two papers and press L to link them. Select the same pair and choose Unlink Papers to remove the link. These links do not count as citations.
+Press Cmd+F on Mac or Ctrl+F on Windows and Linux to filter papers by title, author, year, publication, DOI or tag. Use Relations to show shared authors, shared references or your own links. If you hide Citations in a graph tab, the orange and blue markers disappear from the status line. The reference and citation counts still open their lists.
+
+In Graph or Timeline, select two papers and press L to link them. Select the pair again and choose Unlink Papers to remove the link. These links belong to the saved view and leave Zotero’s records and citation counts unchanged. In a read-only group, the commands are Link in This View and Unlink in This View. You can browse topics there, but creating a subcollection requires permission to edit the library.
 
 ## Follow a paper
 
@@ -53,13 +55,17 @@ In the Zotero library, right-click a paper, its PDF or a child note and choose S
 
 In Graph, Timeline or on a canvas, select a paper and open Go To at the bottom left for references, citing papers, notes and collections. If you leave the graph, click the back arrow above Zotero’s item list to return.
 
-The Citations pane lists matches across your library. The provider total also includes papers outside it. To keep your place, right-click a listed paper and choose Open in New Tab. To add a missing reference, click Show all under “Not in your library”, then use the + beside its title to choose a destination.
+The Citations pane lists matches across your library. The catalogue total also includes papers outside it. To keep your place, right-click a paper and choose Open in New Tab. To add a missing reference, click Show all under “References not in your library”, then use the + beside its title to choose a destination. The blue links in the status line and the sidebar use a lighter shade in dark mode.
 
 ## Read and annotate a PDF
 
-In a graph tab or a canvas tab, choose PDF and select a paper with a local PDF. The PDF and the item pane stay on that paper until you select another one. In a [large collection](LARGE-COLLECTIONS.md#when-only-citations-are-loaded), Zotero finds the PDF when you select the paper.
+In a graph or canvas tab, choose PDF and select a paper. In the library, click PDF or double-click a paper or a particular PDF attachment. In a [large collection](LARGE-COLLECTIONS.md#when-only-citations-are-loaded), Zotero finds the PDF when you select the paper.
 
-In the library, click the PDF button in the toolbar, or double-click a paper or a particular PDF attachment. The PDF opens beside the list and then follows the paper you select in the list, in the graph or on a canvas. Zotero’s item pane shows the paper whose PDF is open. When you clear the selection, both stay on that paper until you select another one. A paper without a PDF on this computer takes the place of the last PDF, and the pane says why there is nothing to read. Click the pin in the PDF header to keep one document while you select other papers. The item pane then follows your selection.
+The PDF and Zotero’s item pane follow the paper you select. If the file is unavailable, the reader shows the selected paper’s title and explains why it can’t open the PDF. In a graph tab you can switch from Attachments to Citations while the preview loads. The pane keeps the section you chose in view.
+
+- Clear the selection to keep both panes on the last paper.
+- Select several papers to see the selection count while the PDF stays open.
+- Click the pin in the PDF header (Keep This PDF) to compare one document with another paper’s details. Click it again to show the currently selected paper without having to select it twice.
 
 Highlights and comments are shared with Zotero’s regular reader. The new-tab icon continues at the same page in a Zotero reader tab. Click × to close the panel. To change the double-click behavior or try the sample library, see the [reader guide](PDF-READER.md).
 
@@ -67,9 +73,15 @@ Highlights and comments are shared with Zotero’s regular reader. The new-tab i
 
 A canvas is a board for papers, single pages, notes and images. Each library can have several, and each has a name. Find them under Canvases below the collection tree, or in the Canvas tab of the panel.
 
-Click + beside Canvases, or New Canvas in an empty Canvas tab, and give the canvas a name. Drag papers onto it from Zotero’s list, from any collection of the library. You can also select papers and choose Add Paper, or right-click them and choose Add to Canvas. Changing the collection never removes a card.
+Click + beside Canvases, or New Canvas in an empty Canvas tab, and give the canvas a name. Hover over a shortened name to see it in full. Use the arrow keys to move through the list and Enter to open a canvas. If you delete the focused canvas, focus moves to the first remaining canvas or the Canvases heading.
 
-Drag a corner to resize a card. You can turn pages on each paper and pin a passage to keep it in sight. Drag a round handle between cards to connect them. Press N to write a note, or select a paper and choose Go To → Add Linked Note. To show a note already attached in Zotero, choose Go To → Add Zotero Note to Canvas. Removing a card leaves the paper and the note in your library.
+Drag papers onto a canvas from any collection in the library. You can also select papers and choose Add Paper, or right-click them and choose Add to Canvas. Changing the collection never removes a card.
+
+Drag a corner to resize a card. Turn pages and pin a passage to keep it in sight. A paper and its pinned pages count as one item in the tab’s sidebar. When you switch from Canvas to Graph, the graph brings the selected paper into view if it belongs to the current list.
+
+Drag a round handle between cards to connect them. When a label won’t fit between two cards, the line bends around them to show it. Hover over an unlabelled line to see which cards it connects. To select a connection, press Tab until the line has focus, then press Enter or Space.
+
+Press N to write a note, or select a paper and choose Go To → Add Linked Note. To show a note already attached in Zotero, choose Go To → Add Zotero Note to Canvas. Removing a card leaves the paper and the note in your library.
 
 A canvas saves automatically. The name in its toolbar opens a menu with the other canvases of the library and with New Canvas, Rename Canvas and Delete Canvas. [See how to compare passages, add images and format notes](CANVAS.md).
 
@@ -79,9 +91,13 @@ The PNG shows the current view. The CSV exports include the papers or links load
 
 ## Citation sources
 
-Citation Graph matches reference lists from [OpenAlex](https://openalex.org) and [Semantic Scholar](https://www.semanticscholar.org) to items in your library. Coverage varies, especially for books and older papers. If a service limits requests, retry later. The plugin keeps the results it already has.
+Citation Graph matches reference lists from [OpenAlex](https://openalex.org) and [Semantic Scholar](https://www.semanticscholar.org) to items in your library. Coverage varies, especially for books and older papers. A paper without a match stays in the graph. If a catalogue fails to answer or sends an unusable reply, the plugin tries that paper again the next time you choose Look Up.
+
+Lookups started from Zotero’s menus report in the open graph or canvas. If neither is in front, a small Zotero progress window shows the result. It counts papers to retry separately from papers with no match. A ✕ marks a failed lookup. For long errors, the window suggests what to check or points to Zotero’s error log. Disabling the plugin stops the lookup and closes the progress window.
 
 If a catalogue limits your requests, choose Details → Open Settings from the status line. You can also go to Settings → Citation Graph at any time. There you can turn off Semantic Scholar or enter optional API keys for [OpenAlex](https://openalex.org/settings/api) and [Semantic Scholar](https://www.semanticscholar.org/product/api).
+
+The Look Up hint updates as soon as you change the Semantic Scholar setting. Turning it on takes effect on your next lookup. When you use OpenAlex alone, the results describe only what OpenAlex found.
 
 ## Privacy
 
@@ -91,13 +107,15 @@ Lookups can send titles and DOIs to OpenAlex and, by default, Semantic Scholar. 
 
 Citation Graph renders PDFs locally and never uploads them. Zotero manages PDF annotations and syncs them according to your library settings. The plugin stores citation data, saved views and canvases in the `citation-graph` folder inside your Zotero data directory. Canvases stay on this computer. Zotero does not sync them, and they take none of your Zotero storage. Notes on a canvas and copies of images you add are saved locally. A linked Zotero note stays in your library and the canvas saves a reference to it.
 
+Settings → Citation Graph shows how many items have stored citation data and where it is saved. Hover over the count to see the full path. Choose Delete Stored Citation Data to review what will be removed. The question appears below the count with Cancel selected. Press Escape to keep the data, or choose Delete Data to clear reference lists and page thumbnails. Your papers, PDFs and canvases stay in place. If deletion fails, check the remaining count and try again.
+
 ## Recover a canvas
 
-If a save fails, choose Retry or Save a Copy before quitting Zotero. If you already closed the tab, reopen it in the same session to recover the pending edit.
+If a save fails, a warning appears below the Canvas tools. You can still use Undo. Choose Retry or Save a Copy before quitting Zotero. If you already closed the tab, reopen it in the same session to recover the pending edit.
 
 To restore a file, quit Zotero and back up `citation-graph/boards` first. Each canvas is one `.json` file there. The `.json.bak` file beside it holds the previous good save. Should the file change while a page edits it, that page’s edits are saved separately in a `.conflict-*.json` file, and a canvas you deleted is kept as a `.deleted-*.json` file. Copy the version you want over the matching `.json` file, keep its original name and restart Zotero.
 
-Graph positions and the Desks of versions before 0.10 are in `citation-graph/desks`. A Desk from an earlier version appears in the list of canvases under the name of its collection. Its original file stays as it was, so an earlier version still opens it.
+Graph positions and the Desks of versions before 0.10 are in `citation-graph/desks`. After upgrading, look for your collection’s Desk under Canvases. If you go back to 0.9.2, you’ll see the original Desk. Reinstalling the newer version reopens the canvas with its newer edits.
 
 ## License
 

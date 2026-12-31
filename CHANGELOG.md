@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- The Citation Graph and PDF buttons stay highlighted while their panes are open. Tab reaches both buttons. Keyboard focus is easier to see on dividers. Links in the status bar and sidebar have more contrast in both themes.
+- An empty graph or Timeline suggests how to find papers. Tooltips identify controls, long titles and canvas names. The status line, item pane and progress window use singular wording for one item.
+- On Zotero 8 and 9, Show Citation Graph and Look Up Citations in a collection’s menu now use that collection. Previously they could select the entire personal library.
+- Hover over Look Up or use Tab to see what the lookup sends and where. Open graphs reflect changes to the Semantic Scholar setting straight away. Turning it on applies to the next lookup. Results name only the catalogues checked.
+- Cancel stops a lookup from the status line and keeps completed batches. Unanswered or unusable replies leave papers available to retry. Disabling the plugin closes its lookup window.
+- Zotero’s progress window separates papers to retry from papers with no match. Request limits, service outages and long errors now fit in a short message. A ✕ marks failures in both themes.
+- Settings → Citation Graph shows the stored item count again. Confirm or cancel deletion beside the count. If deletion fails, Settings shows how many items remain and lets you try again.
+- Turning off Keep This PDF shows the selected paper immediately. Returning from Attachments to Citations keeps the chosen section in view while the PDF preview loads.
+- Narrow graphs make more room for paper labels. Returning from Canvas to Graph brings the selected paper into view if it belongs to the graph.
+- The Citations section has a clearer heading for references missing from your library. Hiding citation lines also hides their colour key. Both counts remain available.
+- In read-only groups, Link in This View changes only the saved view. The topic menu disables New Subcollection from These Items.
+- Canvas connections bend around cards that are too close for the label. Tab reaches connections with or without a label. Deleting the focused canvas leaves the Canvases list reachable by keyboard. A paper and its pinned pages count as one item in the tab’s sidebar.
+- A save warning leaves the Canvas tools accessible. Closing a tab during a save no longer causes an error when the save finishes.
+
 ## 0.11.0 - 2026-12-31
 
 - A PDF button beside the Citation Graph button shows or hides the PDF of the selected paper in the library.

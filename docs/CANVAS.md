@@ -8,10 +8,11 @@ Below Zotero’s collection tree, the Canvases list shows the canvases of the se
 
 - Click + beside Canvases and enter a name. The canvas opens in the Canvas tab of the panel beside your item list.
 - Click a canvas in the list to open it there. Right-click it for Open in New Tab, Rename Canvas and Delete Canvas.
+- To use the keyboard, press Tab to reach the list, move with the arrow keys and press Enter to open a canvas or F2 to rename it. Deleting the focused canvas moves focus to the first one left in the list, or to the Canvases heading when the list is empty.
 - In the panel, the name of the open canvas is a menu with the other canvases of the library and the same commands.
 - The icon beside × in the panel header opens the canvas in a Zotero tab of its own. A canvas tab and a graph tab can be open side by side, also for the same collection.
 
-Names are unique within a library. A canvas opened in the panel and in a tab is one canvas: edit it in either place.
+Names are unique within a library. Hover over the canvas name to read it in full. You can edit the same canvas in the panel or a separate tab.
 
 A canvas stays open while you browse other collections, search or filter. It belongs to the library, not to a collection.
 
@@ -23,6 +24,8 @@ A canvas stays open while you browse other collections, search or filter. It bel
 4. Double-click a page to open the PDF there. For highlighting and comments beside the canvas, see the [reader guide](PDF-READER.md).
 5. Drag a card’s round handle onto another card to connect them. With the keyboard, focus each handle in turn and press Enter. These connections stay on the canvas and leave the citation counts unchanged.
 
+Click a line or its label to select it. You can also use Tab to reach any connection, even one without a label, and press Enter or Space. If the gap between two cards is too narrow for the label, the line bends around them to make room.
+
 Citation and author links between the cards come from the citation data you have already looked up, whichever collections the papers are in. Opening a canvas starts no lookup.
 
 A card whose paper is not in the current list stays usable. Select it to see its PDF. Choose Go To → Show in Library to go to the paper. Only that command changes your collection or clears a filter.
@@ -31,7 +34,7 @@ Each copy of a paper remembers its own page. On a crowded canvas, zoom in or pan
 
 ## Add a note or an image
 
-Press N for a free note. To keep a paper’s shortcut on the note, select the paper and choose Go To → Add Linked Note. Double-click the text to edit it, select a passage to format it and use the note’s menu to change its colour or text size.
+Press N for a free note. To keep a paper’s shortcut on the note, select the paper and choose Go To → Add Linked Note. Double-click the text to edit it, or focus it and press Enter or F2. Select a passage to format it and use the note’s menu to change its colour or text size. Press Escape to cancel an edit.
 
 To show an existing Zotero note, select its paper and choose Go To → Add Zotero Note to Canvas. Pick the note you want. Its card shows the current text from Zotero. Removing the card leaves the original in your library.
 
