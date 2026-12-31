@@ -110,6 +110,7 @@ var CitationGraphPane = {
 			if (!event.target.matches(".btn[data-pane]:not([disabled])")) return;
 			// A section chosen by the user takes precedence over the initial Citations pin.
 			entry.initialPinHandled = true;
+			this.followPreviewResize(entry, event.target.dataset.pane);
 			if (!pane.collapsed) return;
 			this.togglePane(entry);
 			// Reflowing both documents can interrupt Zotero's scroll to the
@@ -123,6 +124,57 @@ var CitationGraphPane = {
 				});
 			}
 		}, true);
+	},
+
+	/** Zotero renders a PDF preview after scrolling to Attachments. If the
+	 * reader has already chosen a section below it, the new space can move
+	 * that section out of sight. Follow the preview only for this rail click. */
+	followPreviewResize(entry, target) {
+		entry.stopPreviewWatch?.();
+		if (target !== this._paneID && target !== this._previewPaneID) return;
+		const { win, details } = entry;
+		const section = details.getEnabledPane(target);
+		const attachments = details.getEnabledPane("attachments");
+		if (!section || !attachments || !details.item?.getAttachments?.().length) return;
+		const bounds = element => element.getBoundingClientRect();
+		if (bounds(attachments).top >= bounds(section).top) return;
+
+		// Stop on the next action. Scrolling by hand must always take priority.
+		const cancel = new win.AbortController();
+		// Native smooth scrolling can finish after the new heights arrive.
+		// Check the destination again at scrollend, including the mini graph
+		// above Citations, which also renders lazily.
+		const align = () => {
+			if (entry.closed || entry.pane.collapsed || win.Zotero_Tabs.selectedID !== entry.tabID) return stop();
+			if (!section.isConnected) return stop();
+			if (Math.abs(bounds(section).top - bounds(section.parentElement).top) < 2) return;
+			details.scrollToPane(target, "instant").catch(error => Zotero.logError(error));
+		};
+		const previous = [attachments, details.getEnabledPane(this._previewPaneID)]
+			.filter(pane => pane && bounds(pane).top < bounds(section).top);
+		const heights = new Map(previous.map(pane => [pane, bounds(pane).height]));
+		const observer = new win.ResizeObserver(entries => {
+			for (const { target: pane } of entries) {
+				const height = bounds(pane).height;
+				if (height === heights.get(pane)) continue;
+				heights.set(pane, height);
+				align();
+			}
+		});
+		const stop = () => {
+			cancel.abort();
+			observer.disconnect();
+			win.clearTimeout(timer);
+			entry.stopPreviewWatch = null;
+		};
+		// Match the native pane's three-second budget for a smooth scroll.
+		const timer = win.setTimeout(stop, 3000);
+		entry.stopPreviewWatch = stop;
+		for (const type of ["wheel", "pointerdown", "keydown", "resize"]) {
+			win.addEventListener(type, stop, { capture: true, signal: cancel.signal });
+		}
+		section.parentElement.addEventListener("scrollend", align, { signal: cancel.signal });
+		for (const pane of previous) observer.observe(pane);
 	},
 
 	/** Restore the item pane when a narrow window widens. */
@@ -174,6 +226,7 @@ var CitationGraphPane = {
 	/** Keep the PDF and the details pane in sync with one selection. With nothing
 	 * selected, both stay on the paper of the PDF that is open. */
 	async showSelection(entry, ids) {
+		entry.stopPreviewWatch?.();
 		const token = entry.selectionToken = (entry.selectionToken || 0) + 1;
 		entry.selected = ids.map(String);
 		const items = Zotero.Items.get(ids.map(Number)).filter(Boolean);

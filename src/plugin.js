@@ -927,6 +927,7 @@ var CitationGraph = {
 			Zotero.logError(error);
 		}
 		entry.reader = null;
+		entry.stopPreviewWatch?.();
 		entry.win.removeEventListener("resize", entry.onResize);
 		this.releaseItemPane(entry.details);
 	},
