@@ -18,8 +18,33 @@ async function scenario(dev) {
 	if (phase === "back" && !expected.upgraded) throw Error("A different release must open the work in between");
 	const boards = expected ? expected.format === "boards" : !!plugin.boards;
 	const run = (boards ? { seed: seedBoard, upgrade: upgradeBoard, back: backBoard } : { seed, upgrade, back })[phase];
+	// Preserve non-default settings independently of the files and tab list.
+	dev.audit.goal = "Upgrade " + phase;
+	await dev.action(phase === "seed" ? "Change sort order and relation settings" : "Check personal settings", () => {
+		const settings = { sectionSort: "title", includeRelated: false };
+		for (const [name, value] of Object.entries(settings)) {
+			if (phase === "seed") plugin.setPref(name, value);
+			if (plugin.pref(name) !== value) throw Error("The " + name + " setting changed");
+		}
+		dev.report.settings = settings;
+	});
+	const step = dev.step.bind(dev);
+	dev.step = (name, action) => step(name, () => dev.action(name, action));
 	await run(dev, path, expected);
+	await checkGraphView(dev, phase);
 	await dev.shot("upgrade-" + phase + "-" + plugin.version);
+}
+
+// Both upgrade paths include a graph of two selected papers in a second tab.
+// Save a non-default view in the old release, then read it in both later launches.
+async function checkGraphView(dev, phase) {
+	await dev.action(phase === "seed" ? "Leave the selection on Timeline" : "Reopen the saved Timeline", async () => {
+		const { frame, app } = await page(dev, entry => !entry.board && entry.scope.type === "items", "selection");
+		dev.win.Zotero_Tabs.select(frame.id);
+		if (phase === "seed") await dev.call(frame, "command", "view", "timeline");
+		await dev.until(() => app.state.view === "timeline" && app.edit === app.saved && !app.failedSave, 10000, "saved Timeline");
+		dev.report.selectionView = app.state.view;
+	});
 }
 
 /** The frame and app of the tab that shows a scope or a board. */

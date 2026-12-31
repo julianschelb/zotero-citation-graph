@@ -94,7 +94,7 @@ var CitationGraphDev = {
 			}, limit);
 		});
 		try {
-			await Promise.race([scenario, hung]);
+			return await Promise.race([scenario, hung]);
 		}
 		finally {
 			clearTimeout(timer);
