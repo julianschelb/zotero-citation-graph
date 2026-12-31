@@ -72,6 +72,45 @@ for (const seed of [...Array.from({ length: 100 }, (_, index) => index + 1), 214
 assert.equal(orders.size, 101);
 console.log("Replayed 101 distinct 40-action sequences");
 
+// Seed 3 on Zotero 11 returned from Canvas while the graph was still
+// restoring its camera. An earlier position, even on screen, is not a hit.
+async function movingPaper() {
+	let frame = 0;
+	const centred = [];
+	const iframe = {
+		getBoundingClientRect: () => ({ left: 100.25, top: 50 }),
+		ownerDocument: { elementFromPoint: () => frame === 2 ? null : iframe },
+		contentDocument: {
+			querySelector: () => ({
+				getBoundingClientRect: () => ({ left: frame < 5 ? 10 : 30.5, top: 40, width: 10, height: 10 })
+			}),
+			elementFromPoint: () => ({ closest: () => ({ dataset: { item: frame === 3 ? "1" : "8" } }) })
+		}
+	};
+	const session = {
+		nodePoint: sequence.nodePoint, panel: { entry: { iframe } },
+		page: () => ({
+			view: {
+				svg: { getBoundingClientRect: () => ({ width: frame ? 120 : 0 }) },
+				viewport: { _raf: frame === 1 ? 34 : null },
+				centre(id) { centred.push([frame, id]); }
+			}
+		}),
+		wait(label, sample) {
+			for (; frame <= 6; frame++) {
+				const point = sample();
+				if (point) return point;
+			}
+			assert.fail(label);
+		}
+	};
+	const point = await sequence.targetPaper.call(session, "8");
+	assert.equal(frame, 6);
+	assert.deepEqual(centred, [[2, "8"], [3, "8"]]);
+	assert.deepEqual([point.x, point.y], [136, 95]);
+}
+await movingPaper();
+
 // Exercise the actual transport replacement. No fixture request may reach a catalogue.
 const request = async () => "local fixture";
 context.Zotero = { HTTP: { request } };

@@ -223,27 +223,48 @@ class Sequence {
 		dispatch("pointerup");
 	}
 
-	async selectGraph({ paper }) {
-		const { id } = this.items[paper];
-		const entry = this.panel.entry;
-		const selector = '.node[data-item="' + id + '"] circle.body';
-		// Expanding the reader may have left the target outside the visible
-		// graph. Scroll to it without changing either selection.
-		const view = this.page(entry).view;
-		if (!view.panel) view.centre(String(id));
+	// Match the actual pixel Gecko receives, both in the outer window and
+	// inside the drawing. A label or an overlay can cover a visible dot.
+	nodePoint(iframe, id) {
+		const doc = iframe.contentDocument;
+		const circle = doc.querySelector('.node[data-item="' + id + '"] circle.body');
+		const rect = circle?.getBoundingClientRect();
+		if (!rect?.width) return null;
+		const frame = iframe.getBoundingClientRect();
+		const x = Math.round(frame.left + rect.left + rect.width / 2);
+		const y = Math.round(frame.top + rect.top + rect.height / 2);
+		if (iframe.ownerDocument.elementFromPoint(x, y) !== iframe) return null;
+		const hit = doc.elementFromPoint(x - frame.left, y - frame.top);
+		return hit?.closest(".node")?.dataset.item === id ? { x, y } : null;
+	}
+
+	async targetPaper(id) {
+		let previous;
+		return this.wait("visible dot for item " + id, () => {
+			// Returning from Canvas can restore a different camera or replace
+			// the view after the first frame. Follow the live drawing each time.
+			const entry = this.panel.entry;
+			const view = this.page(entry)?.view;
+			const ready = view?.svg?.getBoundingClientRect().width && view.viewport?._raf == null;
+			const point = ready && this.nodePoint(entry.iframe, id);
+			const stable = point && point.x === previous?.x && point.y === previous?.y;
+			previous = point;
+			if (stable) return point;
+			if (ready && !point) {
+				// Timeline only mounts columns near its scroll position.
+				if (view.panel) view.panel.reveal(id, false);
+				else view.centre(id);
+			}
+			return false;
+		});
+	}
+
+	async selectGraph(action) {
+		const { id } = this.items[action.paper];
 		// Native mouse events create a real pointer that the SVG can capture.
 		// A constructed PointerEvent has no corresponding pointer in Gecko.
-		const { x, y } = await this.wait("paper " + paper + " in " + entry.activeView, () => {
-			if (view.viewport?._raf != null) return false;
-			const doc = entry.iframe.contentDocument;
-			const rect = doc.querySelector(selector)?.getBoundingClientRect();
-			if (!rect?.width) return false;
-			const localX = rect.left + rect.width / 2, localY = rect.top + rect.height / 2;
-			const hit = doc.elementFromPoint(localX, localY)?.closest(".node");
-			if (hit?.dataset.item !== String(id)) return false;
-			const frame = entry.iframe.getBoundingClientRect();
-			return { x: frame.left + localX, y: frame.top + localY };
-		});
+		action.point = await this.targetPaper(String(id));
+		const { x, y } = action.point;
 		const win = this.win;
 		for (const type of ["mousedown", "mouseup"]) {
 			if (win.synthesizeMouseEvent) {
@@ -251,13 +272,10 @@ class Sequence {
 			}
 			else win.windowUtils.sendMouseEvent(type, x, y, 0, 1, 0);
 		}
-		await this.selection(paper);
+		await this.selection(action.paper);
 	}
 
 	async selectTimeline(action) {
-		// Timeline mounts only the columns near the viewport.
-		const timeline = this.page(this.panel.entry).view.panel;
-		timeline.reveal(this.items[action.paper].id, false);
 		await this.selectGraph(action);
 	}
 
