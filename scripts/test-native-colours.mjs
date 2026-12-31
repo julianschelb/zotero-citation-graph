@@ -40,7 +40,14 @@ function zoteroWindow({ dark = false, values = {}, field = null, outline = "" } 
 		},
 		// The host reads the colours once more after Zotero's own fields have settled.
 		timers: [],
-		setTimeout(task, delay) { win.timers.push({ task, delay }); },
+		setTimeout(task, delay) {
+			const timer = { task, delay };
+			win.timers.push(timer);
+			return timer;
+		},
+		clearTimeout(timer) {
+			win.timers = win.timers.filter(pending => pending !== timer);
+		},
 		settle() {
 			for (const { task } of win.timers.splice(0)) task();
 		}
@@ -152,10 +159,32 @@ console.log("ok - the host resolves thirteen plain colours and leaves out what i
 	plugin._shuttingDown = false;
 	native.unwatch(win);
 	native.unwatch(win);
+	assert.equal(win.timers.length, 0, "unloading cancels the last colour sample");
 	win.switchTheme(true);
 	assert.deepEqual(posted, []);
 	assert.equal(win.theme.listeners.size, 0);
 	assert.equal(native.watched.size, 0);
+}
+// Switching themes in quick succession only needs one final sample. An old
+// subscription must not publish into a fresh plugin loaded in the same window.
+{
+	const win = zoteroWindow({ values: macDark });
+	const posted = [];
+	const plugin = {
+		_tabs: new Map([["tab", { win, iframe: { _cgReady: true } }]]),
+		_libraryPanes: new Map(),
+		post: (iframe, message) => posted.push(message.scheme)
+	};
+	native.watch(plugin, win);
+	win.switchTheme(true);
+	win.switchTheme(false);
+	assert.deepEqual(posted, ["dark", "light"]);
+	assert.equal(win.timers.length, 1, "only the latest theme needs another sample");
+	native.unwatch(win);
+	native.watch(plugin, win);
+	win.settle();
+	assert.deepEqual(posted, ["dark", "light"], "no sample survives a reload");
+	native.unwatch(win);
 }
 console.log("ok - a theme change is sent to the listening pages of its window until the window unloads");
 

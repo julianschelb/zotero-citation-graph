@@ -166,27 +166,59 @@ var CitationGraphBridge = {
 		}
 	},
 
+	// Popups live in the window's popup set, outside the view that opened them.
+	_openMenus: new Set(),
+
+	closeMenus(win) {
+		for (const menu of this._openMenus) {
+			if (!win || menu.win === win) menu.cancel();
+		}
+	},
+
 	/**
 	 * Opens a native menu over a page and resolves with the id of the chosen entry, or null.
 	 * items: [{ id, label, type: "checkbox"|"radio", checked, disabled } | { separator: true } | { label, items: […] }]
 	 */
 	showMenu(frame, items, x, y) {
-		const win = frame.ownerDocument.defaultView;
-		const doc = win.document;
-		return new Promise((resolve) => {
+		const doc = frame.ownerDocument;
+		const win = doc.defaultView;
+		if (this._shuttingDown || !frame.isConnected || !win || win.closed) return Promise.resolve(null);
+		return new Promise(resolve => {
 			const popup = doc.createXULElement("menupopup");
-			let chosen = null;
+			let chosen = null, timer;
 			this.buildMenuItems(doc, popup, items, "top", id => { chosen = id; });
-			popup.addEventListener("popuphidden", (event) => {
-				if (event.target !== popup) return;
-				// On some platforms the command arrives after the popup has gone
-				win.setTimeout(() => {
-					popup.remove();
-					resolve(chosen);
-				}, 60);
+			const menu = { win, cancel: () => finish(null) };
+			const observer = new win.MutationObserver(() => {
+				if (!frame.isConnected || !popup.isConnected) menu.cancel();
 			});
-			(doc.getElementById("mainPopupSet") || doc.documentElement).appendChild(popup);
-			popup.openPopup(frame, "overlap", Math.round(Number(x) || 0), Math.round(Number(y) || 0), false, false);
+			const hidden = event => {
+				if (event.target !== popup || timer !== undefined) return;
+				// On some platforms the command arrives after the popup has gone.
+				timer = win.setTimeout(() => finish(chosen), 60);
+			};
+			const cleanup = () => {
+				this._openMenus.delete(menu);
+				observer.disconnect();
+				win.clearTimeout(timer);
+				popup.removeEventListener("popuphidden", hidden);
+				popup.remove();
+			};
+			const finish = choice => {
+				cleanup();
+				resolve(choice);
+			};
+
+			this._openMenus.add(menu);
+			try {
+				popup.addEventListener("popuphidden", hidden);
+				(doc.getElementById("mainPopupSet") || doc.documentElement).appendChild(popup);
+				observer.observe(doc.documentElement, { childList: true, subtree: true });
+				popup.openPopup(frame, "overlap", Math.round(Number(x) || 0), Math.round(Number(y) || 0), false, false);
+			}
+			catch (error) {
+				cleanup();
+				throw error;
+			}
 		});
 	},
 

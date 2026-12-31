@@ -64,14 +64,19 @@ var CitationGraphNativeColours = {
 	watch(plugin, win) {
 		if (this.watched.has(win)) return;
 		const query = win.matchMedia("(prefers-color-scheme: dark)");
+		let timer;
 		// Some of Zotero's own fields change colour with a transition. Read once at
 		// the change and once more when they have settled.
 		const publish = () => {
+			win.clearTimeout(timer);
+			timer = win.setTimeout(() => this.publish(plugin, win), 350);
 			this.publish(plugin, win);
-			win.setTimeout(() => this.watched.has(win) && this.publish(plugin, win), 350);
 		};
 		query.addEventListener("change", publish);
-		this.watched.set(win, () => query.removeEventListener("change", publish));
+		this.watched.set(win, () => {
+			query.removeEventListener("change", publish);
+			win.clearTimeout(timer);
+		});
 	},
 
 	unwatch(win) {

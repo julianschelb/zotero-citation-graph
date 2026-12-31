@@ -32,7 +32,102 @@ function deferred() {
 	return { promise, resolve };
 }
 
+// Native popup commands can arrive after popuphidden. Keep the clock explicit
+// so teardown can be tested both before and after the popup has hidden.
+function menuWindow(plugin) {
+	const timers = new Set(), observers = new Set(), popups = [];
+	const win = {
+		removeEventListener() {},
+		setTimeout(task) { timers.add(task); return task; },
+		clearTimeout(task) { timers.delete(task); },
+		MutationObserver: class {
+			constructor(callback) { this.callback = callback; }
+			observe() { observers.add(this.callback); }
+			disconnect() { observers.delete(this.callback); }
+		}
+	};
+	win.document = {
+		defaultView: win, getElementById() {}, querySelector() {},
+		documentElement: { appendChild(popup) { popups.push(popup); } },
+		createXULElement() {
+			return Object.assign(new EventTarget(), {
+				isConnected: true, children: [], setAttribute() {}, openPopup() {},
+				appendChild(child) { this.children.push(child); },
+				remove() {
+					this.isConnected = false;
+					popups.splice(popups.indexOf(this), 1);
+				}
+			});
+		}
+	};
+	plugin._windows.add(win);
+	const frame = { isConnected: true, ownerDocument: win.document };
+	return {
+		win, frame, timers, popups, observers,
+		open: () => plugin.showMenu(frame, [{ id: "add", label: "Add" }], 10, 5),
+		checkClosed() {
+			assert.equal(popups.length, 0, "native popup removed");
+			assert.equal(timers.size, 0, "no delayed menu callback");
+			assert.equal(observers.size, 0, "no anchor observer");
+		}
+	};
+}
+
 const scenarios = {
+	async "window close and plugin disable each dismiss their own menus"() {
+		const { plugin } = createHost();
+		const first = menuWindow(plugin), second = menuWindow(plugin);
+		const open = first.open(), hiding = second.open();
+		second.popups[0].dispatchEvent(new Event("popuphidden"));
+		second.popups[0].children[0].dispatchEvent(new Event("command"));
+		plugin.onMainWindowUnload(first.win);
+		first.checkClosed();
+		assert.equal(await open, null);
+		assert.equal(second.timers.size, 1, "other window stays active");
+		await plugin.shutdown();
+		second.checkClosed();
+		assert.equal(await hiding, null, "pending choice cancelled");
+		assert.equal(await second.open(), null, "a late request cannot reopen the menu");
+		second.checkClosed();
+	},
+
+	async "a late native command is accepted once while the view is alive"() {
+		const menu = menuWindow(createHost().plugin);
+		const result = menu.open();
+		const [popup] = menu.popups;
+		popup.dispatchEvent(new Event("popuphidden"));
+		popup.dispatchEvent(new Event("popuphidden"));
+		assert.equal(menu.timers.size, 1);
+		popup.children[0].dispatchEvent(new Event("command"));
+		for (const task of [...menu.timers]) {
+			menu.timers.delete(task);
+			task();
+		}
+		assert.equal(await result, "add");
+		menu.checkClosed();
+	},
+
+	async "removing a menu anchor cancels the choice before a late command"() {
+		const menu = menuWindow(createHost().plugin);
+		const result = menu.open();
+		const [popup] = menu.popups;
+		menu.frame.isConnected = false;
+		for (const notify of menu.observers) notify();
+		popup.dispatchEvent(new Event("popuphidden"));
+		menu.checkClosed();
+		assert.equal(await result, null);
+	},
+
+	async "a failed popup open leaves no menu behind"() {
+		const menu = menuWindow(createHost().plugin);
+		const create = menu.win.document.createXULElement;
+		menu.win.document.createXULElement = () => Object.assign(create(), {
+			openPopup() { throw Error("cannot open popup"); }
+		});
+		await assert.rejects(menu.open(), /cannot open popup/);
+		menu.checkClosed();
+	},
+
 	async "shutdown drains admitted cache writes"() {
 		const { resolver, plugin } = createHost();
 		const write = deferred();

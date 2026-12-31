@@ -187,6 +187,7 @@ var CitationGraph = {
 		// Prevent new lookups and refreshes before closing any tabs.
 		release(() => CitationGraphResolver.cancelLookups?.());
 		release(() => this.closeLookupWindows?.());
+		release(() => this.closeMenus());
 		clearTimeout(this._refreshTimer);
 		if (this._notifierID) release(() => Zotero.Notifier.unregisterObserver(this._notifierID));
 		this._notifierID = null;
@@ -276,6 +277,7 @@ var CitationGraph = {
 
 	onMainWindowUnload(win) {
 		this._closingWindows.add(win);
+		this.closeMenus(win);
 		for (const [view, library] of this._libraryPanes) {
 			if (library.win === win) this.stopWatchingLibrary(view);
 		}
