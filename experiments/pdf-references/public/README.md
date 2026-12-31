@@ -8,7 +8,33 @@ Each file lists 150 open-access DOIs, chosen before matching any PDF text. The O
 | [elife](elife.txt) | eLife, including structural biology and microscopy. A wide single column, long author lists, year before title. | 410 |
 | [acl](acl.txt) | ACL Anthology proceedings in computational linguistics. Held back from tuning. | 1,081 |
 
-## Fetch the papers
+## Run the comparison
+
+Build the XPI once with `npm run build` and set `ZOTERO` to an absolute Zotero executable path. Use a fresh temporary directory for the data, for example `PUBLIC=$(mktemp -d)`. Run each group separately. Reserve ACL until the matcher is final.
+
+```sh
+node experiments/pdf-references/public/run.mjs acp "$PUBLIC" "$ZOTERO"
+node experiments/pdf-references/public/run.mjs elife "$PUBLIC" "$ZOTERO"
+node experiments/pdf-references/public/run.mjs acl "$PUBLIC" "$ZOTERO"
+```
+
+With no local `papers.json`, the command first downloads the fixed group and saves the OpenAlex DOI responses. Pass `--offline` to require existing downloads. Use the same data directory for repeat measurements. The pinned paths are absolute and the DOI list must still match. No DOI request takes place inside Zotero. The [public scenario](../../../dev/scenarios/pdf-public.js) passes the saved responses through the plugin’s resolver in place of HTTP. It skips supplementary title searches and Semantic Scholar. The comparison therefore measures the saved catalogue snapshot, without testing the network transport.
+
+[The launcher](../../../scripts/zotero-test.mjs) creates a disposable library for the XPI. It imports the PDFs, asks Zotero to index them and reads citations through the plugin. [run.mjs](run.mjs) saves the exported findings as `results.json` in the group folder and scores them. A nonzero exit indicates a failed run, a changed review sample or an unmet target. Check the printed summary before repeating a measurement. Reusing the folder also reuses its snapshot, so a failed score cannot change the denominator.
+
+### Repeat the prototype measurement
+
+Use the original matcher from the experiment and the same downloaded papers and OpenAlex responses. Only the two tuning groups have a prototype measurement.
+
+```sh
+git show a1149c8:experiments/pdf-references/references.mjs > "$PUBLIC/original.mjs"
+node experiments/pdf-references/public/run.mjs acp "$PUBLIC" "$ZOTERO" --offline --baseline "$PUBLIC/original.mjs"
+node experiments/pdf-references/public/run.mjs elife "$PUBLIC" "$ZOTERO" --offline --baseline "$PUBLIC/original.mjs"
+```
+
+This saves the text Zotero indexed as `index.json`, measures the historical module against that text in Node and saves `baseline.json` alongside the baseline scores. Timings for this step cover matching only. The regular run measures the installed plugin.
+
+## Fetch the papers separately
 
 Use the same Node installation as the project. Give the downloader a scratch folder outside the repository. The three PDF sets need about 5.9 GB before import into Zotero. The largest eLife paper is 490 MB.
 
@@ -18,7 +44,7 @@ node experiments/pdf-references/public/download.mjs elife /tmp/public
 node experiments/pdf-references/public/download.mjs acl /tmp/public
 ```
 
-Each command looks up the fixed DOIs in OpenAlex and downloads the PDFs from the publishers. The eLife URLs name version 1. The script reuses complete local downloads and writes `papers.json` in the folder named for the sample. It stops on missing papers, duplicate identities or fewer than 300 catalogue links. No Zotero data or account details enter these requests. During evaluation the plugin does a separate lookup in the test library.
+Each command looks up the fixed DOIs in OpenAlex and downloads the PDFs from the publishers. The eLife URLs name version 1. The script reuses complete local downloads and writes `papers.json` in the folder named for the sample. It stops on missing papers, duplicate identities or fewer than 300 catalogue links. No Zotero data or account details enter these requests. The scenario uses these saved DOI results for the test library.
 
 ## How the lists were made
 

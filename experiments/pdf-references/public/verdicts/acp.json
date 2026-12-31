@@ -1,0 +1,128 @@
+[
+  {
+    "from": "10.5194/acp-6-1815-2006",
+    "to": "10.5194/acp-6-5225-2006",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "vag, A., Liu, X., Montenaro, V., Myhre, G., Penner, J. E., Pitari, G., Reddy, S., Seland, O., Stier, P., and Takemura, T.: Radiative forcing by aerosols as derived from the AeroCom present-day and preindustrial simulations, Atmos. Chem. Phys. Discuss., accepted, 2006. Tanr e, D., Kaufman, Y. J., Herman, M., and Mattoo, S.: Remote",
+    "correct": true,
+    "reason": "The entry gives the AeroCom forcing title and the matching authors, marked accepted in 2006."
+  },
+  {
+    "from": "10.5194/acp-6-1777-2006",
+    "to": "10.5194/acp-6-5225-2006",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "F., Liu, X., Montanaro, V., Myhre, G., Penner, J., Pitari, G., Reddy, S., Seland, Ø., Stier, P., Takemura, T., and Tie, X.: Radiative forcing by aerosols as derived from the AeroCom present-day and pre-industrial simulations, in preparation, 2006. 3Textor, C., Schulz, M., Guibert, S., Kinne, S., Balkanski, Y., Bauer, S. E., Berntse",
+    "correct": true,
+    "reason": "The authors cite the same AeroCom simulations title while the work was in preparation."
+  },
+  {
+    "from": "10.5194/acp-6-1815-2006",
+    "to": "10.5194/acp-6-4321-2006",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "J., Generoso, S., Ginoux, P., Gong, S., Hoelzemann, J., Ito, A., Marelli, L., Putaud, J.-P., Textor, C., and Schulz, M.: Emissions of primary aerosol and precursor gases in the years 2000 and 1750: prescribed data-sets for AeroCom, Atmos. Chem. Phys. Discuss., 6, 2703–2763, 2006. Deuz e, J. L., Herman, M., and Goloub, P.: Characterizat",
+    "correct": true,
+    "reason": "The discussion version lists both years in the title and the matching authors."
+  },
+  {
+    "from": "10.5194/acp-5-799-2005",
+    "to": "10.5194/acp-5-827-2005",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "id, J. S., Eck, T. F., Christopher, S., Dubovik, O., Koppmann, R., Eleuterio, D., Holben, B., Reid, E. A., and Zhang, J.: A Review of Biomass Burning Emissions Part III: Intensive Optical Properties of Biomass Burning Particles, Atmos. Chem. Phys. Discuss., 4, 5201–5260, 2004, SRef-ID: 1680-7375/acpd/2004-4-5201. Reid, J. S., Eck, T.",
+    "correct": true,
+    "reason": "Part II cites the earlier discussion version of Part III on optical properties."
+  },
+  {
+    "from": "10.5194/acp-6-2017-2006",
+    "to": "10.5194/acp-6-3563-2006",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "11–1325, 1991. Hoffer, A., Gelencse r, A., Guyon, P., Kiss, G., Schmid, O., Frank, G., Artaxo, P., and Andreae, M. O.: Optical properties of humiclike substances (HULIS) in biomass-burning aerosols, Atmos. Chem. Phys. Discuss., 5, 7341–7360, 2005. Husar, R. B. and Shu, W. R.: Thermal analysis of the Lo",
+    "correct": true,
+    "reason": "Hoffer and colleagues appear with the full HULIS title in the 2005 discussion version."
+  },
+  {
+    "from": "10.5194/acp-6-1777-2006",
+    "to": "10.5194/acp-5-715-2005",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "Ice Clouds via Contact Nucleation, J. Atmos.Sci., 59, 647–656, 2002. Lohmann, U. and Feichter, J.: Global indirect aerosol effects: a review, Atmos. Chem. Phys. Discuss., 4, 7561–7614, 2004. Lohmann, U., Feichter, J., Chuag, C. C., and Penner, J. E.: Pr",
+    "correct": true,
+    "reason": "The discussion entry gives the review title and both authors, Lohmann and Feichter."
+  },
+  {
+    "from": "10.5194/acp-6-613-2006",
+    "to": "10.5194/acp-6-1777-2006",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "ophy. Res. Lett., 31, L05105, doi:10.1029/2003GL019216, 2004. Textor, C., Schulz, M., Guibert, S., et al.: Analysis and quantification of the diversities of aerosol life cycles within AEROCOM, Atmos. Chem. Phys. Discuss., 5, 8331–8420, 2005. Torres, O., Bhartia P. K., Herman J. R., Ahmad Z., and Glea",
+    "correct": true,
+    "reason": "Textor and colleagues are cited under the aerosol life cycles title in the discussion journal."
+  },
+  {
+    "from": "10.5194/acp-6-2017-2006",
+    "to": "10.5194/acp-6-3131-2006",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "role in atmospheric chemistry, Science, 276, 1052–1056, 1997. Andreae, M. O. and Gelencse r, A.: Black carbon or brown carbon? The nature of light-absorbing carbonaceous aerosols, Atmos. Chem. Phys. Discuss., 6, 3419–3463, 2006. Artaxo, P., Martins, J. V., Yamasoe, M. A., Proco pio, A. S., Pa",
+    "correct": true,
+    "reason": "Andreae and Gelencsér are listed with the full question and subtitle."
+  },
+  {
+    "from": "10.5194/acp-6-613-2006",
+    "to": "10.5194/acp-6-1815-2006",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "J. Geophys. Res., 108(D20), 4634, doi:10.1029/2001JD001253, 2003. Kinne, S., Schulz, M., Textor, C., et al.: An AeroCom initial assessment – optical properties in aerosol component modules of global models, Atmos. Chem. Phys. Discuss., 5, 8285–8330, 2005. Kleidman, R. G., O’Neill, N. T., Remer, L. A., Kaufman, Y. J., Eck,",
+    "correct": true,
+    "reason": "The entry attributes the AeroCom optical properties assessment to Kinne and colleagues."
+  },
+  {
+    "from": "10.5194/acp-6-613-2006",
+    "to": "10.5194/acp-6-5225-2006",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "s on climate were proposed and debated during the late 1Schulz, M., Textor, C., Kinne, S., et al.: Radiative forcing by aerosols as derived from the AeroCom present-day and preindustrial simulations, Atmos. Chem. Phys. Discuss., submitted, 2005. www.atmos-chem-phys.net/6/613/2006/ Atmos. Chem. P",
+    "correct": true,
+    "reason": "A footnote names Schulz and colleagues and the same simulation title at submission."
+  },
+  {
+    "from": "10.5194/acp-6-1777-2006",
+    "to": "10.5194/acp-6-4321-2006",
+    "grade": "likely",
+    "how": "near title",
+    "snippet": "emann, J. J., Ito, A., Marelli, L., Penner, J., Putaud, J.-P., Textor, C., Schulz, M., van der Werf, G. R., and Wilson, J.: Emissions of primary aerosol and precursor gases for the years 2000 and 1750 prescribed data-sets for AeroCom, Atmos. Chem. Phys. Discuss., 6, 2703–2763, 2006. Duncan, B. N.,Martin, R. V., Staudt, A. C., Yevich, R., and Log",
+    "correct": true,
+    "reason": "The draft cites the same AeroCom inventory, years and authors. The preposition before the years differs."
+  },
+  {
+    "from": "10.5194/acp-6-5225-2006",
+    "to": "10.5194/acp-7-81-2007",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "y picture, Science, 300(5622), 1103–1104, 2003. Balkanski, Y., Schulz, M., Claquin, T., and Guibert, S.: Reevaluation of mineral aerosol radiative forcings suggests a better agreement with satellite and AERONET data, Atmos. Chem. Phys. Discuss.,6, 8383–8419, 2006. Bauer S. E. and Koch, D.: Impact of heterogeneous s",
+    "correct": true,
+    "reason": "The citation gives Balkanski and colleagues and the full title of the discussion paper."
+  },
+  {
+    "from": "10.5194/acp-5-715-2005",
+    "to": "10.5194/acp-5-1125-2005",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "ster, S., Vignati, E., Wilson, J., Ganzeveld, L., Tegen, I., Wener, M., Balkanski, Y., Schulz, M., and Boucher, O.: The aerosol-climate model ECHAM5-HAM, Atmos. Chem. Phys. Discuss., 4, 5551–5623, 2004, SRef-ID: 1680-7375/acpd/2004-4-5551. Stocker, T. F., C",
+    "correct": true,
+    "reason": "The authors cite the 2004 discussion version under the ECHAM5-HAM title."
+  },
+  {
+    "from": "10.5194/acp-5-715-2005",
+    "to": "10.5194/acp-5-1053-2005",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "J., Pandis, S., Barnes, I., Dentener, F., Facchini, M., van Dingenen, R., Ervens, B., Nenes, A., Nielsen, C., et al.: Organic aerosol and global climate modelling: A review, Atmos. Chem. Phys. Discuss., 4, 5855–6024, 2004, SRef-ID: 1680-7375/acpd/2004-4-5855. Ka rcher, B.: Ci",
+    "correct": true,
+    "reason": "The reference lists the same review title and coauthors in the 2004 discussion version."
+  }
+]
