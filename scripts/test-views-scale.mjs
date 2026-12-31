@@ -36,6 +36,7 @@ class Element {
 		return this.children.find(child => "." + child.className === selector) || new Element();
 	}
 	getBoundingClientRect() { return { left: 0, top: 0, width: 755, height: 790 }; }
+	getComputedTextLength() { return this.textContent.length * 7; }
 }
 
 const page = vm.createContext({

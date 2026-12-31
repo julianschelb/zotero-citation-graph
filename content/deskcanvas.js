@@ -11,17 +11,54 @@
 
 	// Join the facing sides of two rectangles. Short vertical links should
 	// leave from the bottom edge, even if the cards are slightly misaligned.
-	function connector(a, b) {
+	function connector(a, b, arrow) {
 		const ax = a.x + a.w / 2, ay = a.y + a.h / 2;
 		const bx = b.x + b.w / 2, by = b.y + b.h / 2;
 		if (Math.abs(bx - ax) * (a.h + b.h) > Math.abs(by - ay) * (a.w + b.w)) {
 			const sign = Math.sign(bx - ax), x0 = ax + sign * a.w / 2, x1 = bx - sign * (b.w / 2 + 3);
 			const mid = (x0 + x1) / 2;
+			if (arrow?.label) {
+				if ((x1 - x0) * sign < arrow.width + 16) return aroundCards(arrow, ax, bx);
+				placeCaption(arrow.label, mid + sign * 1.5, (ay + by) / 2 + 4);
+			}
 			return "M" + x0 + " " + ay + " C" + mid + " " + ay + " " + mid + " " + by + " " + x1 + " " + by;
 		}
 		const sign = Math.sign(by - ay), y0 = ay + sign * a.h / 2, y1 = by - sign * (b.h / 2 + 3);
 		const mid = (y0 + y1) / 2;
+		if (arrow?.label) {
+			if ((y1 - y0) * sign < 32) return besideCards(arrow, ay, by);
+			placeCaption(arrow.label, (ax + bx) / 2, mid + sign * 1.5 + 4);
+		}
 		return "M" + ax + " " + y0 + " C" + ax + " " + mid + " " + bx + " " + mid + " " + bx + " " + y1;
+	}
+
+	function placeCaption(label, x, y, vertical = false) {
+		label.setAttribute("x", x);
+		label.setAttribute("y", y);
+		label.setAttribute("transform", vertical ? `rotate(-90 ${x} ${y})` : "");
+	}
+
+	// On saved boards the gap can be narrower than the caption. Route the
+	// arrow outside the two cards without touching either saved position.
+	function aroundCards({ from, to, label }, x0, x1) {
+		// Leave from the exposed end of the source card when the two are offset.
+		const below = from.y + from.h > to.y + to.h;
+		const y0 = below ? from.y + from.h : from.y;
+		const y1 = below ? to.y + to.h : to.y;
+		const turn = below ? Math.max(y0, y1) + 26 : Math.min(y0, y1) - 26;
+		const corner = below ? turn - 12 : turn + 12;
+		const bend = Math.sign(x1 - x0) * 12;
+		placeCaption(label, (x0 + x1) / 2, turn + (below ? 17 : -5));
+		return `M${x0} ${y0} V${corner} Q${x0} ${turn} ${x0 + bend} ${turn}
+			H${x1 - bend} Q${x1} ${turn} ${x1} ${corner} V${y1 + (below ? 3 : -3)}`;
+	}
+
+	function besideCards({ from, to, label }, y0, y1) {
+		const right = Math.max(from.x + from.w, to.x + to.w) + 26;
+		const bend = Math.sign(y1 - y0) * 12;
+		placeCaption(label, right + 16, (y0 + y1) / 2, true);
+		return `M${from.x + from.w} ${y0} H${right - 12} Q${right} ${y0} ${right} ${y0 + bend}
+			V${y1 - bend} Q${right} ${y1} ${right - 12} ${y1} H${to.x + to.w + 3}`;
 	}
 
 	class DeskCanvas {
@@ -331,6 +368,7 @@
 				const selected = Number(el.dataset.piece) === id;
 				el.classList.toggle("picked", selected);
 				el.classList.toggle("selected", selected);
+				if (el.dataset.caption) el.setAttribute("aria-pressed", selected);
 			}
 			this.message("");
 			this.updateTools();
@@ -837,6 +875,34 @@
 			};
 		}
 
+		addCaption(arrow, text) {
+			const { line } = arrow;
+			const label = arrow.label = document.createElementNS(svg, "text");
+			label.textContent = text;
+			for (const target of [line, label]) {
+				const title = document.createElementNS(svg, "title");
+				title.textContent = text;
+				target.append(title);
+			}
+			label.setAttribute("aria-hidden", "true");
+			label.onpointerdown = line.onpointerdown;
+			this.lines.append(label);
+
+			// Give the arrow and its caption a single keyboard stop.
+			const id = Number(line.dataset.piece);
+			line.dataset.caption = "true";
+			line.setAttribute("tabindex", "0");
+			line.setAttribute("role", "button");
+			line.setAttribute("aria-label", "Select connection: " + text);
+			line.setAttribute("aria-pressed", this.selection === id);
+			line.onkeydown = event => {
+				if (event.key !== "Enter" && event.key !== " ") return;
+				event.preventDefault();
+				event.stopPropagation();
+				this.pick(id);
+			};
+		}
+
 		drawLinks() {
 			const cards = new Map(this.cards.map(c => [c.id, c]));
 			this.lines.replaceChildren();
@@ -856,23 +922,20 @@
 					this.root.focus({ preventScroll: true });
 				};
 				this.lines.append(line);
-				if (edge.label) {
-					arrow.label = document.createElementNS(svg, "text");
-					arrow.label.textContent = edge.label;
-					this.lines.append(arrow.label);
-				}
-				this.placeArrow(arrow);
+				if (edge.label) this.addCaption(arrow, edge.label);
 				this.arrows.push(arrow);
 			}
+			// Batch SVG reads and reuse them throughout a drag or resize.
+			for (const arrow of this.arrows) {
+				if (arrow.label) arrow.width = arrow.label.getComputedTextLength();
+			}
+			for (const arrow of this.arrows) this.placeArrow(arrow);
 			// A delayed preview refresh can replace the link layer during a drag.
 			if (this.linkPreview) this.lines.append(this.linkPreview);
 		}
 
-		placeArrow({ from, to, line, label }) {
-			line.setAttribute("d", connector(from, to));
-			if (!label) return;
-			label.setAttribute("x", (from.x + from.w / 2 + to.x + to.w / 2) / 2);
-			label.setAttribute("y", (from.y + from.h / 2 + to.y + to.h / 2) / 2);
+		placeArrow(arrow) {
+			arrow.line.setAttribute("d", connector(arrow.from, arrow.to, arrow));
 		}
 
 		// A drag or resize changes one card on every pointer event. Move its
@@ -949,7 +1012,7 @@
 		// Tab can leave the focus on a card other than the selected one. A key
 		// that acts on one card then means the card that holds the focus.
 		followFocus(target) {
-			const id = Number(target.closest?.(".scratch-card")?.dataset.piece);
+			const id = Number(target.closest?.("[data-piece]")?.dataset.piece);
 			if (id && id !== this.selection) this.pick(id);
 		}
 

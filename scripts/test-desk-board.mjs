@@ -131,6 +131,7 @@ class Element {
 	focus() { this.ownerDocument.activeElement = this; }
 	click() { this.onclick?.({ detail: 0, target: this, currentTarget: this }); }
 	getBoundingClientRect() { return { left: 0, top: 0, width: 900, height: 700 }; }
+	getComputedTextLength() { return this.text.length * 7; }
 	getContext() { return { drawImage: source => { this.copied = source; } }; }
 }
 
@@ -276,6 +277,45 @@ test("Panning writes nothing until an edit, a closing tab or leaving the view re
 	assert.deepEqual([...app.state.desk.transform], [12, 8, 2]);
 	view.mount(new Element("main"));
 	assert.deepEqual({ ...view.viewport.t }, { x: 12, y: 8, k: 2 });
+});
+
+test("A labelled connection clears the five-pixel gap on a restored 0.9.2 board", () => {
+	const cards = [
+		{ id: 1, kind: "paper", key: "C", x: -5, y: -73, w: 212, h: 146 },
+		{ ...paperCard(2, "B", 212), y: -207 }
+	];
+	const caption = "Verify statement";
+	const { board, app } = fixture({ version: 1, cards, links: [{ id: 4, from: 1, to: 2, label: caption }] });
+	const [{ label, line, from, to }] = board.arrows;
+	assert.ok(Number(label.y) < Math.min(from.y, to.y), "the label must clear both papers");
+	assert.deepEqual(Array.from(board.cards, card => ({ ...card })), cards);
+	assert.equal(app.saves, 0, "drawing must not write new card positions");
+	assert.equal(label.querySelector("title").textContent, caption);
+	assert.equal(line.querySelector("title").textContent, caption);
+	assert.equal(line.getAttribute("tabindex"), "0");
+	assert.ok(line.getAttribute("aria-label").includes(caption));
+	line.onkeydown({ key: "Enter", preventDefault() {}, stopPropagation() {} });
+	assert.equal(board.selection, 4);
+	assert.equal(line.getAttribute("aria-pressed"), "true");
+
+	// A wider gap restores the direct route, centred between the facing edges.
+	const detour = line.d;
+	to.x += 180;
+	board.followCard(to);
+	assert.notEqual(line.d, detour);
+	assert.equal(Number(label.x), (from.x + from.w + to.x) / 2);
+	assert.ok(Math.abs(Number(label.y)) < 10);
+
+	// Two stacked cards with the same small gap need a route along the side.
+	to.x = from.x;
+	to.y = from.y + from.h + 5;
+	board.followCard(to);
+	assert.ok(Number(label.x) > Math.max(from.x + from.w, to.x + to.w));
+
+	board.pick(1);
+	board.key({ target: line, key: "Delete" });
+	assert.equal(board.cards.length, 2, "Delete on the focused arrow must leave both papers alone");
+	assert.equal(board.links.length, 0);
 });
 
 test("A drag or resize moves the arrows of that card and leaves the others as they are", () => {

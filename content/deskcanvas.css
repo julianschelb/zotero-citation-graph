@@ -213,7 +213,11 @@
 	stroke-width: 4px;
 	paint-order: stroke;
 	text-anchor: middle;
+	pointer-events: all;
+	cursor: pointer;
 }
+.scratch svg.links path:focus-visible { stroke: var(--color-focus-border); stroke-width: 4; }
+.scratch svg.links path:is(:focus-visible, .picked) + text { text-decoration: underline; }
 .scratch-outlines {
 	fill: var(--material-background);
 	stroke: var(--fill-tertiary);

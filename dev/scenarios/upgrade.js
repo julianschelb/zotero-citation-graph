@@ -63,7 +63,17 @@ async function inspectBoard(dev, phase, expected) {
 			}, 8000, "visible note " + text);
 		}
 		dev.report.board = { text, pdfs, tagged: left.key, cards: canvas?.cards.length };
-		await dev.shot("board-" + phase + "-" + dev.plugin.version);
+		await dev.shot("board-" + phase + "-" + dev.plugin.version, { scale: 3 });
+		if (phase === "reopen" && canvas) {
+			const label = canvas.arrows.find(arrow => arrow.label)?.label?.getBoundingClientRect();
+			if (!label?.width) throw Error("The connection lost its label");
+			for (const card of canvas.root.querySelectorAll(".scratch-card")) {
+				const box = card.getBoundingClientRect();
+				if (label.left < box.right && label.right > box.left && label.top < box.bottom && label.bottom > box.top) {
+					throw Error("The label of a saved connection is underneath a card");
+				}
+			}
+		}
 	});
 }
 
