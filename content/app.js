@@ -909,11 +909,16 @@
 
 		selectionStatus() {
 			let html = `<b>${this.selected.size} items selected</b>`;
-			if ([...this.selected].every(id => this.byID.get(id)?.editable === false)) html += " · Read-only";
+			const readOnly = [...this.selected].every(id => this.byID.get(id)?.editable === false);
+			if (readOnly) html += " · Read-only";
 			if (this.selected.size === 2 && this.state.view !== "desk") {
-				html += this.manualLink(...this.selected)
-					? ' · <button class="link" id="unlink-pair">Unlink Papers</button>'
-					: ' · <button class="link" id="link-pair">Link Papers</button>';
+				// A manual connection changes the saved view, even in a read-only group.
+				const linked = this.manualLink(...this.selected);
+				const id = linked ? "unlink-pair" : "link-pair";
+				const verb = linked ? "Unlink" : "Link";
+				const label = readOnly ? verb + " in This View" : verb + " Papers";
+				const title = "This link belongs to the view. Zotero items stay unchanged.";
+				html += ' · <button class="link" id="' + id + '" title="' + title + '">' + label + '</button>';
 			}
 			return html;
 		},

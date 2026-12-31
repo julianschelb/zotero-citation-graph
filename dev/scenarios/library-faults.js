@@ -276,6 +276,19 @@ async function scenario(dev) {
 			await act("Select both editions and check the permission reminder", async () => {
 				await dev.call(graph.frame, "select", [String(first.id), String(second.id)]);
 				await wait(() => graph.app.selected.size === 2 && status().textContent.includes("Read-only"), "read-only pair");
+				await dev.inspectLabels(graph.entry.iframe);
+				await dev.shot("local-link", { element: graph.entry.iframe, scale: 3 });
+				const link = status().querySelector("#link-pair");
+				check(link && /view|local/i.test(link.title) && /view|local/i.test(link.textContent), "Link Papers looks like a group edit");
+			});
+			await act("Link the two editions in this view and remove the link", async () => {
+				const unchanged = () => !first.relatedItems.length && !second.relatedItems.length;
+				await dev.click(graph.frame, "#link-pair");
+				await wait(() => graph.app.state.desk.links.length === 1 && status().querySelector("#unlink-pair"), "view link");
+				check(unchanged() && !first.isEditable(), "A view link changed library items");
+				await dev.click(graph.frame, "#unlink-pair");
+				await wait(() => !graph.app.state.desk.links.length && status().querySelector("#link-pair"), "link removed");
+				check(unchanged(), "Removing a view link changed the group");
 			});
 		});
 		await librarian("L10", "Inspect a cluster without trying to write to the group", async act => {
