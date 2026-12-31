@@ -34,6 +34,8 @@ assert.ok(referenceHeading(list) > 0);
 assert.deepEqual(found("We train pointer networks on the data.\nSprugnoli, Passarotti. 2022. Overview of the EvaLatin 2022 evaluation campaign."), {});
 // A scan with misread letters still names the paper, with its authors and year beside it.
 assert.deepEqual(found("Brown, Della Pietra, and Mercer. 1993. The Mat,hema.tics of Statistical Machine Translatiom: Parameter Estimatiom."), { SMT: "near title/likely" });
+// A reference that runs over a page break has the page number between its lines.
+assert.deepEqual(found("Brown, Della Pietra, and Mercer. 1993. The mathematics of statistical machine\n\n\f5156\ntranslation: Parameter estimation."), { SMT: "title/certain" });
 // A long title without author or year nearby is found, but not for sure.
 assert.deepEqual(found("see also sentence-bert: sentence embeddings using siamese bert-networks"), { SBERT: "title/likely" });
 console.log("ok - titles, DOIs and near titles are found and graded as intended");

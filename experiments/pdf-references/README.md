@@ -13,7 +13,7 @@ Parsing a reference list into authors, title, venue and year is hard and depends
 1. Take the text of the PDF. Zotero has already extracted it for its full-text search.
 2. Reduce the text and each title to lower-case letters and digits. Line breaks, hyphens at line ends, ligatures, accents and capitals then no longer matter.
 3. Look for each other paper's DOI and title in that text.
-4. If the title is not there letter for letter, look for a stretch that differs in at most one letter in eight. This catches a misread letter in a scan and a title that changed a word between preprint and print. Numbers must be the same, so the overview of 2022 is not taken for that of 2020.
+4. Lines that hold only a page number are skipped, because a reference can run over a page break. If the title is not there letter for letter, look for a stretch that differs in at most one letter in eight. This catches a misread letter in a scan and a title that changed a word between preprint and print. Numbers must be the same, so the overview of 2022 is not taken for that of 2020.
 5. Say how sure the finding is, from the length of the title and from what stands beside it: an author of the paper before the title, its year close by.
 
 | Certainty | When |
@@ -35,27 +35,27 @@ The catalogue is not the truth. Its reference lists are incomplete, so a citatio
 | | Catalogue (OpenAlex) | Text of the PDFs |
 | --- | --- | --- |
 | Papers it can say something about | 224 with a reference list | 312 with text |
-| Citations between papers of the library | 435 | 935 |
+| Citations between papers of the library | 435 | 938 |
 | Papers with at least one such citation | 142 | 220 |
-| Citations in either | 972 | |
+| Citations in either | 973 | |
 
 Where both could know (the citing paper has text and a reference list in the catalogue, and the catalogue knows the cited paper):
 
 | | Count |
 | --- | --- |
 | Citations in the catalogue | 411 |
-| Of these found in the text | 398 (96.8%) |
+| Of these found in the text | 400 (97.3%) |
 | Found in the text but not in the catalogue | 45 |
 | Of these right, read by hand | 43 |
 | Of these wrong | 2, both graded possible |
 
-The other 492 findings are citations the catalogue cannot judge, mostly from the 111 papers that have a PDF but no reference list in the catalogue. In a random sample of 45 of them, all 45 were right.
+The other 493 findings are citations the catalogue cannot judge, mostly from the 111 papers that have a PDF but no reference list in the catalogue. In a random sample of 45 of them, all 45 were right.
 
-By certainty, over all 935:
+By certainty, over all 938:
 
 | Certainty | Found | Confirmed by the catalogue | Read by hand | Wrong |
 | --- | --- | --- | --- | --- |
-| Certain | 879 | 377 | 76 | 0 |
+| Certain | 882 | 379 | 77 | 0 |
 | Likely | 46 | 21 | 25 | 0 |
 | Possible | 10 | 0 | 10 | 3, and 3 more that only mention a tool by name |
 
@@ -65,13 +65,14 @@ By certainty, over all 935:
 
 | Source | Found of the catalogue's 411 | Note |
 | --- | --- | --- |
-| Zotero's own text of each PDF (`.zotero-ft-cache`) | 96.8% | Already on disk, nothing to parse. Zotero stops after 100 pages by default, which cut the bibliography off one book of 408 pages. |
-| `pdftotext` on the whole file | 98.3% | Used here for comparison only. It reads the columns of a page in a better order. |
+| Zotero's own text of each PDF (`.zotero-ft-cache`) | 97.3% | Already on disk, nothing to parse. Zotero stops after 100 pages by default, which cut the bibliography off one book of 408 pages. |
+| `pdftotext` on the whole file | 98.8% | Used here for comparison only. It reads the columns of a page in a better order. |
 | `Zotero.PDFWorker.getFullText(itemID, null)` | not measured | Zotero's own extraction of all pages, callable from the plugin. It should close the gap of the long documents. |
 
 ## What goes wrong
 
-- **A cut-off text.** Eight of the 13 misses are one long book whose text Zotero cut at 100 pages.
+- **A cut-off text.** Eight of the 11 misses are one long book whose text Zotero cut at 100 pages.
+- **A reference that is not in the PDF.** In two misses the text of the PDF does not hold the reference that the catalogue lists.
 - **Two columns read across.** In a few papers the words of the left and the right column are mixed in the reference list. A title broken that way is not found.
 - **Titles that differ.** A reference that cites another version under a quite different title is missed. One that names another paper with the same title is taken for it. That was the one wrong finding among the long exact titles, and it had neither author nor year right, so it is graded possible.
 - **Short titles.** "Pointer Networks" also stands in running text. It counts only with an author and the year beside it.

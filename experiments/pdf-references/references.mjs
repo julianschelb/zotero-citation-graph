@@ -58,7 +58,8 @@ export function candidate(paper) {
 /** The text of one PDF, prepared once for every paper that is looked for in it. */
 export function prepare(text) {
 	const squashed = [], places = [];
-	const lowered = plain(text);
+	// A reference that runs over a page break has the page number between its lines. Blank such lines out.
+	const lowered = plain(text).replace(/^[ \t\f]*\d{1,5}[ \t]*$/gm, line => " ".repeat(line.length));
 	// NFKD can change the length of the text, so the places are those of the lowered text.
 	for (let at = 0; at < lowered.length; at++) {
 		const code = lowered.charCodeAt(at);
@@ -67,7 +68,7 @@ export function prepare(text) {
 			places.push(at);
 		}
 	}
-	const heading = referenceHeading(lowered === text.toLowerCase() ? text : text.normalize("NFKD").replace(COMBINING, ""));
+	const heading = referenceHeading(text.normalize("NFKD").replace(COMBINING, ""));
 	// Where each word starts in the squashed text, to look for a title that is not there letter for letter.
 	const index = new Map();
 	let count = 0;
