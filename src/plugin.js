@@ -185,6 +185,7 @@ var CitationGraph = {
 
 		// Prevent new lookups and refreshes before closing any tabs.
 		release(() => CitationGraphResolver.cancelLookups?.());
+		release(() => this.closeLookupWindows?.());
 		clearTimeout(this._refreshTimer);
 		if (this._notifierID) release(() => Zotero.Notifier.unregisterObserver(this._notifierID));
 		this._notifierID = null;

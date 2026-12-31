@@ -18,25 +18,42 @@ var CitationGraphLookupReport = {
 		items = CitationGraphModel.topLevel(items);
 		let summary = { attempted: 0, resolved: 0, incomplete: 0, throttled: [] };
 		if (!items.length) return summary;
-		const report = this.lookupReport(items.length, except, win);
-		let failure = null;
+		const frame = except || this.pageInFront(win);
+		const report = frame ? this.pageLookupReport(frame, items.length, !!except) : this.windowLookupReport(items.length);
+		const job = CitationGraphResolver.newLookup();
+		if (frame) {
+			this._pageLookups ||= new WeakMap();
+			this._pageLookups.set(frame, job);
+		}
 		try {
-			summary = await CitationGraphResolver.resolveItems(items, { force, progress: report.progress });
-			report.done(summary);
+			summary = await CitationGraphResolver.resolveItems(items, { force, progress: report.progress, job });
+			if (!this._shuttingDown) report.done(summary);
 		}
-		catch (e) {
-			Zotero.logError(e);
-			failure = e;
-			report.failed(e);
+		catch (error) {
+			// A deliberate stop must not raise an alert, open a fallback
+			// progress window or refresh a page that is being torn down.
+			if (this._shuttingDown) return summary;
+			if (job.cancelled) report.cancelled();
+			else {
+				Zotero.logError(error);
+				report.failed(error);
+				throw error;
+			}
 		}
-		this.refreshViews(except);
-		if (failure) throw failure;
+		finally {
+			if (this._pageLookups?.get(frame) === job) this._pageLookups.delete(frame);
+			if (!this._shuttingDown) this.refreshViews(except);
+		}
 		return summary;
 	},
 
-	lookupReport(count, asking, win) {
-		const page = asking || this.pageInFront(win);
-		return page ? this.pageLookupReport(page, count, !!asking) : this.windowLookupReport(count);
+	cancelLookup(frame) {
+		const job = this._pageLookups?.get(frame);
+		if (job) CitationGraphResolver.cancelLookup(job);
+	},
+
+	closeLookupWindows() {
+		for (const popup of this._lookupWindows || []) popup.close();
 	},
 
 	// The page of a graph or a canvas that the user looks at, once it listens.
@@ -56,6 +73,7 @@ var CitationGraphLookupReport = {
 		post({ phase: "start", count });
 		return {
 			progress: (fraction, text) => post({ phase: "progress", fraction, text }),
+			cancelled: () => post({ phase: "cancelled" }),
 			done: summary => post({ phase: "done", summary }) || this.windowLookupReport(count).done(summary),
 			// The page that asked gets the failure as the answer to its call.
 			failed: error => asked || post({ phase: "failed", message: this.shortError(error) })
@@ -65,6 +83,18 @@ var CitationGraphLookupReport = {
 
 	windowLookupReport(count) {
 		const progressWindow = new Zotero.ProgressWindow({ closeOnClick: false });
+		// Zotero calls this same close method on timeout. Track only our
+		// own windows so disabling the plugin leaves other progress alone.
+		if (progressWindow.close) {
+			const windows = this._lookupWindows ||= new Set();
+			const close = progressWindow.close;
+			windows.add(progressWindow);
+			progressWindow.close = () => {
+				windows.delete(progressWindow);
+				progressWindow.close = close;
+				close.call(progressWindow);
+			};
+		}
 		progressWindow.changeHeadline(this.string("citation-graph-progress-title"));
 		const line = new progressWindow.ItemProgress("journalArticle", this.string("citation-graph-progress-start", { count }));
 		progressWindow.show();

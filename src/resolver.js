@@ -130,12 +130,28 @@ var CitationGraphResolver = {
 		if (this.cacheReadError) throw new Error(this.cacheReadError);
 	},
 
+	// A cancel button belongs to one lookup. Clearing the cache or disabling
+	// the plugin invalidates all jobs, including those waiting to write.
+	newLookup() {
+		return { generation: this._lookupEpoch, requests: new Set(), cancelled: false };
+	},
+
+	cancelLookup(job) {
+		job.cancelled = true;
+		this.stopRequests(job.requests);
+	},
+
 	cancelLookups() {
 		this._lookupEpoch++;
+		this.stopRequests(this._requests);
+		this._pauses.clear();
+	},
+
+	stopRequests(requests) {
 		// A stale transport handle must not block other requests from stopping.
-		const requests = [...this._requests];
-		this._requests.clear();
-		for (const cancel of requests) {
+		const callbacks = [...requests];
+		requests.clear();
+		for (const cancel of callbacks) {
 			try {
 				cancel();
 			}
@@ -147,7 +163,8 @@ var CitationGraphResolver = {
 	},
 
 	checkLookup(epoch) {
-		if (epoch !== this._lookupEpoch) throw new Error("Citation cache was cleared during lookup or the plugin was disabled.");
+		if (epoch.cancelled) throw new Error("Lookup cancelled.");
+		if ((epoch.generation ?? epoch) !== this._lookupEpoch) throw new Error("Citation cache was cleared during lookup or the plugin was disabled.");
 	},
 
 	get size() {
@@ -256,13 +273,14 @@ var CitationGraphResolver = {
 	 * @param {Zotero.Item[]} items
 	 * @param {Object} [options]
 	 * @param {boolean} [options.force] - also look up items that are resolved or were recently found nowhere
+	 * @param {Object} [options.job] - a cancellation handle from newLookup()
 	 * @param {Function} [options.progress] - progress(fraction 0..1, text)
 	 * @returns {Promise<{ attempted: number, resolved: number, incomplete: number, throttled: string[] }>}
 	 *     incomplete: items for which a service did not answer (they are looked up again by the next
 	 *     fetch); throttled: the services that limited the requests
 	 */
-	async resolveItems(items, { force = false, progress = null } = {}) {
-		const epoch = this._lookupEpoch;
+	async resolveItems(items, { force = false, progress = null, job = this.newLookup() } = {}) {
+		const epoch = job;
 		const cache = await this.load();
 		this.checkLookup(epoch);
 		this.checkCache(cache);
@@ -275,7 +293,7 @@ var CitationGraphResolver = {
 		// cancelled or fails keeps the answers it has. A service that gave up
 		// stays out for the remaining slices.
 		const total = pending.length;
-		const services = { openAlex: this.breaker(), semantic: this.breaker() };
+		const services = { openAlex: this.breaker(epoch), semantic: this.breaker(epoch) };
 		for (let done = 0; done < total; done += this.LOOKUP_SLICE) {
 			const slice = pending.slice(done, done + this.LOOKUP_SLICE);
 			const range = total > slice.length ? ` · items ${done + 1}–${done + slice.length} of ${total}` : "";
@@ -298,6 +316,7 @@ var CitationGraphResolver = {
 
 		// Only the read, merge and write need to wait for other tabs.
 		const result = await this.storage.enqueue(async () => {
+			this.checkLookup(epoch);
 			this.checkCache(cache);
 			const updates = new Map();
 			const summary = this.reconcileAnswers(items, { sequence, identities, ...answers }, updates);
@@ -444,6 +463,7 @@ var CitationGraphResolver = {
 		// A second tab may have refreshed just part of this batch.
 		if (updates.size) {
 			await this.storage.enqueue(async () => {
+				this.checkLookup(epoch);
 				this.checkCache(cache);
 				for (const [id, preview] of updates) {
 					if (this._entrySequence.get(cache.works?.[id]) > sequence) updates.delete(id);

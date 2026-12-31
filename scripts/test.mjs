@@ -39,8 +39,11 @@ const Zotero = {
 			return { status: r.status, response: r.response ?? null, getResponseHeader: h => (r.headers || {})[h] ?? null };
 		}
 	},
-	debug() {},
-	logError(e) { if (http.failing) http.logged.push(e); else throw e; },   // an error nobody expected fails the test
+	debug(message) {
+		const failure = /^Citation Graph catalogue unavailable \((\d+)\)$/.exec(message);
+		if (failure) http.logged.push({ status: Number(failure[1]) });
+	},
+	logError(e) { if (http.failing && /disabled/.test(e.message)) http.logged.push(e); else throw e; },   // an error nobody expected fails the test
 	Prefs: { get: name => prefs[name] },
 	DataDirectory: { dir: "/tmp" },
 	Date: { strToDate: s => ({ year: (String(s).match(/\d{4}/) || [])[0] }) },

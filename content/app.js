@@ -708,7 +708,7 @@
 			const n = this.nodes.filter(needsLookup).length;
 			findElement("#tb-lookup").hidden = !n;
 			findElement("#tb-lookup .badge").textContent = n;
-			findElement("#tb-lookup").title = `${n} of the ${this.nodes.length} items need a lookup or retry`;
+			this.describeLookup(findElement("#tb-lookup"), n);
 			findElement("#tb-sidebar").setAttribute("aria-pressed", this.el.sidebar.hidden ? "false" : "true");
 		},
 
@@ -960,7 +960,10 @@
 			const overview = findElement("#status-overview");
 			if (overview) overview.onclick = () => this.command("overview");
 			const b = findElement("#status-lookup");
-			if (b) b.onclick = () => this.command("lookup");
+			if (b) {
+				this.describeLookup(b, this.pendingLookups());
+				b.onclick = () => this.command("lookup");
+			}
 			const pair = findElement("#link-pair");
 			if (pair) pair.onclick = () => this.addLink(...this.selected);
 			const unlink = findElement("#unlink-pair");

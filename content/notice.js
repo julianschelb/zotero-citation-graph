@@ -58,10 +58,30 @@
 			bar.append(this.meter);
 			bar.after(this.sheet);
 			this.more.onclick = () => this.unfold(this.sheet.hidden);
-			this.root.querySelector("#note-close").onclick = () => this.hide();
+			this.close = this.root.querySelector("#note-close");
+			this.close.onclick = () => this.root.dataset.tone === "busy" ? this.cancelLookup() : this.hide();
 			this.root.addEventListener("keydown", event => {
 				if (event.key === "Escape" && !this.sheet.hidden) this.unfold(false);
 			});
+		}
+
+		async cancelLookup() {
+			try {
+				await this.app.host.cancelLookup();
+			}
+			catch (error) {
+				this.failure("Could not stop the lookup", error.message);
+			}
+		}
+
+		showHint(text) {
+			if (this.shown) return;
+			this.fill([text]);
+			this.unfold(true);
+		}
+
+		hideHint() {
+			if (!this.shown) this.unfold(false);
 		}
 
 		get shown() {
@@ -81,9 +101,17 @@
 			clearTimeout(this.timer);
 			this.root.dataset.tone = tone;
 			this.text.textContent = this.text.title = text;
+			const closeTitle = tone === "busy" ? "Cancel lookup" : "Dismiss";
+			if (this.close.title !== closeTitle) {
+				this.close.title = closeTitle;
+				this.close.setAttribute("aria-label", closeTitle);
+				this.close.className = tone === "busy" ? "link" : "tb";
+				this.close.innerHTML = tone === "busy" ? "Cancel" : icon("close");
+			}
+			this.more.title = "Show or hide details";
 			this.more.hidden = !details.length;
 			this.action.hidden = !action;
-			this.action.textContent = action?.label || "";
+			this.action.title = this.action.textContent = action?.label || "";
 			this.action.onclick = action ? () => {
 				this.hide();
 				action.run();
@@ -107,7 +135,7 @@
 			if (!settings) return;
 			const open = document.createElement("button");
 			open.className = "link";
-			open.textContent = "Open Settings";
+			open.title = open.textContent = "Open Settings";
 			open.onclick = () => this.app.host.openSettings();
 			this.sheet.lastElementChild.append(" ", open);
 		}
@@ -126,7 +154,8 @@
 
 		hide() {
 			clearTimeout(this.timer);
-			this.root.hidden = this.meter.hidden = this.sheet.hidden = true;
+			this.unfold(false);
+			this.root.hidden = this.meter.hidden = true;
 			this.bar.classList.remove("noting");
 		}
 
@@ -134,6 +163,7 @@
 		lookup({ phase, count, fraction, text, summary, message }, retry = null) {
 			if (phase === "start") this.show({ text: `Looking up ${count === 1 ? "1 item" : count + " items"}…`, tone: "busy", fraction: 0 });
 			else if (phase === "progress") this.show({ text: String(text || "Looking up citations…"), tone: "busy", fraction: Number(fraction) || 0 });
+			else if (phase === "cancelled") this.show({ text: "Lookup cancelled" });
 			else if (phase === "done") this.show(lookupResult(summary));
 			else if (phase === "failed") this.failure("Could not look up citations", message, retry);
 		}

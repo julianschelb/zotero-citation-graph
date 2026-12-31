@@ -26,7 +26,7 @@ var CitationGraphHost = {
 			},
 			searchScope: (...args) => session.searchScope(...args),
 			openSubset: (ids, focus) => session.openSubset(ids, focus),
-			getSettings: () => session.getSettings(),
+			getSettings: () => ({ ...session.getSettings(), useSemanticScholar: plugin.pref("useSemanticScholar", true) }),
 			getState: () => session.loadState(),
 			recoveryWarning: () => session.recoveryWarning(),
 			// Whether a save is the last one of a closing tab is for the host to say (graphBridge.js).
@@ -43,6 +43,7 @@ var CitationGraphHost = {
 				const summary = await plugin.fetchItems(items, { force: true, except });
 				return JSON.stringify({ summary, graph: await session.buildGraph() });
 			},
+			cancelLookup: () => plugin.cancelLookup(except),
 			suggestions: () => session.suggestions(),
 			addWork: doi => session.addWork(doi),
 			makeCollection: (name, ids) => session.makeCollection(name, ids)

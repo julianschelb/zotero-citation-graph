@@ -91,6 +91,17 @@ const plain = value => JSON.parse(JSON.stringify(value));
 	note.lookup({ phase: "start", count: 1 });
 	assert.equal(note.text.textContent, "Looking up 1 item…");
 
+	const close = note.root.querySelector("#note-close");
+	note.app.host.cancelLookup = async () => opened.push("cancelled");
+	assert.equal(close.title, "Cancel lookup");
+	assert.equal(close.innerHTML, "Cancel", "stopping work looks distinct from hiding a message");
+	await close.onclick();
+	assert.equal(opened.shift(), "cancelled");
+	note.lookup({ phase: "cancelled" });
+	assert.deepEqual([note.text.textContent, note.meter.hidden, close.title], ["Lookup cancelled", true, "Dismiss"]);
+	close.onclick();
+	assert.equal(timers.length, 0);
+
 	// A plain result leaves after a few seconds.
 	note.lookup({ phase: "done", summary: { attempted: 12, resolved: 12, incomplete: 0, throttled: [] } });
 	assert.deepEqual([note.text.textContent, note.root.dataset.tone, note.meter.hidden, note.more.hidden], ["12 of 12 items found", "done", true, true]);

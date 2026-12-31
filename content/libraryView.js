@@ -132,6 +132,19 @@
 			viewport.set({ x: x + (width - oldWidth) / 2, y: y + (height - oldHeight) / 2, k });
 		},
 
+		// Native tooltips are hard to discover from a keyboard. Show the
+		// same disclosure above the status bar before a lookup is started.
+		describeLookup(button, count) {
+			const services = this.settings.useSemanticScholar === false ? "OpenAlex" : "OpenAlex and Semantic Scholar";
+			const items = count === 1 ? "1 item" : count + " items";
+			button.title = button.ariaDescription = `Look up ${items} in ${services}. This sends paper titles and DOIs.`;
+			button.onfocus = () => this.note.showHint(button.title);
+			button.onblur = () => this.note.hideHint();
+			button.onkeydown = event => {
+				if (event.key === "Escape") this.note.hideHint();
+			};
+		},
+
 		renderLibraryStatus(message) {
 			const count = this.nodes.length;
 			const total = this.data.total;
@@ -146,7 +159,7 @@
 				lookup.id = "status-lookup";
 				lookup.className = "link";
 				lookup.textContent = "Look Up";
-				lookup.title = "Look up the citations of " + (pending === 1 ? "1 item" : pending + " items") + " in OpenAlex and Semantic Scholar";
+				this.describeLookup(lookup, pending);
 				lookup.onclick = () => this.command("lookup");
 				message.append("\u00a0· " + pending + " need a lookup ", lookup);
 			}

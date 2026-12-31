@@ -65,6 +65,7 @@ The page posts to its own window. The plugin listens on the page's `<browser>` e
 | `libraryReady(view)` | report the active view to the native library header |
 | `libraryColours(json)` | update group markers in the owning library tree for the current graph |
 | `select(ids)` | shows the selection in the tab's item pane |
+| `cancelLookup()` | stops the current lookup of this page, reports `cancelled` and keeps completed batches |
 | `navigation(id, section)` | lists references, citing papers, child notes and collection paths for a paper in the tab. The notes shortcut skips citation lookup |
 | `deskNote(id, noteKey)` | returns a single attached note as plain text after checking the parent, library and current graph membership |
 | `navigate(sourceID, kind, targetID, preferLocal)` | checks the relationship again before following it in the current graph or library |

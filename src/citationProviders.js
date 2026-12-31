@@ -11,6 +11,7 @@ var CitationGraphProviders = {
 	OA_BATCH: 40,
 	S2_BATCH: 50,
 	OA_PAUSE: 150,                       // ms after each OpenAlex request; Semantic Scholar's depends on the API key
+	REQUEST_TIMEOUT: 60000,              // a channel that never answers must not keep the status bar busy
 	MAX_ABSTRACT: 900,                   // characters of an abstract that the views show; no more are stored
 	RETRY_DELAYS: [2000, 5000, 12000],   // pauses before the retries of a throttled or failed request
 	RETRY_AFTER_MAX: 30,                 // a longer Retry-After (seconds) means "come back later", not "wait"
@@ -21,12 +22,38 @@ var CitationGraphProviders = {
 		return String(url).replace(/([?&](?:api_key|mailto|query|search|filter)=)[^&]*/gi, "$1***");
 	},
 
-	/** Each request belongs to one lookup. Zotero's own retry logic can wait
-	 * for hours, so getJSON applies the bounded retry policy instead. */
+	// Clearing or disabling stops every request. A page may stop its own
+	// requests even when another lookup is waiting for the same provider.
+	onCancel(epoch, stop) {
+		this._requests.add(stop);
+		epoch.requests?.add(stop);
+		return () => {
+			this._requests.delete(stop);
+			epoch.requests?.delete(stop);
+		};
+	},
+
+	/** Bound the wait independently of the transport, which can ignore an
+	 * abort or fail to deliver a timeout event. A late reply cannot commit. */
 	async requestJSON(url, options, epoch) {
-		let cancel;
+		let cancel, interrupt, interrupted = false;
+		const stopped = new Promise((resolve, reject) => {
+			interrupt = () => reject(new Error("Catalogue request stopped."));
+		});
+		const stop = () => {
+			interrupted = true;
+			interrupt();
+			try {
+				cancel?.();
+			}
+			catch {
+				Zotero.debug?.("Citation Graph could not abort a stopped request.");
+			}
+		};
+		const release = this.onCancel(epoch, stop);
+		const timer = setTimeout(stop, this.REQUEST_TIMEOUT);
 		try {
-			return await Zotero.HTTP.request(options.method || "GET", url, {
+			const request = Zotero.HTTP.request(options.method || "GET", url, {
 				headers: { Accept: "application/json", ...options.headers },
 				body: options.body,
 				anon: true,
@@ -34,13 +61,13 @@ var CitationGraphProviders = {
 				followRedirects: false,
 				cancellerReceiver: callback => {
 					cancel = callback;
-					if (epoch !== this._lookupEpoch) cancel();
-					else this._requests.add(cancel);
+					if (interrupted) stop();
 				},
 				responseType: "json",
-				timeout: 60000,
+				timeout: this.REQUEST_TIMEOUT,
 				successCodes: false
 			});
+			return await Promise.race([request, stopped]);
 		}
 		catch (error) {
 			// A transport error can echo the original URL or request headers.
@@ -48,7 +75,8 @@ var CitationGraphProviders = {
 			throw new Error(`Request failed for ${this.redact(url)}`);
 		}
 		finally {
-			if (cancel) this._requests.delete(cancel);
+			clearTimeout(timer);
+			release();
 		}
 	},
 
@@ -63,8 +91,7 @@ var CitationGraphProviders = {
 
 	/** A missing paper (404) is a valid negative result. Surface other
 	 * failures with status so a throttled service can sit out this run. */
-	async getJSON(url, options = {}) {
-		const epoch = this._lookupEpoch;
+	async getJSON(url, options = {}, epoch = this._lookupEpoch) {
 		for (let attempt = 0; ; attempt++) {
 			this.checkLookup(epoch);
 			const response = await this.requestJSON(url, options, epoch);
@@ -82,15 +109,16 @@ var CitationGraphProviders = {
 				error.status = response.status;
 				throw error;
 			}
-			await this.sleep(delay);
+			await this.sleep(delay, epoch);
 		}
 	},
 
 	/** Per-run circuit breaker of one service. A request that was still throttled (429) or failing
 	 *  (5xx) after its retries means the service is out for now; so do three other errors in a row
 	 *  (no network, timeouts). Once open, the service is not asked again in this run. */
-	breaker() {
+	breaker(epoch = this._lookupEpoch) {
 		return {
+			epoch,
 			open: false,
 			throttled: false,
 			failures: 0,
@@ -99,15 +127,27 @@ var CitationGraphProviders = {
 			},
 			fail(error) {
 				this.failures++;
-				let status = (error && error.status) || 0;
+				const status = (error && error.status) || 0;
+				// An unavailable catalogue is reported to the user as retryable.
+				// Keep diagnostics free of titles, URL parameters and credentials.
+				Zotero.debug?.("Citation Graph catalogue unavailable (" + status + ")");
 				if (status === 429) this.throttled = true;
 				if (status === 429 || status >= 500 || this.failures >= 3) this.open = true;
 			}
 		};
 	},
 
-	sleep(ms) {
-		return new Promise(resolve => setTimeout(resolve, ms));
+	sleep(ms, epoch = this._lookupEpoch) {
+		if (!ms) return new Promise(resolve => setTimeout(resolve, 0));
+		return new Promise(resolve => {
+			const finish = () => {
+				clearTimeout(timer);
+				release();
+				resolve();
+			};
+			const timer = setTimeout(finish, ms);
+			const release = this.onCancel(epoch, finish);
+		});
 	},
 
 	/** setTimeout(0) is expensive in Zotero. A long loop asks the returned
@@ -124,8 +164,10 @@ var CitationGraphProviders = {
 
 	/** The pause after a request belongs to its service. Lookups that overlap
 	 * queue their pauses, so together they ask no faster than a single one. */
-	pace(service, pause) {
-		const turn = (this._pauses.get(service) || Promise.resolve()).then(() => this.sleep(pause));
+	pace(service, pause, epoch = this._lookupEpoch) {
+		const turn = (this._pauses.get(service) || Promise.resolve()).then(() => {
+			if (!epoch.cancelled && (epoch.generation ?? epoch) === this._lookupEpoch) return this.sleep(pause, epoch);
+		});
 		this._pauses.set(service, turn);
 		return turn;
 	},
@@ -167,7 +209,7 @@ var CitationGraphProviders = {
 	validateOpenAlexWork(work) {
 		const references = work?.referenced_works;
 		const validID = id => typeof id === "string" && id.length > 0;
-		if (!validID(work?.id) || (references && (!Array.isArray(references) || !references.every(validID)))) {
+		if (!validID(work?.id) || (references != null && (!Array.isArray(references) || !references.every(validID)))) {
 			throw new Error("Invalid OpenAlex work.");
 		}
 	},
@@ -196,7 +238,7 @@ var CitationGraphProviders = {
 	 * papers before enriching DOI matches with alternate editions. */
 	async resolveOpenAlex(items, identities, report, service = this.breaker()) {
 		const lookup = {
-			epoch: this._lookupEpoch, identities, report,
+			epoch: service.epoch, identities, report,
 			works: new Map(), failed: new Set(), service
 		};
 		await this.searchOpenAlexDOIs(items, lookup);
@@ -223,7 +265,7 @@ var CitationGraphProviders = {
 			const filter = "doi:" + chunk.map(item => identities.get(item.id).doi).join("|");
 			const byDOI = new Map();
 			try {
-				const response = await this.getJSON(this.oaURL("/works", { filter, "per-page": 50, select: this.OA_SELECT }));
+				const response = await this.getJSON(this.oaURL("/works", { filter, "per-page": 50, select: this.OA_SELECT }), {}, epoch);
 				for (const row of this.oaResults(response)) {
 					const work = this._oaWork(row);
 					if (!work.doi) continue;
@@ -234,7 +276,6 @@ var CitationGraphProviders = {
 			}
 			catch (error) {
 				this.checkLookup(epoch);
-				Zotero.logError(error);
 				service.fail(error);
 				for (const item of chunk) failed.add(item.id);
 			}
@@ -245,7 +286,7 @@ var CitationGraphProviders = {
 				else if (work === null) failed.add(item.id);
 			}
 			report(`OpenAlex: ${offset + chunk.length} of ${withDOI.length} DOIs looked up`);
-			await this.pace("openalex", this.OA_PAUSE);
+			await this.pace("openalex", this.OA_PAUSE, epoch);
 		}
 	},
 
@@ -286,24 +327,23 @@ var CitationGraphProviders = {
 			if (!search) continue;
 			try {
 				const url = this.oaURL("/works", { search, "per-page": 12, select: this.OA_SELECT });
-				const response = await this.getJSON(url);
+				const response = await this.getJSON(url, {}, epoch);
 				this.attachOpenAlexMatches(item.id, this.matchOpenAlexTitles(response, identity), works, failed);
 				service.ok();
 			}
 			catch (error) {
 				this.checkLookup(epoch);
-				Zotero.logError(error);
 				service.fail(error);
 				failed.add(item.id);
 			}
 			report(`OpenAlex: ${index + 1} of ${queue.length} titles searched`);
-			await this.pace("openalex", this.OA_PAUSE);
+			await this.pace("openalex", this.OA_PAUSE, epoch);
 		}
 	},
 
 	// ------------------------------------------------------------------ Semantic Scholar
 	_s2Paper(paper) {
-		if (!paper?.paperId || typeof paper.paperId !== "string" || (paper.references && !Array.isArray(paper.references))) {
+		if (!paper?.paperId || typeof paper.paperId !== "string" || (paper.references != null && !Array.isArray(paper.references))) {
 			throw new Error("Invalid Semantic Scholar paper.");
 		}
 		return {
@@ -348,7 +388,7 @@ var CitationGraphProviders = {
 
 	/** Batch keys are either DOI strings prefixed with "DOI:" or paper IDs. */
 	async s2Batch(ids, service) {
-		const epoch = this._lookupEpoch;
+		const epoch = service.epoch;
 		const found = new Map();
 		const failed = new Set();
 		for (let offset = 0; offset < ids.length; offset += this.S2_BATCH) {
@@ -363,24 +403,23 @@ var CitationGraphProviders = {
 					method: "POST",
 					headers: { "Content-Type": "application/json", ...this.s2Headers() },
 					body: JSON.stringify({ ids: chunk })
-				});
+				}, epoch);
 				this.matchSemanticBatch(response, chunk, found, failed);
 				service.ok();
 			}
 			catch (error) {
 				this.checkLookup(epoch);
-				Zotero.logError(error);
 				service.fail(error);
 				for (const id of chunk) failed.add(id);
 			}
-			await this.pace("s2", this.s2Pause);
+			await this.pace("s2", this.s2Pause, epoch);
 		}
 		return { found, failed };
 	},
 
-	async searchSemanticTitle(identity, query) {
+	async searchSemanticTitle(identity, query, epoch) {
 		const url = `${this.S2}/paper/search?query=${encodeURIComponent(query)}&fields=paperId,title,year&limit=5`;
-		const response = await this.getJSON(url, { headers: this.s2Headers() });
+		const response = await this.getJSON(url, { headers: this.s2Headers() }, epoch);
 		if (response && !Array.isArray(response.data) && response.total !== 0) {
 			throw new Error("Invalid Semantic Scholar search results.");
 		}
@@ -403,25 +442,24 @@ var CitationGraphProviders = {
 			const query = this.searchTitle(identity.title, 150);
 			if (!query) continue;
 			try {
-				const paperID = await this.searchSemanticTitle(identity, query);
+				const paperID = await this.searchSemanticTitle(identity, query, epoch);
 				if (paperID) matches.push([item, paperID]);
 				service.ok();
 			}
 			catch (error) {
 				this.checkLookup(epoch);
-				Zotero.logError(error);
 				service.fail(error);
 				failed.add(item.id);
 			}
 			report(`Semantic Scholar: ${index + 1} of ${items.length} titles searched`);
-			await this.pace("s2", this.s2Pause);
+			await this.pace("s2", this.s2Pause, epoch);
 		}
 		return matches;
 	},
 
 	/** @returns {{ papers: Map, failed: Set, throttled: boolean }} as resolveOpenAlex() */
 	async resolveSemanticScholar(items, identities, report, service = this.breaker()) {
-		const epoch = this._lookupEpoch;
+		const epoch = service.epoch;
 		const papers = new Map();
 		const failed = new Set();
 

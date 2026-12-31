@@ -129,6 +129,7 @@
 		 * that fails is the answer to this call, and can be tried again from there. */
 		async lookup(ids, again = false) {
 			const button = findElement("#tb-lookup");
+			if (button.disabled) return;
 			button.disabled = true;
 			try {
 				const answer = JSON.parse(ids ? await this.host.fetchItems(ids) : await this.host.fetch(again));

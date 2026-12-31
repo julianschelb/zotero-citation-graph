@@ -66,7 +66,7 @@ export function fixture(root = checkout) {
 	const io = { async makeDirectory() {}, async writeJSON() {} };
 	const ctx = vm.createContext({
 		Zotero: zotero, IOUtils: io, PathUtils: { join: (...parts) => parts.join("/") },
-		URL, setTimeout, window: {}
+		URL, setTimeout, clearTimeout, window: {}
 	});
 	for (const file of ["src/resolver.js", "src/model.js", "content/analysis.js"]) {
 		loadScript(ctx, file, root);
