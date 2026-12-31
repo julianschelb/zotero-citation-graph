@@ -17,7 +17,9 @@
 
 ## Install
 
-1. Download [Citation Graph 0.11.0 (.xpi)](https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.11.0/citation-graph-0.11.0.xpi) for Zotero 8 through 11.
+This branch previews [offline PDF citations](docs/PDF-CITATIONS.md). The published installer below contains the stable features.
+
+1. Download [Citation Graph 0.11.1 (.xpi)](https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.11.1/citation-graph-0.11.1.xpi) for Zotero 8 through 11.
 2. In Zotero, open Tools → Plugins. Click the gear, choose Install Plugin From File… and select the downloaded file.
 3. Select a collection and click the Citation Graph button in Zotero’s toolbar, beside New Note. Click Look Up in the status line of the panel to fetch citations, or work offline with what Zotero knows.
 

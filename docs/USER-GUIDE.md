@@ -1,6 +1,6 @@
 # Using Citation Graph
 
-[Installation](../README.md#install) · [Screenshots and shortcuts](SCREENSHOTS.md) · [PDF reader](PDF-READER.md) · [Canvases](CANVAS.md) · [Privacy](#privacy) · [Canvas recovery](#recover-a-canvas)
+[Installation](../README.md#install) · [Screenshots and shortcuts](SCREENSHOTS.md) · [Citation sources](#citation-sources) · [PDF reader](PDF-READER.md) · [Canvases](CANVAS.md) · [Privacy](#privacy) · [Canvas recovery](#recover-a-canvas)
 
 ## Work in the library
 
@@ -17,7 +17,7 @@ The two icons in the panel header place it beside the list or below it. Drag a d
 
 Click the PDF button beside it, or double-click a paper, to read its PDF between the list and Zotero’s item details. [The PDF then follows the paper you select](#read-and-annotate-a-pdf).
 
-When papers have no citation data yet, the status line of the panel says how many need a lookup. Click Look Up there. The line shows the progress and then what was found. Click Details to read what is left.
+Choose Read PDFs to find citations offline. Look Up Online checks the catalogues separately. Follow either task in the status bar and choose Details to see which papers still need attention.
 
 A graph or a canvas can be open in the panel and in a tab at once, also in two windows. The one in front edits. The others show the change when you return to them.
 
@@ -25,7 +25,7 @@ A graph or a canvas can be open in the panel and in a tab at once, also in two w
 
 To open a graph in a tab directly, right-click a Zotero collection and choose Show Citation Graph. To compare a few papers instead, select them, right-click and choose Show Citation Graph of Selected Items.
 
-Choose Look Up Citations to fetch reference lists, or press Escape to work with local data. You can run a lookup later from the toolbar. The status bar shows its progress and what it found, with the rest under Details. [What does a lookup send?](#privacy)
+You can start with the links already on this computer. Use the toolbar to [read PDFs or look up citations](#citation-sources) when you need more. [What does a lookup send?](#privacy)
 
 The collection opens directly. [Very large collections](LARGE-COLLECTIONS.md#when-a-collection-exceeds-10000-papers) start with up to 10,000 papers. To search the entire collection, choose Display → Overview and Filters.
 
@@ -33,7 +33,7 @@ Narrow the list by collection, year or item type and choose Open Matches. You ca
 
 ## Read the graph
 
-An arrow from A to B means B cites A. By default, larger dots represent papers cited more often by the papers in this tab. A hollow dot means citation data is missing.
+An arrow from A to B means B cites A. By default, larger dots represent papers cited more often by the papers in this tab. A dashed citation arrow means the PDF is the only source for that link.
 
 Start in Constellation and drag papers into place. The Layout menu also offers Research Neighborhoods, Bundled Citation Wheel and Citation Pathways. [Compare the four layouts](SCREENSHOTS.md#graph-layouts).
 
@@ -77,15 +77,31 @@ The PNG shows the current view. The CSV exports include the papers or links load
 
 ## Citation sources
 
+In Settings → Citation Graph, choose PDFs and online catalogues, PDFs only (offline), or Online catalogues only. Both are available by default. Switching sources leaves the saved results intact.
+
+### Read PDFs
+
+Choose Read PDFs in the graph or right-click a collection and choose Read Citations from PDFs. To read just a few papers, select them in Zotero, right-click and choose Read Citations from Selected PDFs. You can also read one paper in its Citations section.
+
+The plugin looks for references to papers anywhere in the same library. Only links between papers in the current view appear in the graph. The count inside your library combines the enabled sources and counts each link once. Reading PDFs leaves the catalogues’ published counts alone.
+
+Open a paper’s Citations section in the right pane to check a match. Focus the PDF disclosure and press Enter or Space to see the passage. Certain and likely matches appear as links. Possible matches stay in the details for review. A missing attachment, a scan without text or an incomplete read each have their own message. A scan needs searchable text before the plugin can read it.
+
+Use Stop in the graph or Tools → Citation Graph → Stop Reading PDFs. The current attachment can finish. Choose Read PDFs again to resume. When you add a paper, repeat the read to check earlier PDFs for the new paper. Use Rebuild Links from PDFs to discard the saved matches for the current scope and read again. In Settings you can enable Read PDFs when I open a collection in Citation Graph. This option is off by default.
+
+### Look Up Online
+
 Citation Graph matches reference lists from [OpenAlex](https://openalex.org) and [Semantic Scholar](https://www.semanticscholar.org) to items in your library. Coverage varies, especially for books and older papers. If a service limits requests, retry later. The plugin keeps the results it already has.
 
 In Settings → Citation Graph, you can turn off Semantic Scholar or add optional API keys for [OpenAlex](https://openalex.org/settings/api) and [Semantic Scholar](https://www.semanticscholar.org/product/api).
 
 ## Privacy
 
-A lookup started in a graph tab covers papers loaded in that tab, including papers hidden by the current filter or zoom. A lookup started from a collection or library menu in Zotero covers the whole collection or library. To limit a lookup, select the papers in Zotero and choose Look Up Citations of Selected Items.
+A lookup started in a graph tab covers papers loaded in that tab, including papers hidden by the current filter or zoom. A lookup started from a collection or library menu in Zotero covers the whole collection or library. To limit a lookup, select the papers in Zotero and choose Look Up Citations Online.
 
 Lookups can send titles and DOIs to OpenAlex and, by default, Semantic Scholar. Showing missing references sends uncached work IDs to OpenAlex. Adding a paper may fetch its full author list. Optional email addresses and API keys go only to the service you entered them for.
+
+Read PDFs makes no network requests. Matches, excerpts and any extra text needed for long, unindexed or rebuilt PDFs stay on this computer. Zotero does not sync them. To remove them along with saved catalogue results and page thumbnails, choose Settings → Citation Graph → Delete Stored Citation Data. Your PDFs, annotations and canvases are kept.
 
 Citation Graph renders PDFs locally and never uploads them. Zotero manages PDF annotations and syncs them according to your library settings. The plugin stores citation data, saved views and canvases in the `citation-graph` folder inside your Zotero data directory. Canvases stay on this computer. Zotero does not sync them, and they take none of your Zotero storage. Notes on a canvas and copies of images you add are saved locally. A linked Zotero note stays in your library and the canvas saves a reference to it.
 

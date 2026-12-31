@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Read PDFs finds citations offline between papers in the same library. Stop and resume a read, or let Citation Graph read a collection when you open it.
+- Choose PDFs, online catalogues or both in Settings. Look Up Online remains a separate command.
+- Dashed arrows mark links found only in PDFs. The Citations section shows each source, the passage behind a match and possible matches that need review.
+- Reading a long PDF checks the pages beyond Zotero’s indexing limit. Findings stay on this computer and can be rebuilt or deleted.
+
 ## 0.11.0 - 2026-12-31
 
 - A PDF button beside the Citation Graph button shows or hides the PDF of the selected paper in the library.

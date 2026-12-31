@@ -1,6 +1,6 @@
 # Citations from the PDFs, without a catalogue
 
-An experiment on the branch `experiment/pdf-references`. It is not part of the plugin and is not merged.
+These are the original measurements on `experiment/pdf-references`. See [the plugin evaluation](../../docs/PDF-CITATIONS.md) for the current method and [the public samples](public/README.md) for reproduction. The Node adapter in `matcher.mjs` now loads the plugin worker directly.
 
 **Question.** Can the plugin find which papers of a collection cite each other from their PDFs alone, without asking OpenAlex or Semantic Scholar, and how sure can it be?
 
@@ -28,7 +28,7 @@ Each finding keeps the words around it, so a reader can check it.
 
 ## How it was measured
 
-One group library of the author, with papers on text reuse and language models: 377 papers, 313 with a PDF on this computer. The plugin's citation cache held OpenAlex's answer for 233 of them, with a reference list for 224. Two records of the same work count as one.
+One group library had 377 papers, 313 with a PDF on this computer. The plugin's citation cache held OpenAlex's answer for 233 of them, with a reference list for 224. Two records of the same work count as one.
 
 The catalogue is not the truth. Its reference lists are incomplete, so a citation that only the text finds was read by hand, in the words around it.
 
