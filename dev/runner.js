@@ -118,6 +118,49 @@ var CitationGraphDev = {
 		}
 	},
 
+	// Count attempts at both plugin and HTTP boundaries. Gecko is also offline
+	// in case a request takes an unexpected route around the catalogue client.
+	async offline(run) {
+		const resolver = this.plugin.resolver();
+		const original = resolver.getJSON;
+		const request = Zotero.HTTP.request;
+		const wasOffline = Services.io.offline;
+		const requests = { catalogue: 0, http: 0, channels: 0 };
+		const observer = channel => {
+			requests.channels++;
+			if (channel) {
+				const subject = channel.QueryInterface(Components.interfaces.nsIHttpChannel);
+				(requests.origins ||= []).push(subject.URI.prePath);
+			}
+		};
+		Services.io.offline = true;
+		Services.obs.addObserver(observer, "http-on-modify-request");
+		try {
+			resolver.getJSON = async () => {
+				requests.catalogue++;
+				throw Error("Unexpected catalogue request");
+			};
+			Zotero.HTTP.request = async function (method, url, ...rest) {
+				if (!/^https?:/i.test(String(url?.spec || url))) return request.call(this, method, url, ...rest);
+				requests.http++;
+				const origin = String(url?.spec || url).split("/")[2];
+				(requests.attempts ||= []).push({ origin, stack: Error().stack.slice(0, 330) });
+				throw Error("Unexpected HTTP request");
+			};
+			const result = await run(requests);
+			if (!Services.io.offline) throw Error("Network came back during the read");
+			if (Object.values(requests).some(Boolean)) throw Error("Network attempts " + JSON.stringify(requests));
+			this.ok("no requests while reading", requests);
+			return result;
+		}
+		finally {
+			Services.obs.removeObserver(observer, "http-on-modify-request");
+			resolver.getJSON = original;
+			Zotero.HTTP.request = request;
+			Services.io.offline = wasOffline;
+		}
+	},
+
 	wait(ms) {
 		return new Promise(resolve => setTimeout(resolve, ms));
 	},

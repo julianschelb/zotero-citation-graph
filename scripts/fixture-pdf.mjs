@@ -75,3 +75,37 @@ function serialize(objects) {
 	}
 	return pdf + `xref\n0 ${entries.length}\n${entries.join("")}trailer\n<< /Size ${entries.length} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`;
 }
+
+// A text-layer PDF for offline citation tests. Each page uses the same
+// built-in font. Long books put their bibliography on the very last page.
+export function makeReferencePDF(references, { pages = 1, body = "" } = {}) {
+	const kids = Array.from({ length: pages }, (_, index) => (3 + 2 * index) + " 0 R");
+	const font = 3 + 2 * pages;
+	const objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [" + kids.join(" ") + "] /Count " + pages + " >>"];
+	for (let index = 0; index < pages; index++) {
+		const text = typeof body === "function" ? body(index) : body;
+		const lines = [text || "Reading sample, page " + (index + 1)];
+		if (index === pages - 1 && references.length) lines.push("References", ...references);
+		const rows = lines.flatMap(referenceLines);
+		if (rows.length > 58) throw Error("Reference fixture needs a shorter page");
+		const stream = "BT /Body 9 Tf 11 TL 40 748 Td\n" + rows.join("") + "ET\n";
+		objects.push(
+			"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 792] /Resources << /Font << /Body " +
+				font + " 0 R >> >> /Contents " + (objects.length + 2) + " 0 R >>",
+			"<< /Length " + stream.length + " >>\nstream\n" + stream + "endstream"
+		);
+	}
+	objects.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+	return serialize(objects);
+}
+
+function referenceLines(value) {
+	const plain = String(value).normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+		.replace(/[^ -~]/g, " ").trim();
+	const rows = [""];
+	for (const word of plain.split(/\s+/)) {
+		if (rows.at(-1).length + word.length > 82) rows.push("");
+		rows[rows.length - 1] += word + " ";
+	}
+	return rows.map(row => "(" + row.trim().replace(/[()\\]/g, "\\$&") + ") Tj T*\n");
+}

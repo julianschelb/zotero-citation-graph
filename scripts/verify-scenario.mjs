@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { manifest } from "./package-files.mjs";
 
 const expected = {
+	"pdf-public": ["import public PDFs", "index public PDFs", "look up public DOIs", "no requests while reading", "measure local links"],
 	"desk-scopes": ["edit the same paper on two canvases", "restore each canvas independently"],
 	"desk-canvas": [
 		"independent page pins", "turn, jump and pin pages independently", "format, recolour and cancel a note",
@@ -64,12 +65,21 @@ const expected = {
 		"jump from Zotero into existing overview", "close immediately after switching to overview", "offline"
 	],
 	structure: ["deep and broad tree", "rename and move a branch while selected", "follow citations during imports"],
+	"pdf-scale": [
+		"index 300 PDFs among 5000 papers", "read 300 PDFs", "reuse all readings", "match one new paper",
+		"stop during a read", "finish without repeats", "responsive while reading", "no requests while reading"
+	],
 	"library-scale": [
 		...[20, 1500, 5000, 10000, 25000, 50000, 100000].flatMap(n => [
 			"fixture " + n, ...[1, 2, 3, 4, 5].map(round => `library ${n} round ${round}`), "child and mixed selection " + n
 		]), "progress and cancellation", "offline"
 	],
 	lifecycle: ["disable clears live resources", "re-enable restores final edit"],
+	"pdf-citations": [
+		"find the sample bibliography", "open the collection offline", "stop and resume on reopening",
+		"read only a replacement file", "missing PDF, scan and long book", "short titles and different editions",
+		"inspect evidence by keyboard in both themes", "no requests while reading"
+	],
 	"pdf-edges": [
 		"metadata for missing, damaged and unattached PDFs", "render and turn pages after PDF failures",
 		"replace a linked PDF while panning", "reopen with the replacement thumbnail"

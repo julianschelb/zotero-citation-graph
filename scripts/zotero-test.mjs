@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Run one offline scenario. Always allocate new sibling profile/data directories.
+// Run an offline scenario or an explicitly configured public PDF measurement. Always allocate new sibling profile/data directories.
 // Set CG_TEST_KEEP=1 to keep the profile and the library of a run that passed.
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, readdirSync, renameSync, rmSync, copyFileSync, existsSync, realpathSync } from "node:fs";
@@ -7,7 +7,9 @@ import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { filename, manifest, root } from "./package-files.mjs";
-import { makePDF, makeReadingSheet, makeScan } from "./fixture-pdf.mjs";
+import { makePDF, makeReadingSheet, makeReferencePDF, makeScan } from "./fixture-pdf.mjs";
+import { scaleLibrary, scalePDF } from "./pdf-scale-fixture.mjs";
+import { publicPapers } from "./public-papers.mjs";
 import { verify } from "./verify-scenario.mjs";
 
 const [binary, name = "selftest", mode] = process.argv.slice(2);
@@ -20,6 +22,7 @@ if (!binary || !/^[a-z0-9-]+$/.test(name) || !existsSync(scenario) || name === "
 if (process.argv.length > 5 || (mode && !archive && !interactive)) throw Error("Expected --xpi or --interactive");
 if (interactive && name !== "demo") throw Error("Only the demo scenario supports --interactive");
 if (archive && ["selftest", "demo"].includes(name)) throw Error("Use navigation or edgecases for an XPI smoke test");
+const publicSet = name === "pdf-public" ? publicPapers(archive) : null;
 const previous = process.env.CG_UPGRADE_FROM;
 if (name === "upgrade" && (!archive || !/^\d+\.\d+\.\d+$/.test(previous) || previous === manifest.version)) {
 	throw Error("Use upgrade --xpi with CG_UPGRADE_FROM set to a different release version in build/");
@@ -34,6 +37,7 @@ const plugin = join(extensions, manifest.applications.zotero.id);
 for (const path of [extensions, data, pdfs]) mkdirSync(path, { recursive: true });
 
 const prefs = {
+	"extensions.zotero.useDataDir": true, "extensions.zotero.dataDir": data,
 	// Older releases schedule a startup check after 30 seconds. Keep update
 	// checks outside the short UI scenarios, including on fresh installations.
 	"app.update.timerFirstInterval": 120000, "app.update.checkInstallTime": false,
@@ -47,6 +51,15 @@ const prefs = {
 	"extensions.zotero.citationgraph.devQuit": !interactive, "extensions.zotero.citationgraph.devDataDir": data,
 	"extensions.zotero.citationgraph.devPDFs": pdfs
 };
+// Importing the fixture DOIs can start Zotero's own retraction lookup.
+if (["pdf-scale", "pdf-citations", "pdf-public"].includes(name)) {
+	prefs["extensions.zotero.retractions.enabled"] = false;
+	prefs["app.update.timerFirstInterval"] = 3600000;
+}
+if (publicSet) {
+	writeFileSync(join(pdfs, "public.json"), JSON.stringify(publicSet));
+	prefs["extensions.zotero.citationgraph.useSemanticScholar"] = false;
+}
 // Only the new test profile receives these preferences.
 if (["landmark-motion", "landmark-tour"].includes(name)) {
 	if (process.env.CG_CAPTURE) prefs["extensions.zotero.citationgraph.devCapture"] = true;
@@ -58,7 +71,14 @@ if (process.env.CG_TEST_THEME) {
 	prefs["browser.theme.toolbar-theme"] = theme === "light" ? 1 : 0;
 	prefs["layout.css.prefers-color-scheme.content-override"] = theme === "light" ? 1 : 0;
 }
-if (["demo", "desk-canvas", "graph-reader", "library-reader", "library-pane", "docs-media"].includes(name)) {
+if (name === "pdf-scale") {
+	const library = scaleLibrary();
+	writeFileSync(join(pdfs, "library.json"), JSON.stringify(library));
+	for (const index of library.targets.keys()) {
+		writeFileSync(join(pdfs, index + ".pdf"), scalePDF(library, index));
+	}
+}
+else if (["demo", "desk-canvas", "graph-reader", "library-reader", "library-pane", "docs-media"].includes(name)) {
 	const size = name === "demo" ? Number(process.env.CG_DEMO_SIZE || 0) : 0;
 	if (!Number.isInteger(size) || (size && (size < 2 || size > 10000))) throw Error("CG_DEMO_SIZE must be 2 to 10000");
 	prefs["extensions.zotero.citationgraph.demoSize"] = size;
@@ -71,6 +91,32 @@ if (["demo", "desk-canvas", "graph-reader", "library-reader", "library-pane", "d
 		if (name === "desk-canvas") writeFileSync(join(pdfs, "6.pdf"), makeScan());
 	}
 }
+else if (name === "pdf-citations") {
+	const sample = JSON.parse(readFileSync(join(root, "dev/sample-library.json"), "utf8"));
+	// A short, DOI-less title can only be likely. Give that one fixture a
+	// test DOI so every bibliography has unambiguous evidence in this test.
+	for (const item of sample.items) {
+		if (!item.doi && item.title === "Pointer Networks") item.doi = "10.5555/cg-pointer-tag";
+	}
+	const works = new Map(sample.items.map(item => [item.openalex.id, item]));
+	const citation = item => [
+		item.authors[0].split(",")[0] + " (" + item.year + ").", item.title, item.doi
+	].filter(Boolean).join(" ");
+	for (const [index, item] of sample.items.entries()) {
+		const targets = item.openalex.referenced_works.filter(id => works.has(id));
+		const references = targets.map(id => citation(works.get(id)));
+		writeFileSync(join(pdfs, index + ".pdf"), makeReferencePDF(references));
+	}
+	writeFileSync(join(pdfs, "sample.json"), JSON.stringify(sample));
+	const [first, second, third] = sample.items;
+	writeFileSync(join(pdfs, "replacement.pdf"), makeReferencePDF([citation(second), citation(third)]));
+	writeFileSync(join(pdfs, "scan.pdf"), makeScan());
+	writeFileSync(join(pdfs, "book.pdf"), makeReferencePDF([citation(first)], { pages: 408 }));
+	writeFileSync(join(pdfs, "series.pdf"), makeReferencePDF(["Quinn (2020). Mapping research exchanges in 2020."], {
+		body: "We begin with linked papers. Next we discuss a catalogue of overlooked river crossings."
+	}));
+	prefs["extensions.zotero.fulltext.pdfMaxPages"] = 100;
+}
 else {
 	for (let i = 1; i <= 12; i++) writeFileSync(join(pdfs, i + ".pdf"), makePDF());
 }
@@ -82,7 +128,7 @@ if (name === "benchmark") {
 }
 // One limit per scenario, in minutes. The runner gives up on a hung scenario two minutes
 // before Zotero is ended, so that its report and screenshots are complete either way.
-const minutes = name === "soak" ? 125 : ["library-scale", "scale", "benchmark"].includes(name) ? 30 : 12;
+const minutes = name === "soak" ? 125 : ["library-scale", "pdf-scale", "scale", "benchmark", "pdf-public"].includes(name) ? 30 : 12;
 const timeout = interactive ? 0 : minutes * 60000;
 if (timeout) prefs["extensions.zotero.citationgraph.devTimeout"] = timeout - 120000;
 if (archive) {
@@ -138,7 +184,7 @@ async function launch(version, phase, installer) {
 	// The launcher can return before Zotero has initialized the sample library.
 	const report = join(data, "citation-graph/dev/report.json");
 	if (launchApp || process.platform === "win32") {
-		const deadline = Date.now() + (name === "soak" ? timeout : 150000);
+		const deadline = Date.now() + (name === "soak" || publicSet ? timeout : 150000);
 		while (!existsSync(report) && !existsSync(error) && Date.now() < deadline) await wait(500);
 	}
 	if (existsSync(error)) throw Error(readFileSync(error, "utf8"));
