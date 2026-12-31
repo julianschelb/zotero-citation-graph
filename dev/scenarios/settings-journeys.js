@@ -19,46 +19,33 @@ async function snapshot(dev, win, name) {
 	await IOUtils.write(PathUtils.join(dev.out, name + ".png"), Uint8Array.from(bytes, ch => ch.charCodeAt(0)));
 }
 
-// The native confirmation blocks the calling window. Handle only the expected
-// text in this disposable process, cancelling anything else and failing the case.
+// Deletion must still be explicit, but the question belongs next to the
+// count. Opening another OS window here used to produce a 508 px dialog.
 async function chooseConfirmation(dev, control, accept) {
 	const prompt = dev.plugin.string("citation-graph-clear-confirm", { count: dev.plugin.resolver().size });
-	let answered = false, presented = "";
-	const prompts = dev.report.windows.filter(row => row.url.includes("commonDialog")).length;
-	const observer = {
-		observe(target, topic) {
-			if (topic !== "domwindowopened") return;
-			target.addEventListener("load", () => {
-				if (!target.location.href.includes("commonDialog")) return;
-				target.setTimeout(() => {
-					dev.audit.measure(target);
-					const dialog = target.document.querySelector("dialog");
-					presented = target.document.getElementById("infoBody")?.textContent || "";
-					if (accept && prompt && presented === prompt) dialog.acceptDialog();
-					else if (dialog) dialog.cancelDialog();
-					else target.close();
-					answered = true;
-				}, 0);
-			}, { once: true });
-		}
-	};
-	Services.ww.registerNotification(observer);
-	try {
-		control.doCommand();
-		await dev.until(() => answered, 5000, "citation data confirmation");
-		const opened = dev.report.windows.filter(row => row.url.includes("commonDialog")).slice(prompts);
-		check(opened.length === 1 && opened[0].width && opened[0].height, "Expected exactly one measured confirmation");
-		check(presented === prompt && presented.includes("library"), "Unexpected confirmation: " + presented);
-		dev.report.settings.prompts.push({ presented, accepted: accept });
-	}
-	finally {
-		Services.ww.unregisterNotification(observer);
-	}
+	const field = id => control.ownerDocument.getElementById("cg-" + id);
+	const windows = dev.report.windows.length;
+	control.doCommand();
+	const box = field("confirm");
+	await dev.until(() => !box.hidden && box.getBoundingClientRect().width, 5000, "inline confirmation");
+	const presented = field("question").textContent;
+	check(prompt && presented === prompt && presented.includes("library"), "Unexpected confirmation: " + presented);
+	check(control.ownerDocument.activeElement === field("cancel"), "Confirmation should focus Cancel");
+	check(control.getAttribute("aria-expanded") === "true", "The deletion question is not announced");
+	if (!accept) await snapshot(dev, control.ownerGlobal, "settings-confirm");
+	const cancel = field("cancel").getBoundingClientRect();
+	const remove = field("delete").getBoundingClientRect();
+	check(cancel.width && remove.width && cancel.right <= remove.left, "Cancel and Delete must be distinct " + JSON.stringify({ cancel, remove }));
+	check(remove.right <= control.ownerGlobal.innerWidth, "Clipped confirmation");
+	field(accept ? "delete" : "cancel").doCommand();
+	check(box.hidden && control.getAttribute("aria-expanded") === "false", "Stale confirmation");
+	check(dev.report.windows.length === windows, "Unexpected window during deletion");
+	dev.report.settings.prompts.push({ presented, accepted: accept });
 }
 
 function geometry(win) {
 	const pane = win.document.getElementById("citation-graph-prefs");
-	const controls = [...pane.querySelectorAll("input, checkbox, button, #cg-cache-info")];
+	const controls = [...pane.querySelectorAll("input, checkbox, #cg-clear, #cg-cache-info")];
 	const bounds = controls.map(element => {
 		const { x, y, width, height } = element.getBoundingClientRect();
 		const name = element.getAttribute("label") || pane.querySelector('label[control="' + element.id + '"]')?.value || element.value;
@@ -168,8 +155,9 @@ async function scenario(dev) {
 	await use("S04", "Back out of deleting stored citation data", async act => {
 		await act("Choose Delete Stored Citation Data and cancel", async () => {
 			await chooseConfirmation(dev, field("clear"), false);
+			check(settings.document.activeElement === field("clear"), "Cancel did not restore keyboard focus");
 			check(resolver.size === count && field("cache-info").value.includes(String(count)), "Cancel cleared citations");
-		}, { dialog: true });
+		});
 	});
 	await use("S05", "Remove local citation data while retaining the library", async act => {
 		await act("Try to clear a read-only cache and inspect the recovery message", async () => {
@@ -190,13 +178,13 @@ async function scenario(dev) {
 			finally {
 				storage.write = write;
 			}
-		}, { dialog: true });
+		});
 		await act("Confirm deletion in the disposable library", async () => {
 			await chooseConfirmation(dev, field("clear"), true);
 			await wait(() => !resolver.size && /\b0\b/.test(field("cache-info").value), "updated empty count");
 			check(ids.every(id => Zotero.Items.get(id)?.isRegularItem()), "Lost a library paper");
 			await capture("cleared");
-		}, { dialog: true });
+		});
 		await act("Close Settings", close);
 	});
 
@@ -234,7 +222,7 @@ async function scenario(dev) {
 				check(bounds.length === 8, "Missing settings controls");
 				for (const box of bounds) {
 					const label = name + " " + box.id;
-					check(box.named && box.width && box.height, "Unnamed or empty control " + label);
+					check(box.named && box.tooltip && box.width && box.height, "Unnamed or empty control " + label);
 					check(box.x >= 0 && box.x + box.width <= width + 1, "Outside window " + label);
 					check(box.overflow <= 1 || box.tooltip || box.id.endsWith("-key"), "Clipped with no tooltip " + label);
 				}

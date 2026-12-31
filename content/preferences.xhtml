@@ -3,29 +3,36 @@
       id="citation-graph-prefs">
 	<groupbox>
 		<label><html:h2>PDF reader</html:h2></label>
-		<checkbox id="cg-library-reader" label="Open PDFs beside the library list on double-click" preference="extensions.zotero.citationgraph.libraryReader" native="true"/>
+		<checkbox id="cg-library-reader" label="Open PDFs beside the library list on double-click" tooltiptext="Open PDFs beside the library list on double-click" preference="extensions.zotero.citationgraph.libraryReader" native="true"/>
 	</groupbox>
 	<groupbox>
 		<label><html:h2>Citation data</html:h2></label>
 		<description style="white-space: pre-wrap">When you start a citation lookup, the plugin sends titles and DOIs to OpenAlex and, if enabled, Semantic Scholar. It saves reference lists in your Zotero data directory and leaves your library items unchanged.</description>
-		<checkbox id="cg-use-s2" label="Also query Semantic Scholar (slower without an API key, but finds more references)" preference="extensions.zotero.citationgraph.useSemanticScholar" native="true"/>
+		<checkbox id="cg-use-s2" label="Also query Semantic Scholar (slower without an API key, but finds more references)" tooltiptext="Also query Semantic Scholar (slower without an API key, but finds more references)" preference="extensions.zotero.citationgraph.useSemanticScholar" native="true"/>
 		<hbox align="center">
 			<label value="Semantic Scholar API key (optional):" control="cg-s2-key"/>
-			<html:input id="cg-s2-key" type="password" style="flex: 1" preference="extensions.zotero.citationgraph.s2ApiKey"/>
+			<html:input title="Semantic Scholar API key (optional)" id="cg-s2-key" type="password" style="flex: 1" preference="extensions.zotero.citationgraph.s2ApiKey"/>
 		</hbox>
 		<hbox align="center">
 			<label value="OpenAlex API key (optional):" control="cg-oa-key"/>
-			<html:input id="cg-oa-key" type="password" style="flex: 1" preference="extensions.zotero.citationgraph.openalexApiKey"/>
+			<html:input title="OpenAlex API key (optional)" id="cg-oa-key" type="password" style="flex: 1" preference="extensions.zotero.citationgraph.openalexApiKey"/>
 		</hbox>
 		<description style="white-space: pre-wrap">Without a key, you share the daily OpenAlex request limit with others on your network. Get a free key at openalex.org/settings/api for a separate limit.</description>
 		<hbox align="center">
 			<label value="E-mail for OpenAlex's polite pool (optional):" control="cg-mailto"/>
-			<html:input id="cg-mailto" type="text" style="flex: 1" preference="extensions.zotero.citationgraph.openalexMailto"/>
+			<html:input title="E-mail for OpenAlex's polite pool (optional)" id="cg-mailto" type="text" style="flex: 1" preference="extensions.zotero.citationgraph.openalexMailto"/>
 		</hbox>
-		<checkbox id="cg-related" label="Show items linked with Zotero’s Related as a relation" preference="extensions.zotero.citationgraph.includeRelated" native="true"/>
+		<checkbox id="cg-related" label="Show items linked with Zotero’s Related as a relation" tooltiptext="Show items linked with Zotero’s Related as a relation" preference="extensions.zotero.citationgraph.includeRelated" native="true"/>
 		<hbox align="center">
 			<label id="cg-cache-info" role="status" value="" crop="end" style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap"/>
-			<button id="cg-clear" label="Delete Stored Citation Data…"/>
+			<button id="cg-clear" label="Delete Stored Citation Data…" tooltiptext="Review the data to delete" aria-expanded="false" aria-controls="cg-confirm"/>
 		</hbox>
+		<vbox id="cg-confirm" style="margin-block-start: 6px" role="group" aria-labelledby="cg-question" hidden="true">
+			<description id="cg-question" style="white-space: pre-wrap" role="alert"/>
+			<hbox pack="end" style="gap: 12px; margin-block-start: 6px">
+				<button id="cg-cancel" label="Cancel" tooltiptext="Keep the stored data" aria-describedby="cg-question"/>
+				<button id="cg-delete" label="Delete Data" tooltiptext="Delete stored citations and page thumbnails"/>
+			</hbox>
+		</vbox>
 	</groupbox>
 </vbox>

@@ -131,7 +131,11 @@ citation-graph-progress-mixed = Service unavailable. Retry { $retry }. No match 
 citation-graph-progress-write-failed = Cannot write citation data. Check disk space and permissions.
 citation-graph-progress-see-log = See Zotero’s error log for details.
 citation-graph-progress-failed = The lookup failed
-citation-graph-clear-confirm = Delete the stored citation data of { $count } items and all page thumbnails? Nothing in your library is changed.
+citation-graph-clear-confirm =
+    { $count ->
+        [one] Delete stored citation data for 1 item and all page thumbnails? Your library items will stay in place.
+       *[other] Delete stored citation data for { $count } items and all page thumbnails? Your library items will stay in place.
+    }
 citation-graph-export-title = Export
 
 ## Local citation preview

@@ -679,7 +679,11 @@ var CitationGraph = {
 	async clearCache() {
 		const win = Zotero.getMainWindow();
 		const ok = Services.prompt.confirm(win, "Citation Graph", this.string("citation-graph-clear-confirm", { count: CitationGraphResolver.size }));
-		if (!ok) return;
+		if (ok) await this.deleteCitationData();
+	},
+
+	// The Tools command confirms in Zotero. Settings confirms in its own pane.
+	async deleteCitationData() {
 		try {
 			await CitationGraphResolver.clear();
 			await CitationGraphDesk.clearThumbs();

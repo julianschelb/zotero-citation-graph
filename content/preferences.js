@@ -7,8 +7,46 @@
 var CitationGraphPrefs = {
 	init(pane) {
 		this.updateCacheInfo();
-		pane.addEventListener("showing", () => this.updateCacheInfo());
-		pane.querySelector("#cg-clear").addEventListener("command", () => this.clearCache());
+		const clear = pane.querySelector("#cg-clear");
+		const prompt = pane.querySelector("#cg-confirm");
+		const cancel = pane.querySelector("#cg-cancel");
+		const confirm = pane.querySelector("#cg-delete");
+		const dismiss = () => {
+			prompt.hidden = true;
+			clear.setAttribute("aria-expanded", "false");
+		};
+		const ask = () => {
+			const plugin = Zotero.CitationGraph;
+			if (!plugin || clear.disabled) return;
+			this.count = plugin.resolver().size;
+			pane.querySelector("#cg-question").textContent = plugin.string("citation-graph-clear-confirm", { count: this.count });
+			prompt.hidden = false;
+			clear.setAttribute("aria-expanded", "true");
+			cancel.focus();
+		};
+		const back = () => {
+			dismiss();
+			clear.focus();
+		};
+		pane.addEventListener("showing", () => {
+			dismiss();
+			this.updateCacheInfo();
+		});
+		clear.addEventListener("command", () => prompt.hidden ? ask() : back());
+		cancel.addEventListener("command", back);
+		confirm.addEventListener("command", () => {
+			if (prompt.hidden || !Zotero.CitationGraph) return;
+			// A lookup could have completed while the question was visible.
+			if (Zotero.CitationGraph.resolver().size !== this.count) return ask();
+			dismiss();
+			this.clearCache();
+		});
+		pane.addEventListener("keydown", event => {
+			if (event.key !== "Escape" || prompt.hidden) return;
+			event.preventDefault();
+			event.stopPropagation();
+			back();
+		}, true);
 	},
 
 	updateCacheInfo(failed = false) {
@@ -33,7 +71,7 @@ var CitationGraphPrefs = {
 		if (!button || button.disabled) return;
 		button.disabled = true;
 		try {
-			await plugin.clearCache();
+			await plugin.deleteCitationData();
 			this.updateCacheInfo();
 		}
 		catch {
@@ -42,6 +80,7 @@ var CitationGraphPrefs = {
 		}
 		finally {
 			button.disabled = false;
+			if (button.isConnected) button.focus();
 		}
 	}
 };
