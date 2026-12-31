@@ -152,7 +152,12 @@ class Audit {
 		for (const [view, panel] of plugin?._libraryPanes || []) {
 			const library = plugin._libraryReaders.get(view);
 			if (!panel.tree.isConnected || panel.win.closed) state.issues.push("Detached library view");
-			if (panel.win.Zotero_Tabs.selectedID !== (view.tabID || "zotero-pane")) continue;
+			const visible = panel.win.Zotero_Tabs.selectedID === (view.tabID || "zotero-pane");
+			for (const entry of [panel.entry, panel.canvas]) {
+				if (!entry || entry.closed || !entry.iframe?.isConnected || (visible && entry === panel.activeEntry)) continue;
+				this.checkPage(state, entry, this.dev.frame(entry.iframe), "hidden pane", open);
+			}
+			if (!visible) continue;
 			const pane = view.getElement ? view.getElement("zotero-item-pane") : panel.win.document.getElementById("zotero-item-pane");
 			const rows = view.itemsView?.getSelectedItems() || [];
 			const selected = plugin.topLevel(rows).map(item => item.id);
@@ -170,7 +175,10 @@ class Audit {
 		}
 		for (const [id, entry] of plugin?._tabs || []) {
 			if (!entry.iframe?.isConnected) state.issues.push("Detached tab");
-			if (entry.win.Zotero_Tabs.selectedID !== id) continue;
+			if (entry.win.Zotero_Tabs.selectedID !== id) {
+				if (entry.iframe?.isConnected) this.checkPage(state, entry, this.dev.frame(entry.iframe), "background tab", open);
+				continue;
+			}
 			const sidebar = entry.deck.selectedPanel === entry.details ? entry.details.item?.id : null;
 			this.surface(state, entry, entry.reader, entry.selected.map(Number), sidebar, "tab", open);
 		}
@@ -223,6 +231,11 @@ class Audit {
 		const snapshot = { kind, selected, sidebar, pdf, paper, kept, retained, message, view: page?.state.view };
 		state.surfaces.push(snapshot);
 		if (pdf) {
+			snapshot.attachment = reader.native?.itemID;
+			const file = snapshot.attachment && Zotero.Items.get(snapshot.attachment);
+			if (file?.parentID !== pdf || file?.id !== reader.attachment?.id) {
+				state.issues.push("Wrong native file for " + pdf + " (" + snapshot.attachment + ")");
+			}
 			snapshot.painted = this.paintedPage(reader);
 			if (!snapshot.painted) state.issues.push("No drawn PDF page for " + pdf);
 		}
@@ -235,8 +248,32 @@ class Audit {
 			if (!kept && wanted !== paper) state.issues.push("Selected " + wanted + " but reading " + paper);
 			if (sidebar !== wanted) state.issues.push("Item pane shows " + sidebar + " instead of " + wanted);
 		}
+		if (!paper && selected.length === 1 && selected[0] !== sidebar) {
+			state.issues.push("Selected " + selected[0] + " but metadata is for " + sidebar);
+		}
+		if (!frame?.doc) return;
+		if (page?.byID && page?.selected && !entry.suspended && selected.length === 1 && page.byID.has(String(selected[0]))) {
+			snapshot.pageSelection = [...page.selected];
+			const canvas = page.view?.canvas;
+			// A newly added card and a pinned page are selected by card ID.
+			// A note or connection can be selected independently of the paper.
+			if (canvas?.active) {
+				const card = canvas.cards.find(item => item.id === canvas.selection);
+				snapshot.cardPaper = card?.key && page.byKey.get(card.key)?.id;
+				if (snapshot.cardPaper && Number(snapshot.cardPaper) !== selected[0]) state.issues.push("Canvas card and library disagree");
+			}
+			else if (snapshot.pageSelection.join() !== String(selected[0])) state.issues.push("The page did not follow " + selected[0]);
+		}
+		this.checkPage(state, entry, frame, kind, open);
+		this.controls(state, frame.doc, "#toolbar button, #statusbar button, .scratch-tools button, #save-alert button");
+	}
+
+	checkPage(state, entry, frame, kind, open) {
 		if (!frame?.doc) return;
 		this.listen(frame.win, true);
+		if (frame.page?.CitationGraphPage?.app?.failedSave && !this.options?.expectedError) {
+			state.issues.push("Unexpected save failure in " + kind);
+		}
 		if (entry.session?.desk?.conflict || frame.doc.body?.textContent.includes("Another window saved this view")) {
 			state.issues.push("A saved view has conflicting edits");
 		}
@@ -246,7 +283,6 @@ class Audit {
 			open.add(entry);
 			if (Date.now() - this.busy.get(entry) > 30000) state.issues.push("Still busy after 30 seconds");
 		}
-		this.controls(state, frame.doc, "#toolbar button, #statusbar button");
 	}
 
 	controls(state, root, selector) {

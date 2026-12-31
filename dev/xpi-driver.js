@@ -28,6 +28,17 @@ function startup({ rootURI }) {
 			dev.seed = options => seed.call(dev, { path: fixture, ...options });
 			const status = PathUtils.join(plugin.resolver().dir, "status.json");
 			const startedAt = async () => (await IOUtils.readJSON(status).catch(() => null))?.started;
+			// Only the installer in a disposable profile may be removed.
+			dev.uninstallTestPlugin = async () => {
+				const folder = PathUtils.parent(PathUtils.profileDir);
+				if (!/^citation-graph-[a-zA-Z0-9]{6}$/.test(PathUtils.filename(folder))
+					|| PathUtils.filename(PathUtils.profileDir) !== "profile"
+					|| PathUtils.join(folder, "data") !== Zotero.DataDirectory.dir) throw Error("Not a launcher profile");
+				const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+				const addon = await AddonManager.getAddonByID(plugin.pluginID);
+				await addon.uninstall();
+				await dev.until(async () => !Zotero.CitationGraph && !(await AddonManager.getAddonByID(plugin.pluginID)), 8000, "test plugin uninstalled");
+			};
 			dev.restartPlugin = async () => {
 				const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
 				const addon = await AddonManager.getAddonByID(plugin.pluginID);

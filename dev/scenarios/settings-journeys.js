@@ -24,12 +24,14 @@ async function snapshot(dev, win, name) {
 async function chooseConfirmation(dev, control, accept) {
 	const prompt = dev.plugin.string("citation-graph-clear-confirm", { count: dev.plugin.resolver().size });
 	let answered = false, presented = "";
+	const prompts = dev.report.windows.filter(row => row.url.includes("commonDialog")).length;
 	const observer = {
 		observe(target, topic) {
 			if (topic !== "domwindowopened") return;
 			target.addEventListener("load", () => {
 				if (!target.location.href.includes("commonDialog")) return;
 				target.setTimeout(() => {
+					dev.audit.measure(target);
 					const dialog = target.document.querySelector("dialog");
 					presented = target.document.getElementById("infoBody")?.textContent || "";
 					if (accept && prompt && presented === prompt) dialog.acceptDialog();
@@ -44,6 +46,8 @@ async function chooseConfirmation(dev, control, accept) {
 	try {
 		control.doCommand();
 		await dev.until(() => answered, 5000, "citation data confirmation");
+		const opened = dev.report.windows.filter(row => row.url.includes("commonDialog")).slice(prompts);
+		check(opened.length === 1 && opened[0].width && opened[0].height, "Expected exactly one measured confirmation");
 		check(presented === prompt && presented.includes("library"), "Unexpected confirmation: " + presented);
 		dev.report.settings.prompts.push({ presented, accepted: accept });
 	}
@@ -237,5 +241,16 @@ async function scenario(dev) {
 			}
 		});
 		await act("Close the restored pane", close);
+		await act("Uninstall the test copy and return to the ordinary library", async () => {
+			const active = Zotero.CitationGraph;
+			const nodes = [...active._toolbarButtons, ...Array.from(active._canvasLists.values(), list => list.root)];
+			check(active._lookupPreference && nodes.length >= 3, "Missing subscriptions before uninstall");
+			await dev.uninstallTestPlugin();
+			const features = ["_windows", "_tabs", "_sections", "_toolbarButtons", "_libraryPanes", "_libraryReaders", "_canvasLists"];
+			for (const name of features) check(!active[name].size, "Leaked registration " + name);
+			check(!active._lookupPreference && !active._notifierID && !active._prefPaneID && !active._menuIDs.length, "Registrations left after uninstall");
+			check(!nodes.some(node => node.isConnected) && !active.nativeColours.watched.size, "Controls or theme listeners left after uninstall");
+			check(ids.every(id => Zotero.Items.get(id)), "Uninstall removed a library record");
+		});
 	});
 }
