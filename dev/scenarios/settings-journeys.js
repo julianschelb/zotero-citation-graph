@@ -212,7 +212,7 @@ async function scenario(dev) {
 			dev.report.restarted = true;
 			const registrations = ["_windows", "_tabs", "_sections", "_toolbarButtons", "_libraryPanes", "_libraryReaders", "_canvasLists"];
 			for (const name of registrations) check(!plugin[name].size, "Leaked registration " + name);
-			check(!plugin._notifierID && !plugin._prefPaneID && !plugin._menuIDs.length, "Leaked callbacks or Settings");
+			check(!plugin._notifierID && !plugin._lookupPreference && !plugin._prefPaneID && !plugin._menuIDs.length, "Leaked callbacks or Settings");
 			check(!oldList.isConnected && !page.isConnected && !oldControls.some(button => button.isConnected), "Stale UI");
 			check(!panel.removeListeners.length && !panel.layout.observer && !panel.table, "Panel still listening after disable");
 			check(restarted._toolbarButtons.size === oldControls.length && restarted._libraryPanes.has(view), "Duplicate or missing toolbar");

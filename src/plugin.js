@@ -46,6 +46,7 @@ var CitationGraph = {
 	editors: CitationGraphEditors,
 	_neighbourRequests: new WeakMap(),
 	_prefPaneID: null,
+	_lookupPreference: null,
 	_notifierID: null,
 	_tabs: new Map(),                   // tab ID -> { win, iframe, scope, key, pane, deck, details, message, sidenav, … }
 	_opening: new Map(),                // scope key -> in-flight tab creation
@@ -224,6 +225,8 @@ var CitationGraph = {
 		this._previewPaneID = null;
 		this._paneID = null;
 		this._sections.clear();
+		if (this._lookupPreference) release(() => Zotero.Prefs.unregisterObserver(this._lookupPreference));
+		this._lookupPreference = null;
 		if (this._prefPaneID) release(() => Zotero.PreferencePanes.unregister(this._prefPaneID));
 		this._prefPaneID = null;
 	},
@@ -562,6 +565,14 @@ var CitationGraph = {
 	},
 
 	async registerPrefPane() {
+		// A user can change Settings without closing any of their graph tabs.
+		this._lookupPreference = Zotero.Prefs?.registerObserver?.("citationgraph.useSemanticScholar", () => {
+			const enabled = this.pref("useSemanticScholar", true);
+			const panels = [...this._libraryPanes.values()].flatMap(pane => [pane.entry, pane.canvas]);
+			for (const entry of [...this._tabs.values(), ...panels]) {
+				if (entry?.iframe?._cgReady && !entry.closed) this.post(entry.iframe, { cg: "lookupServices", enabled });
+			}
+		});
 		this._prefPaneID = await Zotero.PreferencePanes.register({
 			pluginID: this.pluginID,
 			src: this.rootURI + "content/preferences.xhtml",

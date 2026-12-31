@@ -15,6 +15,7 @@
 		expandGraph: (app, message) => { app.expandGraph(message.focus); },
 		notice: (app, message) => { app.note?.show({ text: String(message.message), tone: "warning" }); },
 		lookup: (app, message) => { app.note?.lookup(message); },
+		lookupServices: (app, message) => { app.setLookupServices(message.enabled); },
 		reader(app, message) {
 			app.settings.readerOpen = !!message.open;
 			app.fitSidebar();

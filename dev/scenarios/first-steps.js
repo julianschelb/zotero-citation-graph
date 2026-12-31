@@ -230,6 +230,21 @@ async function scenario(dev) {
 				check(observations.contrast.text >= 4.5 && observations.contrast.focus >= 3,
 					"Look Up needs 4.5:1 for text and 3:1 for focus: " + JSON.stringify(observations.contrast));
 			});
+			await act("Change the catalogue setting while the panel stays open", async () => {
+				const button = lookup();
+				plugin.setPref("useSemanticScholar", false);
+				try {
+					await dev.until(() => !button.title.includes("Semantic Scholar") && button.title.includes("OpenAlex")
+						&& !find("#note-details").textContent.includes("Semantic Scholar"), 3000, "OpenAlex only");
+				}
+				finally {
+					await shot("one-service");
+					plugin.setPref("useSemanticScholar", true);
+				}
+				await dev.until(() => button.title.includes("Semantic Scholar")
+					&& find("#note-details").textContent.includes("Semantic Scholar"), 3000, "both catalogues");
+				check(frame().doc.activeElement === button && !service.calls.length, "Changing the setting stole focus or started a lookup");
+			});
 		});
 		const failures = [
 			["N04", "Understand an offline lookup", "offline"],

@@ -136,10 +136,23 @@
 			return count === 1 ? "1 needs a lookup" : count + " need a lookup";
 		},
 
+		// Preserve keyboard focus while updating both the tooltip and an open hint.
+		setLookupServices(enabled) {
+			this.lookupPreference = enabled;
+			if (!this.settings) return;
+			this.settings.useSemanticScholar = enabled;
+			for (const id of ["#tb-lookup", "#status-lookup"]) {
+				const button = findElement(id);
+				if (!button) continue;
+				this.describeLookup(button, this.pendingLookups());
+				if (document.activeElement === button) this.note.showHint(button.title);
+			}
+		},
+
 		// Native tooltips are hard to discover from a keyboard. Show the
 		// same disclosure above the status bar before a lookup is started.
 		describeLookup(button, count) {
-			const services = this.settings.useSemanticScholar === false ? "OpenAlex" : "OpenAlex and Semantic Scholar";
+			const services = (this.lookupPreference ?? this.settings.useSemanticScholar) === false ? "OpenAlex" : "OpenAlex and Semantic Scholar";
 			const items = count === 1 ? "1 item" : count + " items";
 			button.title = button.ariaDescription = `Look up ${items} in ${services}. This sends paper titles and DOIs.`;
 			button.onfocus = () => this.note.showHint(button.title);
