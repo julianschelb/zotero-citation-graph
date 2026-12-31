@@ -95,8 +95,9 @@ else if (name === "pdf-citations") {
 	const sample = JSON.parse(readFileSync(join(root, "dev/sample-library.json"), "utf8"));
 	// A short, DOI-less title can only be likely. Give that one fixture a
 	// test DOI so every bibliography has unambiguous evidence in this test.
-	for (const item of sample.items) {
-		if (!item.doi && item.title === "Pointer Networks") item.doi = "10.5555/cg-pointer-tag";
+	for (const [index, item] of sample.items.entries()) {
+		const length = item.title.replace(/[^a-z0-9]/gi, "").length;
+		if (!item.doi && length < 28) item.doi = "10.5555/cg-short-" + index;
 	}
 	const works = new Map(sample.items.map(item => [item.openalex.id, item]));
 	const citation = item => [

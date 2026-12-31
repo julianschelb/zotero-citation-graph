@@ -39,7 +39,7 @@ function sampleDirectory(base, group) {
 async function runNode(args, env = process.env) {
 	const child = spawn(process.execPath, args, { cwd: root, env, stdio: "inherit" });
 	const [code, signal] = await once(child, "close");
-	if (code !== 0) throw Error(args[0] + " failed with " + (signal || code));
+	if (signal || code !== 0) throw Error(args[0] + " failed with " + (signal || code));
 }
 
 async function prepareSample(group, folder, directory, offline) {
@@ -107,4 +107,7 @@ if (values.baseline) await measurePrototype(values.baseline, directory);
 const result = join(directory, values.baseline ? "baseline.json" : "results.json");
 const score = [join(scripts, "evaluate.mjs"), group, result];
 if (values.baseline) score.push("--baseline");
-await runNode(score);
+// Keep the evaluator's failing exit status without obscuring its printed report.
+const evaluator = spawn(process.execPath, score, { cwd: root, stdio: "inherit" });
+const [status] = await once(evaluator, "close");
+process.exitCode = status ?? 1;
