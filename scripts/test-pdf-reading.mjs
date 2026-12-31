@@ -28,7 +28,7 @@ function setup() {
 			files.delete(path);
 		}
 	};
-	const controls = { extract: () => {}, match: () => {} };
+	const controls = { extract: () => {}, match: () => {}, yields: 0 };
 	const Zotero = {
 		DataDirectory: { dir: "/data" },
 		logError: error => errors.push(error),
@@ -70,7 +70,7 @@ function setup() {
 	const scope = vm.createContext({
 		Zotero, IOUtils: io, ChromeWorker,
 		PathUtils: { join: (...parts) => parts.join("/"), filename: path => path.split("/").at(-1) },
-		CitationGraphResolver: { yieldClock: () => async () => {}, meta: paper => paper },
+		CitationGraphResolver: { yieldClock: () => async () => { controls.yields++; }, meta: paper => paper },
 		CitationGraphDeskFiles: { pdfInfo: async file => ({
 			version: [file.libraryID, file.key, file.modified, file.text.length].join("-"), modified: file.modified
 		}) }
@@ -98,7 +98,7 @@ function setup() {
 	const source = paper("S", "Source"), target = paper("T", "Cited");
 	const first = attach(source, "first");
 	const hits = async (item = source) => (await reader.findings(item.libraryID)).get(item.id)?.findings;
-	return { source, target, first, reader, attach, paper, files, records, hits, errors, writes, calls, controls, io };
+	return { source, target, first, reader, attach, paper, files, records, hits, errors, writes, calls, controls, io, items: Zotero.Items, attachments };
 }
 
 test("A hot read neither rescans nor rewrites. A new or edited target is searched alone", async () => {
@@ -207,4 +207,101 @@ test("A missing optional text cache does not hide a successful extraction. An I/
 	io.readUTF8 = async () => { throw Error("access denied"); };
 	await assert.rejects(reader.read([source]), /access denied/);
 	assert.equal(files.get(records(1)).text, before);
+});
+
+test("An older replacement bypasses a newer index, even with a new attachment key", async () => {
+	const { source, first, attach, files, reader, hits, paper, calls } = setup();
+	first.modified = 20;
+	first.pages = { indexedPages: 12, total: 12 };
+	files.set(first.cache, { text: "indexed original", modified: 30 });
+	assert.equal((await reader.read([source])).extracted, 0);
+	assert.equal((await hits())[0].snippet, "indexed original");
+
+	first.modified = 10;
+	first.text = "replacement";
+	assert.equal((await reader.read([source])).extracted, 1);
+	assert.equal((await hits())[0].snippet, "replacement");
+	first.deleted = true;
+	const changed = attach(source, "second replacement");
+	changed.pages = first.pages;
+	files.set(changed.cache, { text: "stale index", modified: 40 });
+	assert.equal((await reader.read([source])).extracted, 1);
+	assert.equal((await hits())[0].snippet, "second replacement");
+
+	// On later target additions keep using the verified text. Losing that
+	// optional copy should fall back to the original PDF, never the old index.
+	paper("N", "Cited");
+	const added = await reader.read([source]);
+	assert.deepEqual([added.searched, added.extracted, calls.at(-1).text], [1, 0, "second replacement"]);
+	for (const name of files.keys()) if (name.endsWith(".txt")) files.delete(name);
+	paper("M", "Cited");
+	const recovered = await reader.read([source]);
+	assert.deepEqual([recovered.searched, recovered.extracted, calls.at(-1).text], [1, 1, "second replacement"]);
+});
+
+test("Rebuilding bypasses both caches when the replacement kept its timestamp, key and size", async () => {
+	const { source, first, files, reader, hits } = setup();
+	first.pages = { indexedPages: 1, total: 1 };
+	files.set(first.cache, { text: "first", modified: 30 });
+	await reader.read([source]);
+	first.text = "other";
+	const result = await reader.read([source], { force: true });
+	assert.deepEqual([result.extracted, result.searched, (await hits())[0].snippet], [1, 1, "other"]);
+	first.text = "third";
+	assert.equal((await reader.read([source], { force: true })).extracted, 1);
+	assert.equal((await hits())[0].snippet, "third");
+	assert.equal(files.get(first.cache).text, "first");
+});
+
+test("Lazy group data loads in batches before any metadata, children or attachment reads", async () => {
+	const { paper, attach, reader, attachments, items, controls } = setup();
+	const loaded = new Map(), batches = new Map();
+	const requireLoaded = (item, type) => assert.ok(loaded.get(item)?.has(type), "missing " + type + " for " + item.key);
+	const record = (type, rows) => {
+		assert.ok(rows.length && rows.length <= 256, "unbounded " + type + " batch");
+		if (!batches.has(type)) batches.set(type, []);
+		batches.get(type).push(rows.length);
+	};
+	items.loadDataTypes = async (rows, fields) => {
+		for (const name of fields) record(name, rows);
+		for (const item of rows) {
+			assert.equal(item.libraryID, 2);
+			loaded.set(item, new Set([...(loaded.get(item) || []), ...fields]));
+		}
+	};
+	items.get = () => assert.fail("Cannot synchronously fetch an unloaded attachment");
+	items.getAsync = async ids => {
+		record("getAsync", ids);
+		return ids.map(id => attachments.get(id));
+	};
+	const group = Array.from({ length: 520 }, (_, index) => {
+		const item = paper("G" + index, "", 2);
+		Object.defineProperty(item, "title", {
+			get() { requireLoaded(item, "itemData"); return index === 519 ? "Cited" : "Source"; }
+		});
+		item.getCreators = () => { requireLoaded(item, "creators"); return []; };
+		item.getAttachments = () => { requireLoaded(item, "childItems"); return item.attachments; };
+		return item;
+	});
+	for (let index = 0; index < 270; index++) {
+		const file = attach(group[0], "attachment " + index);
+		file.isPDFAttachment = () => { requireLoaded(file, "itemData"); return index === 0; };
+	}
+	const result = await reader.read(group.slice(0, 270));
+	assert.equal(result.stopped, false);
+	assert.deepEqual([result.scanned, result.links, result.searched, result.missing], [1, 1, 519, 269]);
+	assert.deepEqual(batches.get("creators"), [256, 256, 8]);
+	assert.deepEqual(batches.get("childItems"), [256, 14]);
+	assert.deepEqual(batches.get("getAsync"), [256, 14]);
+	assert.ok(controls.yields >= 8);
+});
+
+test("Stop during lazy metadata loading does not commit an incomplete list of targets", async () => {
+	const { source, reader, items, writes, hits } = setup();
+	await reader.read([source]);
+	let stop = false;
+	items.loadDataTypes = async () => { stop = true; };
+	const result = await reader.read([source], { stopped: () => stop });
+	assert.deepEqual([result.stopped, result.scanned, writes.length], [true, 0, 1]);
+	assert.equal((await hits())[0].snippet, "first");
 });

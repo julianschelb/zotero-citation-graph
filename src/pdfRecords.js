@@ -54,8 +54,15 @@ var CitationGraphPDFRecords = class {
 		const next = { format: 1, revision, targets: {}, papers: {} };
 		const candidates = [];
 		const yieldIfBusy = CitationGraphResolver.yieldClock();
-		for (const item of items) {
+		// getAll() provides primary rows. Group libraries need explicit
+		// metadata loads before meta() and getCreators() can read the items.
+		for (const [index, item] of items.entries()) {
 			if (stopped()) break;
+			if (index % 256 === 0) {
+				const batch = items.slice(index, index + 256);
+				await Zotero.Items.loadDataTypes?.(batch, ["itemData", "creators"]);
+				if (stopped()) break;
+			}
 			const { key } = item;
 			const { title, doi, year } = CitationGraphResolver.meta(item);
 			const creators = item.getCreators().map(({ lastName }) => ({ lastName }));

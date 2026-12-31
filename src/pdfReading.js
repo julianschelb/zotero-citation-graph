@@ -1,6 +1,6 @@
 /* One worker per run. It owns the target index, alignment tables and document
  * offsets. Only one PDF is in flight, so a large library cannot queue its texts. */
-/* global CitationGraphPDFRecords, CitationGraphPDFText, ChromeWorker, Zotero, IOUtils */
+/* global CitationGraphPDFRecords, CitationGraphPDFText, CitationGraphResolver, ChromeWorker, Zotero, IOUtils */
 "use strict";
 
 var CitationGraphPDFRun = class {
@@ -14,7 +14,7 @@ var CitationGraphPDFRun = class {
 	async start() {
 		await this.records.open();
 		const items = await Zotero.Items.getAll(this.records.libraryID, true, false);
-		const papers = items.filter(item => item.isRegularItem() && !item.deleted);
+		const papers = items.filter(item => item?.libraryID === this.records.libraryID && item.isRegularItem() && !item.deleted);
 		this.targets = await this.records.prepare(papers, this.options.stopped);
 		if (this.options.stopped()) return;
 		await IOUtils.makeDirectory(this.records.folder, { ignoreExisting: true, createAncestors: true });
@@ -45,12 +45,12 @@ var CitationGraphPDFRun = class {
 		});
 	}
 
-	async scan(file, previous, key) {
+	async scan(file, previous, key, refresh) {
 		const { records, summary } = this;
 		const through = records.data.revision;
 		const result = { version: file.version, through, findings: [] };
 		if (file.error) return { ...result, status: "error" };
-		if (previous && !["error", "truncated"].includes(previous.status)
+		if (!refresh && previous && !["error", "truncated"].includes(previous.status)
 			&& (previous.through === through || previous.status === "empty")) {
 			summary.cached++;
 			return previous;
@@ -60,14 +60,16 @@ var CitationGraphPDFRun = class {
 		// Replacements and failed partial extractions start again from scratch.
 		let source;
 		try {
-			source = await CitationGraphPDFText.read(file, records.folder, summary, this.options.force || records.rebuild);
+			const readFrom = refresh ? "extract" : previous?.readFrom;
+			source = await CitationGraphPDFText.read(file, records.folder, summary, readFrom);
+			result.readFrom = source.readFrom;
 		}
 		catch {
-			return { ...result, status: "error" };
+			return { ...result, status: "error", readFrom: "extract" };
 		}
 		summary.scanned++;
 		if (!source.text?.trim()) return { ...result, status: source.cut ? "truncated" : "empty" };
-		const reuse = previous?.status === "read" && !source.cut;
+		const reuse = !refresh && previous?.status === "read" && !source.cut;
 		const hits = await this.match(source.text, key, reuse ? previous.through : -1);
 		result.findings = reuse ? records.links([previous]).concat(hits) : hits;
 		result.status = source.cut ? "truncated" : "read";
@@ -75,9 +77,9 @@ var CitationGraphPDFRun = class {
 		return result;
 	}
 
-	async readPaper(item) {
+	async readPaper(item, attachments) {
 		const { records, summary } = this;
-		const available = await CitationGraphPDFText.files(item, this.options.stopped);
+		const available = await CitationGraphPDFText.files(item, attachments, this.options.stopped);
 		if (!available || this.options.stopped()) return false;
 		const previous = records.data.papers[item.key];
 		const saved = new Map(previous?.files.map(file => [file.version, file]));
@@ -92,7 +94,10 @@ var CitationGraphPDFRun = class {
 				if (known) files.push(known);
 				continue;
 			}
-			const result = await this.scan(file, this.options.force ? null : known, item.key);
+			// A new version on an existing paper may even have a different
+			// attachment key. Only the original PDF is reliable on that pass.
+			const refresh = this.options.force || records.rebuild || (previous && !known);
+			const result = await this.scan(file, known, item.key, refresh);
 			files.push(result);
 			if (result.status !== "read") summary[result.status]++;
 		}
@@ -122,11 +127,18 @@ var CitationGraphPDFRun = class {
 	async run(items, report) {
 		await this.start();
 		try {
-			for (const item of items) {
+			const yieldIfBusy = CitationGraphResolver.yieldClock();
+			for (let offset = 0; offset < items.length; offset += 256) {
+				await yieldIfBusy();
 				if (this.options.stopped()) break;
-				if (!await this.readPaper(item)) break;
-				report();
-				if (this.dirty >= 32) await this.flush();
+				const batch = items.slice(offset, offset + 256);
+				const attachments = await CitationGraphPDFText.attachments(batch, this.options.stopped, yieldIfBusy);
+				if (!attachments) break;
+				for (const item of batch) {
+					if (!await this.readPaper(item, attachments)) break;
+					report();
+					if (this.dirty >= 32) await this.flush();
+				}
 			}
 		}
 		finally {
@@ -209,7 +221,7 @@ var CitationGraphPDFs = {
 		};
 		for (const [libraryID, papers] of libraries) {
 			if (options.stopped()) break;
-			await new CitationGraphPDFRun(libraryID, options, summary).run(papers, report);
+			await new CitationGraphPDFRun(libraryID, options, summary).run([...papers], report);
 		}
 		summary.stopped = done < total;
 		return summary;
