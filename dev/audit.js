@@ -83,7 +83,12 @@ class Audit {
 			this.listen(subject);
 			const url = subject.location.href;
 			if (/commonDialog|selectDialog/.test(url) && !this.options?.dialog) {
-				this.report.errors.push("Unexpected dialog: " + url);
+				// Closing a prompt loses its contents. Keep the fixture message and size
+				// so a host prompt can be distinguished from a plugin alert on replay.
+				const doc = subject.document;
+				const message = doc.getElementById("infoBody")?.textContent || doc.getElementById("infoBody")?.value;
+				this.measure(subject);
+				this.report.errors.push("Unexpected dialog: " + [url, doc.title, message?.slice(0, 360)].filter(Boolean).join(" "));
 				subject.close();
 			}
 			const measure = () => this.measure(subject);
