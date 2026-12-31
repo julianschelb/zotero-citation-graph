@@ -6,6 +6,7 @@
 function startAudit(dev) {
 	const audit = new Audit(dev);
 	dev.action = audit.action.bind(audit);
+	dev.inspectLabels = iframe => inspectLabels(dev, iframe);
 	dev.use = audit.use.bind(audit);
 	audit.start();
 	return audit;
@@ -18,6 +19,7 @@ class Audit {
 		this.scopes = new Map();
 		this.busy = new Map();
 		this.windows = new WeakMap();
+		this.painted = new WeakSet();
 		this.logError = Zotero.logError;
 		this.console = { observe: message => {
 			if (message.errorMessage && !(message.flags & 1)) this.error(message.errorMessage, message.sourceName);
@@ -156,8 +158,9 @@ class Audit {
 			const selected = plugin.topLevel(rows).map(item => item.id);
 			const sidebar = pane?.mode === "item" ? pane.querySelector("item-details")?.item?.id : null;
 			const target = library?.paperBesidePDF(rows)?.id;
-			const choice = target ? [target] : selected;
-			this.surface(state, panel.activeEntry, library?.reader, choice, sidebar, "list", open);
+			this.surface(state, panel.activeEntry, library?.reader, selected, sidebar, "list", open, target);
+			if (panel.table) this.checkHeader(state, panel.layout.root);
+			if (library?.reader) this.checkHeader(state, library.reader.root);
 			if (panel.table) this.controls(state, panel.layout.root, ".cg-reader-bar button");
 			if (library?.reader) this.controls(state, library.reader.root, ".cg-reader-bar button");
 			if (!panel.table && (panel.entry || panel.canvas || panel.layout.root?.isConnected || panel.removeListeners?.length)) {
@@ -174,16 +177,60 @@ class Audit {
 		return state;
 	}
 
-	surface(state, entry, reader, selected, sidebar, kind, open) {
+	// A reader can publish the attachment and even a page number while
+	// PDF.js still shows a blank frame. All our test sheets have ink.
+	paintedPage(reader) {
+		const index = reader.native?._internalReader?._state.primaryViewStats?.pageIndex;
+		const inner = reader.browser?.contentDocument?.querySelector("iframe");
+		const page = inner?.contentDocument?.querySelector('.page[data-page-number="' + (index + 1) + '"] canvas');
+		if (!page?.width || !page.height || !page.getBoundingClientRect().width) return false;
+		if (this.painted.has(page)) return true;
+		const sample = reader.win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+		sample.width = sample.height = 64;
+		const context = sample.getContext("2d");
+		context.drawImage(page, 0, 0, 64, 64);
+		const pixels = context.getImageData(0, 0, 64, 64).data;
+		let low = 255, high = 0;
+		for (let i = 0; i < pixels.length; i += 4) {
+			const grey = (pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3;
+			low = Math.min(low, grey);
+			high = Math.max(high, grey);
+		}
+		if (high - low <= 24) return false;
+		this.painted.add(page);
+		return true;
+	}
+
+	checkHeader(state, root) {
+		const bar = root.querySelector(".cg-reader-bar");
+		const area = bar.getBoundingClientRect();
+		for (const item of bar.querySelectorAll("button, .cg-reader-title")) {
+			const box = item.getBoundingClientRect();
+			if (!box.width) continue;
+			if (box.left < area.left - 1 || box.right > area.right + 1) state.issues.push("Header clipping: " + item.className);
+			if (!item.title && item.scrollWidth > item.clientWidth + 1) state.issues.push("Missing tooltip: " + item.className);
+		}
+	}
+
+	surface(state, entry, reader, selected, sidebar, kind, open, retained) {
 		const pdf = reader?.displayed ?? null;
 		const paper = reader?.paper?.id ?? null;
 		const kept = !!reader?.kept;
 		const frame = entry && this.dev.frame(entry.iframe);
 		const page = frame?.page?.CitationGraphPage?.app;
-		state.surfaces.push({ kind, selected, sidebar, pdf, paper, kept, view: page?.state.view });
+		const message = reader && !reader.message.hidden ? reader.message.textContent : "";
+		const snapshot = { kind, selected, sidebar, pdf, paper, kept, retained, message, view: page?.state.view };
+		state.surfaces.push(snapshot);
+		if (pdf) {
+			snapshot.painted = this.paintedPage(reader);
+			if (!snapshot.painted) state.issues.push("No drawn PDF page for " + pdf);
+		}
+		if (reader && paper && !pdf && (!message || message.startsWith("Loading"))) {
+			state.issues.push("No PDF or explanation for " + paper);
+		}
 		if (pdf && paper !== pdf) state.issues.push("Displayed PDF " + pdf + " belongs to another paper than " + paper);
 		if (selected.length <= 1 && paper) {
-			const wanted = selected[0] || paper;
+			const wanted = retained || selected[0] || paper;
 			if (!kept && wanted !== paper) state.issues.push("Selected " + wanted + " but reading " + paper);
 			if (sidebar !== wanted) state.issues.push("Item pane shows " + sidebar + " instead of " + wanted);
 		}
@@ -224,4 +271,56 @@ class Audit {
 			state.controls++;
 		}
 	}
+}
+
+// A tab can be visible a frame before its labels are measured.
+// Wait through the delayed placement and the resulting fade.
+async function inspectLabels(dev, iframe) {
+	const { doc, page } = dev.frame(iframe);
+	const view = page.CitationGraphPage.app.view;
+	let quietSince = null;
+	await dev.until(() => {
+		const moving = doc.getAnimations().some(animation => animation.playState === "running");
+		if (!view.labelsReady || view.viewport._raf != null || view._labelFrame != null || moving) {
+			quietSince = null;
+			return false;
+		}
+		quietSince ??= Date.now();
+		return Date.now() - quietSince > 150;
+	}, 5000, "stationary labels");
+	return dev.report.graphLabels = measureLabels(doc);
+}
+
+// Use the painted SVG geometry rather than the layout's width estimates.
+// Hidden groups may still have size while their captions fade out.
+function measureLabels(doc) {
+	const labels = [], dots = [], collisions = [];
+	for (const node of doc.querySelectorAll("svg.graph .node")) {
+		const name = node.dataset.item + " " + node.querySelector(".lab .main").textContent;
+		const dot = node.querySelector("circle.body").getBoundingClientRect();
+		dots.push({ name, x: dot.x + dot.width / 2, y: dot.y + dot.height / 2, radius: dot.width / 2 });
+		const caption = node.querySelector(".lab");
+		const style = doc.defaultView.getComputedStyle(caption);
+		if (style.visibility !== "visible" || Number(style.opacity) === 0) continue;
+		for (const part of caption.children) {
+			const box = part.getBoundingClientRect();
+			if (box.width && box.height) labels.push({ name, box, kind: part.localName });
+		}
+	}
+	for (const [index, { name, box, kind }] of labels.entries()) {
+		for (const other of labels.slice(index + 1)) {
+			if (name === other.name) continue;
+			const width = Math.min(box.right, other.box.right) - Math.max(box.left, other.box.left);
+			const height = Math.min(box.bottom, other.box.bottom) - Math.max(box.top, other.box.top);
+			if (width > 1 && height > 1) collisions.push({ name, kind, other: other.name, width, height });
+		}
+		for (const dot of dots) {
+			if (dot.name === name) continue;
+			const dx = Math.max(box.left - dot.x, 0, dot.x - box.right);
+			const dy = Math.max(box.top - dot.y, 0, dot.y - box.bottom);
+			const overlap = dot.radius - Math.hypot(dx, dy);
+			if (overlap > 1) collisions.push({ name, kind, dot: dot.name, overlap });
+		}
+	}
+	return { visible: labels.length, dots: dots.length, collisions };
 }

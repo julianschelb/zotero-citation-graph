@@ -1,5 +1,5 @@
 /* Toolbar, panel and reader journeys using a real Zotero item tree. */
-/* global Zotero */
+/* global Zotero, Services */
 /* exported scenario */
 async function scenario(dev) {
 	const { plugin, win } = dev;
@@ -30,6 +30,23 @@ async function scenario(dev) {
 			const style = win.getComputedStyle(button);
 			return { pressed: button.getAttribute("aria-pressed"), background: style.backgroundColor, fill: style.fill, focus: button.tabIndex };
 		});
+	};
+	const keyboardFocus = async element => {
+		Services.focus.setFocus(element, Services.focus.FLAG_BYKEY);
+		check(win.document.activeElement === element, "Lost focus on " + element.className);
+		await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
+		const style = win.getComputedStyle(element);
+		if (element === layout.listDivider) {
+			const { x, y } = element.getBoundingClientRect();
+			const region = { x: x - 60, y, width: 120, height: 128 };
+			await dev.shot("divider-focus", { scale: 3, element: { getBoundingClientRect: () => region } });
+		}
+		(dev.report.focus ||= []).push({
+			name: element.className, visible: element.matches(":focus-visible"), outline: style.outline,
+			background: style.backgroundColor, ring: style.getPropertyValue("--color-focus-border"), shadow: style.boxShadow
+		});
+		check(style.outlineStyle !== "none" || style.boxShadow !== "none" || style.backgroundColor !== "rgba(0, 0, 0, 0)",
+			"No keyboard focus indicator on " + element.className);
 	};
 	const stroke = (button, key) => button.dispatchEvent(new win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
 	const state = dev.report.toolbar = {};
@@ -64,6 +81,7 @@ async function scenario(dev) {
 		await act("Compare a different record", async () => {
 			await table.selectItem(other.id);
 			check(reader().displayed === paper.id, "The kept PDF changed");
+			await dev.shot("W02-kept", { scale: 1 });
 		});
 		await act("Resume following the current record", async () => {
 			reader().keep.click();
@@ -85,6 +103,7 @@ async function scenario(dev) {
 			await table.selectItem(bare.id);
 			await wait(() => reader().paper?.id === bare.id && !reader().message.hidden && reader().message.textContent.includes("no PDF"), "reason");
 			check(reader().keep.disabled && reader().open.disabled, "Actions for a missing PDF are enabled");
+			await dev.shot("W04-missing", { scale: 1 });
 		});
 		await act("Choose a record with a file", async () => {
 			await table.selectItem(other.id);
@@ -98,7 +117,7 @@ async function scenario(dev) {
 		});
 		await act("Narrow the item list with the left arrow", async () => {
 			const handle = layout.listDivider, width = handle.track.size;
-			handle.focus();
+			await keyboardFocus(handle);
 			stroke(handle, "ArrowLeft");
 			check(handle.track.size < width && handle.getAttribute("aria-valuenow") === String(handle.track.size), "List did not narrow");
 		});
@@ -122,15 +141,20 @@ async function scenario(dev) {
 		await act("Shrink the window and find out why the layout changed", async () => {
 			await dev.resize(1040, 780);
 			check(layout.effectiveLayout === "below" && layout.beside.disabled && layout.beside.title.includes("Widen"), "Missing explanation");
+		});
+		await act("Read the selected caption in the narrow graph", async () => {
+			const result = await dev.inspectLabels(panel.entry.iframe);
 			await dev.shot("narrow-panel", { element: layout.root, scale: 3 });
+			check(result.visible > 0 && !result.collisions.length, "Overlapping graph labels: " + JSON.stringify(result));
 		});
 	});
 	await use("W08", "Switch between the graph and an empty Canvas without a mouse", async act => {
 		await act("Go to the last panel tab", async () => {
-			layout.tabs.buttons.graph.focus();
+			await keyboardFocus(layout.tabs.buttons.graph);
 			stroke(layout.tabs.buttons.graph, "End");
 			await wait(() => layout.tab === "canvas" && !layout.empty.hidden, "empty Canvas");
 			check(layout.openButton.disabled && layout.tabs.buttons.canvas.tabIndex === 0, "Invalid empty Canvas controls");
+			await dev.shot("W08-empty", { scale: 1 });
 		});
 		await act("Return to the first panel tab", async () => {
 			stroke(layout.tabs.buttons.canvas, "Home");
@@ -156,9 +180,68 @@ async function scenario(dev) {
 		});
 		await act("Refocus the two toggles", async () => {
 			for (const button of [pdf, graph]) {
-				button.focus();
+				await keyboardFocus(button);
 				check(button.tabIndex >= 0 && win.document.activeElement === button, "Toolbar button outside keyboard order");
 			}
 		});
 	});
+	await checkHiddenGraph(dev, panel, table, collection, bare);
+}
+
+// Seed 3 on Zotero 11. Selecting a Canvas card updates the hidden graph.
+// On return its camera must still show the paper, without another fit or pan.
+async function checkHiddenGraph(dev, panel, table, collection, paper) {
+	const { plugin, win } = dev;
+	const { layout } = panel;
+	const id = String(paper.id);
+	const frame = () => dev.frame(panel.entry.iframe);
+	const app = () => frame().page?.CitationGraphPage?.app;
+	const dot = () => frame().doc.querySelector('.node[data-item="' + id + '"] circle.body');
+	const wait = (fn, goal) => dev.until(fn, 10000, goal);
+	const idle = () => dot()?.getBoundingClientRect().width && app().view.viewport._raf == null;
+	let canvas;
+	await dev.use("W11", "Spatial thinker", "Locate the paper chosen in Canvas after returning to Graph", async act => {
+		await act("Reopen the graph and fit the whole collection", async () => {
+			panel.open();
+			await wait(() => panel.entry?.activeView === "graph" && idle(), "visible graph");
+			frame().doc.getElementById("zoom-fit").click();
+			await wait(idle, "fitted graph");
+			dev.report.beforeCanvas = paperPosition(dot());
+			if (!dev.report.beforeCanvas.visible) throw Error("The fitted graph omitted a paper");
+		});
+		await act("Add a different paper to a new board", async () => {
+			const board = await plugin.boards.create(collection.libraryID, "Reading queue");
+			canvas = await dev.paneCanvas(panel, board);
+			await plugin.addToBoard(board, [paper], win);
+			await wait(() => canvas.frame.doc.querySelector(".scratch-paper header"), "card on the board");
+		});
+		await act("Select the paper in Canvas and check the item list", async () => {
+			const header = canvas.frame.doc.querySelector(".scratch-paper header");
+			for (const type of ["pointerdown", "pointerup"]) {
+				header.dispatchEvent(new canvas.frame.win.PointerEvent(type, { bubbles: true, button: 0, pointerId: 7 }));
+			}
+			await wait(() => table.getSelectedItems()[0]?.id === paper.id && app().selected.has(id), "same paper in list and graph");
+			await dev.shot("canvas-selection", { element: layout.root });
+		});
+		await act("Inspect the board in a tab and return to the library", async () => {
+			layout.openButton.click();
+			const tab = await wait(() => dev.tab()?.page?.CitationGraphPage?.app?.view?.canvas?.cards.length && dev.tab(), "board tab");
+			win.Zotero_Tabs.close(tab.id);
+			await wait(() => !plugin._tabs.has(tab.id) && plugin.editors.edits(panel.canvas), "board back in panel");
+		});
+		await act("Return to Graph and find the selected dot without panning", async () => {
+			layout.tabs.buttons.graph.click();
+			await wait(() => layout.tab === "graph" && app().selected.has(id) && idle(), "graph at rest");
+			dev.report.afterCanvas = paperPosition(dot());
+			await dev.shot("graph-after-canvas", { element: layout.root });
+			if (!dev.report.afterCanvas.visible) throw Error("Graph lost the selected dot " + JSON.stringify(dev.report.afterCanvas));
+		});
+	});
+}
+
+function paperPosition(circle) {
+	const box = circle.getBoundingClientRect(), stage = circle.ownerSVGElement.getBoundingClientRect();
+	const x = box.left - stage.left, y = box.top - stage.top;
+	const visible = x >= 0 && y >= 0 && box.right <= stage.right && box.bottom <= stage.bottom;
+	return { x, y, width: stage.width, height: stage.height, visible };
 }

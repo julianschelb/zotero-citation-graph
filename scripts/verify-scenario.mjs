@@ -6,7 +6,7 @@ import { manifest } from "./package-files.mjs";
 
 const goals = (prefix, count) => Array.from({ length: count }, (_, i) => prefix + String(i + 1).padStart(2, "0"));
 const journeys = {
-	"workspace-checks": goals("W", 10),
+	"workspace-checks": goals("W", 11),
 	"settings-journeys": goals("S", 6),
 	"first-steps": goals("N", 15),
 	"editor-journeys": goals("E", 16),
