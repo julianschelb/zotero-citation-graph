@@ -115,6 +115,19 @@ const refused = error => [{ cgReply: 1, ok: false, error }];
 	assert.deepEqual(posted, [{ cgReply: 2, ok: true, result: "current" }]);
 }
 
+// A closed tab invalidates its message while the host is saving.
+{
+	logged.length = 0;
+	const { frame, posted, deliver } = connect({ save: async () => true });
+	const { proxy, revoke } = Proxy.revocable(call("save", []), {});
+	const saving = deliver(proxy);
+	frame.contentDocument = null;
+	revoke();
+	await saving;
+	assert.deepEqual(logged, []);
+	assert.deepEqual(posted, []);
+}
+
 // A document that announces itself twice is started once and saves one closing snapshot.
 {
 	logged.length = 0;

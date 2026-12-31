@@ -47,7 +47,8 @@ var CitationGraphBridge = {
 		// Calls can outlive a page reload. Only the requesting document may
 		// receive a reply, and only explicit commands can be invoked.
 		const host = frame._cgHost;
-		let reply = { cgReply: message.id, ok: false };
+		// The message belongs to the page. A close during a save invalidates it.
+		const reply = { cgReply: message.id, ok: false };
 		try {
 			const method = String(message.method);
 			if (!host || !Object.hasOwn(host, method) || typeof host[method] !== "function") {
@@ -55,7 +56,8 @@ var CitationGraphBridge = {
 			}
 			if (!Array.isArray(message.args)) throw new Error("Invalid host call");
 			const result = await host[method](...message.args);
-			reply = { cgReply: message.id, ok: true, result: result === undefined ? null : result };
+			reply.ok = true;
+			reply.result = result === undefined ? null : result;
 		}
 		catch (e) {
 			reply.error = String((e && e.message) || e);
