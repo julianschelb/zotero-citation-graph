@@ -104,6 +104,7 @@
 
 		refreshLayers() {
 			this.renderSidebar();
+			this.renderStatus();
 			this.view?.setData({ keepLayout: true });
 			this.save();
 		},

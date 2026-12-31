@@ -144,6 +144,7 @@ async function scenario(dev) {
 		});
 		await act("Read the selected caption in the narrow graph", async () => {
 			const result = await dev.inspectLabels(panel.entry.iframe);
+			dev.report.narrowLabels = result;
 			await dev.shot("narrow-panel", { element: layout.root, scale: 3 });
 			check(result.visible > 0 && !result.collisions.length, "Overlapping graph labels: " + JSON.stringify(result));
 		});
@@ -232,9 +233,11 @@ async function checkHiddenGraph(dev, panel, table, collection, paper) {
 		await act("Return to Graph and find the selected dot without panning", async () => {
 			layout.tabs.buttons.graph.click();
 			await wait(() => layout.tab === "graph" && app().selected.has(id) && idle(), "graph at rest");
+			const labels = await dev.inspectLabels(panel.entry.iframe);
 			dev.report.afterCanvas = paperPosition(dot());
 			await dev.shot("graph-after-canvas", { element: layout.root, scale: 3 });
 			if (!dev.report.afterCanvas.visible) throw Error("Graph lost the selected dot " + JSON.stringify(dev.report.afterCanvas));
+			if (!labels.visible || labels.collisions.length) throw Error("Overlapping labels after Canvas: " + JSON.stringify(labels));
 		});
 	});
 }
