@@ -117,6 +117,29 @@ async function captureProgress(dev, popup) {
 	check(size[0] === 300 && size[1] > 0 && size[1] <= 120, "Progress window measured " + size.join(" × "));
 }
 
+// Registering a column starts a native refresh without awaiting it. Zotero
+// restores the old selection at the end of that refresh. Observe both sides
+// of the item tree's priority-50 listener before trying to clear a row.
+async function restartAndWaitForRows(dev, observations) {
+	const rows = observations.columnRefresh = { started: 0, finished: 0 };
+	const observe = (key, priority) => Zotero.Notifier.registerObserver({
+		notify(action) {
+			if (action === "refresh") rows[key]++;
+		}
+	}, ["itemtree"], "graphColumnRefresh", priority);
+	const before = observe("started", 1);
+	const after = observe("finished", 200);
+	try {
+		await dev.restartPlugin();
+		dev.report.restarted = true;
+		await dev.until(() => rows.started && rows.started === rows.finished, 3000, "native column refresh after restart");
+	}
+	finally {
+		Zotero.Notifier.unregisterObserver(after);
+		Zotero.Notifier.unregisterObserver(before);
+	}
+}
+
 async function scenario(dev) {
 	const { win, plugin } = dev;
 	const view = win.ZoteroPane.libraryView || win.ZoteroPane;
@@ -344,8 +367,7 @@ async function scenario(dev) {
 		await use("N14", "Disable the plugin during a lookup", async act => {
 			await act("Disable Citation Graph and enable it again", async () => {
 				const stopped = service.stopped;
-				await dev.restartPlugin();
-				dev.report.restarted = true;
+				await restartAndWaitForRows(dev, observations);
 				await pending;
 				await dev.until(() => !progressWindows().length, 2000, "the native progress window closes on disable");
 				check(service.stopped === stopped + 1 && !resolver._requests.size && !plugin._libraryPanes.size, "A disabled plugin kept resources");
