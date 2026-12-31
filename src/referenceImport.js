@@ -5,8 +5,15 @@
 "use strict";
 
 var CitationGraphReferenceImport = {
+	// Source settings can change while Zotero looks for a duplicate or
+	// loads its translators. Check again at each network boundary.
+	requireCatalogue() {
+		if (!this.citationSources().catalogue) throw new Error("Enable catalogues in Citation Graph Settings first.");
+	},
+
 	async findMissingReferences(items, missing) {
 		const resolver = CitationGraphResolver;
+		this.requireCatalogue();
 		const works = await resolver.lookupWorks(missing.map(reference => reference.id));
 
 		// Different provider records may describe the same library item.
@@ -36,10 +43,12 @@ var CitationGraphReferenceImport = {
 
 	/** Adds a work by DOI to the library (and the collection of the view), with Zotero's own lookup. */
 	async addByDOI(doi, libraryID, collectionID) {
+		this.requireCatalogue();
 		const translate = new Zotero.Translate.Search();
 		translate.setIdentifier({ DOI: String(doi) });
 		const translators = await translate.getTranslators();
 		if (!translators.length) throw new Error("no metadata found for this DOI");
+		this.requireCatalogue();
 		translate.setTranslator(translators);
 		const items = await translate.translate({ libraryID, collections: collectionID ? [collectionID] : false });
 		return items.length;
@@ -131,6 +140,7 @@ var CitationGraphReferenceImport = {
 		if (resolver.cacheReadError) throw new Error(resolver.cacheReadError);
 		// Older previews omitted the item type and all but the first three authors.
 		if (!work.itemType || (work.more && !work.otherAuthors)) {
+			this.requireCatalogue();
 			[work] = await resolver.lookupWorks([work.id], { refresh: true });
 			if (!work.title || !work.itemType || (work.more && !work.otherAuthors)) {
 				throw new Error("Could not retrieve the item type and authors. Please try again.");
