@@ -12,7 +12,7 @@
 	-moz-context-properties: fill, fill-opacity;
 	fill: var(--fill-secondary);
 }
-#citation-graph-tb, .citation-graph-tb {
+.citation-graph-tb {
 	list-style-image: url("icons/glyph20.svg");
 	-moz-context-properties: fill, fill-opacity;
 	fill: currentColor;
@@ -22,6 +22,18 @@
 	list-style-image: url("icons/pdf20.svg");
 	-moz-context-properties: fill, fill-opacity;
 	fill: currentColor;
+}
+/* Use the same pressed state as the reader's Keep This PDF control. */
+.zotero-tb-button:is(.citation-graph-tb, .citation-graph-tb-pdf)[aria-pressed="true"] {
+	background-color: var(--fill-quinary);
+	fill: var(--accent-blue);
+}
+@media (prefers-color-scheme: dark) {
+	.zotero-tb-button:is(.citation-graph-tb, .citation-graph-tb-pdf)[aria-pressed="true"] { fill: var(--accent-azure); }
+}
+.zotero-tb-button:is(.citation-graph-tb, .citation-graph-tb-pdf):focus-visible {
+	outline: 2px solid var(--color-focus-border);
+	outline-offset: -2px;
 }
 .citation-graph-back {
 	list-style-image: url("chrome://zotero/skin/20/universal/arrow-left.svg");

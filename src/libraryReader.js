@@ -286,6 +286,7 @@ var CitationGraphLibraryReader = class {
 		this.follow();
 		this.watchItemPane();
 		this.button?.setAttribute("checked", "true");
+		this.button?.setAttribute("aria-pressed", "true");
 	}
 
 	close() {
@@ -296,6 +297,7 @@ var CitationGraphLibraryReader = class {
 		this.reader.destroy();
 		this.reader = null;
 		this.button?.removeAttribute("checked");
+		this.button?.setAttribute("aria-pressed", "false");
 		this.releaseItemPane();
 		this.host.classList.remove("cg-library-reader");
 		this.tree.style.width = this.originalWidth;

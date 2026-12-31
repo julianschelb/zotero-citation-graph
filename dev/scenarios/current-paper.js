@@ -206,9 +206,16 @@ async function scenario(dev) {
 		check(pdfButton.getAttribute("checked") === "true", "The button is not pressed while the PDF is open");
 		await dev.wait(400);
 		await dev.shot("current-paper-buttons", { scale: 3, element: toolbar });
+		for (const button of [graphButton, pdfButton]) {
+			check(button.getAttribute("aria-pressed") === "true", "The open pane is not announced");
+			check(win.getComputedStyle(button).fill === win.getComputedStyle(pdfButton).fill, "The pressed icons use different colours");
+		}
 		press();
 		await dev.until(() => !library.reader, 10000, "the button closes the PDF");
 		check(!pdfButton.hasAttribute("checked"), "The button stayed pressed");
+		check(pdfButton.getAttribute("aria-pressed") === "false", "The closed pane still sounds open");
+		check(win.getComputedStyle(pdfButton).backgroundColor !== win.getComputedStyle(graphButton).backgroundColor,
+			"The open pane has no visible toolbar state");
 		// With nothing selected the pane asks for one paper, and follows the next row.
 		table.selection.clearSelection();
 		await expect("nothing selected", { rows: [] });

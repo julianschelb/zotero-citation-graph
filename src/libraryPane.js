@@ -40,6 +40,7 @@ var CitationGraphLibraryPane = class {
 		this.button = this.tree.ownerDocument.getElementById(this.view.tabID
 			? this.plugin.BUTTON_ID + "-" + this.view.tabID : this.plugin.BUTTON_ID);
 		this.button?.setAttribute("checked", "true");
+		this.button?.setAttribute("aria-pressed", "true");
 		this.layout.mount({
 			onClose: () => this.close(), onOpenTab: () => this.openTab(),
 			onTab: name => this.showTab(name), onNewCanvas: () => this.newCanvas()
@@ -67,6 +68,7 @@ var CitationGraphLibraryPane = class {
 
 	close() {
 		this.button?.removeAttribute("checked");
+		this.button?.setAttribute("aria-pressed", "false");
 		for (const remove of this.removeListeners || []) remove();
 		this.removeListeners = [];
 		clearTimeout(this.timer);

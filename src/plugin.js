@@ -337,7 +337,8 @@ var CitationGraph = {
 			const button = doc.createXULElement("toolbarbutton");
 			button.id = libraryView ? `${name}-${libraryView.tabID}` : name;
 			button.className = `zotero-tb-button ${name}`;
-			button.setAttribute("tabindex", "-1");
+			button.setAttribute("tabindex", "0");
+			button.setAttribute("aria-pressed", "false");
 			button.setAttribute("data-l10n-id", l10n);
 			button.addEventListener("command", () => this.runFetchCommand(action));
 			this._toolbarButtons.add(button);
