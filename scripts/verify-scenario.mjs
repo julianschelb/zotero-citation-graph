@@ -19,7 +19,7 @@ const expected = {
 	"graph-limits": ["long title in a counted year", "show the selected hidden group", "narrow topic and relation rows", "narrow export menu", "empty graph zoom", "offline limits"],
 	"lookup-actions": ["minimum width lookup", "cancel at minimum width", "details and retry at minimum width", "native success closes automatically"],
 	"library-actions": ["native graph colours", "recycled colour cells", "keyboard divider bounds", "stacked reader bounds", "restore pane sizes", "closed return target"],
-	"canvas-actions": ["compact paper and tools", "narrow handles and cancelled connection", "format notes at the edges", "dismiss and copy a failed save", "retry from a narrow canvas"],
+	"canvas-actions": ["compact paper and tools", "narrow handles and cancelled connection", "format notes at the edges", "dismiss and copy a failed save", "retry from a narrow canvas", "recover a draft after closing the panel"],
 	"graph-actions": ["loading outside titles and retry", "missing DOI and citing items", "paper and display commands", "overview chips and retry", "page selection and limit", "open selection across pages", "offline actions"],
 	"canvas-details": ["focus after deleting a canvas", "long board names in both layouts", "blank canvas tools", "keyboard connection without a caption", "note formatting and clearing", "deleted Zotero note"],
 	"graph-details": ["sort and item fields", "group actions and relation samples", "dot size and display", "hover at four corners", "narrow hover and missing metadata", "offline graph"],

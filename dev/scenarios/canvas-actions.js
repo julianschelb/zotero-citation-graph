@@ -196,10 +196,11 @@ async function saveActions(dev, page) {
 	const exportText = host.exportText;
 	const reason = "The disk is full. Free some space to save this canvas.";
 	let copy;
-	boards.writeState = function (path, json) {
+	function fullDisk(path, json) {
 		if (path === file) throw Error(reason);
 		return write.call(this, path, json);
-	};
+	}
+	boards.writeState = fullDisk;
 	host.exportText = (name, json) => {
 		copy = { name, json };
 		return true;
@@ -242,6 +243,45 @@ async function saveActions(dev, page) {
 		await page.settle();
 		buttons(find(".scratch-tools"), "button", 7);
 	});
+	await dev.step("recover a draft after closing the panel", () =>
+		recoverClosedDraft(dev, page, { fullDisk, reason, revision, read }));
+}
+
+async function recoverClosedDraft(dev, page, { fullDisk, reason, revision, read }) {
+	const { board, wait } = page;
+	const boards = dev.plugin.boards;
+	const file = boards.boardFile(board);
+	const write = boards.writeState;
+	// Close with the cursor still in the note. Decline the separate copy
+	// at the prompt boundary and recover from the new page instead.
+	const draft = "Keep this last change";
+	const offer = dev.plugin.offerRecovery;
+	let offered;
+	try {
+		boards.writeState = fullDisk;
+		dev.plugin.offerRecovery = async (json, error) => { offered = { json, error }; };
+		edit(page, draft);
+		page.panel.close();
+		await wait(() => offered, "recovery offer after closing");
+		check(offered.error.message === reason && JSON.parse(offered.json).desk.canvas.cards.at(-1).text === draft,
+			"Close missed the unsaved note or the disk error");
+	}
+	finally {
+		dev.plugin.offerRecovery = offer;
+		boards.writeState = write;
+	}
+	page.panel.open();
+	const reopened = await dev.paneCanvas(page.panel, board);
+	const alert = reopened.frame.doc.querySelector("#save-alert");
+	await wait(() => reopened.app.failedSave && !alert.hidden, "recovery warning on reopening");
+	check(alert.textContent.includes("edits are in memory") && reopened.frame.doc.querySelector(".note-text").textContent === draft,
+		"Missing recovery message or draft");
+	check(await read() === revision, "Failed close replaced the previous note");
+	buttons(alert, "button", 3);
+	alert.querySelector("#save-retry").click();
+	await wait(() => alert.hidden && !reopened.app.failedSave, "retried draft");
+	check(await read() === draft && !boards._recoveries.has(file), "Retry left a stale draft or saved the wrong note");
+	return { recovered: draft };
 }
 
 async function scenario(dev) {
