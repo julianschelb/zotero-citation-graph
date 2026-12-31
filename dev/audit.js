@@ -157,7 +157,8 @@ class Audit {
 			const rows = view.itemsView?.getSelectedItems() || [];
 			const selected = plugin.topLevel(rows).map(item => item.id);
 			const sidebar = pane?.mode === "item" ? pane.querySelector("item-details")?.item?.id : null;
-			const target = library?.paperBesidePDF(rows)?.id;
+			// The previous release used in a real upgrade has no retained selection.
+			const target = library?.paperBesidePDF?.(rows)?.id;
 			this.surface(state, panel.activeEntry, library?.reader, selected, sidebar, "list", open, target);
 			if (panel.table) this.checkHeader(state, panel.layout.root);
 			if (library?.reader) this.checkHeader(state, library.reader.root);
