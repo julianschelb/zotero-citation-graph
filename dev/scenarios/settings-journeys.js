@@ -32,11 +32,11 @@ async function chooseConfirmation(dev, control, accept) {
 	check(prompt && presented === prompt && presented.includes("library"), "Unexpected confirmation: " + presented);
 	check(control.ownerDocument.activeElement === field("cancel"), "Confirmation should focus Cancel");
 	check(control.getAttribute("aria-expanded") === "true", "The deletion question is not announced");
-	if (!accept) await snapshot(dev, control.ownerGlobal, "settings-confirm");
+	if (!accept) await snapshot(dev, control.ownerDocument.defaultView, "settings-confirm");
 	const cancel = field("cancel").getBoundingClientRect();
 	const remove = field("delete").getBoundingClientRect();
 	check(cancel.width && remove.width && cancel.right <= remove.left, "Cancel and Delete must be distinct " + JSON.stringify({ cancel, remove }));
-	check(remove.right <= control.ownerGlobal.innerWidth, "Clipped confirmation");
+	check(remove.right <= control.ownerDocument.defaultView.innerWidth, "Clipped confirmation");
 	field(accept ? "delete" : "cancel").doCommand();
 	check(box.hidden && control.getAttribute("aria-expanded") === "false", "Stale confirmation");
 	check(dev.report.windows.length === windows, "Unexpected window during deletion");
