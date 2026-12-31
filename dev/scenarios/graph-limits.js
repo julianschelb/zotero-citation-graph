@@ -12,7 +12,8 @@ function check(condition, message) {
 async function seed(dev, resolver) {
 	const { collection, items } = await dev.seed({ limit: 32 });
 	const empty = new Zotero.Collection();
-	empty.name = "No papers";
+	// Scope identity must come from the collection ID, even in adjacent tabs.
+	empty.name = collection.name;
 	empty.libraryID = collection.libraryID;
 	await empty.saveTx();
 	await Zotero.DB.executeTransaction(async () => {
@@ -42,7 +43,7 @@ function checkShortened(frame, row, full) {
 	return { width: row.clientWidth, title: full.length };
 }
 
-async function choose(dev, control, label) {
+async function choose(dev, control, label, { context = false } = {}) {
 	let picked;
 	const pick = event => {
 		const popup = event.target;
@@ -58,7 +59,8 @@ async function choose(dev, control, label) {
 		const rect = control.getBoundingClientRect();
 		check(rect.width && rect.left >= 0 && rect.right <= control.ownerDocument.documentElement.clientWidth + 1,
 			"Control outside the window " + control.id);
-		control.click();
+		if (context) dev.mouse(control, "contextmenu", { button: 2 });
+		else control.click();
 		await dev.until(() => picked && !picked.popup.isConnected, 5000, label);
 		return picked.labels;
 	}
@@ -163,12 +165,34 @@ async function narrowRows(dev, graph) {
 	return { topic, samples, window: frame.doc.documentElement.clientWidth };
 }
 
-async function narrowExport(dev, graph) {
-	const { frame, find } = graph;
+// Trigger the real context menu, then check the saved membership in Zotero.
+async function createSubcollection(dev, graph, collection) {
+	const { app, find } = graph;
+	const group = app.groups.find(row => row.name.length > 35);
+	const row = find('.group[data-group="' + group.key + '"]');
+	row.scrollIntoView({ block: "nearest" });
+	const ids = app.nodes.filter(node => node.g === group.key).map(node => Number(node.id)).sort();
+	const existing = new Set(collection.getChildCollections().map(child => child.id));
+	await choose(dev, row, "New Subcollection from These Items", { context: true });
+	const child = await dev.until(() => collection.getChildCollections().find(candidate =>
+		!existing.has(candidate.id) && candidate.getChildItems().length), 5000, "new topic subcollection");
+	check(child.name === group.name && child.parentID === collection.id, "Wrong topic name or parent");
+	const members = child.getChildItems().map(paper => paper.id).sort();
+	check(ids.length && ids.join() === members.join(), "Wrong topic membership");
+	return { parent: collection.id, child: child.id, members };
+}
+
+async function exportMenu(dev, graph) {
+	const { frame, find, app } = graph;
 	const names = [];
+	const rows = [];
 	const host = frame.iframe._cgHost;
 	// Stop at the page boundary before requesting a snapshot or a file dialog.
-	host.exportImage = host.exportText = name => { names.push(name); return false; };
+	host.exportImage = host.exportText = (name, text) => {
+		names.push(name);
+		if (text) rows.push(text.trimEnd().split("\n").length - 1);
+		return false;
+	};
 	for (const [label, suffix] of [
 		["Save the View as an Image…", "-graph.png"],
 		["All Items, Including Hidden Groups (CSV)…", "-papers.csv"],
@@ -178,8 +202,23 @@ async function narrowExport(dev, graph) {
 		check(labels.length === 3, "Missing export option");
 		await dev.until(() => names.at(-1)?.endsWith(suffix), 5000, "export " + suffix);
 	}
-	check(names.length === 3, "Duplicate export");
-	return { width: frame.doc.documentElement.clientWidth, names };
+	check(names.length === 3 && rows.length === 2, "Duplicate or missing export");
+	check(rows[0] === app.nodes.length && (app.nodes.length ? rows[1] > 0 : rows[1] === 0),
+		"Export contains data from another collection");
+	return { width: frame.doc.documentElement.clientWidth, names, rows };
+}
+
+async function checkTwinTabs(dev, graph, blank, collection, empty) {
+	const tabs = dev.win.Zotero_Tabs;
+	const title = id => tabs._tabs.find(tab => tab.id === id)?.title;
+	const ids = [graph.frame.id, blank.frame.id];
+	check(ids[0] !== ids[1] && ids.every(id => title(id) === collection.name), "Lost an identically named tab");
+	for (const [index, target] of [collection, empty].entries()) {
+		const id = await dev.plugin.openGraph({ type: "collection", id: target.id });
+		check(id === ids[index] && tabs.selectedID === id, "Reopened the wrong collection");
+	}
+	check(graph.app.nodes.length === 32 && blank.app.nodes.length === 0, "Tabs mixed their data");
+	return ids;
 }
 
 async function emptyZoom(dev, graph) {
@@ -224,10 +263,16 @@ async function scenario(dev) {
 		graph.frame.iframe.style.maxWidth = "700px";
 		await dev.until(() => graph.frame.doc.documentElement.clientWidth === 700, 5000, "narrow tab");
 		await dev.step("narrow topic and relation rows", () => narrowRows(dev, graph));
-		await dev.step("narrow export menu", () => narrowExport(dev, graph));
-		dev.win.Zotero_Tabs.close(graph.frame.id);
+		await dev.step("narrow export menu", async () => ({
+			output: await exportMenu(dev, graph),
+			subcollection: await createSubcollection(dev, graph, collection)
+		}));
 		const blank = await openTab(dev, empty, 0);
-		await dev.step("empty graph zoom", () => emptyZoom(dev, blank));
+		await dev.step("empty graph zoom", async () => ({
+			scales: await emptyZoom(dev, blank),
+			output: await exportMenu(dev, blank),
+			tabs: await checkTwinTabs(dev, graph, blank, collection, empty)
+		}));
 		check(!requests, requests + " unexpected requests");
 		dev.ok("offline limits", { requests });
 	}
