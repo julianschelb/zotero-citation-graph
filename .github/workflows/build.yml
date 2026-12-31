@@ -6,6 +6,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      stability:
+        description: Run the offline user journeys and 175 seeded sequences on isolated Linux desktops
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -118,6 +123,63 @@ jobs:
         with:
           name: failed-scenario-${{ matrix.os }}-zotero-${{ matrix.version }}
           path: ${{ env.CG_TEST_RUN }}/data/citation-graph/
+
+  # Optional for manual runs. The ordinary eight jobs retain their time limits.
+  stability:
+    if: github.event_name == 'workflow_dispatch' && inputs.stability
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [8, 9, 10, 11]
+        batch: [journeys, 1]
+        include:
+          - { version: 10, batch: 26 }
+          - { version: 10, batch: 51 }
+          - { version: 10, batch: 76 }
+    env:
+      CG_ZOTERO_MAJOR: ${{ matrix.version }}
+      VERSION: ${{ matrix.version }}.0
+      # Scenarios share a disposable installation. Keep its version fixed
+      # across restarts even if Zotero offers an automatic upgrade.
+      TEST_POLICIES: '{"policies":{"DisableAppUpdate":true}}'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: citation-graph-xpi
+          path: build
+      - name: Verify the downloaded installer
+        shell: bash
+        run: cd build && sha256sum --check SHA256SUMS
+      - name: Install Zotero for Linux
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends openbox x11-utils xvfb xauth libegl1
+          curl -fsSL --retry 3 --connect-timeout 15 --max-time 120 --retry-max-time 240 \
+            "https://download.zotero.org/client/release/$VERSION/Zotero-${VERSION}_linux-x86_64.tar.xz" -o "$RUNNER_TEMP/zotero.tar.xz"
+          mkdir "$RUNNER_TEMP/app"
+          tar -xJf "$RUNNER_TEMP/zotero.tar.xz" -C "$RUNNER_TEMP/app" --strip-components=1
+          mkdir -p "$RUNNER_TEMP/app/distribution"
+          printf '%s\n' "$TEST_POLICIES" > "$RUNNER_TEMP/app/distribution/policies.json"
+      - name: Check every action on a managed desktop
+        env:
+          BATCH: ${{ matrix.batch }}
+        run: bash scripts/zotero-stability.sh "$RUNNER_TEMP/app/zotero" "$BATCH"
+      - name: Keep the action logs and measured results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stability-${{ matrix.version }}-${{ matrix.batch }}
+          path: stability/
+          if-no-files-found: error
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
