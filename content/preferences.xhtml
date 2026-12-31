@@ -1,6 +1,6 @@
 <vbox xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
       xmlns:html="http://www.w3.org/1999/xhtml"
-      id="citation-graph-prefs" onload="CitationGraphPrefs.init()">
+      id="citation-graph-prefs">
 	<groupbox>
 		<label><html:h2>PDF reader</html:h2></label>
 		<checkbox id="cg-library-reader" label="Open PDFs beside the library list on double-click" preference="extensions.zotero.citationgraph.libraryReader" native="true"/>
@@ -24,8 +24,8 @@
 		</hbox>
 		<checkbox id="cg-related" label="Show items linked with Zotero’s Related as a relation" preference="extensions.zotero.citationgraph.includeRelated" native="true"/>
 		<hbox align="center">
-			<label id="cg-cache-info" value=""/>
-			<button id="cg-clear" label="Delete Stored Citation Data…" oncommand="CitationGraphPrefs.clearCache()"/>
+			<label id="cg-cache-info" role="status" value="" crop="end" style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap"/>
+			<button id="cg-clear" label="Delete Stored Citation Data…"/>
 		</hbox>
 	</groupbox>
 </vbox>

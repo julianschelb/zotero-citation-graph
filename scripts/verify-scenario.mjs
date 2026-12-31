@@ -7,6 +7,7 @@ import { manifest } from "./package-files.mjs";
 const goals = (prefix, count) => Array.from({ length: count }, (_, i) => prefix + String(i + 1).padStart(2, "0"));
 const journeys = {
 	"workspace-checks": goals("W", 10),
+	"settings-journeys": goals("S", 6),
 	"first-steps": goals("N", 15),
 	"editor-journeys": goals("E", 16),
 	"library-faults": goals("L", 10),
@@ -188,7 +189,7 @@ export function verify(status, report, scenario, version = manifest.version, maj
 	}
 	if (major) assert.equal(status.zotero.split(".")[0], String(major), "unexpected Zotero version");
 	// These scenarios deliberately re-register the plugin after the test starts.
-	const restart = scenario === "lifecycle" || (["library-pane", "first-steps"].includes(scenario) && report.restarted);
+	const restart = scenario === "lifecycle" || (["library-pane", "first-steps", "settings-journeys"].includes(scenario) && report.restarted);
 	const deadline = restart ? report.finished : report.started;
 	assert.ok(Date.parse(status.started) <= Date.parse(deadline), "stale report");
 	assert.ok(Date.parse(report.finished) >= Date.parse(report.started), "incomplete report");
