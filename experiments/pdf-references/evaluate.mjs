@@ -4,7 +4,8 @@
  * library.json comes from export.py, cache.json is the plugin's citation cache. Nothing leaves the computer. */
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { candidate, citationsIn, referenceHeading, squash } from "./references.mjs";
+import { precision, sampleForReview, verifyReview } from "./public/metrics.mjs";
+import { candidate, citationsIn, referenceHeading, squash } from "./matcher.mjs";
 
 const [libraryFile, cacheFile, ...flags] = process.argv.slice(2);
 const flag = name => { const at = flags.indexOf(name); return at >= 0 ? flags[at + 1] : null; };
@@ -113,3 +114,36 @@ if (show) {
 		console.log(`${title(from)}  ->  ${title(to)}`);
 	}
 }
+
+// Include unresolved targets when checking accuracy. The only required
+// catalogue record is the citing paper's reference list.
+function audit() {
+	const records = new Map(papers.map(paper => [paper.key, paper]));
+	const overlap = [], extras = [];
+	let drawn = 0;
+	for (const [key, hit] of found) {
+		if (hit.certainty === "possible") continue;
+		drawn++;
+		const [from, to] = key.split(">");
+		if (!judged.has(from)) continue;
+		const link = { from, to, grade: hit.certainty, how: hit.how, snippet: hit.evidence };
+		if (truth.has(key)) overlap.push(link);
+		else {
+			const target = records.get(hit.to);
+			extras.push({ ...link, title: target.title, authors: target.creators.map(author => author.lastName),
+				year: target.date, doi: target.doi, authorMatch: hit.author, yearMatch: hit.year, inList: hit.inList });
+		}
+	}
+	const sample = sampleForReview(extras);
+	const counts = { catalogue: truth.size, withText: [...truth].filter(key => judged.has(key.split(">")[0])).length,
+		shared: overlap.length, drawn, possible: found.size - drawn, pdfOnly: drawn - overlap.length,
+		pdfOnlyWithReferenceList: extras.length, sample: sample.length };
+	console.log(JSON.stringify(counts));
+	writeFileSync(flag("--audit"), JSON.stringify({ counts, sample }, null, 2), { mode: 0o600 });
+	if (flag("--verdicts")) {
+		const verdicts = JSON.parse(readFileSync(flag("--verdicts"), "utf8"));
+		verifyReview(sample, verdicts);
+		for (const grade of [undefined, "certain"]) console.log(grade || "all", precision({ overlap, extras }, verdicts, grade));
+	}
+}
+if (flag("--audit")) audit();

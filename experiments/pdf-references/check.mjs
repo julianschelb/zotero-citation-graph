@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A few made-up reference lists, to keep the matcher honest while it changes. node check.mjs
 import assert from "node:assert/strict";
-import { candidate, citationsIn, cleanTitle, nearestStretch, referenceHeading, squash } from "./references.mjs";
+import { candidate, citationsIn, cleanTitle, nearestStretch, referenceHeading, squash } from "./matcher.mjs";
 
 const paper = (key, title, authors, date, doi = "") => ({ key, title, date, doi, creators: authors.map(lastName => ({ lastName })) });
 const library = [
