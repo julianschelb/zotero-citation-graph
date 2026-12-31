@@ -58,7 +58,7 @@ if (process.env.CG_TEST_THEME) {
 	prefs["browser.theme.toolbar-theme"] = theme === "light" ? 1 : 0;
 	prefs["layout.css.prefers-color-scheme.content-override"] = theme === "light" ? 1 : 0;
 }
-if (["demo", "desk-canvas", "graph-reader", "library-reader", "library-pane", "docs-media"].includes(name)) {
+if (["demo", "desk-canvas", "graph-reader", "library-reader", "library-pane", "docs-media", "editor-journeys"].includes(name)) {
 	const size = name === "demo" ? Number(process.env.CG_DEMO_SIZE || 0) : 0;
 	if (!Number.isInteger(size) || (size && (size < 2 || size > 10000))) throw Error("CG_DEMO_SIZE must be 2 to 10000");
 	prefs["extensions.zotero.citationgraph.demoSize"] = size;
@@ -73,6 +73,14 @@ if (["demo", "desk-canvas", "graph-reader", "library-reader", "library-pane", "d
 }
 else {
 	for (let i = 1; i <= 12; i++) writeFileSync(join(pdfs, i + ".pdf"), makePDF());
+}
+const seeds = { start: Number(process.env.CG_SEED_START || 1), count: Number(process.env.CG_SEED_COUNT || 1) };
+if (name === "sequences") {
+	if (![seeds.start, seeds.count].every(value => Number.isSafeInteger(value) && value > 0) || seeds.start + seeds.count > 2147483648) {
+		throw Error("Choose positive 32-bit integers for CG_SEED_START and CG_SEED_COUNT");
+	}
+	prefs["extensions.zotero.citationgraph.devSeedStart"] = seeds.start;
+	prefs["extensions.zotero.citationgraph.devSeedCount"] = seeds.count;
 }
 if (name === "benchmark") {
 	const size = Number(process.env.CG_BENCH_SIZE || 49);
@@ -147,7 +155,7 @@ async function launch(version, phase, installer) {
 		throw Error(existsSync(status) ? "Zotero started but no test report was written" : "The plugin did not start");
 	}
 	const read = file => JSON.parse(readFileSync(join(data, "citation-graph", file), "utf8"));
-	console.log(verify(read("status.json"), read("dev/report.json"), phase, version, process.env.CG_ZOTERO_MAJOR));
+	console.log(verify(read("status.json"), read("dev/report.json"), phase, version, process.env.CG_ZOTERO_MAJOR, seeds));
 	return read("dev/report.json");
 }
 

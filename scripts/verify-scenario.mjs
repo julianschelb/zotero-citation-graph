@@ -4,7 +4,17 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { manifest } from "./package-files.mjs";
 
+const goals = (prefix, count) => Array.from({ length: count }, (_, i) => prefix + String(i + 1).padStart(2, "0"));
+const journeys = {
+	"workspace-checks": goals("W", 10),
+	"first-steps": goals("N", 15),
+	"editor-journeys": goals("E", 16),
+	"library-faults": goals("L", 10),
+	"reading-journeys": goals("R", 18)
+};
+
 const expected = {
+	...journeys, sequences: [],
 	"desk-scopes": ["edit the same paper on two canvases", "restore each canvas independently"],
 	"desk-canvas": [
 		"independent page pins", "turn, jump and pin pages independently", "format, recolour and cancel a note",
@@ -145,7 +155,22 @@ const expected = {
 	lookup: ["lookup", "graph"]
 };
 
-export function verify(status, report, scenario, version = manifest.version, major) {
+function verifyActions(report, scenario, names) {
+	assert.deepEqual(report.errors, [], "unhandled error or unexpected window");
+	assert.ok(report.actions?.length && report.actions.every(action => action.ok && action.label && action.state), "incomplete action log");
+	if (scenario === "sequences") {
+		assert.equal(report.actions.length, 40 * names.length);
+		for (const [i, action] of report.actions.entries()) {
+			assert.ok(action.label.startsWith(names[Math.floor(i / 40)] + " · " + (i % 40 + 1) + "/40 · "), action.label);
+		}
+	}
+	else {
+		assert.deepEqual([...new Set(report.actions.map(action => action.goal))], names, "missing actions for a goal");
+		for (const step of report.steps) assert.ok(step.detail?.persona && step.detail?.goal, "missing persona or goal");
+	}
+}
+
+export function verify(status, report, scenario, version = manifest.version, major, seeds = { start: 1, count: 1 }) {
 	assert.equal(status.version, version, "unexpected plugin version");
 	assert.deepEqual(status.errors, [], "startup errors");
 	assert.ok(status.section && status.preview && status.preferencePane, "missing startup registrations");
@@ -163,7 +188,7 @@ export function verify(status, report, scenario, version = manifest.version, maj
 	}
 	if (major) assert.equal(status.zotero.split(".")[0], String(major), "unexpected Zotero version");
 	// These scenarios deliberately re-register the plugin after the test starts.
-	const restart = scenario === "lifecycle" || (scenario === "library-pane" && report.restarted);
+	const restart = scenario === "lifecycle" || (["library-pane", "first-steps"].includes(scenario) && report.restarted);
 	const deadline = restart ? report.finished : report.started;
 	assert.ok(Date.parse(status.started) <= Date.parse(deadline), "stale report");
 	assert.ok(Date.parse(report.finished) >= Date.parse(report.started), "incomplete report");
@@ -176,8 +201,11 @@ export function verify(status, report, scenario, version = manifest.version, maj
 		const name = step.name === "scenario" ? expected[scenario][index] || step.name : step.name;
 		assert.equal(step.ok, true, name + " failed: " + step.error);
 	}
-	const names = expected[scenario].filter(name => name !== "turning pages" || report.steps[0]?.detail?.pdfs);
+	const names = scenario === "sequences"
+		? Array.from({ length: seeds.count }, (_, i) => "seed " + (i + seeds.start))
+		: expected[scenario].filter(name => name !== "turning pages" || report.steps[0]?.detail?.pdfs);
 	assert.deepEqual(report.steps.map(step => step.name), names, "missing or unexpected step");
+	if (Object.hasOwn(journeys, scenario) || scenario === "sequences") verifyActions(report, scenario, names);
 	return `${scenario} passed all ${names.length} steps on Zotero ${status.zotero} with Citation Graph ${status.version}`;
 }
 

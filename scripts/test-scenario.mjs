@@ -65,3 +65,16 @@ assert.match(verify(status, selftest(0), "selftest", "test"), /^selftest passed 
 refuses(() => verify(status, selftest(12), "selftest", "test"), /^missing or unexpected step/);
 refuses(() => verify(status, { ...selftest(0), steps: [] }, "selftest", "test"), /^missing or unexpected step/);
 console.log("ok - incomplete, stale and failed scenario reports are rejected");
+
+// A list of passing seeds alone cannot prove the actions actually ran.
+const runSeeds = (actions, errors = []) => verify(status, {
+	...report, actions, errors, scenario: "sequences.js", steps: steps("seed 4", "seed 5")
+}, "sequences", "test", 11, { start: 4, count: 2 });
+const actions = Array.from({ length: 80 }, (_, i) => ({
+	label: "seed " + (i < 40 ? 4 : 5) + " · " + (1 + i % 40) + "/40 · select", state: { issues: [] }, ok: true
+}));
+assert.match(runSeeds(actions), /^sequences passed all 2 steps/);
+refuses(() => runSeeds(actions.slice(1)), { actual: 79, expected: 80 });
+refuses(() => runSeeds(actions, ["error"]), /^unhandled error or unexpected window/);
+refuses(() => runSeeds([...actions.slice(0, 79), actions[12]]), /^seed 4/);
+refuses(() => runSeeds([...actions.slice(0, 79), { ok: true }]), /^incomplete action log/);

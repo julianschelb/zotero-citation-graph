@@ -10,7 +10,7 @@ export default [
 		ignores: ["content/lib/**", "build/**", "dev/sample-host.js"]
 	},
 	{
-		files: ["bootstrap.js", "src/**/*.js", "content/preferences.js", "dev/runner.js", "dev/xpi-driver.js"],
+		files: ["bootstrap.js", "src/**/*.js", "content/preferences.js", "dev/runner.js", "dev/xpi-driver.js", "dev/audit.js"],
 		languageOptions: {
 			sourceType: "script",
 			globals: {

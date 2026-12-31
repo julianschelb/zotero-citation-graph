@@ -46,12 +46,27 @@ var CitationGraphDev = {
 			Services.scriptloader.loadSubScriptWithOptions(url, { target: scope, allowUnsafeURL: true });
 			await this.wait(2500);
 			await this.until(() => this.win?.ZoteroPane && this.win.Zotero_Tabs, 20000, "main window");
+			if (/\/(workspace-checks|library-faults|reading-journeys|sequences|first-steps|editor-journeys|upgrade)\.js$/.test(url)) {
+				const audit = { Zotero, Services };
+				const auditURL = url.replace(/scenarios\/[^/]+$/, "audit.js");
+				Services.scriptloader.loadSubScriptWithOptions(auditURL, { target: audit, allowUnsafeURL: true });
+				this.audit = audit.startAudit(this);
+				this.randomStart = Number(plugin.pref("devSeedStart", 1));
+				this.randomCount = Number(plugin.pref("devSeedCount", 1));
+			}
 			const limit = Number(plugin.pref("devTimeout", 0));
 			await this.finishWithin(limit > 0 ? limit : 600000, scope.scenario(this));
 		}
 		catch (e) {
 			this.fail("scenario", e);
+			if (this.audit) {
+				this.report.stack = String(e.stack || "");
+				await this.shot("failure-audit", { scale: 1 }).catch(() => {});
+			}
 			Zotero.logError(e);
+		}
+		finally {
+			this.audit?.stop();
 		}
 		this.report.finished = new Date().toISOString();
 		// The Windows launcher can return early. Only expose the completed report.
