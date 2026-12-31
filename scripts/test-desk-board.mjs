@@ -227,6 +227,34 @@ const same = (elements, expected) => elements.length === expected.length && elem
 const paperCard = (id, key, x) => ({ id, kind: "paper", key, attachment: "PDF" + key, page: 1, x, y: 0, w: 276, h: 414 });
 const noteCard = (id, x, text) => ({ id, kind: "note", text, paperKeys: [], x, y: 0, w: 212, h: 148 });
 
+test("A compact card exposes full captions, titles and venues after a metadata change", () => {
+	const { board, papers, element } = fixture({
+		version: 1, links: [], cards: [{ ...paperCard(1, "C", 0), attachment: null, w: 152, h: 110 }]
+	});
+	const [card] = board.cards;
+	const paper = papers[2];
+	const article = element(card);
+	const heading = article.querySelector("header");
+	const body = article.querySelector(".scratch-body");
+	const footer = article.querySelector("footer");
+	assert.equal(footer.title, "Author");
+
+	// Zotero can send edits without remounting an existing card.
+	paper.label = "عبد الرحمن وآخرون 2024";
+	paper.title = "Multilingual reference title ".repeat(9);
+	paper.venue = "Proceedings of the annual meeting of the society";
+	board.refreshPaper(article, card);
+	assert.equal(heading.title, paper.label + "\n" + paper.title);
+	assert.equal(body.title, paper.title);
+	assert.equal(footer.title, paper.venue);
+	assert.equal(body.style.webkitLineClamp, "2");
+	assert.equal(body.style.maxHeight, "36px", "no partial third line below the ellipsis");
+	article.querySelector(".scratch-resize").onkeydown({
+		key: "ArrowDown", shiftKey: true, preventDefault() {}, stopPropagation() {}
+	});
+	assert.ok(Number(body.style.webkitLineClamp) > 2);
+});
+
 test("Desk keys stay with the focused control and act on the focused card", async () => {
 	const { board, document, row, element, press, settle } = fixture({
 		version: 1, links: [],

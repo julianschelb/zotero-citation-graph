@@ -691,10 +691,24 @@
 				const canvas = pdf.body.querySelector("canvas");
 				if (canvas) canvas.setAttribute("aria-label", paper.label + ", page " + card.page + " of " + pdf.count);
 			}
-			else {
-				element.querySelector(".scratch-body").textContent = paper.title;
-				element.querySelector("footer").textContent = paper.venue || paper.authors.join(", ");
-			}
+			else this.paperText(element, card, paper);
+		}
+
+		paperText(element, card, paper) {
+			const title = element.querySelector(".scratch-body");
+			const footer = element.querySelector("footer");
+			title.title = title.textContent = paper.title;
+			footer.title = footer.textContent = paper.venue || paper.authors.join(", ");
+			this.fitTitle(title, card.h);
+		}
+
+		// Two 34 px rows and the border leave room for whole 18 px lines.
+		// Use board units here, so zooming never changes the line breaks.
+		fitTitle(title, height) {
+			const lineHeight = 18;
+			const lines = Math.max(1, Math.floor((height - 70) / lineHeight));
+			title.style.webkitLineClamp = String(lines);
+			title.style.maxHeight = lines * lineHeight + "px";
 		}
 
 		paperHeading(element, card, paper) {
@@ -702,6 +716,7 @@
 			element.title = paper.title;
 			const heading = element.firstElementChild;
 			const caption = paper.label + (card.kind === "page" ? " · p. " + card.page : "");
+			heading.title = caption + "\n" + paper.title;
 			if (heading.textContent === caption && heading.dataset.itemType === paper.type) return;
 			heading.dataset.itemType = paper.type;
 			heading.innerHTML = this.app.typeIcon(paper);
@@ -750,7 +765,7 @@
 				el.append(image);
 			}
 			else if (card.kind === "page" && card.attachment !== paper?.pdf?.key) {
-				heading.textContent = "PDF unavailable · p. " + card.page;
+				heading.title = heading.textContent = "PDF unavailable · p. " + card.page;
 			}
 			else if (paper) {
 				this.paperHeading(el, card, paper);
@@ -772,13 +787,12 @@
 				el.append(body);
 				if (paper.pdf) this.pdfViews.set(el, new window.CGCanvasPDF(this, card, el, paper));
 				else {
-					body.textContent = paper.title;
-					const venue = document.createElement("footer");
-					venue.textContent = paper.venue || paper.authors.join(", ");
-					el.append(venue);
+					body.classList.add("scratch-title");
+					el.append(document.createElement("footer"));
+					this.paperText(el, card, paper);
 				}
 			}
-			else heading.textContent = "Paper unavailable";
+			else heading.title = heading.textContent = "Paper unavailable";
 		}
 
 		// A distant outline and a mounted card select the same paper in
@@ -839,6 +853,8 @@
 				card.h = Math.round(Math.max(el.classList.contains("scratch-pdf") ? 188 : 110, Math.min(1800, height)));
 				el.style.width = card.w + "px";
 				el.style.height = card.h + "px";
+				const title = el.querySelector(".scratch-title");
+				if (title) this.fitTitle(title, card.h);
 				this.followCard(card);
 			};
 			grip.onpointerdown = e => {

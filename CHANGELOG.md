@@ -10,6 +10,7 @@
 - Zotero’s progress window separates papers to retry from papers with no match. Request limits, service outages and long errors now fit in a short message. A ✕ marks failures in both themes.
 - Settings → Citation Graph shows the stored item count again. Confirm or cancel deletion beside the count. If deletion fails, Settings shows how many items remain and lets you try again.
 - Turning off Keep This PDF shows the selected paper immediately. Returning from Attachments to Citations keeps the chosen section in view while the PDF preview loads.
+- Small Canvas cards show complete lines of a long title. Hover over the heading, title or publication name to read the full text.
 - Narrow graphs make more room for paper labels. Returning from Canvas to Graph brings the selected paper into view if it belongs to the graph.
 - The Citations section has a clearer heading for references missing from your library. Hiding citation lines also hides their colour key. Both counts remain available.
 - In read-only groups, Link in This View changes only the saved view. The topic menu disables New Subcollection from These Items.

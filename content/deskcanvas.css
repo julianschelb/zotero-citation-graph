@@ -97,6 +97,14 @@
 	font-weight: 500;
 	overflow: hidden;
 }
+/* The board sets the line count from the card height on each resize. */
+.scratch-card .scratch-title {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	margin-bottom: auto;
+	line-height: 18px;
+	overflow-wrap: anywhere;
+}
 /* Keep the content area flexible while reserving space for page controls.
    A tall scan or wide figure keeps its proportions during a resize. */
 .scratch-pdf .scratch-body {
