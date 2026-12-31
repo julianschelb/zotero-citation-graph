@@ -15,6 +15,9 @@ const journeys = {
 };
 
 const expected = {
+	"canvas-sources": ["drop from another library", "compact PDF and pinned page", "compact image card", "open a linked note in a narrow panel"],
+	"graph-limits": ["long title in a counted year", "show the selected hidden group", "narrow topic and relation rows", "narrow export menu", "empty graph zoom", "offline limits"],
+	"lookup-actions": ["minimum width lookup", "cancel at minimum width", "details and retry at minimum width", "native success closes automatically"],
 	"library-actions": ["native graph colours", "recycled colour cells", "keyboard divider bounds", "stacked reader bounds", "restore pane sizes", "closed return target"],
 	"canvas-actions": ["compact paper and tools", "narrow handles and cancelled connection", "format notes at the edges", "dismiss and copy a failed save", "retry from a narrow canvas"],
 	"graph-actions": ["loading outside titles and retry", "missing DOI and citing items", "paper and display commands", "overview chips and retry", "page selection and limit", "open selection across pages", "offline actions"],
