@@ -46,7 +46,7 @@ var CitationGraphDev = {
 			Services.scriptloader.loadSubScriptWithOptions(url, { target: scope, allowUnsafeURL: true });
 			await this.wait(2500);
 			await this.until(() => this.win?.ZoteroPane && this.win.Zotero_Tabs, 20000, "main window");
-			if (/\/(workspace-checks|library-faults|reading-journeys|settings-journeys|sequences|first-steps|editor-journeys|upgrade)\.js$/.test(url)) {
+			if (/\/(workspace-checks|library-faults|reading-journeys|graph-details|settings-journeys|sequences|first-steps|editor-journeys|upgrade)\.js$/.test(url)) {
 				const audit = { Zotero, Services };
 				const auditURL = url.replace(/scenarios\/[^/]+$/, "audit.js");
 				Services.scriptloader.loadSubScriptWithOptions(auditURL, { target: audit, allowUnsafeURL: true });

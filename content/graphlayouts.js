@@ -133,6 +133,9 @@
 		focal.y = 0;
 		const headings = [{ x: focal.x, title: "Focal paper" }];
 		const maxRows = Math.max(12, Math.ceil(Math.sqrt(nodes.length * 4 / aspect)));
+		// Record the tightest pair once per layout. At low zoom a fixed minimum
+		// dot size can otherwise exceed the distance between successive rows.
+		let maxDotScalePerZoom = Infinity;
 		let left = 290;
 		function columns(papers, title, spacing) {
 			if (!papers.length) return;
@@ -145,12 +148,17 @@
 				const inColumn = Math.min(rows, papers.length - column * rows);
 				node.x = left + column * 240;
 				node.y = (index % rows - (inColumn - 1) / 2) * spacing;
+				if (index % rows > 0) {
+					// Leave room for both strokes and a gap after pixel rounding.
+					const pairWithBorder = papers[index - 1]._r + node._r + 4;
+					maxDotScalePerZoom = Math.min(maxDotScalePerZoom, spacing / pairWithBorder);
+				}
 			});
 			left += count * 240 + 10;
 		}
 		columns(related, "Directly connected", 64);
 		columns(others, "Other papers", 49);
-		return { focal, headings };
+		return { focal, headings, maxDotScalePerZoom };
 	}
 
 	function arrange(name, { nodes, links, groups, anchor, aspect = 1.4 }) {

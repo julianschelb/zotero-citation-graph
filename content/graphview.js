@@ -802,7 +802,8 @@
 			const zoom = this.scaled ? 1 : this.viewport.t.k;
 			// A split pane can fit a collection at only 13%. Keep neighbouring
 			// dots distinct there without shrinking the text or the landmarks.
-			const dotScale = this.scaled ? 1 : window.CGGraphDetail.dotScale(zoom, .32);
+			const normalScale = this.scaled ? 1 : window.CGGraphDetail.dotScale(zoom, .32);
+			const dotScale = Math.min(normalScale, zoom * (this.structure?.maxDotScalePerZoom ?? Infinity));
 			const timeline = this.mode === "timeline";
 			const wheel = this.structure?.spokes;
 			if (this.structure) this.drawGuides(zoom);
@@ -902,6 +903,7 @@
 			order.sort((a, b) => b._rank - a._rank);
 
 			const screen = { ...this.viewport.t, width: bounds.width, height: bounds.height, scale: this._z || 1 };
+			if (this.structure?.headings) screen.overhang = 3;
 			const focus = { selected: this.app.selected, hover: this.hover };
 			if (this.structure?.spokes) this.labels.arrangeWheel(order, this.structure, screen, focus);
 			else {

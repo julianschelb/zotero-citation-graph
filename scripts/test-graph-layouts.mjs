@@ -422,6 +422,23 @@ for (const layout of ["wheel", "neighborhoods", "pathways"]) {
 	assert.ok(graph.viewport.shows(graph.bounds(), 20), `${layout} fits the complete collection`);
 }
 
+// A minimum screen radius can make consecutive papers merge in a dense
+// Pathways column. Fit must keep them separate without moving any nodes.
+const columns = [...graph.nodes].sort((a, b) => a.x - b.x || a.y - b.y);
+const coordinates = columns.map(paper => [paper.x, paper.y]);
+for (const zoom of [0.06, 0.217, 1]) {
+	graph.viewport.t.k = zoom;
+	graph.draw();
+	for (let index = 1; index < columns.length; index++) {
+		const previous = columns[index - 1], current = columns[index];
+		if (previous.x !== current.x) continue;
+		assert.ok((current.y - previous.y) * zoom > (previous._r + current._r) * graph._z,
+			"neighbouring Pathways dots touch at zoom " + zoom);
+	}
+	if (zoom === 1) assert.equal(graph._z, 1, "preserve ordinary dot sizes");
+	assert.deepEqual(columns.map(paper => [paper.x, paper.y]), coordinates);
+}
+
 // Exercise a real D3 simulation and supersede it before its next batch.
 const fixtures = (count, year = 2020) => ({
 	groups: ["A"], nodes: Array.from({ length: count }, (_, i) => ({

@@ -47,8 +47,9 @@
 
 	// Reserve the full SVG line including its outline. The subtitle shares
 	// the outline and sits 13px below the first baseline.
-	function positions(x, y, radius, width, withTitle = false) {
-		const height = withTitle ? 32 : 20;
+	function positions(x, y, radius, width, { withTitle = false, overhang = 0 } = {}) {
+		width += 2 * overhang;
+		const height = (withTitle ? 32 : 20) + overhang;
 		return [
 			["below", { x0: x - width / 2, x1: x + width / 2, y0: y + radius + 1.5, y1: y + radius + 1.5 + height }],
 			["above", { x0: x - width / 2, x1: x + width / 2, y0: y - radius - 1.5 - height, y1: y - radius - 1.5 }],
@@ -73,7 +74,7 @@
 	function positionWithTitle(paper, dot, preferred, moving, free) {
 		const line = paper._g._label.children[1];
 		const width = Math.max(paper._labelWidth, textWidth(paper._subtitle) * 0.9) + 4;
-		const candidates = positions(...dot, width, true);
+		const candidates = positions(...dot, width, { withTitle: true });
 		if (moving && preferred) {
 			return line.textContent ? candidates.find(([side]) => side === preferred) : undefined;
 		}
@@ -128,7 +129,9 @@
 
 				// Keep the selected author and year visible even in a crowded graph.
 				if (!place) {
-					const candidates = positions(cx, cy, radius, paper._labelWidth + 4);
+					// Tight Pathways columns expose the SVG outline and glyph overhang,
+					// up to 3 px beyond the measured advance of a 12 px caption.
+					const candidates = positions(cx, cy, radius, paper._labelWidth + 4, { overhang: screen.overhang });
 					place = choosePosition(candidates, preferred, moving, free);
 					if (!place && (chosen || paper === hover)) {
 						const nearby = nearbyCaption([cx, cy, radius], paper._labelWidth + 4, preferred, freeToEdge);

@@ -178,6 +178,104 @@ async function checkCorners(dev, tab, app, paper) {
 	return { width: bounds.width, height: bounds.height, corners };
 }
 
+// A metadata refresh with no change to the layout can land between the
+// pointer's move and release. Keep its capture, position and final save.
+async function refreshDuringDrag(dev, tab, app, paper) {
+	const dot = tab.doc.querySelector('.node[data-item="' + paper.id + '"] circle.body');
+	const start = centre(dot);
+	const frame = tab.iframe.getBoundingClientRect();
+	const { win } = dev;
+	const mouse = (type, dx, dy) => {
+		const x = Math.round(frame.left + start.x + dx), y = Math.round(frame.top + start.y + dy);
+		if (win.synthesizeMouseEvent) {
+			win.synthesizeMouseEvent(type, x, y, { button: 0, clickCount: 1, inputSource: win.MouseEvent.MOZ_SOURCE_MOUSE }, { isDOMEventSynthesized: true });
+		}
+		else win.windowUtils.sendMouseEvent(type, x, y, 0, 1, 0);
+	};
+	mouse("mousedown", 0, 0);
+	try {
+		check(app.view.pressed?.id === paper.id, "Wrong paper under pointer");
+		mouse("mousemove", 34, 24);
+		const previous = app.lastSequence;
+		await app.refresh();
+		check(app.lastSequence > previous && app.view.pressed?.id === paper.id, "Refresh lost the drag");
+		mouse("mousemove", 68, 48);
+	}
+	finally {
+		mouse("mouseup", 68, 48);
+	}
+	const end = centre(dot);
+	check(!app.view.pressed && Math.hypot(end.x - start.x - 68, end.y - start.y - 48) < 2, "Paper jumped after refresh");
+	await dev.until(() => app.saved === app.edit && !app.failedSave, 5000, "position after refresh");
+	const position = app.state.graph.positions[paper.key];
+	check(position?.join() === [Math.round(paper.x), Math.round(paper.y)].join(), "Saved the wrong position");
+	return { start, end, position };
+}
+
+// Thinning the labels must not conceal overlapping papers beneath them.
+function checkPathwayBounds(tab) {
+	const stage = tab.doc.querySelector("svg.graph").getBoundingClientRect();
+	const fits = box => box.left >= stage.left - 1 && box.top >= stage.top - 1
+		&& box.right <= stage.right + 1 && box.bottom <= stage.bottom + 1;
+	const dots = [];
+	let minimumGap = Infinity, pair;
+	for (const node of tab.doc.querySelectorAll("svg.graph .node")) {
+		const dot = node.querySelector("circle.body");
+		const bounds = dot.getBoundingClientRect();
+		check(bounds.width > 0 && fits(bounds), "Paper outside fitted Pathways");
+		const { x, y } = centre(dot);
+		const radius = bounds.width / 2;
+		const current = { id: node.dataset.item, x, y, radius };
+		for (const other of dots) {
+			const gap = Math.hypot(x - other.x, y - other.y) - radius - other.radius;
+			if (gap < minimumGap) {
+				minimumGap = gap;
+				pair = [current, other];
+			}
+		}
+		dots.push(current);
+		const label = node.querySelector(".lab");
+		const style = tab.win.getComputedStyle(label);
+		// Hidden captions have an empty rectangle at the document origin.
+		if (style.display !== "none" && style.visibility === "visible" && Number(style.opacity) > 0) {
+			const box = label.getBoundingClientRect();
+			check(box.width && fits(box), "Clipped caption on " + node.dataset.item + " " + JSON.stringify({ box, stage }));
+		}
+	}
+	check(minimumGap >= 0, "Overlapping Pathways dots by " + (-minimumGap) + " px " + JSON.stringify(pair));
+	return { width: stage.width, height: stage.height, minimumGap };
+}
+
+// Exceed the largest Constellation threshold, then switch to an individual
+// Pathways drawing. It should still show the chosen paper and legible labels.
+async function crowdedPathways(dev) {
+	const { collection, items } = await dev.seedSynthetic({ n: 320, seed: 137 });
+	const id = await dev.plugin.openGraph({ type: "collection", id: collection.id });
+	try {
+		const tab = await dev.until(() => dev.tab()?.id === id && dev.tab(), 10000, "crowded tab");
+		const app = await dev.until(() => {
+			const model = tab.page.CitationGraphPage?.app;
+			return model?.view?.density && model.nodes.length === items.length && model;
+		}, 15000, "landmarks");
+		const focal = items[0];
+		dev.call(tab, "select", [String(focal.id)]);
+		await dev.until(() => app.selected.has(String(focal.id)), 5000, "crowded selection");
+		await choose(dev, tab.doc.querySelector("#tb-layout"), "Citation Pathways");
+		await dev.until(() => app.view.layoutName === "pathways" && !app.view.density, 5000, "individual papers");
+		const labels = await dev.inspectLabels(tab.iframe);
+		check(labels.dots === items.length && labels.visible && !labels.collisions.length, "Crowded labels " + JSON.stringify(labels));
+		const selected = tab.doc.querySelector('.node[data-item="' + focal.id + '"] .lab');
+		const style = tab.win.getComputedStyle(selected);
+		check(app.state.graph.anchor === focal.key && selected.getBoundingClientRect().width
+			&& style.visibility === "visible" && Number(style.opacity) > 0, "Missing focal paper");
+		await dev.shot("crowded-pathways", { element: tab.iframe, scale: 3 });
+		return { labels, ...checkPathwayBounds(tab), zoom: app.view.viewport.t.k };
+	}
+	finally {
+		dev.win.Zotero_Tabs.close(id);
+	}
+}
+
 async function scenario(dev) {
 	const { plugin, win } = dev;
 	const resolver = plugin.resolver();
@@ -212,11 +310,13 @@ async function scenario(dev) {
 			await dev.until(() => stage().width < wide - 120 && app.view.viewport._raf == null && app.view.placeable, 6000, "narrow graph");
 			const narrow = await checkCorners(dev, tab, app, long);
 			narrow.sparse = await hover(dev, tab, app, sparse, false, false);
+			narrow.drag = await dev.action("Refresh while moving the paper", () => refreshDuringDrag(dev, tab, app, sparse));
 			return narrow;
 		});
 		win.Zotero_Tabs.close(id);
+		const pathways = await crowdedPathways(dev);
 		check(!requests, "Offline checks attempted " + requests + " lookups");
-		dev.ok("offline graph", { requests });
+		dev.ok("offline graph", { requests, pathways });
 	}
 	finally {
 		resolver.getJSON = original;
