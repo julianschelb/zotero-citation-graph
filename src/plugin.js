@@ -463,8 +463,8 @@ var CitationGraph = {
 			pluginID: this.pluginID,
 			target: "main/library/collection",
 			menus: [
-				{ menuType: "menuitem", l10nID: "citation-graph-collection-open", icon, onCommand: (ev, ctx) => this.runFetchCommand(() => this.openGraph(this.scopeForRows(ctx.collectionTreeRows), { win: ev.target.ownerDocument.defaultView })) },
-				{ menuType: "menuitem", l10nID: "citation-graph-collection-fetch", icon, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchScope(this.scopeForRows(ctx.collectionTreeRows), commandWindow(ev))) }
+				{ menuType: "menuitem", l10nID: "citation-graph-collection-open", icon, onCommand: (ev, ctx) => this.runFetchCommand(() => this.openGraph(this.collectionMenuScope(ctx), { win: ev.target.ownerDocument.defaultView })) },
+				{ menuType: "menuitem", l10nID: "citation-graph-collection-fetch", icon, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchScope(this.collectionMenuScope(ctx), commandWindow(ev))) }
 			]
 		});
 		add({
@@ -601,6 +601,14 @@ var CitationGraph = {
 	},
 
 	// ------------------------------------------------------------------ scopes
+	collectionMenuScope(context) {
+		// Zotero 8 and 9 pass a single row. On newer hosts reading that
+		// property for a multi-selection throws. A missing row must never
+		// broaden a lookup to the whole personal library.
+		const rows = context.collectionTreeRows ?? [context.collectionTreeRow];
+		return rows[0]?.ref ? this.scopeForRows(rows) : null;
+	},
+
 	scopeForRows(rows) {
 		const row = rows && rows[0];
 		if (row && row.isCollection && row.isCollection()) {

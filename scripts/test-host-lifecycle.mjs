@@ -286,6 +286,33 @@ const scenarios = {
 		assert.equal(reopened.recoveryWarning().retry, true, "the draft waits for a retry");
 	},
 
+	async "collection commands stay in the selected collection on every supported version"() {
+		const { plugin, zotero } = createHost();
+		let commands;
+		zotero.MenuManager = { registerMenu(options) {
+			if (options.target === "main/library/collection") commands = options.menus;
+			return options.menuID;
+		} };
+		plugin.rootURI = "resource://test/";
+		plugin.registerMenus();
+		const scopes = [];
+		plugin.openGraph = plugin.fetchScope = async scope => scopes.push(scope && { ...scope });
+		const event = { target: { ownerDocument: { defaultView: {} } } };
+		const row = { isCollection: () => true, ref: { id: 27, libraryID: 5 } };
+		const legacy = { collectionTreeRow: row };
+		const current = {
+			collectionTreeRows: [row],
+			get collectionTreeRow() { throw Error("The new host forbids the deprecated getter"); }
+		};
+		for (const command of commands) {
+			for (const context of [legacy, current, { collectionTreeRows: [] }, {}]) {
+				await command.onCommand(event, context);
+			}
+			const wanted = { type: "collection", id: 27 };
+			assert.deepEqual(scopes.splice(0), [wanted, wanted, null, null], command.l10nID);
+		}
+	},
+
 	async "a command that cannot open its graph is logged"() {
 		const { plugin, zotero, Paper } = createHost();
 		const paper = new Paper(1);

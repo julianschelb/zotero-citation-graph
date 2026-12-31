@@ -15,6 +15,7 @@ const journeys = {
 };
 
 const expected = {
+	"menu-access": ["Tools before selection", "collection commands", "one paper and Tools", "multiple papers", "child note", "standalone note"],
 	...journeys, sequences: [],
 	"desk-scopes": ["edit the same paper on two canvases", "restore each canvas independently"],
 	"desk-canvas": [
