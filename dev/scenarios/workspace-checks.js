@@ -233,7 +233,7 @@ async function checkHiddenGraph(dev, panel, table, collection, paper) {
 			layout.tabs.buttons.graph.click();
 			await wait(() => layout.tab === "graph" && app().selected.has(id) && idle(), "graph at rest");
 			dev.report.afterCanvas = paperPosition(dot());
-			await dev.shot("graph-after-canvas", { element: layout.root });
+			await dev.shot("graph-after-canvas", { element: layout.root, scale: 3 });
 			if (!dev.report.afterCanvas.visible) throw Error("Graph lost the selected dot " + JSON.stringify(dev.report.afterCanvas));
 		});
 	});

@@ -93,6 +93,7 @@
 			this.viewport.destroy();
 			clearTimeout(this._remember);
 			clearTimeout(this._reveal);
+			this._deferredReveal = null;
 			clearTimeout(this._thin);
 			cancelAnimationFrame(this._labelFrame);
 			this._labelFrame = null;
@@ -1046,12 +1047,21 @@
 		revealSoon(id) {
 			if (this.panel) return this.panel.revealSoon(id);
 			clearTimeout(this._reveal);
+			this._deferredReveal = null;
 			this._reveal = setTimeout(() => this.reveal(id), REVEAL_REST);
 		}
 
 		// A paper near the edge is in view. Only one outside the drawing moves it,
 		// so that a fitted graph stays fitted while rows are selected.
 		reveal(id) {
+			if (!this.app.selected.has(id)) return;
+			// A Canvas card can select a paper while the graph has no size.
+			// Centring in that rectangle would move its dot to the top left.
+			const { width, height } = this.svg.getBoundingClientRect();
+			if (!width || !height) {
+				this._deferredReveal = id;
+				return;
+			}
 			const n = this.app.byID.get(id);
 			if (!n || !Number.isFinite(n.x) || !this.nodes.includes(n)) return;
 			const dot = { x0: n.x - REVEAL_DOT, x1: n.x + REVEAL_DOT, y0: n.y - REVEAL_DOT, y1: n.y + REVEAL_DOT };
@@ -1067,9 +1077,16 @@
 
 		resized() {
 			if (this.panel) return this.panel.resized();
+			const { width, height } = this.svg.getBoundingClientRect();
+			if (!width || !height) return;
 			if (["timeline", "neighborhoods", "pathways"].includes(this.layoutName) && !this.viewport.moved) this.layout();
 			else if (!this.viewport.moved) this.fit(false);
 			else if (this.density) this.density.transform(this.viewport.t);
+			if (this._deferredReveal) {
+				const id = this._deferredReveal;
+				this._deferredReveal = null;
+				this.reveal(id);
+			}
 			this.thinSoon();
 		}
 
