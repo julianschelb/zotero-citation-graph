@@ -6,16 +6,28 @@
 // can remove the reader before Zotero detaches the browser.
 async function checkAndCloseReader(dev, id, attachmentID) {
 	const started = Date.now();
+	// A tab can outlive a failed assertion. Keep the last observed file,
+	// reader and page state even if the following steps switch tabs.
+	const timing = { attachmentID };
+	(dev.report.pdfTabs ??= []).push(timing);
 	const reader = await dev.until(() => {
 		const tab = Zotero.Reader.getByTabID(id);
-		return tab?.itemID === attachmentID && tab._internalReader?._primaryView
-			&& Number.isInteger(tab._internalReader._state.primaryViewStats?.pageIndex) && tab;
+		const internal = tab?._internalReader;
+		const index = internal?._state?.primaryViewStats?.pageIndex;
+		const elapsed = Date.now() - started;
+		timing.selected = dev.win.Zotero_Tabs.selectedID === id;
+		timing.itemID = tab?.itemID;
+		if (tab) timing.registeredMs ??= elapsed;
+		if (internal?._primaryView) timing.viewMs ??= elapsed;
+		if (Number.isInteger(index)) timing.pageMs ??= elapsed;
+		return tab?.itemID === attachmentID && internal?._primaryView && Number.isInteger(index) && tab;
 	}, 8000, "expected PDF");
 	try {
 		const view = reader._internalReader._primaryView;
 		const remaining = Math.max(0, 8000 - (Date.now() - started));
 		const ready = await Promise.race([view.initializedPromise.then(() => true), dev.wait(remaining)]);
 		if (!ready) throw Error("The separate PDF did not initialise");
+		timing.readyMs = Date.now() - started;
 	}
 	finally {
 		await dev.closeReaderTab(reader);
