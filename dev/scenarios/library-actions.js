@@ -60,9 +60,15 @@ async function recycleCells(dev, workspace) {
 	check(last, "No offscreen row among " + row.rowCount + " items");
 	await row.selectItem(last.id);
 	await dev.until(() => !first.isConnected && app.selected.has(String(last.id)), 6000, "first row unmounted");
+	// A labelled cell already exists for the old collection. Wait for the
+	// topic palette to cross the page boundary before checking every cell.
 	dev.call(frame, "command", "colour", "topic");
-	await dev.until(() => app.state.colorBy === "topic" && panel.tree.querySelector(".cg-library-colour[aria-label]"),
-		5000, "topic colours");
+	await dev.until(() => {
+		if (app.state.colorBy !== "topic") return false;
+		const topic = app.groups.find(group => group.key === app.byID.get(String(last.id))?.g);
+		const cell = panel.tree.querySelector('.cg-library-colour[data-item-id="' + last.id + '"]');
+		return topic && cell?.title === topic.name;
+	}, 5000, "visible topic colour");
 	await painted(dev.win);
 	const scrolled = checkCells(workspace);
 	await row.selectItem(Number(first.dataset.itemId));
@@ -90,7 +96,14 @@ async function bounds(dev, handle, label) {
 	const { min, max, vertical } = handle.track;
 	const keys = vertical ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
 	check(win.document.activeElement === handle, "No keyboard focus on " + label);
-	check(handle.matches(":focus-visible") && win.getComputedStyle(handle).boxShadow !== "none", "No visible ring on " + label);
+	const focus = {
+		foreground: Services.focus.activeWindow === win,
+		document: win.document.hasFocus(),
+		visible: handle.matches(":focus-visible"),
+		shadow: win.getComputedStyle(handle).boxShadow
+	};
+	(dev.report.dividers ??= {})[label] = focus;
+	check(focus.visible && focus.shadow !== "none", "No visible ring on " + label + " " + JSON.stringify(focus));
 	check(handle.title === handle.getAttribute("aria-label") && handle.title && handle.tabIndex === 0, "Unnamed " + label);
 	check(handle.getAttribute("role") === "separator" && min < max, "Unusable range on " + label);
 	check(handle.getAttribute("aria-orientation") === (vertical ? "vertical" : "horizontal"), "Wrong divider direction");
