@@ -124,10 +124,11 @@ if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, `CG_TEST_RUN=
 const args = ["-profile", profile, "-datadir", data, "-no-remote", "-purgecaches"];
 if (process.platform === "win32") args.push("-wait-for-browser");
 if (interactive) console.log("Using a disposable Zotero library. Quit the demo window when you finish.");
-// Give each interactive macOS demo its own app instance. Launch Services
-// keeps the window alive after the script verifies the initial screen.
+// A command-line macOS process can have no active window. Ask Launch Services
+// to activate a fresh instance when checking focus between real windows.
 const executable = resolve(binary);
-const launchApp = interactive && process.platform === "darwin" && executable.endsWith(".app/Contents/MacOS/zotero");
+const foreground = ["sequences", "editor-journeys", "workspace-checks", "reading-journeys"].includes(name);
+const launchApp = (interactive || foreground) && process.platform === "darwin" && executable.endsWith(".app/Contents/MacOS/zotero");
 // An upgrade is two genuine launches. Both use the same test data, preferences
 // and driver. No part of the second launch may seed a missing first-run state.
 async function launch(version, phase, installer) {
@@ -138,7 +139,7 @@ async function launch(version, phase, installer) {
 		}));
 	}
 	const result = launchApp
-		? spawnSync("/usr/bin/open", ["-n", "-a", resolve(executable, "../../.."), "--args", ...args], { stdio: "inherit" })
+		? spawnSync("/usr/bin/open", ["-n", ...(interactive ? [] : ["-W"]), "-a", resolve(executable, "../../.."), "--args", ...args], { stdio: "inherit", timeout })
 		: spawnSync(executable, args, { stdio: "inherit", timeout });
 	if (result.error) throw result.error;
 	if (result.status !== 0) throw Error("Zotero exited with " + (result.signal || result.status));
