@@ -43,6 +43,27 @@ const settled = () => new Promise(resolve => setImmediate(resolve));
 const { elements, document, window, context, receiveMessage, app } = loadPage();
 const renderToolbarState = app.renderToolbarState;
 
+// A topic remains available for selection in a read-only group. Neither the
+// menu nor a delayed command from an old popup should ask Zotero to write.
+{
+	for (const [editable, collectionID, colour, allowed] of [
+		[false, 1, "topic", false], [true, null, "topic", false],
+		[true, 1, "collection", false], [true, 1, "topic", true]
+	]) {
+		const page = loadPage();
+		const calls = answerHost(page, { menu: "collection" });
+		page.app.state = { colorBy: colour };
+		page.app.data = { collectionID };
+		page.app.groups = [{ key: "t0", name: "Travel" }];
+		page.app.nodes = [{ id: "4", g: "t0", editable }];
+		await page.app.groupMenu({ preventDefault() {} }, "t0");
+		const command = calls[0].args[0].find(item => item.id === "collection");
+		assert.equal(command.disabled, !allowed, "topic menu respects group permissions");
+		assert.equal(calls.some(call => call.method === "makeCollection"), allowed);
+	}
+	console.log("ok - only writable collections offer a subcollection from a topic");
+}
+
 // Host requests can complete after switching the visible list or the theme.
 {
 	const originalHost = app.host;

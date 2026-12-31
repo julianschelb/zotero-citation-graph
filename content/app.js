@@ -1102,18 +1102,22 @@
 		async groupMenu(event, key) {
 			event.preventDefault();
 			const group = this.groups.find(x => x.key === key);
-			const ids = this.nodes.filter(n => n.g === key).map(n => n.id);
+			const papers = this.nodes.filter(paper => paper.g === key);
+			const ids = papers.map(paper => paper.id);
+			// A topic can still be selected in a read-only group. The host checks
+			// current library permissions again when creating the collection.
+			const canCreate = this.state.colorBy === "topic" && this.data.collectionID && papers.some(paper => paper.editable);
 			const choice = await host.menu([
 				{ id: "select", label: `Select These ${ids.length} Items` },
 				{ id: "solo", label: "Show Only This Group" },
 				{ id: "all", label: "Show All Groups" },
 				{ separator: true },
-				{ id: "collection", label: "New Subcollection from These Items", disabled: this.state.colorBy !== "topic" || !this.data.collectionID }
+				{ id: "collection", label: "New Subcollection from These Items", disabled: !canCreate }
 			], event.clientX, event.clientY);
 			if (choice === "select") this.select(ids);
 			else if (choice === "solo") this.setHidden(this.groups.filter(x => x.key !== key).map(x => x.key));
 			else if (choice === "all") this.setHidden([]);
-			else if (choice === "collection") {
+			else if (choice === "collection" && canCreate) {
 				try {
 					await host.makeCollection(group.name, ids);
 				}
