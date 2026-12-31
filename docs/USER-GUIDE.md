@@ -21,7 +21,7 @@ To find your first links, open the Citation Graph tab of the panel. Click the gr
 
 While a lookup runs, the status line shows progress and a Cancel button. Cancelling keeps the batches already saved. If a service is unavailable or you reach a request limit, choose Details. Dismiss the message and choose Look Up later to retry the unfinished papers.
 
-You can open the same graph or canvas in the panel, in a tab and in a second window. Edit in the window you’re using. The others pick up the saved changes when you return.
+You can open the same graph or canvas in the panel, in a tab and in a second window. Edit in the window you’re using. The others pick up the saved changes when you return. Each tab keeps its own selected papers.
 
 ## Start with a collection
 

@@ -132,7 +132,9 @@ var CitationGraphDeskState = {
 	// being used. The rest of the saved view is the user's work.
 	contents(json) {
 		const state = JSON.parse(json);
-		for (const key of ["selected", "view", "sidebar"]) delete state[key];
+		// libraryFrames records the size used to centre each camera, including
+		// the space above the lookup row when no paper is selected.
+		for (const key of ["selected", "view", "sidebar", "libraryFrames"]) delete state[key];
 		for (const view of [state.graph, state.timeline, state.desk, state.desk?.own]) {
 			if (view) delete view.transform;
 		}

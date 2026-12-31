@@ -155,6 +155,9 @@ var CitationGraphEditors = {
 	reload(entry) {
 		if (entry.libraryPane) entry.libraryPane.reload(entry);
 		else {
+			// Restore this tab’s paper, including an explicit empty selection.
+			// The shared file can hold another window’s most recent selection.
+			entry.initialSelection = entry.selected?.slice();
 			// The new document says when it is ready. Until then a message would reach the old one.
 			entry.iframe._cgReady = entry.canvasShown = false;
 			entry.iframe.contentWindow.location.reload();

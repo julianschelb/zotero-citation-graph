@@ -1,7 +1,24 @@
 /* One board and one graph, used in the pane, a full tab and a second main window.
  * Read the files back independently: a page can display edits that it never saved. */
-/* global IOUtils, Services, Zotero */
+/* global IOUtils, PathUtils, Services, Zotero, atob */
 /* exported scenario */
+async function captureRestoredRow(dev, tab, row) {
+	const owner = tab.win;
+	row.scrollIntoView({ block: "nearest" });
+	await new Promise(resolve => owner.requestAnimationFrame(() => owner.requestAnimationFrame(resolve)));
+	const box = row.getBoundingClientRect();
+	const offset = tab.iframe.getBoundingClientRect();
+	const rect = new owner.DOMRect(offset.x + box.x, offset.y + box.y, box.width, box.height);
+	const bitmap = await owner.browsingContext.currentWindowGlobal.drawSnapshot(rect, 3, "rgb(128,128,128)");
+	const canvas = owner.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+	canvas.width = bitmap.width;
+	canvas.height = bitmap.height;
+	canvas.getContext("2d").drawImage(bitmap, 0, 0);
+	bitmap.close();
+	const data = atob(canvas.toDataURL("image/png").split(",")[1]);
+	await IOUtils.write(PathUtils.join(dev.out, "restored-row.png"), Uint8Array.from(data, c => c.charCodeAt(0)));
+}
+
 async function scenario(dev) {
 	const { plugin, win } = dev;
 	const { items, collection } = await dev.seed({ pdfDir: plugin.pref("devPDFs", ""), limit: 32 });
@@ -403,6 +420,11 @@ async function scenario(dev) {
 				await graphReady(secondGraph, expected);
 				check(secondGraph().win === other && !ownsFile(graphTab), "The second graph did not take over");
 			});
+			await act("Choose a paper to keep open in the second graph", async () => {
+				find(secondGraph, '#papers [data-item="' + paper.id + '"]').click();
+				await wait(() => secondGraph().details.item?.id === paper.id && app(secondGraph).selected.has(String(paper.id)),
+					"second graph and sidebar show the chosen paper");
+			});
 			await act("Add shared references and return to the first window", async () => {
 				expected.coupling = toggle(secondGraph, "coupling");
 				await focus(win);
@@ -420,9 +442,23 @@ async function scenario(dev) {
 			});
 		});
 		await shared("E16", "Keep a final graph change when closing a window", async act => {
+			// Seed 7, action 23. Make the other window reload a real edit
+			// while the list and the second graph have different selections.
+			await act("Clear the first list and change a shared relation", async () => {
+				view.itemsView.selection.clearSelection();
+				await wait(() => app(panelGraph).selected.size === 0, "empty list selection");
+				expected.coauthor = toggle(panelGraph, "coauthor");
+				await stored(panelGraph);
+			});
 			await act("Focus the other graph again", async () => {
 				await focus(other);
 				await graphReady(secondGraph, expected);
+				const tab = secondGraph();
+				const row = find(secondGraph, '#papers [data-item="' + paper.id + '"]');
+				await captureRestoredRow(dev, tab, row);
+				check(row.getAttribute("aria-selected") === "true", "The chosen row is no longer highlighted");
+				check([...app(secondGraph).selected].join() === String(paper.id) && tab.selected.join() === String(paper.id)
+					&& tab.details.item?.id === paper.id, "The reloaded graph lost its own selection");
 			});
 			await act("Change citation visibility and immediately close the second window", async () => {
 				expected.citation = toggle(secondGraph, "citation");

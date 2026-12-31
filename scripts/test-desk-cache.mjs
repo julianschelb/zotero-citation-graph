@@ -202,6 +202,8 @@ assert.equal(await desk.load("both"), saved("window zero"));
 	const key = "looking", file = desk.file(key);
 	const view = (text, selected, camera) => JSON.stringify({
 		view: selected.length ? "graph" : "desk", selected, sidebar: { open: !selected.length },
+		// In the library the lookup row changes height when a selection clears.
+		libraryFrames: { force: [437, selected.length ? 782 : 763.2] },
 		graph: { positions: { P: [1, 2] }, transform: camera, transforms: { pathways: camera } },
 		timeline: { transform: camera }, desk: { notes: [{ text }], transform: camera }
 	});

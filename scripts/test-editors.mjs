@@ -106,11 +106,14 @@ assert.deepEqual(took(), ["restored tab flushes", "store flushed"]);
 assert.deepEqual([editors.edits(pane), pane.suspended], [true, false]);
 
 // Work that the other page saved is: the pane loads its page again, a tab its document.
+restored.initialSelection = ["13"];
+restored.selected = [];
 write(FILE, "work 2|camera b");
 win.Zotero_Tabs.selectedID = "tab-1";
 editors.changed(plugin, win);
 await settle();
 assert.deepEqual(took(), ["pane flushes", "store flushed", "restored tab reloads"]);
+assert.deepEqual(restored.initialSelection, [], "a cleared tab cannot inherit another window’s selection");
 assert.deepEqual([restored.suspended, restored.iframe._cgReady], [true, false], "the old document may neither save nor take messages");
 restored.read();
 assert.deepEqual([editors.edits(restored), restored.suspended], [true, false], "the new document edits");
@@ -240,6 +243,9 @@ console.log("ok - the page in front edits, a page behind it rests, and a page lo
 	editors.changed(plugin, other);
 	assert.deepEqual(took(), [], "also when its window is told about a change of tab");
 
+	// Each tab keeps its own current selection, even after an earlier handoff.
+	there.initialSelection = ["11"];
+	there.selected = ["13", "15"];
 	// What the editor stores reaches the page that the other window shows.
 	write(file, "work 2");
 	here.session.desk.seen = "work 2";
@@ -249,6 +255,8 @@ console.log("ok - the page in front edits, a page behind it rests, and a page lo
 	await new Promise(resolve => setTimeout(resolve, 30));
 	assert.deepEqual(took(), ["second window reloads"], "once for a burst of saves");
 	assert.equal(there.suspended, true, "and it still rests");
+	assert.deepEqual(there.initialSelection, there.selected, "restore the current selection on reload");
+	assert.notEqual(there.initialSelection, there.selected, "pass a snapshot to the loading page");
 	there.read();
 	assert.deepEqual([editors.edits(here), there.suspended], [true, true]);
 	editors.saved(plugin, there);

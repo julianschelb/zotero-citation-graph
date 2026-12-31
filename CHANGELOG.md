@@ -10,6 +10,7 @@
 - Cancel stops a lookup from the status line and keeps completed batches. Unanswered or unusable replies leave papers available to retry. Disabling the plugin closes its lookup window.
 - Zotero’s progress window separates papers to retry from papers with no match. Request limits, service outages and long errors now fit in a short message. A ✕ marks failures in both themes.
 - Settings → Citation Graph shows the stored item count again. Confirm or cancel deletion beside the count. If deletion fails, Settings shows how many items remain and lets you try again.
+- A graph tab keeps its selected papers when another window changes the same graph. Resizing the panel no longer looks like an edit to the saved graph.
 - Turning off Keep This PDF shows the selected paper immediately. Returning from Attachments to Citations keeps the chosen section in view while the PDF preview loads.
 - Small Canvas cards show complete lines of a long title. Hover over the heading, title or publication name to read the full text.
 - Narrow graphs make more room for paper labels. Returning from Canvas to Graph brings the selected paper into view if it belongs to the graph.
