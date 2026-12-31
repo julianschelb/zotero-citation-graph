@@ -47,6 +47,8 @@
 		// Explicit user actions that may leave the current view.
 		settings(app) { app.host.openSettings(); },
 		keys(app) { app.host.showText("Keyboard Shortcuts", SHORTCUTS); },
+		read: app => app.readPDFs(),
+		"read-all": app => app.readPDFs(null, true),
 		lookup: app => app.lookup(null),
 		"lookup-all": app => app.lookup(null, true),
 		open: (app, paperID) => app.openPaper(paperID),
@@ -125,20 +127,39 @@
 		},
 
 
-		/** The host reports the progress and the result in the status bar. A lookup
-		 * that fails is the answer to this call, and can be tried again from there. */
-		async lookup(ids, again = false) {
-			const button = findElement("#tb-lookup");
+		// Once per collection opening. A refresh after Stop, a tag change or an
+		// overview round trip must not start another read.
+		readOnOpen(data) {
+			if (!data.collectionID || this.openedCollection === data.collectionID || !data.nodes.length) return;
+			this.openedCollection = data.collectionID;
+			if (data.sources?.pdf && data.sources.readOnOpen) this.readPDFs();
+		},
+
+		readPDFs(ids = null, force = false) {
+			if (this.view?.showingLookup) this.view.dismissLookup();
+			return this.requestCitations("#tb-read", "Could not read PDFs", () => this.host.readPDFs(ids, force));
+		},
+
+		lookup(ids, again = false) {
+			return this.requestCitations("#tb-lookup", "Could not look up citations",
+				() => ids ? this.host.fetchItems(ids) : this.host.fetch(again));
+		},
+
+		/** A failed command retries only the source and papers originally requested. */
+		async requestCitations(selector, title, request) {
+			const button = findElement(selector);
+			if (button.disabled) return;
 			button.disabled = true;
 			try {
-				const answer = JSON.parse(ids ? await this.host.fetchItems(ids) : await this.host.fetch(again));
-				this.suggestions = null;
+				const answer = JSON.parse(await request());
 				this.setData(answer?.graph);
 			}
-			catch (e) {
-				this.note.failure("Could not look up citations", e.message, () => this.lookup(ids, again));
+			catch (error) {
+				this.note.failure(title, error.message, () => this.requestCitations(selector, title, request));
 			}
-			button.disabled = false;
+			finally {
+				button.disabled = false;
+			}
 		},
 
 		/** The host rejects when the chosen file cannot be written. Cancelling the dialog is not an error. */

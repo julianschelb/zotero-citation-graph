@@ -108,7 +108,7 @@
 			const tooltip = [paper.title, [authors, paper.year].filter(Boolean).join(" ")].filter(Boolean).join("\n");
 			return `<button class="r paper" role="option" tabindex="-1" aria-setsize="${total}" aria-posinset="${position}"
 				data-item="${paper.id}" aria-selected="${this.selected.has(paper.id)}" title="${escapeHTML(tooltip)}">
-				<span class="dot${paper.resolved ? "" : " hollow"}" style="--c:${paper.c}"></span>${this.typeIcon(paper)}
+				<span class="dot${paper.resolved || paper.hasPDFLink ? "" : " hollow"}" style="--c:${paper.c}"></span>${this.typeIcon(paper)}
 				<span class="main-text"><span class="primary">${escapeHTML(primary)}</span>${subtitle}</span>
 				${this.paperCount(paper)}
 			</button>`;
@@ -116,15 +116,19 @@
 
 		paperCount(paper) {
 			if (!this.state.sidebar.showCounts) return "";
-			if (!paper.resolved) {
-				const reason = paper.notFound ? "Not found in the catalogues" : "Not looked up yet";
+			const overall = this.state.sort === "total";
+			if (!paper.resolved && (overall || !paper.hasPDFLink)) {
+				const reason = this.data?.sources?.catalogue === false
+					? (overall ? "No catalogue total available" : "No PDF links in this view")
+					: (paper.notFound ? "Not found in the catalogues" : "Not looked up yet");
 				return `<span class="n" title="${reason}">–</span>`;
 			}
-			const overall = this.state.sort === "total";
 			const count = overall ? paper.cited : paper.local;
 			if (!overall && !count) return "";
-			const label = overall ? "citations overall" : "citations in this view";
-			return `<span class="n" title="${count} ${label}">${count.toLocaleString()}</span>`;
+			const source = paper.citedBySources ? " from " + paper.citedBySources : "";
+			const label = overall ? "citations overall" : "citations in this view" + source;
+			const description = count.toLocaleString() + " " + label;
+			return `<span class="n" title="${description}" aria-label="${description}">${count.toLocaleString()}</span>`;
 		},
 
 		// Only materialize the visible rows and a margin on each side. Keep the

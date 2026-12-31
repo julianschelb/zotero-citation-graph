@@ -249,7 +249,10 @@
 		createPath(link) {
 			link._p = el("path", { class: `link ${link.kind}` }, this.gLinks);
 			link._p._emphasis = "";
-			if (link.kind === "citation") link._p.setAttribute("marker-end", "url(#arrow)");
+			if (link.kind === "citation") {
+				link._p.setAttribute("marker-end", "url(#arrow)");
+				if (link.via?.length === 1 && link.via[0] === "pdf") link._p.setAttribute("data-pdf-only", "");
+			}
 		}
 
 		/** Create the SVG elements for one paper and attach its interaction handlers. */
@@ -348,10 +351,14 @@
 		// Negative results can change the lookup prompt without changing geometry.
 		refreshNotice() {
 			if (!this.nodes.length) return this.showNotice("none");
-			const canLookup = !this.app.settings?.embedded && !this.app.state.lookupDismissed && !this.links.length
+			const sources = this.app.settings?.sources;
+			const automatic = sources?.pdf && sources.readOnOpen && this.app.data?.collectionID;
+			const canLookup = !automatic && !this.app.settings?.embedded && !this.app.state.lookupDismissed && !this.links.length
 				&& this.app.nodes.every(paper => !paper.resolved && !paper.notFound);
-			if (!this.notice.hidden && this.showingLookup && canLookup && this.lookupCount === this.app.nodes.length) return;
-			this.lookupCount = this.app.nodes.length;
+			const { pdf, catalogue } = sources || {};
+			const prompt = [this.app.nodes.length, pdf, catalogue].join("/");
+			if (!this.notice.hidden && this.showingLookup && canLookup && this.prompt === prompt) return;
+			this.prompt = prompt;
 			this.showNotice(canLookup ? "nodata" : null);
 		}
 
@@ -365,16 +372,18 @@
 				this.notice.innerHTML = `<h2>No Items</h2><p>${app.hidden.size ? hidden : empty}</p>`;
 			}
 			else if (kind === "nodata") {
-				const count = app.nodes.length === 1 ? "this item" : `all ${app.nodes.length} items`;
-				this.notice.innerHTML = `<h2>Look up citation links?</h2>
-					<p>To find links for ${count}, Citation Graph sends titles and DOIs to OpenAlex and, if enabled, Semantic Scholar.</p>
-					<p>You can browse your papers now and look up citations later from the toolbar.</p>
+				const { pdf, catalogue } = app.settings?.sources || { catalogue: true };
+				this.notice.innerHTML = `<h2>Find citation links</h2>
+					${pdf ? "<p>Read PDFs to find references to papers in this library. Nothing leaves your computer.</p>" : ""}
+					${catalogue ? "<p>Looking online sends titles and DOIs to OpenAlex and, if enabled, Semantic Scholar.</p>" : ""}
 					<div class="notice-actions">
-						<button class="btn" id="skip-lookup">Continue Without Lookup</button>
-						<button class="btn primary" id="start-lookup">Look Up Citations</button>
+						${pdf ? '<button class="btn primary" id="start-read">Read PDFs</button>' : ""}
+						${catalogue ? `<button class="btn ${pdf ? "" : "primary"}" id="start-lookup">Look Up Online</button>` : ""}
+						<button class="btn" id="skip-lookup">Browse Papers</button>
 					</div>`;
 				this.notice.querySelector("#skip-lookup").onclick = () => this.dismissLookup();
-				this.notice.querySelector("#start-lookup").onclick = () => app.command("lookup");
+				if (pdf) this.notice.querySelector("#start-read").onclick = () => app.command("read");
+				if (catalogue) this.notice.querySelector("#start-lookup").onclick = () => app.command("lookup");
 			}
 		}
 
@@ -464,7 +473,7 @@
 		dress(paper) {
 			const group = paper._g, lab = group._label;
 			group.style.setProperty("--c", paper.c);
-			group.classList.toggle("unresolved", !paper.resolved);
+			group.classList.toggle("unresolved", !paper.resolved && !paper.hasPDFLink);
 			group._body.setAttribute("r", paper._r);
 			group._selection.setAttribute("r", paper._r + 4.2);
 			this.labelIcon(lab, paper.type);

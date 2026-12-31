@@ -113,12 +113,12 @@
 
 	function focalEdges(incident, byID, frame) {
 		const links = [], exits = [];
-		for (const { s, t, source, target, kind } of incident) {
+		for (const { s, t, source, target, kind, via } of incident) {
 			if (!byID.has(s) && !byID.has(t)) continue;
 			const a = byID.get(s) || project(source, frame);
 			const b = byID.get(t) || project(target, frame);
 			const layer = byID.has(s) && byID.has(t) ? links : exits;
-			layer.push({ a, b, count: 1, kind });
+			layer.push({ a, b, count: 1, kind, via });
 		}
 		return { links, exits };
 	}
@@ -132,7 +132,7 @@
 			const a = byID.get(link.s), b = byID.get(link.t);
 			if (!a || !b || a === b) continue;
 			const key = a.id + ":" + b.id + ":" + link.kind;
-			if (!pairs.has(key)) pairs.set(key, { a, b, count: 0, kind: link.kind });
+			if (!pairs.has(key)) pairs.set(key, { a, b, count: 0, kind: link.kind, via: link.via });
 			pairs.get(key).count++;
 		}
 		const rows = [...pairs.values()];

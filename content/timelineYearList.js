@@ -92,7 +92,7 @@
 			row.style.top = index * this.rowHeight + "px";
 			const byline = [(paper.authors || []).join("; "), paper.year].filter(Boolean).join(" ");
 			row.title = [paper.title, byline].filter(Boolean).join("\n");
-			html("span", paper.resolved ? "dot" : "dot hollow", row).style.setProperty("--c", paper.c);
+			html("span", paper.resolved || paper.hasPDFLink ? "dot" : "dot hollow", row).style.setProperty("--c", paper.c);
 			if (paper.type) {
 				// refreshIcons() fills in the address once Zotero has supplied it.
 				const image = html("img", "ti", row), url = app.iconURL(paper);

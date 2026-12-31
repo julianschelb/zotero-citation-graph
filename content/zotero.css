@@ -169,6 +169,34 @@
 }
 .citation-graph-section .cg-button:hover { background-color: var(--fill-quinary); }
 .citation-graph-section .cg-button:focus-visible { outline: 2px solid var(--color-focus-border); }
+/* Keep long titles and unbroken DOIs within Zotero's resizable item pane. */
+.citation-graph-section .row[data-sources] {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 0;
+	overflow-wrap: anywhere;
+}
+.citation-graph-section .cg-evidence {
+	margin-inline: 24px 12px;
+	min-width: 0;
+}
+.citation-graph-section .row[data-kind="possible"] .cg-evidence { margin-inline-start: 4px; }
+.citation-graph-section .cg-source {
+	color: var(--accent-blue);
+	cursor: pointer;
+	padding-block: 2px;
+	border-radius: 3px;
+}
+.citation-graph-section .cg-source:focus-visible { outline: 2px solid var(--color-focus-border); }
+.citation-graph-section .cg-snippet {
+	margin: 2px 0 6px;
+	padding: 4px 8px;
+	border-inline-start: 2px solid var(--fill-tertiary);
+	background: var(--fill-quinary);
+	color: var(--fill-primary);
+	white-space: normal;
+	user-select: text;
+}
 .citation-graph-section .cg-sort::after {
 	content: "";
 	display: inline-block;
@@ -254,6 +282,7 @@
 .cg-mini-plot { position: relative; direction: ltr; height: calc(var(--rows) * 5em); }
 /* Apply opacity once so overlapping parts of a branch stay the same colour. */
 .cg-mini-plot svg { width: 100%; height: 100%; position: absolute; inset: 0; pointer-events: none; opacity: .65; }
+.cg-mini-plot path[data-pdf-only] { stroke-dasharray: 6 3; }
 .cg-mini-plot path { fill: none; vector-effect: non-scaling-stroke; stroke: var(--tone); stroke-width: 2; }
 .cg-mini button {
 	appearance: none; min-width: 0; border: 0; background: none;

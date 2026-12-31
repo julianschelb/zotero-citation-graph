@@ -16,6 +16,11 @@
 	const host = bridge.host;
 	// Never looked up, or left unanswered by a catalogue that can be asked again.
 	const needsLookup = paper => paper.incomplete || (!paper.resolved && !paper.notFound);
+	// Merge provenance for one count, independently of other papers and of
+	// the opposite direction. A joint link still adds just one to its count.
+	const bothSources = "PDFs and catalogues";
+	const mergeSources = (before, next) => before && before !== next ? bothSources : next;
+
 	const App = {
 		...window.CGViewState,
 		...window.CGPaperList,
@@ -257,6 +262,7 @@
 			if (!data || (data.sequence && data.sequence < this.lastSequence)) return;
 			if (data.sequence) this.lastSequence = data.sequence;
 			if (data.limited) return this.showOverview(data);
+			if (data.sources) this.settings.sources = data.sources;
 
 			if (this.picker && !this.picker.root.hidden) {
 				this.picker.hide();
@@ -278,6 +284,7 @@
 			this.restorePaperSelection(first);
 			this.derive();
 			this.displayData(first, same);
+			this.readOnOpen(data);
 			this.loadIcons(this.nodes.map(n => n.type));
 			if (this.pendingFocus) {
 				this.goToPaper(this.pendingFocus);
@@ -381,13 +388,30 @@
 			for (const node of this.nodes) {
 				node.local = 0;
 				node.builds = 0;
+				node.hasPDFLink = false;
+				node.referenceSources = node.citedBySources = "";
 				const author = node.first_author || (node.title || "").split(/\s+/).slice(0, 2).join(" ") || "Untitled";
 				node.label = node.year ? `${author} ${node.year}` : author;
 			}
-			for (const citation of this.links.citation || []) {
-				citation.source.local++;
-				citation.target.builds++;
+			// Count a citation once even when both catalogues and the PDF agree.
+			const citations = this.links.citation || [];
+			this.pdfOnlyCount = 0;
+			let sources = "";
+			for (const { source, target, via } of citations) {
+				source.local++;
+				target.builds++;
+				let origin = "catalogues";
+				if (via?.includes("pdf")) {
+					source.hasPDFLink = target.hasPDFLink = true;
+					origin = via.length === 1 ? "PDFs" : bothSources;
+					if (via.length === 1) this.pdfOnlyCount++;
+				}
+				source.citedBySources = mergeSources(source.citedBySources, origin);
+				target.referenceSources = mergeSources(target.referenceSources, origin);
+				sources = mergeSources(sources, origin);
 			}
+			const enabled = this.data?.sources;
+			this.linkSources = sources || (enabled?.catalogue === false ? "PDFs" : enabled?.pdf ? bothSources : "catalogues");
 		},
 
 		/** Graph colouring and Desk grouping share a result until a source changes. */
@@ -556,6 +580,7 @@
 				${this.settings.embedded ? this.libraryControls() : ""}
 				<button class="tb text only-graph" id="tb-layout" aria-haspopup="menu" aria-label="${strings.layout}">${icon("layout")}<span>${strings.layout}</span>${icon("caret", "caret")}</button>
 				<button class="tb" id="tb-display" title="${strings.display}" aria-label="${strings.display}" aria-haspopup="menu">${icon("sliders")}${icon("caret", "caret")}</button>
+				<button class="tb text" id="tb-read" aria-label="${strings.read}" title="Find citations in local PDFs without sending anything" hidden>${icon("read")}<span>${strings.read}</span></button>
 				<button class="tb text" id="tb-lookup" aria-label="${strings.lookup}" hidden>${icon("lookup")}<span class="lookup-text">${strings.lookup}</span><span class="badge"></span></button>
 				<button class="tb" id="tb-export" title="Save the visible view or export the items and links in this graph, including hidden groups" aria-label="${strings.export}" aria-haspopup="menu">${icon("share")}${icon("caret", "caret")}</button>`;
 		},
@@ -595,6 +620,7 @@
 			findElement("#tb-layout").onclick = e => this.menu(e.currentTarget, this.layoutMenu());
 			findElement("#tb-display").onclick = e => this.menu(e.currentTarget, this.displayMenu());
 			findElement("#tb-export").onclick = e => this.menu(e.currentTarget, this.exportMenu());
+			findElement("#tb-read").onclick = () => this.command("read");
 			findElement("#tb-lookup").onclick = () => this.command("lookup");
 			findElement("#zoom-in").onclick = () => this.view && this.view.zoom(1.25);
 			findElement("#zoom-out").onclick = () => this.view && this.view.zoom(0.8);
@@ -704,8 +730,9 @@
 			// independently of the thumbnails loaded for smaller graphs.
 			findElement("#tb-reader").hidden = !this.settings.readerAvailable;
 			findElement("#tb-layout").title = `Graph layout: ${strings.layouts[this.state.graph.layout]}`;
+			findElement("#tb-read").hidden = !this.settings.sources?.pdf || !this.nodes.length;
 			// Only shown while there is something to look up.
-			const n = this.nodes.filter(needsLookup).length;
+			const n = this.pendingLookups();
 			findElement("#tb-lookup").hidden = !n;
 			findElement("#tb-lookup .badge").textContent = n;
 			findElement("#tb-lookup").title = `${n} of the ${this.nodes.length} items need a lookup or retry`;
@@ -751,8 +778,10 @@
 			const desk = this.state.view === "desk";
 			const sizeHint = this.state.sizeBy === "local" ? "Larger dots have more citations here." : "Larger dots have more citations overall.";
 			const colourHint = desk ? "The colour beside a title shows its group."
-				: sizeHint + (this.nodes.some(n => !n.resolved) ? " Hollow dots have no citation data." : "");
+				: sizeHint + (this.nodes.some(n => !n.resolved && !n.hasPDFLink) ? " Hollow dots have no citation data." : "");
 			const relationsHint = strings.layerHints.citation;
+			const pdfHint = this.pdfOnlyCount
+				? '<div class="hint">Dashed arrows are citations found only in PDFs. Open Citations in the item pane to see the text.</div>' : "";
 			const details = this.data.citationOnly
 				? '<div class="hint">Use Overview to open a smaller set with more relations and paper details.</div>' : "";
 			const layers = Object.keys(strings.layers).filter(k => (this.links[k] || []).length || k === "citation");
@@ -770,7 +799,7 @@
 				(desk ? "" : sectionHTML("relations", strings.relations,
 					`<div class="rowlist">${layers.map(k => `<label class="r layer" title="${escapeHTML(strings.layerHints[k])}"><input type="checkbox" data-layer="${k}" ${this.state.layers[k] ? "checked" : ""}>${lineSample(k)}
 						<span class="main-text">${strings.layers[k]}</span><span class="n">${(this.links[k] || []).length}</span></label>`).join("")}</div>
-					${details}`, { hint: relationsHint })) +
+					${pdfHint}${details}`, { hint: relationsHint })) +
 				sectionHTML("missing", strings.missing, `<div id="missing"></div>`, { count: this.data.missing || "" }) + `</div>`;
 			this.renderPapers();
 			this.renderMissing();
@@ -806,7 +835,7 @@
 		renderMissing() {
 			const box = findElement("#missing");
 			if (!box) return;
-			if (this.data.citationOnly) {
+			if (this.data.citationOnly || this.data.sources?.catalogue === false) {
 				box.closest(".sec").hidden = true;
 				return;
 			}
@@ -862,7 +891,7 @@
 		},
 
 		async loadSuggestions(box, button) {
-			if (!this.data?.missing || this.data.citationOnly) return;
+			if (!this.data?.missing || this.data.citationOnly || this.data.sources?.catalogue === false) return;
 			button.disabled = true;
 			button.textContent = "Looking up…";
 			try {
@@ -889,16 +918,19 @@
 			const link = (group, title, label) =>
 				`<button class="link" data-go="${group}" title="${title}" aria-haspopup="menu">${label}</button>`;
 			let html = `<b>${this.typeIcon(paper)}${escapeHTML(paper.label)}</b>`;
-			if (paper.resolved) {
+			if (paper.resolved || paper.hasPDFLink) {
 				const marker = direction => `<span class="key" style="--k:var(--link-${direction})"></span>`;
 				// A short status line leaves out what only adds to the two links.
 				const here = text => text.replace(" here)", '<span class="wide"> here</span>)');
-				html += link("cites", "Show all references in your library, including papers outside this view",
+				const describe = (group, sources) => "Show all " + group + " in your library, including papers outside this view." +
+					(sources ? " Count here from " + sources + "." : "");
+				html += link("cites", describe("references", paper.referenceSources),
 					marker("in") + here(strings.referencesHere(paper.builds)));
-				html += link("citedBy", "Show all citing papers in your library, including papers outside this view",
+				html += link("citedBy", describe("citing papers", paper.citedBySources),
 					marker("out") + here(strings.citedByHere(paper.local)));
 				if (paper.cited) html += `<span class="wide"> · ${paper.cited.toLocaleString()} citations overall</span>`;
 			}
+			else if (this.data?.sources?.catalogue === false) html += " · no PDF links in this view";
 			else html += paper.notFound ? " · not found in the catalogues. Citations may be missing." : " · not looked up yet";
 			if (paper.notes) html += " · " + link("notes", "Show Zotero notes", `${paper.notes} <span class="wide">Zotero </span>${paper.notes === 1 ? "note" : "notes"}`);
 			const count = this.navigation.linkedNotes(paper).length;
@@ -920,7 +952,14 @@
 
 		/** Papers that no catalogue was asked about yet, or that a service did not answer for. */
 		pendingLookups() {
+			if (this.settings.sources?.catalogue === false) return 0;
 			return this.nodes.filter(needsLookup).length;
+		},
+
+		citationStatusActions(pending) {
+			const read = this.settings.sources?.pdf && this.nodes.length
+				? ' · <button class="link" id="status-read">Read PDFs</button>' : "";
+			return read + (pending ? ` · ${pending} need a lookup or retry <button class="link" id="status-lookup">Look Up Online</button>` : "");
 		},
 
 		renderStatus() {
@@ -940,14 +979,15 @@
 				html = `<b>${this.matchCount}</b> of ${this.nodes.length} items match “${escapeHTML(query)}”`;
 			}
 			else {
-				const pending = this.pendingLookups(), unknown = this.nodes.filter(x => x.notFound).length;
+				const pending = this.pendingLookups();
+				const unknown = this.settings.sources?.catalogue === false ? 0 : this.nodes.filter(x => x.notFound).length;
 				const lists = this.nodes.filter(x => x.refs > 0).length;
 				const count = this.data.total > this.nodes.length
 					? `Showing ${this.nodes.length.toLocaleString()} of ${this.data.total.toLocaleString()} items · <button class="link" id="status-overview" title="Papers ranked by cached citation counts. Filter the entire collection.">Overview</button>`
 					: `${this.nodes.length} items`;
-				html = `${count} · ${cites} citation links` +
+				html = `${count} · ${cites} citation links from ${this.linkSources}` +
 					(lists && lists < this.nodes.length ? ` · <span title="If a reference list is missing, you can still see which papers cite that item.">reference lists known for ${lists}</span>` : "") +
-					(pending ? ` · ${pending} need a lookup or retry <button class="link" id="status-lookup">Look Up</button>` : "") +
+					this.citationStatusActions(pending) +
 					(unknown ? ` · <span title="Books, older works and works without a DOI are often not in the catalogues. They stay in the view; link them by hand.">${unknown} not found in the catalogues</span>` : "");
 			}
 			// The line of one paper is the longest. A narrow graph gives it a row of its own sooner.
@@ -959,6 +999,8 @@
 			}
 			const overview = findElement("#status-overview");
 			if (overview) overview.onclick = () => this.command("overview");
+			const read = findElement("#status-read");
+			if (read) read.onclick = () => this.command("read");
 			const b = findElement("#status-lookup");
 			if (b) b.onclick = () => this.command("lookup");
 			const pair = findElement("#link-pair");
@@ -973,10 +1015,24 @@
 		},
 
 		// ---------------------------------------------------------------- tooltip of a paper
+		citationTip(paper) {
+			if (!paper.resolved && !paper.hasPDFLink) {
+				if (this.data?.sources?.catalogue === false) return "No PDF links in this view";
+				return paper.notFound ? "Not found in the catalogues" : "Not looked up yet";
+			}
+			const count = (label, sources) => sources ? label + " from " + sources : label;
+			const local = [
+				count(strings.referencesHere(paper.builds), paper.referenceSources),
+				count(strings.citedByHere(paper.local), paper.citedBySources)
+			].join(" · ");
+			const overall = paper.cited ? ` · ${paper.cited.toLocaleString()} citations overall` : "";
+			return local + overall;
+		},
+
 		showTip(n, x, y) {
 			const tip = this.el.tip;
 			tip.innerHTML = `<div class="t">${this.typeIcon(n)}${escapeHTML(n.title)}</div><div class="a">${escapeHTML(n.authors.slice(0, 4).join("; "))}${n.authors.length > 4 ? " et al." : ""}</div>
-				<div class="m">${escapeHTML([n.venue, n.year].filter(Boolean).join(" · "))}</div><div class="m">${n.resolved ? `${strings.referencesHere(n.builds)} · ${strings.citedByHere(n.local)}${n.cited ? ` · ${n.cited.toLocaleString()} citations overall` : ""}` : n.notFound ? "Not found in the catalogues" : "Not looked up yet"}</div>${n.abstract ? `<div class="ab">${escapeHTML(n.abstract.slice(0, 260))}${n.abstract.length > 260 ? "…" : ""}</div>` : ""}`;
+				<div class="m">${escapeHTML([n.venue, n.year].filter(Boolean).join(" · "))}</div><div class="m">${this.citationTip(n)}</div>${n.abstract ? `<div class="ab">${escapeHTML(n.abstract.slice(0, 260))}${n.abstract.length > 260 ? "…" : ""}</div>` : ""}`;
 			tip.hidden = false;
 			const stage = this.el.stage.getBoundingClientRect(), main = this.el.stage.parentNode.getBoundingClientRect();
 			const w = tip.offsetWidth, h = tip.offsetHeight;
@@ -1024,11 +1080,24 @@
 			this.save();
 		},
 
+		citationCommands(mode = "") {
+			const commands = [];
+			const sources = this.settings.sources;
+			const suffix = mode && "-" + mode;
+			if (sources?.pdf) commands.push({
+				id: "read" + suffix, label: mode === "all" ? "Rebuild Links from PDFs" : strings.read
+			});
+			if (sources?.catalogue !== false) commands.push({
+				id: "lookup" + suffix, label: mode === "all" ? "Look Up All Citations Online Again" : strings.lookup
+			});
+			return commands;
+		},
+
 		displayMenu() {
 			const state = this.state;
 			return [
 				...(this.settings.embedded ? [
-					{ id: "lookup", label: strings.lookup },
+					...this.citationCommands(),
 					{ label: strings.export, items: this.exportMenu() }
 				] : [{ id: "overview", label: "Overview and Filters", disabled: this.nodes.length < 2 }]),
 				{ separator: true },
@@ -1039,7 +1108,7 @@
 				{ id: "labels:title", label: "Label: Title", type: "radio", group: "labels", checked: state.labels === "title" },
 				{ separator: true },
 				{ id: "relayout", label: "Tidy Up the Graph Layout", disabled: state.view !== "graph" || state.graph.layout !== "force" },
-				{ id: "lookup-all", label: "Look Up All Citations Again" },
+				...this.citationCommands("all"),
 				{ id: "keys", label: "Keyboard Shortcuts" },
 				{ id: "settings", label: "Citation Graph Settings…" }
 			];
@@ -1068,7 +1137,7 @@
 				...(this.state.view === "desk" ? [] : [ids.length === 2 && this.manualLink(...ids)
 					? { id: "unlink", label: "Unlink These Two Items" }
 					: { id: "link", label: "Link These Two Items", disabled: ids.length !== 2 }]),
-				{ id: "lookup-these", label: one ? "Look Up Its Citations" : `Look Up the Citations of ${ids.length} Items` }
+				...this.citationCommands("these")
 			];
 			if (this.state.view === "desk" && this.view.paperMenu) items.push(...this.view.paperMenu(ids));
 			return items;
@@ -1092,6 +1161,7 @@
 			else if (cmd === "neighbours") this.select([id, ...this.neighbours(id)]);
 			else if (cmd === "link") this.addLink(ids[0], ids[1]);
 			else if (cmd === "unlink") this.removeLink(ids[0], ids[1]);
+			else if (cmd === "read-these") this.readPDFs(ids);
 			else if (cmd === "lookup-these") this.lookup(ids);
 			else this.command(cmd, arg);
 		},

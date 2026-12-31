@@ -18,6 +18,7 @@ var CitationGraphLookupReport = {
 		items = CitationGraphModel.topLevel(items);
 		let summary = { attempted: 0, resolved: 0, incomplete: 0, throttled: [] };
 		if (!items.length) return summary;
+		if (!this.citationSources().catalogue) throw new Error("Enable catalogues in Citation Graph Settings first.");
 		const report = this.lookupReport(items.length, except, win);
 		let failure = null;
 		try {
@@ -34,9 +35,17 @@ var CitationGraphLookupReport = {
 		return summary;
 	},
 
-	lookupReport(count, asking, win) {
+	lookupReport(count, asking, win, pdf = false) {
 		const page = asking || this.pageInFront(win);
-		return page ? this.pageLookupReport(page, count, !!asking) : this.windowLookupReport(count);
+		const popup = () => pdf ? this.windowPDFReport(count) : this.windowLookupReport(count);
+		if (!page) return popup();
+		const owner = win || page.ownerDocument?.defaultView;
+		const fallback = () => {
+			// A collection switch can replace the asking page before the read ends.
+			const current = this.pageInFront(owner);
+			return current && current !== page ? this.pageLookupReport(current, count, false, pdf, popup) : popup();
+		};
+		return this.pageLookupReport(page, count, !!asking, pdf, fallback);
 	},
 
 	// The page of a graph or a canvas that the user looks at, once it listens.
@@ -46,20 +55,20 @@ var CitationGraphLookupReport = {
 		return entry && !entry.closed && entry.iframe?._cgReady ? entry.iframe : null;
 	},
 
-	pageLookupReport(frame, count, asked) {
-		// A page that was replaced meanwhile cannot say how the lookup ended. Zotero's window does then.
+	pageLookupReport(frame, count, asked, pdf, fallback) {
+		// Send each step only while the original browser can receive it.
 		const post = message => {
 			const listening = frame.isConnected !== false && !!frame._cgReady;
-			if (listening) this.post(frame, { cg: "lookup", ...message });
+			if (listening) this.post(frame, { cg: "lookup", ...(pdf ? { pdf } : {}), ...message });
 			return listening;
 		};
 		post({ phase: "start", count });
 		return {
 			progress: (fraction, text) => post({ phase: "progress", fraction, text }),
-			done: summary => post({ phase: "done", summary }) || this.windowLookupReport(count).done(summary),
+			done: summary => post({ phase: "done", summary }) || fallback().done(summary),
 			// The page that asked gets the failure as the answer to its call.
 			failed: error => asked || post({ phase: "failed", message: this.shortError(error) })
-				|| this.windowLookupReport(count).failed(error)
+				|| fallback().failed(error)
 		};
 	},
 

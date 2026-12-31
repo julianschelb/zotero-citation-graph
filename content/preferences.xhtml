@@ -6,8 +6,20 @@
 		<checkbox id="cg-library-reader" label="Open PDFs beside the library list on double-click" preference="extensions.zotero.citationgraph.libraryReader" native="true"/>
 	</groupbox>
 	<groupbox>
-		<label><html:h2>Citation data</html:h2></label>
-		<description style="white-space: pre-wrap">When you start a citation lookup, the plugin sends titles and DOIs to OpenAlex and, if enabled, Semantic Scholar. It saves reference lists in your Zotero data directory and leaves your library items unchanged.</description>
+		<label><html:h2>Citation sources</html:h2></label>
+		<hbox align="center">
+			<label value="Show links from" control="cg-sources"/>
+			<menulist id="cg-sources" oncommand="CitationGraphPrefs.chooseSources(this.value)">
+				<menupopup>
+					<menuitem value="both" label="PDFs and online catalogues"/>
+					<menuitem value="pdf" label="PDFs only (offline)"/>
+					<menuitem value="catalogue" label="Online catalogues only"/>
+				</menupopup>
+			</menulist>
+		</hbox>
+		<description style="white-space: pre-wrap">Read PDFs to find references to other papers in the library. Matching works offline. Matches and excerpts stay on this computer.</description>
+		<checkbox id="cg-read-on-open" label="Read PDFs when I open a collection in Citation Graph" preference="extensions.zotero.citationgraph.readOnOpen" native="true"/>
+		<description style="white-space: pre-wrap">Look Up Online is a separate command. It sends titles and DOIs to OpenAlex and, if enabled, Semantic Scholar. Both commands leave your library items unchanged.</description>
 		<checkbox id="cg-use-s2" label="Also query Semantic Scholar (slower without an API key, but finds more references)" preference="extensions.zotero.citationgraph.useSemanticScholar" native="true"/>
 		<hbox align="center">
 			<label value="Semantic Scholar API key (optional):" control="cg-s2-key"/>

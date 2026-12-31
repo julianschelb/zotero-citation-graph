@@ -62,6 +62,7 @@ The page posts to its own window. The plugin listens on the page's `<browser>` e
 | `getSettings()` | font, density, platform, pane and Reader settings, Zotero’s colours and any initial paper to focus |
 | `getState()`, `recoveryWarning()`, `saveState(json, edit)` | load the view, report recovery options or queue a save. The final snapshot of a closing tab goes to the host directly, not through this call |
 | `fetch(force)` / `fetchItems(ids)` | looks up citations and returns the summary and the new graph. The host reports the progress to the page as `{cg:"lookup"}` messages |
+| `readPDFs(ids, force)` / `stopReading()` | Read local PDFs for the selected IDs or current graph. A forced read rebuilds the findings. Stop cancels active and queued reads and keeps completed papers. |
 | `libraryReady(view)` | report the active view to the native library header |
 | `libraryColours(json)` | update group markers in the owning library tree for the current graph |
 | `select(ids)` | shows the selection in the tab's item pane |

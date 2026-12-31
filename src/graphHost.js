@@ -43,6 +43,14 @@ var CitationGraphHost = {
 				const summary = await plugin.fetchItems(items, { force: true, except });
 				return JSON.stringify({ summary, graph: await session.buildGraph() });
 			},
+			async readPDFs(ids = null, force = false) {
+				const summary = ids === null ? await plugin.readPDFScope(entry.scope, { entry, force: !!force })
+					: await plugin.readPDFs(Zotero.Items.get(session.paperIDs(ids)), { force: !!force, except });
+				return JSON.stringify({ summary, graph: await session.buildGraph() });
+			},
+			stopReading() {
+				if (!session.closed) plugin.stopReading();
+			},
 			suggestions: () => session.suggestions(),
 			addWork: doi => session.addWork(doi),
 			makeCollection: (name, ids) => session.makeCollection(name, ids)

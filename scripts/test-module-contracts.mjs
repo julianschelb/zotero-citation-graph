@@ -12,7 +12,10 @@ vm.runInContext(source("bootstrap.js"), bootstrap);
 const hostFiles = Array.from(bootstrap.hostScripts, name => "src/" + name + ".js");
 const markup = source("content/graph.html");
 const pageFiles = Array.from(markup.matchAll(/<script src="([^"]+)"/g), match => "content/" + match[1]);
-const loaded = [...hostFiles, ...pageFiles, "content/preferences.js"];
+const workers = hostFiles.flatMap(file =>
+	Array.from(source(file).matchAll(/new ChromeWorker\("resource:\/\/citationgraph\/([^"]+\.js)"\)/g), match => "content/" + match[1]));
+assert.deepEqual(workers, ["content/pdfMatcher.js"]);
+const loaded = [...hostFiles, ...pageFiles, ...workers, "content/preferences.js"];
 assert.equal(new Set(loaded).size, loaded.length, "duplicate script");
 assert.deepEqual(loaded.slice().sort(), files.filter(file => /^(src|content)\/.+\.js$/.test(file)));
 
