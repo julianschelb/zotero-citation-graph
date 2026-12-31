@@ -4,7 +4,7 @@
 			"updates": [
 				{
 					"version": "0.11.1pre1",
-					"update_hash": "sha256:e9e25f0f0c53e7288713d5e9fb672574c865cf3f816b26806e2209b11b7f043f",
+					"update_hash": "sha256:689eacd94c736a1c0ed8bf7713e6b314bcc36ccbf590a9da1b3ccebabc34c5b0",
 					"update_link": "https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.11.1pre1/citation-graph-0.11.1pre1.xpi",
 					"applications": {
 						"zotero": {

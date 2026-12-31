@@ -169,9 +169,13 @@ async function scenario(dev) {
 			await dev.wait(500);
 			sizes[name] = [popup.innerWidth, popup.innerHeight];
 			// The window is 300 px wide on a Mac. Before, a result with something left made it up to 1,100 px wide.
-			check(popup.innerWidth <= 420 && popup.innerHeight <= 220, name + ": Zotero's window is " + popup.innerWidth + " × " + popup.innerHeight);
+			check(popup.innerWidth === 300 && popup.innerHeight > 0 && popup.innerHeight <= 120, name + ": Zotero's window is " + popup.innerWidth + " × " + popup.innerHeight);
 			check(!dialogs().length, name + ": a dialog opened");
 			await shoot("lookup-window-" + name, popup);
+			if (["failed", "long"].includes(name)) {
+				check(said().includes("✕ The lookup failed"), "Missing failure mark in " + name);
+				check(!popup.document.querySelector('[style*="cross.png"]'), "Broken error image in " + name);
+			}
 			return { done, popup };
 		};
 		resolver.getJSON = async (url, options) => { await hold(); return nothing(url, options); };
@@ -182,6 +186,10 @@ async function scenario(dev) {
 		await shown("unknown", () => plugin.fetchItems(items, { force: true, win }), ["0 of 12 items found", "12 items are in neither OpenAlex nor Semantic Scholar."]);
 		resolver.getJSON = answers.limited;
 		await shown("limited", () => plugin.fetchItems(items, { force: true, win }), ["0 of 12 items found", "limited requests. 12 items will be looked up again next time."]);
+		resolver.resolveItems = async () => ({ attempted: 12, resolved: 2, incomplete: 3, throttled: ["OpenAlex", "Semantic Scholar"] });
+		await shown("mixed", () => plugin.fetchItems(items, { force: true, win }), ["2 of 12 items found", "Request limit reached", "Retry 3", "No match for 7"]);
+		resolver.resolveItems = async () => { throw new Error("Cannot write " + "研究".repeat(90)); };
+		await shown("long", () => plugin.fetchItems(items, { force: true, win }), ["The lookup failed", "Cannot write"]);
 		resolver.resolveItems = async () => { throw new Error(broken); };
 		await shown("failed", () => plugin.fetchItems(items, { force: true, win }), ["The lookup failed", "…/cache.json: the disk is full"]);
 		for (const other of popups()) other.close();

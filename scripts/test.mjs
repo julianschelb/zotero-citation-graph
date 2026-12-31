@@ -323,7 +323,7 @@ await test("fetchItems: a lookup reports in the page in front, or in a small win
 					this.percent = percent;
 				}
 				setText(text) { this.text = text; }
-				setError() { this.error = true; }
+				setError() { assert.fail("setError loads a missing image on Zotero 8 to 11"); }
 			};
 			windows.push(this);
 		}
@@ -394,7 +394,7 @@ await test("fetchItems: a lookup reports in the page in front, or in a small win
 	{
 		const [shown] = windows.splice(0);
 		const [line, reason] = shown.lines;
-		assert.deepEqual([line.text, line.error, shown.lines.length, shown.closeAfter], ["citation-graph-progress-failed", true, 2, 12000]);
+		assert.deepEqual([line.text, shown.lines.length, shown.closeAfter], ["✕ citation-graph-progress-failed", 2, 12000]);
 		assert.match(reason.text, /disabled/);
 		assert.deepEqual([reason.parent, reason.percent], [line, 100]);
 	}

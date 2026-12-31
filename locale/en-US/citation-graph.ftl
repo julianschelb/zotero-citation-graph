@@ -126,6 +126,10 @@ citation-graph-progress-incomplete =
         [one] A service did not answer. 1 item will be looked up again next time.
        *[other] A service did not answer. { $count } items will be looked up again next time.
     }
+citation-graph-progress-mixed-limit = Request limit reached. Retry { $retry }. No match for { $unknown }.
+citation-graph-progress-mixed = Service unavailable. Retry { $retry }. No match for { $unknown }.
+citation-graph-progress-write-failed = Cannot write citation data. Check disk space and permissions.
+citation-graph-progress-see-log = See Zotero’s error log for details.
 citation-graph-progress-failed = The lookup failed
 citation-graph-clear-confirm = Delete the stored citation data of { $count } items and all page thumbnails? Nothing in your library is changed.
 citation-graph-export-title = Export

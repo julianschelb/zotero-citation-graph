@@ -109,16 +109,35 @@ var CitationGraphLookupReport = {
 			done: summary => {
 				const { text, details } = this.lookupSummary(summary);
 				line.setText(text);
-				details.forEach(add);
+				if (details.length > 1) add(this.mixedLookupResult(summary));
+				else details.forEach(add);
 				progressWindow.startCloseTimer(details.length ? 10000 : 5000);
 			},
 			failed: error => {
-				line.setText(this.string("citation-graph-progress-failed"));
-				line.setError();
-				add(this.shortError(error));
+				// Zotero’s setError requests a removed PNG and hardcodes red even
+				// in dark mode. Keep the error mark and message in the native font.
+				line.setText("✕ " + this.string("citation-graph-progress-failed"));
+				add(this.windowError(error));
 				progressWindow.startCloseTimer(12000);
 			}
 		};
+	},
+
+	// Zotero sizes one native row per detail. Two wrapped rows can push the
+	// window past 120 px. Keep both counts together and the cause explicit.
+	mixedLookupResult({ attempted, resolved, incomplete, throttled }) {
+		const message = throttled.length ? "citation-graph-progress-mixed-limit" : "citation-graph-progress-mixed";
+		return this.string(message, { retry: incomplete, unknown: attempted - resolved - incomplete });
+	},
+
+	// The full error is logged by fetchItems. A long system message or file
+	// name can take up the entire popup, especially with double-width glyphs.
+	windowError(error) {
+		const text = this.shortError(error).replace(/ \(NS_ERROR_[A-Z_]+\)$/, "");
+		const width = text.replace(/[^\x20-\x7e]/gu, "xx").length;
+		if (width <= 70) return text;
+		const writeFailed = /^(cannot|could not|failed to) write\b/i.test(text);
+		return this.string(writeFailed ? "citation-graph-progress-write-failed" : "citation-graph-progress-see-log");
 	},
 
 	/** What a finished lookup found: one line, and a short sentence for each thing that is left. */
