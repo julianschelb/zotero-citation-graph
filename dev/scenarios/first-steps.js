@@ -352,13 +352,24 @@ async function scenario(dev) {
 			});
 		});
 		await use("N15", "Keep existing results and retry only the interrupted paper", async act => {
-			await act("Reopen the library graph", async () => {
+			await act("Clear the selection to see the collection status", async () => {
 				service.mode = "idle";
 				view.itemsView.selection.clearSelection();
+				await dev.until(() => !view.itemsView.getSelectedItems().length, 3000, "empty list selection after restart");
+			});
+			await act("Reopen the library graph", async () => {
 				if (!panel()) toggle();
 				await ready(3);
-				await dev.until(() => lookup() && page().links.citation?.length === 1, 5000, "cached link and retry");
 				const current = Zotero.CitationGraph.resolver();
+				// Look Up is hidden while a paper is selected. Distinguish a
+				// restored selection from a missing result after restart.
+				await dev.until(() => {
+					const list = view.itemsView.getSelectedItems().map(item => item.id);
+					const graph = [...page().selected];
+					const links = page().links.citation?.length;
+					observations.retryState = { list, graph, links, cached: current.size, status: find("#status-msg").textContent };
+					return !list.length && !graph.length && links === 1 && lookup();
+				}, 5000, "cached link and retry after clearing both selections");
 				check(!current.needsFetch(items[0]) && !current.needsFetch(items[1]) && current.needsFetch(items[2]), "The wrong papers need a retry");
 				await shot("resumed");
 				observations.resumed = find("#status-msg").textContent;
