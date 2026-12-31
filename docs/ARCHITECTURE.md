@@ -166,7 +166,9 @@ The Constellation layout reads and writes `graph.positions` by Zotero item key. 
 
 ## Reading citations from PDFs
 
-`src/pdfActions.js` starts the same operation from Zotero’s menus, the item pane or the graph. A graph command resolves selected IDs through its tab session. The default enables both sources. Reading runs on request unless the separate read-on-open preference is enabled. The reader has no provider callback.
+`src/pdfActions.js` starts the same operation from Zotero’s menus, the item pane or the graph. A graph command resolves selected IDs through its tab session. Both sources are available by default. Only an explicit lookup can contact a provider. The PDF reader has no provider callback.
+
+The host owns automatic reading because it knows which graph the user sees. A completed graph build or a switch to an already loaded graph schedules one local read after 600 ms. Only a visible collection is eligible. Leaving it cancels the timer or pauses the read. Stop, clearing the cache and disabling automatic reading prevent a refresh from starting it again. A read that commits changes refreshes views of that library. An unchanged cache leaves the graph alone. Background reports stay in their own page and yield to explicit lookup messages.
 
 `src/pdfReading.js` serializes changes across reads and deletion. It sends a library index to one worker in batches of 250 and waits for each attachment before sending the next. Stop finishes the current file, saves completed work and leaves the rest for the next run. Periodic saves limit lost work if Zotero exits unexpectedly.
 

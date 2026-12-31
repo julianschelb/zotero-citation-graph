@@ -17,7 +17,7 @@ The two icons in the panel header place it beside the list or below it. Drag a d
 
 Click the PDF button beside it, or double-click a paper, to read its PDF between the list and Zotero’s item details. [The PDF then follows the paper you select](#read-and-annotate-a-pdf).
 
-Choose Read PDFs to find citations offline. Look Up Online checks the catalogues separately. Follow either task in the status bar and choose Details to see which papers still need attention.
+Open a collection in Graph or Timeline and the plugin checks local PDFs for citations. Saved links appear immediately. Choose Look Up Online if you also want catalogue links and citation counts. The status bar shows progress and Details lists papers the plugin could not read.
 
 A graph or a canvas can be open in the panel and in a tab at once, also in two windows. The one in front edits. The others show the change when you return to them.
 
@@ -25,7 +25,7 @@ A graph or a canvas can be open in the panel and in a tab at once, also in two w
 
 To open a graph in a tab directly, right-click a Zotero collection and choose Show Citation Graph. To compare a few papers instead, select them, right-click and choose Show Citation Graph of Selected Items.
 
-You can start with the links already on this computer. Use the toolbar to [read PDFs or look up citations](#citation-sources) when you need more. [What does a lookup send?](#privacy)
+A collection starts with [local reading](#citation-sources). For a hand-picked selection or a whole library, choose Read PDFs when you’re ready. [What does a lookup send?](#privacy)
 
 The collection opens directly. [Very large collections](LARGE-COLLECTIONS.md#when-a-collection-exceeds-10000-papers) start with up to 10,000 papers. To search the entire collection, choose Display → Overview and Filters.
 
@@ -77,19 +77,23 @@ The PNG shows the current view. The CSV exports include the papers or links load
 
 ## Citation sources
 
-In Settings → Citation Graph, choose PDFs and online catalogues, PDFs only (offline), or Online catalogues only. Both are available by default. Switching sources leaves the saved results intact.
+By default, the graph uses local PDFs and any catalogue results already on this computer. Opening a collection never starts an online lookup. In Settings → Citation Graph you can show links from both sources, PDFs only or online catalogues only. Switching sources keeps your saved results.
 
 ### Read PDFs
 
-Choose Read PDFs in the graph or right-click a collection and choose Read Citations from PDFs. To read just a few papers, select them in Zotero, right-click and choose Read Citations from Selected PDFs. You can also read one paper in its Citations section.
+Reading starts once the collection is visible in Graph or Timeline. You can move through the collection tree without starting a scan for every folder. Leaving a graph pauses its automatic read. Returning to it reuses completed work. Background tabs and Canvas leave PDFs alone.
+
+To read on demand, turn off Read PDFs automatically when I open a collection in Citation Graph in Settings → Citation Graph. Choose Read PDFs in the graph or right-click a collection and choose Read Citations from PDFs. To read just a few papers, select them in Zotero, right-click and choose Read Citations from Selected PDFs. You can also read one paper in its Citations section.
 
 The plugin looks for references to papers anywhere in the same library. Only links between papers in the current view appear in the graph. The count inside your library combines the enabled sources and counts each link once. Reading PDFs leaves the catalogues’ published counts alone.
 
 Open a paper’s Citations section in the right pane to check a match. Focus the PDF disclosure and press Enter or Space to see the passage. Certain and likely matches appear as links. Possible matches stay in the details for review. A missing attachment, a scan without text or an incomplete read each have their own message. A scan needs searchable text before the plugin can read it.
 
-Use Stop in the graph or Tools → Citation Graph → Stop Reading PDFs. The current attachment can finish. Choose Read PDFs again to resume. When you add a paper, repeat the read to check earlier PDFs for the new paper. Use Rebuild Links from PDFs to discard the saved matches for the current scope and read again. In Settings you can enable Read PDFs when I open a collection in Citation Graph. This option is off by default.
+Use Stop in the graph or Tools → Citation Graph → Stop Reading PDFs. The current attachment can finish. Choose Read PDFs again to resume. When you add a paper, repeat the read to check earlier PDFs for the new paper. Use Rebuild Links from PDFs to discard the saved matches for the current scope and read again.
 
 ### Look Up Online
+
+If a paper is missing a PDF or a scan has no searchable text, choose Look Up Online to check for additional links. You can do this from the graph or from Details after automatic reading finishes. A match from both sources counts once. The Citations section keeps the PDF passage alongside the catalogue evidence.
 
 Citation Graph matches reference lists from [OpenAlex](https://openalex.org) and [Semantic Scholar](https://www.semanticscholar.org) to items in your library. Coverage varies, especially for books and older papers. If a service limits requests, retry later. The plugin keeps the results it already has.
 
