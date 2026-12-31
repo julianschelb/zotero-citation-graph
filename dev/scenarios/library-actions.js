@@ -51,33 +51,42 @@ async function recycleCells(dev, workspace) {
 	panel.layout.below.click();
 	await dev.until(() => panel.layout.effectiveLayout === "below", 4000, "short list");
 	await painted(dev.win);
-	const first = panel.tree.querySelector(".cg-library-colour[data-item-id]");
-	const previous = first.title;
-	const selector = '.cg-library-colour[data-item-id="' + first.dataset.itemId + '"]';
+	// Virtual rows can be mounted in any order. Start at the first table
+	// record so selecting the last one must cross the whole viewport.
 	const row = view.itemsView;
-	const last = [0, row.rowCount - 1].map(index => row.getRow(index).ref)
-		.find(item => !panel.tree.querySelector('.cg-library-colour[data-item-id="' + item.id + '"]'));
-	check(last, "No offscreen row among " + row.rowCount + " items");
+	const firstID = row.getRow(0).ref.id;
+	const last = row.getRow(row.rowCount - 1).ref;
+	const cellFor = id => panel.tree.querySelector('.cg-library-colour[data-item-id="' + id + '"]');
+	await row.selectItem(firstID);
+	const first = await dev.until(() => app.selected.has(String(firstID)) && cellFor(firstID), 5000, "first table row");
+	check(!cellFor(last.id), "No offscreen row among " + row.rowCount + " items");
+	const previous = first.title;
 	await row.selectItem(last.id);
-	await dev.until(() => !first.isConnected && app.selected.has(String(last.id)), 6000, "first row unmounted");
+	await dev.until(() => {
+		dev.report.scroll = {
+			firstID, lastID: last.id, selected: [...app.selected],
+			firstConnected: first.isConnected, lastMounted: !!cellFor(last.id)
+		};
+		return !first.isConnected && !cellFor(firstID) && cellFor(last.id) && app.selected.has(String(last.id));
+	}, 6000, "first row unmounted");
 	// A labelled cell already exists for the old collection. Wait for the
 	// topic palette to cross the page boundary before checking every cell.
 	dev.call(frame, "command", "colour", "topic");
 	await dev.until(() => {
 		if (app.state.colorBy !== "topic") return false;
 		const topic = app.groups.find(group => group.key === app.byID.get(String(last.id))?.g);
-		const cell = panel.tree.querySelector('.cg-library-colour[data-item-id="' + last.id + '"]');
+		const cell = cellFor(last.id);
 		return topic && cell?.title === topic.name;
 	}, 5000, "visible topic colour");
 	await painted(dev.win);
 	const scrolled = checkCells(workspace);
-	await row.selectItem(Number(first.dataset.itemId));
-	const cell = await dev.until(() => panel.tree.querySelector(selector), 5000, "return to original row");
+	await row.selectItem(firstID);
+	const cell = await dev.until(() => app.selected.has(String(firstID)) && cellFor(firstID), 5000, "return to original row");
 	await painted(dev.win);
 	check(cell.title && cell.title !== previous, "Recycled row kept its old collection");
 	const returned = checkCells(workspace);
 	dev.call(frame, "command", "colour", "group");
-	await dev.until(() => panel.tree.querySelector(selector)?.title === previous, 5000, "collection colours after return");
+	await dev.until(() => cellFor(firstID)?.title === previous, 5000, "collection colours after return");
 	return { scrolled, returned, restored: checkCells(workspace) };
 }
 
