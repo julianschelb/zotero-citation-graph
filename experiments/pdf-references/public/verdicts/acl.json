@@ -1,0 +1,389 @@
+[
+  {
+    "from": "10.18653/v1/2021.acl-long.568",
+    "to": "10.18653/v1/2020.emnlp-demos.6",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "ony Moi, Pierric Cistac, Tim Rault, Re mi Louf, Morgan Funtowicz, et al. 2019. Huggingface’s transformers: Stateof-the-art natural language processing. ArXiv, pages arXiv–1910. 7328 Zhilin Yang, Zihang Dai, Yiming Yang, Jaime Carbonell, Russ R Sal",
+    "correct": true,
+    "reason": "The shortened preprint name is followed by the distinctive library title and the matching author list."
+  },
+  {
+    "from": "10.18653/v1/d18-1259",
+    "to": "10.18653/v1/n18-1059",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "onal Conference on Learning Representations. Alon Talmor and Jonathan Berant. 2018. The web as a knowledge-base for answering complex questions. In Proceedings of the 16th Annual Conference of the North American Chapter of the As",
+    "correct": true,
+    "reason": "The two authors, 2018 date and full complex questions title agree."
+  },
+  {
+    "from": "10.18653/v1/2020.emnlp-main.154",
+    "to": "10.18653/v1/2020.emnlp-demos.6",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "erric Cistac, Tim Rault, R emi Louf, Morgan Funtowicz, and Jamie Brew. 2019.HuggingFace’s transformers: State-of-the-art natural language processing. ArXiv. Jieyu Zhao, Tianlu Wang, Mark Yatskar, Vicente Ordonez, and Kai-Wei Chang. 2018.Gen",
+    "correct": true,
+    "reason": "The preprint entry gives the library name, full title and team."
+  },
+  {
+    "from": "10.18653/v1/2022.emnlp-main.616",
+    "to": "10.18653/v1/d19-1250",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "atrick Lewis, Anton Bakhtin, Yuxiang Wu, Alexander H Miller, and Se bastian Riedel. 2019. Language models as knowledge bases? arXiv preprint arXiv:1909.01066. Telmo Pires, Eva Schlinger, and Dan Garrette. 2019. How",
+    "correct": true,
+    "reason": "The knowledge bases title is followed by the preprint identifier 1909.01066."
+  },
+  {
+    "from": "10.18653/v1/p18-1198",
+    "to": "10.18653/v1/n18-1101",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "ssing Systems. pages 2773–2781. Adina Williams, Nikita Nangia, and Samuel R Bowman. 2018. A broad-coverage challenge corpus for sentence understanding through inference. In Proceedings of NAACL. Jie Zhou, Ying Cao, Xuguang Wang, Peng Li, and Wei Xu. 2016. Deep rec",
+    "correct": true,
+    "reason": "The three authors, challenge corpus title and conference agree."
+  },
+  {
+    "from": "10.18653/v1/2020.emnlp-main.346",
+    "to": "10.18653/v1/2020.emnlp-demos.6",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "ylvain Gugger, Mariama Drame, Quentin Lhoest, and Alexander M. Rush. 2019. HuggingFace’s Transformers: State-of-the art natural language processing. arXiv preprint arXiv:1910.03771. 4232 A Effect of Hyperparameters on Sentiment Analysis",
+    "correct": true,
+    "reason": "The matching library title is followed by preprint 1910.03771."
+  },
+  {
+    "from": "10.18653/v1/p19-1472",
+    "to": "10.18653/v1/n18-2017",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "ngan, Swabha Swayamdipta, Omer Levy, Roy Schwartz, Samuel R. Bowman, and Noah A. Smith. 2018. Annotation artifacts in natural language inference data. In Proc. of NAACL. Ari Holtzman, Jan Buys, Maxwell Forbes, and Yejin Choi. 2019. The curious",
+    "correct": true,
+    "reason": "The annotation artifacts title, authors and conference agree."
+  },
+  {
+    "from": "10.18653/v1/2020.emnlp-main.437",
+    "to": "10.18653/v1/d19-1250",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "atrick Lewis, Anton Bakhtin, Yuxiang Wu, Alexander H Miller, and Sebastian Riedel. 2019. Language models as knowledge bases? arXiv preprint arXiv:1909.01066. John Prager. 2006. Open-domain question-answering. Fo",
+    "correct": true,
+    "reason": "The 2019 reference names the paper and gives preprint 1909.01066."
+  },
+  {
+    "from": "10.18653/v1/d18-1259",
+    "to": "10.18653/v1/d16-1264",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "l Linguistics. Pranav Rajpurkar, Jian Zhang, Konstantin Lopyrev, and Percy Liang. 2016. SQuAD: 100,000+ questions for machine comprehension of text. In Proceedings of the 2016 Conference on Empirical Methods in Natural Language Pro",
+    "correct": true,
+    "reason": "The entry includes the four authors and the dataset name and size."
+  },
+  {
+    "from": "10.18653/v1/2021.emnlp-main.98",
+    "to": "10.18653/v1/2020.acl-main.441",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "Yixin Nie, Adina Williams, Emily Dinan, Mohit Bansal, Jason Weston, and Douwe Kiela. 2020.Adversarial NLI: A new benchmark for natural language understanding. In Proceedings of the 58th Annual Meeting of the Association for Computational Lin",
+    "correct": true,
+    "reason": "The authors and full benchmark title match the conference paper."
+  },
+  {
+    "from": "10.18653/v1/2023.eacl-main.148",
+    "to": "10.18653/v1/d19-1371",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "on answering. arXiv preprint arXiv:2010.11856. Iz Beltagy, Kyle Lo, and Arman Cohan. 2019. Scibert: A pretrained language model for scientific text. arXiv preprint arXiv:1903.10676. Sebastian Borgeaud, Arthur Mensch, Jordan Hoff mann,",
+    "correct": true,
+    "reason": "The three authors and the scientific text title appear with preprint 1903.10676."
+  },
+  {
+    "from": "10.18653/v1/2020.findings-emnlp.301",
+    "to": "10.18653/v1/2020.emnlp-demos.6",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "erric Cistac, Tim Rault, Re mi Louf, Morgan Funtowicz, and Jamie Brew. 2019. HuggingFace’s Transformers: State-of-the-art natural language processing. Bianca Zadrozny and Charles Elkan. 2002. Transforming classifier scores into accur",
+    "correct": true,
+    "reason": "The 2019 entry has the same team and library title before the next reference."
+  },
+  {
+    "from": "10.18653/v1/w19-4828",
+    "to": "10.18653/v1/p19-1452",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "ttribution for deep networks. In ICML. Ian Tenney, Dipanjan Das, and Ellie Pavlick. 2019. Bert rediscovers the classical nlp pipeline. arXiv preprint arXiv:1905.05950. Ian Tenney, Patrick Xia, Berlin Chen, Alex Wang, Adam Po",
+    "correct": true,
+    "reason": "The three authors and pipeline title appear with preprint 1905.05950."
+  },
+  {
+    "from": "10.18653/v1/2020.acl-main.645",
+    "to": "10.18653/v1/2020.emnlp-demos.6",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "erric Cistac, Tim Rault, R’emi Louf, Morgan Funtowicz, and Jamie Brew. 2019. Huggingface’s transformers: State-of-the-art natural language processing. ArXiv preprint1910.03771. Shijie Wu and Mark Dredze. 2019.Beto, bentz, becas: The surpri",
+    "correct": true,
+    "reason": "The distinctive library title is followed by preprint 1910.03771."
+  },
+  {
+    "from": "10.18653/v1/2023.acl-long.910",
+    "to": "10.18653/v1/2020.emnlp-main.750",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "ng. In NAACL. Wojciech Kryscinski, Bryan McCann, Caiming Xiong, and Richard Socher. 2020.Evaluating the factual consistency of abstractive text summarization. In EMNLP. Tom Kwiatkowski et al. 2019.Natural Questions: A benchmark for question answ",
+    "correct": true,
+    "reason": "The four authors and full consistency title appear before the conference name."
+  },
+  {
+    "from": "10.18653/v1/2020.emnlp-demos.7",
+    "to": "10.18653/v1/2020.emnlp-demos.6",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "erric Cistac, Tim Rault, Re mi Louf, Morgan Funtowicz, and Jamie Brew. 2020.HuggingFace’s Transformers: State-of-the-art Natural Language Processing. In Proceedings of the 2020 Conference on Empirical Methods in Natural Language Pro",
+    "correct": true,
+    "reason": "The library title, team and 2020 conference identify the paper."
+  },
+  {
+    "from": "10.18653/v1/2020.emnlp-main.609",
+    "to": "10.18653/v1/2020.emnlp-demos.6",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "erric Cistac, Tim Rault, R’emi Louf, Morgan Funtowicz, and Jamie Brew. 2019. Huggingface’s transformers: State-of-the-art natural language processing. ArXiv, abs/1910.03771. 7545 A Model implementation details All models are implemented usi",
+    "correct": true,
+    "reason": "The library title matches the reference for preprint 1910.03771."
+  },
+  {
+    "from": "10.18653/v1/d19-1259",
+    "to": "10.18653/v1/d18-1259",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "Yoshua Bengio, William W Cohen, Ruslan Salakhutdinov, and Christopher D Manning. 2018. Hotpotqa: A dataset for diverse, explainable multi-hop question answering. arXiv preprint arXiv:1809.09600. 2577 A Yes/no/maybe Answerability Not all naturally occu",
+    "correct": true,
+    "reason": "The dataset title and preprint 1809.09600 agree."
+  },
+  {
+    "from": "10.18653/v1/2020.acl-main.442",
+    "to": "10.18653/v1/2020.emnlp-demos.6",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "erric Cistac, Tim Rault, R’emi Louf, Morgan Funtowicz, and Jamie Brew. 2019. Huggingface’s transformers: State-of-the-art natural language processing. ArXiv, abs/1910.03771. Tongshuang Wu, Marco Tulio Ribeiro, Jeffrey Heer, and Daniel S Wel",
+    "correct": true,
+    "reason": "The authors and library title appear with preprint 1910.03771."
+  },
+  {
+    "from": "10.18653/v1/2020.emnlp-main.437",
+    "to": "10.18653/v1/n19-1300",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "ton Lee, Ming-Wei Chang, Tom Kwiatkowski, Michael Collins, and Kristina Toutanova. 2019. BoolQ: Exploring the surprising difficulty of natural yes/no questions. arXiv preprint arXiv:1905.10044. Andrew M. Dai and Quoc V. Le. 2015. Semisupervised seque",
+    "correct": true,
+    "reason": "The yes or no benchmark title is followed by preprint 1905.10044."
+  },
+  {
+    "from": "10.18653/v1/2023.eacl-main.148",
+    "to": "10.18653/v1/2021.emnlp-demo.21",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "aten, Suraj Patil, Julien Chaumond, Mariama Drame, Julien Plu, Lewis Tunstall, et al. 2021. Datasets: A commu nity library for natural language processing. arXiv preprint arXiv:2109.02846. Haoran Li, Abhinav Arora, Shuohui Chen, Anchit Gupta, S",
+    "correct": true,
+    "reason": "The split word in the title joins correctly and the reference gives preprint 2109.02846."
+  },
+  {
+    "from": "10.18653/v1/p19-1346",
+    "to": "10.18653/v1/d18-1259",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "Yoshua Bengio, William W Cohen, Ruslan Salakhutdinov, and Christopher D Manning. 2018. Hotpotqa: A dataset for diverse, explainable multi-hop question answer ing. arXiv preprint arXiv:1809.09600.",
+    "correct": true,
+    "reason": "The broken word at the end of the dataset title and preprint 1809.09600 agree."
+  },
+  {
+    "from": "10.18653/v1/2022.acl-long.229",
+    "to": "10.18653/v1/2021.findings-emnlp.320",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "l Linguistics. Kurt Shuster, Spencer Poff, Moya Chen, Douwe Kiela, and Jason Weston. 2021. Retrieval augmentation reduces hallucination in conversation. arXiv preprint arXiv:2104.07567. Irene Solaiman and Christy Dennison. 2021. Process f",
+    "correct": true,
+    "reason": "The full retrieval title, authors and preprint 2104.07567 agree."
+  },
+  {
+    "from": "10.18653/v1/2022.emnlp-main.616",
+    "to": "10.18653/v1/d18-1269",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "uty Rinott, Ad ina Williams, Samuel R. Bowman, Holger Schwenk, and Veselin Stoyanov. 2018.XNLI: evaluat ing cross-lingual sentence representations. CoRR, abs/1809.05053. Maria De-Arteaga, Alexey Romanov, Hanna Wal lach, Jennifer Chayes, C",
+    "correct": true,
+    "reason": "The 2018 entry gives the cross-lingual evaluation title and preprint 1809.05053."
+  },
+  {
+    "from": "10.18653/v1/2021.eacl-main.39",
+    "to": "10.18653/v1/n19-5004",
+    "grade": "likely",
+    "how": "near title",
+    "snippet": "i-task learning in deep neural networks. arXiv preprint. Sebastian Ruder. 2019. Neural Transfer Learning for Natural Language Processing. Ph.D. thesis, National University of Ireland, Galway. Sebastian Ruder, Joachim Bingel, I",
+    "correct": false,
+    "reason": "The reference is a single-author doctoral thesis. The candidate is a different four-author work with a similar title and the same year."
+  },
+  {
+    "from": "10.18653/v1/2020.acl-main.441",
+    "to": "10.18653/v1/d18-1259",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "Yoshua Bengio, William W Cohen, Ruslan Salakhutdinov, and Christopher D Manning. 2018. Hotpotqa: A dataset for diverse, explainable multi-hop question answering. arXiv preprint arXiv:1809.09600. Zhilin Yang, Saizheng Zhang, Jack Urbanek, Will Feng, A",
+    "correct": true,
+    "reason": "The author list and dataset title match the entry for preprint 1809.09600."
+  },
+  {
+    "from": "10.18653/v1/2020.emnlp-main.437",
+    "to": "10.18653/v1/n19-1246",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "a, Yizhong Wang, Pradeep Dasigi, Gabriel Stanovsky, Sameer Singh, and Matt Gardner. 2019. Drop: A reading comprehension benchmark requiring discrete reasoning over paragraphs. arXiv preprint arXiv:1903.00161. 6http://t5-trivia.glitch.me/ Thibault Fe vry, Livio Bald",
+    "correct": true,
+    "reason": "The full discrete reasoning title agrees with the reference for preprint 1903.00161."
+  },
+  {
+    "from": "10.18653/v1/2023.emnlp-main.322",
+    "to": "10.18653/v1/2023.acl-long.546",
+    "grade": "likely",
+    "how": "shortened title",
+    "snippet": "Akari Asai, Victor Zhong, Rajarshi Das, Hannaneh Hajishirzi, and Daniel Khashabi. 2022. When not to trust language models: Investigating effectiveness and limitations of parametric and non parametric memories. arXiv preprint. Jacob Me",
+    "correct": true,
+    "reason": "The earlier preprint includes the same main title and authors. Its subtitle has two additional words."
+  },
+  {
+    "from": "10.18653/v1/2023.emnlp-main.741",
+    "to": "10.18653/v1/d16-1264",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "l Linguistics. Pranav Rajpurkar, Jian Zhang, Konstantin Lopyrev, and Percy Liang. 2016.SQuAD: 100,000+ questions for machine comprehension of text. In Proceedings of Empirical Methods in Natural Language Processing. Hannah Rashki",
+    "correct": true,
+    "reason": "All four authors, the question count and the conference agree."
+  },
+  {
+    "from": "10.18653/v1/2020.emnlp-main.617",
+    "to": "10.18653/v1/2020.emnlp-demos.6",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "erric Cistac, Tim Rault, Re mi Louf, Morgan Funtowicz, and Jamie Brew. 2020.HuggingFace’s Transformers: State-of-the-art Natural Language Processing. In Proceedings of the 2020 Conference on Empirical Methods in Natural Language Pro",
+    "correct": true,
+    "reason": "The library title and authors appear with the date of the published conference paper."
+  },
+  {
+    "from": "10.18653/v1/p19-1452",
+    "to": "10.18653/v1/p19-1441",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "s and Future Directions. Xiaodong Liu, Pengcheng He, Weizhu Chen, and Jianfeng Gao. 2019.Multi-task deep neural networks for natural language understanding. arXiv preprint 1901.11504. Christopher Manning, Mihai Surdeanu, John Bauer, Jenny Fin",
+    "correct": true,
+    "reason": "The four authors and multi-task title appear with preprint 1901.11504."
+  },
+  {
+    "from": "10.18653/v1/2022.emnlp-main.669",
+    "to": "10.18653/v1/2022.naacl-main.272",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "shav Santhanam, O. Khattab, Jon Saad-Falcon, Christopher Potts, and Matei A. Zaharia. 2021. Colbertv2: Effective and efficient retrieval via lightweight late interaction. ArXiv, abs/2112.01488. Noam Shazeer and Mitchell Stern. 2018. Adafactor: Adaptive learn",
+    "correct": true,
+    "reason": "The retrieval model version, full title and preprint 2112.01488 agree."
+  },
+  {
+    "from": "10.18653/v1/2023.eacl-main.148",
+    "to": "10.18653/v1/d19-1410",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "onal Linguis tics: Technical Papers, pages 87–96. Nils Reimers and Iryna Gurevych. 2019. Sentence-bert: Sentence embeddings using siamese bert-networks. arXiv preprint arXiv:1908.10084. Facebook Research.Tatoeba multilingual test set. A",
+    "correct": true,
+    "reason": "Both authors and the sentence embeddings title appear with preprint 1908.10084."
+  },
+  {
+    "from": "10.18653/v1/2022.emnlp-main.669",
+    "to": "10.18653/v1/2022.acl-long.62",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "n NAACL. Fangxiaoyu Feng, Yinfei Yang, Daniel Cer, Naveen Arivazhagan, and Wei Wang. 2020.Language agnostic bert sentence embedding. Thibault Formal, C. Lassance, Benjamin Piwowarski, and Stephane Clinchant. 2021. Splad",
+    "correct": true,
+    "reason": "The five authors and the language-agnostic embedding title agree."
+  },
+  {
+    "from": "10.18653/v1/2023.emnlp-main.741",
+    "to": "10.18653/v1/2020.emnlp-main.750",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "nguistics. Wojciech Kryscinski, Bryan McCann, Caiming Xiong, and Richard Socher. 2020.Evaluating the factual consistency of abstractive text summarization. In Proceedings of Empirical Methods in Natural Lan guage Processing. Philippe Laba",
+    "correct": true,
+    "reason": "All four authors, the 2020 date and the full title agree."
+  },
+  {
+    "from": "10.18653/v1/2020.acl-main.408",
+    "to": "10.18653/v1/d19-1371",
+    "grade": "likely",
+    "how": "near title",
+    "snippet": "Association for Computational Linguistics. Iz Beltagy, Kyle Lo, and Arman Cohan. 2019.Scibert: Pretrained language model for scientific text. In EMNLP. Samuel R. Bowman, Gabor Angeli, Christopher Potts, and Christopher D. Manning. 2",
+    "correct": true,
+    "reason": "Only an article is omitted from the title. All three authors, the year and venue match."
+  },
+  {
+    "from": "10.18653/v1/2020.emnlp-main.750",
+    "to": "10.18653/v1/2020.acl-main.173",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "RR, abs/1908.08345. Joshua Maynez, Shashi Narayan, Bernd Bohnet, and Ryan T. McDonald. 2020. On faithfulness and factuality in abstractive summarization. In Proceedings of the 58th Annual Meeting of the Association for Computational Lin",
+    "correct": true,
+    "reason": "The four authors and full faithfulness title precede the conference name."
+  },
+  {
+    "from": "10.18653/v1/2020.acl-main.740",
+    "to": "10.18653/v1/2020.emnlp-demos.6",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "erric Cistac, Tim Rault, Re mi Louf, Morgan Funtowicz, and Jamie Brew. 2019.HuggingFace’s Transformers: State-of-the-art natural language processing. arXiv:1910.03771. Yonghui Wu, Mike Schuster, Zhifeng Chen, Quoc V Le, Mohammad Norouzi, Wo",
+    "correct": true,
+    "reason": "The library title and team match the entry for preprint 1910.03771."
+  },
+  {
+    "from": "10.18653/v1/2020.acl-main.408",
+    "to": "10.18653/v1/2020.emnlp-demos.6",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "erric Cistac, Tim Rault, R’emi Louf, Morgan Funtowicz, and Jamie Brew. 2019. Huggingface’s transformers: State-of-the-art natural language processing. ArXiv, abs/1910.03771. Mo Yu, Shiyu Chang, Yang Zhang, and Tommi Jaakkola. 2019.Rethinking",
+    "correct": true,
+    "reason": "The reference gives the library name, title and preprint 1910.03771."
+  },
+  {
+    "from": "10.18653/v1/2020.emnlp-main.750",
+    "to": "10.18653/v1/p16-1009",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "ntergenerator networks. In ACL. Rico Sennrich, Barry Haddow, and Alexandra Birch. 2015. Improving neural machine translation models with monolingual data. CoRR, abs/1511.06709. James Thorne, Andreas Vlachos, Christos Christodoulopoulos, and",
+    "correct": true,
+    "reason": "The three authors, translation title and preprint 1511.06709 agree."
+  },
+  {
+    "from": "10.18653/v1/d19-1371",
+    "to": "10.18653/v1/n18-1202",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "n, Mohit Iyyer, Matt Gardner, Christopher Clark, Kenton Lee, and Luke S. Zettlemoyer. 2018. Deep contextualized word representations. In NAACL-HLT. Alec Radford, Karthik Narasimhan, Tim Salimans, and Ilya Sutskever. 2018. I",
+    "correct": true,
+    "reason": "The word representations title, authors, year and venue agree."
+  },
+  {
+    "from": "10.18653/v1/2023.emnlp-main.741",
+    "to": "10.18653/v1/2021.naacl-main.200",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "khin, Jean Maillard, Vassilis Plachouras, Tim Rocktaschel, and Sebastian Riedel. 2021.KILT: a benchmark for knowledge intensive language tasks. In Conference of the North American Chapter of the Association for Computa tional L",
+    "correct": true,
+    "reason": "The reference gives the benchmark name, complete title and conference."
+  },
+  {
+    "from": "10.18653/v1/2021.naacl-main.200",
+    "to": "10.18653/v1/2020.emnlp-demos.6",
+    "grade": "certain",
+    "how": "title",
+    "snippet": "J Chaumond, C Delangue, A Moi, P Cistac, T Rault, R Louf, M Funtowicz, et al. 2019. Huggingface’s transformers: State-of-the-art natural language processing. ArXiv, abs/1910.03771. Tomer Wolfson, Mor Geva, Ankit Gupta, Matt Gardner, Yoav Goldberg, D",
+    "correct": true,
+    "reason": "The abbreviated authors and library title appear with preprint 1910.03771."
+  }
+]
