@@ -172,7 +172,10 @@
 			if (pending) {
 				const items = pending === 1 ? "1 item" : pending + " items";
 				const title = "Look up the citations of " + items + " in OpenAlex and Semantic Scholar (if enabled)";
-				message.append("\u00a0· " + pending + " need a lookup ", action("lookup", strings.lookup, title));
+				const detail = document.createElement("span");
+				detail.className = "pending-count";
+				detail.textContent = pending + (pending === 1 ? " needs a lookup " : " need a lookup ");
+				message.append("\u00a0· ", detail, action("lookup", strings.lookup, title));
 			}
 			if (this.linkSources) {
 				const links = document.createElement("span");

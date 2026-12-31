@@ -444,8 +444,11 @@ svg.graph:focus-visible { box-shadow: none; outline: var(--focus-ring) solid var
 .library-mode .statusbar:has(.msg button) { flex-wrap: nowrap; padding-block: 0; }
 .library-mode .statusbar .msg:has(button) { flex-basis: auto; order: 0; white-space: nowrap; }
 @media (max-width: 560px) {
-  .library-mode .statusbar:has(#status-read, .note:not([hidden])) { flex-wrap: wrap; row-gap: 0; }
-  .library-mode .statusbar:not(.noting) .msg:has(#status-read) { flex-basis: 100%; order: 1; white-space: normal; }
+  /* Keep the same height when Timeline selection changes. Redrawing
+     the rows would discard the focused year and its open list. */
+  .library-mode[data-view="timeline"] .statusbar .pending-count { display: none; }
+  .library-mode:not([data-view="timeline"]) .statusbar:has(#status-read, .note:not([hidden])) { flex-wrap: wrap; row-gap: 0; }
+  .library-mode:not([data-view="timeline"]) .statusbar:not(.noting) .msg:has(#status-read) { flex-basis: 100%; order: 1; white-space: normal; }
   .library-mode .statusbar.noting .note { flex-basis: 100%; order: 1; min-height: 24px; }
 }
 .library-mode .tip { max-width: min(340px, calc(100vw - 20px)); max-height: 75vh; overflow: hidden; }
