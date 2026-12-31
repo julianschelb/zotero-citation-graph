@@ -2,11 +2,11 @@
 
 [README](../README.md) · [Library panel](#library-panel) · [PDF reader](#pdf-reader) · [Sidebar](#sidebar-graphs) · [Items](#items) · [Graph layouts](#graph-layouts) · [Timeline and Canvas](#timeline-and-canvas) · [Large collections](#large-collections) · [Follow a paper](#follow-a-paper) · [Shortcuts](#keyboard-shortcuts)
 
-Most screenshots and the recordings show Citation Graph 0.10 in Zotero 10 on macOS with the [sample collection](../dev/sample-library.json). [One command takes them again](DEVELOPMENT.md#retake-the-pictures). The Items list, the Citations pane and Overview were captured with 0.6.0. Click any screenshot to open it at full size.
+Most screenshots and recordings use the [sample collection](../dev/sample-library.json) in Zotero 10 on macOS. [One command retakes the main views](DEVELOPMENT.md#retake-the-pictures). The Items list and Overview were captured with 0.6.0. Click any screenshot to open it at full size.
 
 ## Library panel
 
-Click the Citation Graph button in Zotero’s toolbar. The panel opens beside your item list and shows the papers of that list. Its Citation Graph tab draws them as a Graph or a Timeline. Its Canvas tab holds a [canvas](#canvas) of the library. Selecting a paper in the list selects it in the panel, and the other way round.
+Click Citation Graph in Zotero’s toolbar. The panel opens beside your item list. Its Citation Graph tab shows the listed papers as a Graph or a Timeline. Its Canvas tab holds a [canvas](#canvas) of the library. The Citation Graph and PDF buttons stay highlighted while their panes are open.
 
 | Light | Dark |
 | --- | --- |
@@ -22,7 +22,7 @@ The recordings step through one action per frame. An orange ring marks the contr
 
 [![Still from the recording: FELIX is selected in the list, its links are highlighted in Graph, and the PDF and the sidebar show the same paper](demo-follow.png)](demo-follow.webp)
 
-Select FELIX in the list, click Levenshtein Transformer among its references in Graph and click the background to clear the selection: the PDF and the sidebar follow each paper, and the PDF stays when nothing is selected.
+Select FELIX in the list, then click Levenshtein Transformer among its references in Graph. The PDF and sidebar follow each paper. Click the background to clear the selection. Both panes stay on Levenshtein Transformer.
 
 [![Still from the recording: Timeline in the panel below the item list, scrolled to its last years](demo-layouts.png)](demo-layouts.webp)
 
@@ -30,7 +30,7 @@ Move the panel below the list, switch to Timeline, scroll sideways to its last y
 
 ## PDF reader
 
-Double-click a paper in the library, or choose PDF in a graph tab or a canvas tab. In the library the PDF then follows the paper you select, also while the panel is closed. [Read about annotations and opening a separate tab](PDF-READER.md).
+Double-click a paper in the library, or choose PDF in a graph or canvas tab. Click the pin to keep the PDF open while you select another paper. Click it again to read the selected paper. [Read about annotations and opening a separate tab](PDF-READER.md).
 
 | Light | Dark |
 | --- | --- |
@@ -208,7 +208,9 @@ Click a paper to follow it in the current tab. A paper outside the graph opens i
 | --- | --- |
 | [![Citations for Omelianchuk 2020 in the Zotero item pane in light mode](screenshot-item-pane.png)](screenshot-item-pane.png) | [![Citations for Omelianchuk 2020 in the Zotero item pane in dark mode](screenshot-item-pane-dark.png)](screenshot-item-pane-dark.png) |
 
-Click Show all to see the other 20 references. Use the + beside a paper to add it to the library or a collection, even without a DOI. To file it in a parent collection, choose Add to This Collection. Check the imported details in Zotero.
+Under “References not in your library”, click Show all. Use the + beside a paper to add it to the library or a collection, even without a DOI. To file it in a parent collection, choose Add to This Collection. Check the imported details in Zotero.
+
+The two entries under that heading, Boyd 2005 and Park 2023, are [sample records](../dev/scenarios/reading-journeys.js) added for this walkthrough.
 
 | Light | Dark |
 | --- | --- |
