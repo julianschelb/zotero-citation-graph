@@ -323,6 +323,9 @@ class ReadingSession {
 			await act("Show the two references outside the library", async () => {
 				this.section().querySelector(".cg-more").click();
 				await this.wait("two external references", () => outside().length === this.outside.length);
+				await this.dev.shot("outside-label", { scale: 3, element: this.entry.details });
+				const label = this.section().querySelector(".cg-outside-label").textContent;
+				check(/references/i.test(label), "Ambiguous heading after Cited by: " + label);
 				for (const row of outside()) {
 					check(row.querySelector(".cg-add") && row.querySelector(".icon-item-type").dataset.itemType,
 						"An external reference has no type or import control");
@@ -413,6 +416,9 @@ class ReadingSession {
 				// The legend always contains a sample of each line, even when hidden.
 				await this.wait("only shared links", () => this.find("#stage path.coupling[d]") && !this.find("#stage path.citation"));
 				await this.selected(this.source);
+				const bar = this.find("#status-msg");
+				await this.dev.shot("shared-only", { scale: 3, element: this.tab.iframe });
+				check(bar.querySelectorAll("button[data-go]").length >= 2 && !bar.querySelector(".key"), "Unexpected citation key without citation lines");
 			});
 		});
 	}
@@ -451,6 +457,7 @@ class ReadingSession {
 			await act("Save the complete item table", async () => {
 				const rows = await this.exportRows("papers", "All Items, Including Hidden Groups (CSV)…");
 				check(rows.length === this.items.length, "Wrong number of exported items");
+				this.dev.report.exportedPapers = { count: rows.length, visible: this.app.matchCount, sample: rows[0] };
 				const papers = new Map(rows.map(([key, title]) => [key, title]));
 				for (const item of this.items) check(papers.get(item.key) === item.getField("title"), "Incorrect CSV row for " + item.key);
 			});
@@ -459,6 +466,8 @@ class ReadingSession {
 			await act("Export every relation, including hidden links", async () => {
 				const rows = await this.exportRows("links", "All Links, Including Hidden Layers and Groups (CSV)…");
 				const citations = rows.filter(row => row[0] === "Citations");
+				this.dev.report.exportedLinks = { count: rows.length, citations: citations.length, reference: this.reference.key,
+					source: this.source.key, sample: citations.find(row => row[1] === this.reference.key && row[3] === this.source.key) };
 				check(citations.length === this.app.links.citation.length, "A citation was dropped from the export");
 				// The graph and CSV both point from the older reference to the paper citing it.
 				check(citations.some(row => row[1] === this.reference.key && row[3] === this.source.key), "Missing or reversed citation");
@@ -564,6 +573,8 @@ class ReadingSession {
 				const key = layout.effectiveLayout === "beside" ? "ArrowLeft" : "ArrowUp";
 				divider.dispatchEvent(new this.win.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key }));
 				check(divider.track.size < before && layout.root.getBoundingClientRect().width, "The splitter did not make room for the panel");
+				const labels = await this.dev.inspectLabels(this.panel.entry.iframe);
+				check(labels.visible && !labels.collisions.length, "Overlapping labels after resizing " + JSON.stringify(labels));
 			});
 		});
 	}

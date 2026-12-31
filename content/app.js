@@ -890,7 +890,7 @@
 				`<button class="link" data-go="${group}" title="${title}" aria-haspopup="menu">${label}</button>`;
 			let html = `<b>${this.typeIcon(paper)}${escapeHTML(paper.label)}</b>`;
 			if (paper.resolved) {
-				const marker = direction => `<span class="key" style="--k:var(--link-${direction})"></span>`;
+				const marker = direction => !this.state.layers.citation ? "" : `<span class="key" style="--k:var(--link-${direction})"></span>`;
 				// A short status line leaves out what only adds to the two links.
 				const here = text => text.replace(" here)", '<span class="wide"> here</span>)');
 				html += link("cites", "Show all references in your library, including papers outside this view",
