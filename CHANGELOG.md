@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.1 - 2026-12-31
 
 - The Citation Graph and PDF buttons stay highlighted while their panes are open. Tab reaches both buttons. Keyboard focus is easier to see on dividers. Links in the status bar and sidebar have more contrast in both themes.
 - An empty graph or Timeline suggests how to find papers. Tooltips identify controls, long titles and canvas names. The status line, item pane and progress window use singular wording for one item.

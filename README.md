@@ -17,7 +17,7 @@
 
 ## Install
 
-1. Download [Citation Graph 0.11.0 (.xpi)](https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.11.0/citation-graph-0.11.0.xpi) for Zotero 8 through 11.
+1. Download [Citation Graph 0.11.1 (.xpi)](https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.11.1/citation-graph-0.11.1.xpi) for Zotero 8 through 11.
 2. In Zotero, open Tools → Plugins. Click the gear, choose Install Plugin From File… and select the downloaded file.
 3. Choose a collection with papers and click Citation Graph beside New Note in Zotero’s toolbar.
 4. Click the graph background to clear the selection. If any papers need citation data, click Look Up at the bottom of the panel. You can also work offline.
