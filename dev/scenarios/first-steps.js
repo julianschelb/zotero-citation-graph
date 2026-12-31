@@ -7,6 +7,38 @@ function check(condition, message) {
 	if (!condition) throw Error(message);
 }
 
+// Measure Zotero's own colours after the theme arrives. Let the browser blend
+// translucent focus rings and button backgrounds as it does in the panel.
+function lookupContrast({ doc, win }, button) {
+	const canvas = doc.createElement("canvas");
+	canvas.width = canvas.height = 1;
+	const pixel = canvas.getContext("2d");
+	const luminance = (...layers) => {
+		pixel.clearRect(0, 0, 1, 1);
+		for (const colour of layers) {
+			check(win.CSS.supports("color", colour), "Missing lookup colour: " + colour);
+			pixel.fillStyle = colour;
+			pixel.fillRect(0, 0, 1, 1);
+		}
+		const channels = pixel.getImageData(0, 0, 1, 1).data;
+		check(channels[3] === 255, "Missing status bar background");
+		const linear = value => (value /= 255) <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+		const [red, green, blue] = Array.from(channels, linear);
+		return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+	};
+	const layers = [];
+	for (let element = button; element; element = element.parentElement) {
+		layers.unshift(win.getComputedStyle(element).backgroundColor);
+	}
+	const background = luminance(...layers);
+	const ratio = colour => {
+		const ink = luminance(...layers, colour);
+		return (Math.max(ink, background) + 0.05) / (Math.min(ink, background) + 0.05);
+	};
+	const style = win.getComputedStyle(button);
+	return { text: ratio(style.color), focus: ratio(style.boxShadow.match(/rgba?\([^)]+\)/)?.[0]) };
+}
+
 const works = [
 	{ id: "https://openalex.org/W101", doi: "10.0000/101", title: "Language and memory", referenced_works: [] },
 	{ id: "https://openalex.org/W102", doi: "10.0000/102", title: "Recall across languages", referenced_works: ["https://openalex.org/W101"] }
@@ -138,6 +170,10 @@ async function scenario(dev) {
 				check(!lookup() && !page().view.notice.hidden, "Empty library needs an explanation, without a lookup");
 				observations.empty = page().view.notice.textContent;
 				await shot("empty");
+				check(/add|select/i.test(observations.empty) && observations.buttons[0].includes("Citation Graph"),
+					"Empty library needs a next step and a matching button name: " + JSON.stringify(observations));
+				check(observations.empty.includes("Select a collection with papers, add an item, or clear the search.")
+					&& graphButton().getAttribute("aria-label") === "Toggle Citation Graph", "Missing guidance or accessible toolbar name");
 			});
 		});
 		await use("N02", "Recognise papers without citation data", async act => {
@@ -190,6 +226,9 @@ async function scenario(dev) {
 					await finish("done", "2 of 2 items found");
 				}
 				check(explained, "Missing disclosure on keyboard focus " + JSON.stringify(observations.focus));
+				observations.contrast = lookupContrast(frame(), button);
+				check(observations.contrast.text >= 4.5 && observations.contrast.focus >= 3,
+					"Look Up needs 4.5:1 for text and 3:1 for focus: " + JSON.stringify(observations.contrast));
 			});
 		});
 		const failures = [
@@ -206,6 +245,8 @@ async function scenario(dev) {
 					const at = service.calls.length;
 					start(mode);
 					await finish("warning", "2 to retry");
+					const expected = mode === 429 ? "Request limit reached · 2 to retry" : "Service unavailable · 2 to retry";
+					check(line() === expected, "The warning needs a cause and a retry count: " + line());
 					const calls = service.calls.slice(at);
 					check(calls.length && calls.length <= 6 && items.every(item => resolver.needsFetch(item)), "Retry storm or lost papers");
 					check(!page().links.citation?.length, "A failure added a link");
@@ -309,6 +350,18 @@ async function scenario(dev) {
 				check(/Looking up 1 item\b/.test(observations.progressLine) && /1 needs a lookup/.test(observations.resumed),
 					"Singular forms: " + observations.progressLine + " / " + observations.resumed);
 				check(observations.focus.keyboard && observations.focus.shadow.includes("inset"), "Look Up lost its focus ring to clipping");
+			});
+			await act("Finish the interrupted lookup without sending the first two papers again", async () => {
+				const at = service.calls.length;
+				const last = { id: "https://openalex.org/W103", doi: "10.0000/103", title: "Recognition and recall", referenced_works: [works[0].id] };
+				works.splice(0, works.length, last);
+				start("ok");
+				await finish("done", "1 of 1 item found");
+				await dev.until(() => page()?.links.citation?.length === 2, 5000, "both links after resuming");
+				const sent = checkTransmission(service.calls.slice(at));
+				check(sent.titles.every(title => title === last.title) && sent.dois.every(doi => doi === last.doi)
+					&& sent.posted.every(id => id === "DOI:" + last.doi), "The retry included a previously resolved paper");
+				observations.retry = sent;
 			});
 		});
 	}

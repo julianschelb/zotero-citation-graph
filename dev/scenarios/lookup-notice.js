@@ -59,7 +59,8 @@ async function scenario(dev) {
 		const tone = () => note().hidden ? "" : note().dataset.tone;
 		const sheet = () => doc().getElementById("note-details");
 		const sentences = () => [...sheet().querySelectorAll("p")].map(line => line.textContent.trim());
-		const noted = (label, wanted, tones) => dev.until(() => text().includes(wanted) && tone() === tones, 10000, label)
+		const noted = (label, wanted, tones) => dev.until(() => tone() === tones
+			&& (tones === "warning" ? text() === wanted : text().includes(wanted)), 10000, label)
 			.catch(error => { throw Error(error.message + ": the note says “" + text() + "” (" + tone() + ")"); });
 		// The note is one line inside the status bar, and nothing opens beside the page.
 		const quiet = where => {
@@ -112,7 +113,7 @@ async function scenario(dev) {
 		// ------------------------------------------------------------ a command of Zotero while the panel is in front
 		resolver.getJSON = answers.limited;
 		await plugin.fetchItems(items, { force: true, win });
-		await noted("services that limit requests", "0 of 12 items found · 12 to retry", "warning");
+		await noted("services that limit requests", "Request limit reached · 12 to retry", "warning");
 		const limited = details();
 		check(limited.length === 2 && limited[0] === "OpenAlex and Semantic Scholar limited the number of requests. 12 items are incomplete and will be looked up again next time."
 			&& limited[1].startsWith("An API key raises the limit."), "Limited requests are explained as: " + limited.join(" | "));
@@ -122,7 +123,7 @@ async function scenario(dev) {
 		await dev.shot("lookup-limited", { scale: 2, element: panel.entry.iframe });
 		resolver.getJSON = async () => { throw new Error("NetworkError when attempting to fetch resource."); };
 		await plugin.fetchItems(items, { force: true, win });
-		await noted("services that do not answer", "0 of 12 items found · 12 to retry", "warning");
+		await noted("services that do not answer", "Service unavailable · 12 to retry", "warning");
 		check(details().join() === "A service did not answer. 12 items are incomplete and will be looked up again next time.", "Silence is explained as: " + sentences().join(" | "));
 		quiet("after services that do not answer");
 		dev.ok("a command of Zotero reports in the graph in front");

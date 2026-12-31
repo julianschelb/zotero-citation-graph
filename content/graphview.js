@@ -361,7 +361,9 @@
 			this.notice.hidden = !kind;
 			this.showingLookup = kind === "nodata";
 			if (kind === "none") {
-				const empty = app.settings?.embedded ? "No papers match the library list." : "This collection has no items yet.";
+				const empty = app.settings?.embedded
+					? "Select a collection with papers, add an item, or clear the search."
+					: "This collection has no items yet.";
 				const hidden = app.settings?.embedded ? "Use Colour to show a group." : "Every group is hidden. Click a group in the sidebar to show it again.";
 				this.notice.innerHTML = `<h2>No Items</h2><p>${app.hidden.size ? hidden : empty}</p>`;
 			}

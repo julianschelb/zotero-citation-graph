@@ -11,9 +11,13 @@
 	function lookupResult({ attempted = 0, resolved = 0, incomplete = 0, throttled = [] } = {}) {
 		if (!attempted) return { text: "All items had been looked up already", details: [], tone: "done" };
 		const items = count => count === 1 ? "1 item" : `${count} items`;
-		const found = `${resolved} of ${items(attempted)} found`;
+		let summary = `${resolved} of ${items(attempted)} found`;
 		const details = [];
 		if (incomplete) {
+			// A complete outage says nothing about whether the catalogues know these papers.
+			if (!resolved && incomplete === attempted) {
+				summary = throttled.length ? "Request limit reached" : "Service unavailable";
+			}
 			const cause = throttled.length ? `${throttled.join(" and ")} limited the number of requests` : "A service did not answer";
 			details.push(`${cause}. ${items(incomplete)} ${incomplete === 1 ? "is" : "are"} incomplete and will be looked up again next time.`);
 			if (throttled.length) details.push("An API key raises the limit.");
@@ -24,7 +28,7 @@
 			details.push(`${items(unknown)} ${unknown === 1 ? "is" : "are"} in neither OpenAlex nor Semantic Scholar. ${unknown === 1 ? "It stays" : "They stay"} in the view, without links of ${unknown === 1 ? "its" : "their"} own.`);
 		}
 		return {
-			text: incomplete ? `${found} · ${incomplete} to retry` : found,
+			text: incomplete ? `${summary} · ${incomplete} to retry` : summary,
 			details, tone: incomplete ? "warning" : "done", settings: throttled.length > 0
 		};
 	}

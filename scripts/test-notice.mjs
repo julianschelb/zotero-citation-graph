@@ -49,7 +49,9 @@ const plain = value => JSON.parse(JSON.stringify(value));
 
 	// A paper that a service did not answer for may still be found. It is not said to be in neither catalogue.
 	const silent = result({ attempted: 12, resolved: 0, incomplete: 12 });
-	assert.deepEqual([silent.text, silent.tone, silent.settings], ["0 of 12 items found · 12 to retry", "warning", false]);
+	assert.deepEqual([silent.text, silent.tone, silent.settings], ["Service unavailable · 12 to retry", "warning", false]);
+	assert.equal(result({ attempted: 1, resolved: 0, incomplete: 1 }).text, "Service unavailable · 1 to retry");
+	assert.equal(result({ attempted: 3, resolved: 3, incomplete: 3 }).text, "3 of 3 items found · 3 to retry");
 	assert.deepEqual(silent.details, ["A service did not answer. 12 items are incomplete and will be looked up again next time."]);
 	const mixed = result({ attempted: 12, resolved: 4, incomplete: 5 });
 	assert.equal(mixed.text, "4 of 12 items found · 5 to retry");
@@ -58,6 +60,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 	assert.equal(result({ attempted: 3, resolved: 3, incomplete: 2 }).details.length, 1, "found by one service, unanswered by the other");
 
 	const limited = result({ attempted: 12, resolved: 0, incomplete: 1, throttled: ["OpenAlex", "Semantic Scholar"] });
+	assert.equal(limited.text, "0 of 12 items found · 1 to retry");
 	assert.deepEqual(limited.details.slice(0, 2), [
 		"OpenAlex and Semantic Scholar limited the number of requests. 1 item is incomplete and will be looked up again next time.",
 		"An API key raises the limit."
@@ -111,7 +114,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 
 	// A result with something left has its sentences behind Details, and stays while they are read.
 	note.lookup({ phase: "done", summary: { attempted: 12, resolved: 0, incomplete: 12, throttled: ["OpenAlex"] } });
-	assert.deepEqual([note.text.textContent, note.root.dataset.tone, note.more.hidden, note.sheet.hidden], ["0 of 12 items found · 12 to retry", "warning", false, true]);
+	assert.deepEqual([note.text.textContent, note.root.dataset.tone, note.more.hidden, note.sheet.hidden], ["Request limit reached · 12 to retry", "warning", false, true]);
 	assert.equal(note.text.title, note.text.textContent, "a line that is cut off can be read in full");
 	assert.deepEqual(note.sheet.children.map(line => line.textContent),
 		["OpenAlex limited the number of requests. 12 items are incomplete and will be looked up again next time.", "An API key raises the limit."]);

@@ -139,12 +139,17 @@ assert.equal(palette.length, 11, "the group palette");
 
 // What a mark can lie on. Papers and lines of the Timeline cross the tinted lane of a group.
 const plain = { name: "the plain background", value: "var(--material-background)" };
+const toolbar = { name: "the status bar", value: "var(--material-toolbar)" };
 const lanes = palette.map(tag => ({ name: "the lane of " + tag, value: declared(".lane rect:first-child", "fill", "light"), extra: { "--lane-color": `var(${tag})` } }));
 const headings = palette.map(tag => ({ name: "the lane heading of " + tag, value: declared(".lane .heading", "fill", "light"), extra: { "--lane-color": `var(${tag})` } }));
 const everywhere = [plain, ...lanes];
 
 // [what it is, the selector that colours it, the property, where it lies, the least contrast]
 const marks = [
+	["lookup link", ".statusbar .link", "color", [toolbar], TEXT],
+	["settings link", ".note-details .link", "color", [toolbar], TEXT],
+	["paper navigation", ".statusbar .paper-navigation #paper-go", "color", [toolbar], TEXT],
+	["focused paper link", ".statusbar .link[data-go]:is(:hover, :focus-visible)", "color", [toolbar], TEXT],
 	["paper label", ".node .lab text", "fill", everywhere, TEXT],
 	["title under a selected paper", ".node .lab text.sub", "fill", everywhere, TEXT],
 	["lane heading", ".lane text", "fill", headings, TEXT],
