@@ -58,7 +58,7 @@ if (process.env.CG_TEST_THEME) {
 	prefs["browser.theme.toolbar-theme"] = theme === "light" ? 1 : 0;
 	prefs["layout.css.prefers-color-scheme.content-override"] = theme === "light" ? 1 : 0;
 }
-if (["demo", "desk-canvas", "graph-reader", "library-reader", "library-pane", "docs-media", "editor-journeys"].includes(name)) {
+if (["demo", "desk-canvas", "graph-reader", "library-reader", "library-pane", "docs-media", "editor-journeys", "workspace-checks", "reading-journeys"].includes(name)) {
 	const size = name === "demo" ? Number(process.env.CG_DEMO_SIZE || 0) : 0;
 	if (!Number.isInteger(size) || (size && (size < 2 || size > 10000))) throw Error("CG_DEMO_SIZE must be 2 to 10000");
 	prefs["extensions.zotero.citationgraph.demoSize"] = size;
@@ -127,7 +127,7 @@ if (interactive) console.log("Using a disposable Zotero library. Quit the demo w
 // A command-line macOS process can have no active window. Ask Launch Services
 // to activate a fresh instance when checking focus between real windows.
 const executable = resolve(binary);
-const foreground = ["sequences", "editor-journeys", "workspace-checks", "reading-journeys"].includes(name);
+const foreground = ["sequences", "editor-journeys", "workspace-checks", "reading-journeys", "library-faults"].includes(name);
 const launchApp = (interactive || foreground) && process.platform === "darwin" && executable.endsWith(".app/Contents/MacOS/zotero");
 // An upgrade is two genuine launches. Both use the same test data, preferences
 // and driver. No part of the second launch may seed a missing first-run state.
