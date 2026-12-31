@@ -947,6 +947,24 @@ assert.deepEqual(errors, []);
 	desk.attachment = attachment;
 }
 
+// Letting go of a PDF follows the current row even without a second click.
+{
+	const { reader, tick } = pane();
+	reader.select([a]);
+	await tick();
+	reader.setKept(true);
+	reader.select([b]);
+	reader.setKept(false);
+	assert.equal(reader.subject, b, "resume from the latest selection");
+	await tick();
+	assert.equal(reader.displayed, b.id);
+	reader.setKept(true);
+	reader.select([a]);
+	reader.select([]);
+	reader.setKept(false);
+	assert.equal(reader.subject, b, "the current selection is empty");
+}
+
 // The selection notice that follows a double-click or a pinned page names the
 // same paper. It must not undo the page. A file opened from its own row stays
 // the file of its paper.

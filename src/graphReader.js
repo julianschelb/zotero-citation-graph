@@ -58,9 +58,15 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 
 	// Selection no longer replaces the document. An explicit open still does.
 	setKept(kept) {
+		const resume = !kept && this.selectionWhileKept;
+		this.selectionWhileKept = null;
 		this.kept = kept;
 		this.keep.setAttribute("aria-pressed", String(kept));
 		this.keep.title = kept ? "Follow the selection again" : "Keep this PDF while you select other papers";
+		// The row was already selected. Zotero will not emit a second event.
+		if (resume && !this.gone(resume.item)) {
+			this.select([resume.item], this.gone(resume.attachment) ? null : resume.attachment);
+		}
 	}
 
 	setTitle(item) {
@@ -95,7 +101,11 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 		if (this.gone(this.paper)) this.paper = null;
 		// Keep This PDF holds a document against selection only. It gives way
 		// to an explicit open and to a file that has left Zotero.
-		if (explicit || !this.paper || this.gone(this.attachment)) this.setKept(false);
+		if (explicit || !this.paper || this.gone(this.attachment)) {
+			// A direct open or a removal takes precedence over a held selection.
+			this.selectionWhileKept = null;
+			this.setKept(false);
+		}
 		else if (this.kept) return false;
 		if (items.length === 1) this.paper = items[0];
 		// Anything but one paper keeps the document and cancels a pending switch.
@@ -123,7 +133,11 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 	/** Follows a selection, or opens what the user asked for explicitly.
 	 * @param {boolean} [explicit] - a double-click or a pinned page, not a selection */
 	select(items, attachment = null, location, explicit = false) {
-		if (this.closed || !this.accepts(items, explicit)) return;
+		if (this.closed) return;
+		if (!this.accepts(items, explicit)) {
+			this.selectionWhileKept = items.length === 1 ? { item: items[0], attachment } : null;
+			return;
+		}
 		const item = this.paper || null;
 		// The selection notice that follows a double-click or a pinned page
 		// names the same paper. It must not undo the page or the attachment.
@@ -297,6 +311,7 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 	destroy() {
 		if (this.closed) return;
 		this.closed = true;
+		this.selectionWhileKept = null;
 		this.win.removeEventListener("unload", this.onUnload);
 		this.win.clearTimeout(this.timer);
 		this.request = null;
