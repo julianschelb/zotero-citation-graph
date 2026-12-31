@@ -32,6 +32,12 @@ Each command creates a new profile and an empty data directory with sync disable
 ZOTERO=/Applications/Zotero.app/Contents/MacOS/zotero
 node scripts/zotero-test.mjs "$ZOTERO" selftest
 node scripts/zotero-test.mjs "$ZOTERO" menu-access --xpi
+node scripts/zotero-test.mjs "$ZOTERO" lookup-actions --xpi
+node scripts/zotero-test.mjs "$ZOTERO" library-actions --xpi
+node scripts/zotero-test.mjs "$ZOTERO" graph-actions --xpi
+node scripts/zotero-test.mjs "$ZOTERO" graph-limits --xpi
+node scripts/zotero-test.mjs "$ZOTERO" canvas-actions --xpi
+node scripts/zotero-test.mjs "$ZOTERO" canvas-sources --xpi
 node scripts/zotero-test.mjs "$ZOTERO" graph-details --xpi
 node scripts/zotero-test.mjs "$ZOTERO" canvas-details --xpi
 node scripts/zotero-test.mjs "$ZOTERO" sidebar-details --xpi
@@ -64,7 +70,7 @@ The self-test runs from the checkout. The menu test opens the item and collectio
 
 ### Replay the stability checks
 
-Build the XPI first. Set `ZOTERO` to the version to test and run one scenario at a time. On macOS, the library and window tests bring their own disposable instance to the front to test actual focus changes. Leave its windows alone until the launcher exits. The settings test uninstalls only the temporary copy.
+Build the XPI first. The launcher supplies the disposable data directory on the command line and writes the same path to the temporary profile. The driver checks the paths and sync setting before seeding. Use a separate copy of the Zotero application for long runs, since a host update can restart the process. Set `ZOTERO` to the version to test and run one scenario at a time. On macOS, the library and window tests bring their own disposable instance to the front to test actual focus changes. Leave its windows alone until the launcher exits. The settings test uninstalls only the temporary copy.
 
 ```sh
 for theme in light dark; do
@@ -74,7 +80,7 @@ for theme in light dark; do
 done
 ```
 
-[The review](REVIEW-0.11.0.md) maps each case to its steps and measurements. In `report.json`, look up the first unsuccessful entry in `actions`. Its label identifies the gesture. Its state records paper IDs, the displayed attachment, controls, busy indicators and any discrepancies. Check `windows` for dimensions of popups that may already have closed. The lookup fixtures never need an API key.
+[The 0.11.0 review](REVIEW-0.11.0.md#individual-cases) lists the goal and result of each case. Its identifiers belong to these six scenarios. The earlier [planning matrix](READINESS-TEST-MATRIX.md) uses its own numbering. In `report.json`, look up the first unsuccessful entry in `actions`. Its label identifies the gesture. Its state records paper IDs, the displayed attachment, controls, busy indicators and any discrepancies. Check `windows` for dimensions of popups that may already have closed. The lookup fixtures never need an API key.
 
 To reproduce one generated sequence, set the starting seed and count. The following example repeats seed 3 from its first action.
 
@@ -82,7 +88,15 @@ To reproduce one generated sequence, set the starting seed and count. The follow
 CG_TEST_THEME=dark CG_SEED_START=3 CG_SEED_COUNT=1 node scripts/zotero-test.mjs "$ZOTERO" sequences --xpi
 ```
 
-Each seed selects 40 actions. To reproduce a handoff between seeds, start at the beginning of the original batch. The review used batches of ten for seeds 1 through 100 on Zotero 10 and batches of five for seeds 1 through 25 on each of 8, 9 and 11. The launcher checks seed order and the action count. A failed sequence retains its profile for diagnosis.
+Each seed selects 40 actions. To reproduce a handoff between seeds, start at the beginning of the original batch. The review used batches of five for seeds 1 through 100 on Zotero 10 and 1 through 25 on each of 8, 9 and 11. The launcher checks seed order and the action count. A failed local sequence retains its profile for diagnosis.
+
+To run the same checks on an isolated Linux desktop, dispatch the build workflow for the branch under test.
+
+```sh
+gh workflow run build.yml --ref "$(git branch --show-current)" -f stability=true
+```
+
+This adds the six scenarios above, `library-actions` and the seeded sequences to the usual platform checks. Each job uploads its launcher logs and measurements. The upgrade tests run separately with the earlier installers.
 
 ### Try the library pane
 
