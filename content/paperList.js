@@ -131,6 +131,16 @@
 			return `<span class="n" title="${description}" aria-label="${description}">${count.toLocaleString()}</span>`;
 		},
 
+		// Leave ordinary clicking and keyboard selection alone. Drag the
+		// paper from its list row so the node itself can still be repositioned.
+		paperDrag(button) {
+			button.draggable = !!this.settings?.companion;
+			button.ondragstart = button.draggable ? event => {
+				event.dataTransfer.setData("application/x-zotero-paper-v1", button.dataset.item);
+				event.dataTransfer.effectAllowed = "copy";
+			} : null;
+		},
+
 		// Only materialize the visible rows and a margin on each side. Keep the
 		// native scrollbar and expose the position in the full list to readers.
 		renderRows(index = null) {
@@ -155,6 +165,7 @@
 				if (button.dataset.item === focused) button.focus({ preventScroll: true });
 				button.onclick = event => this.select([button.dataset.item], { centre: true, add: event.metaKey || event.ctrlKey || event.shiftKey });
 				button.ondblclick = () => this.command("open", button.dataset.item);
+				this.paperDrag(button);
 				button.oncontextmenu = event => this.paperMenu(event, button.dataset.item);
 				button.onkeydown = (event) => {
 					if (event.key === "Enter") {

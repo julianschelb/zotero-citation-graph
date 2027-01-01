@@ -1121,6 +1121,7 @@
 			const one = ids.length === 1;
 			const items = [
 				{ id: "library", label: "Show in Library", disabled: !one },
+				...(this.settings?.companion ? [{ id: "handover", label: "Add to Canvas…" }] : []),
 				{ id: "go", label: "Go to References, Notes or Collections…", disabled: !one },
 				{ id: "open", label: "Open PDF", disabled: !one || !paper.pdf },
 				{ id: "doi", label: "Open DOI in Browser", disabled: !one || !paper.doi },
@@ -1146,7 +1147,8 @@
 			if (!choice || !this.data || ids.length !== this.selected.size ||
 				ids.some(id => !this.selected.has(id) || !this.byID.has(id))) return;
 			const [cmd, arg] = choice.split(/:(.*)/s);
-			if (cmd === "library") host.showInLibrary(id);
+			if (cmd === "handover") await host.addToCanvas(ids);
+			else if (cmd === "library") host.showInLibrary(id);
 			else if (cmd === "go") await this.navigation.menu();
 			else if (cmd === "open") this.command("open", id);
 			else if (cmd === "doi") host.openURL(`https://doi.org/${paper.doi}`);
