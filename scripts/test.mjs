@@ -527,22 +527,4 @@ await test("depths: how far down the line of descent a paper sits", () => {
 	const depth = A.depths(nodes, [{ s: "a", t: "b" }, { s: "b", t: "c" }, { s: "a", t: "c" }, { s: "c", t: "a" }]);
 	assert.deepEqual([...["a", "b", "c", "d", "e"].map(id => depth.get(id))], [0, 1, 2, 0, 0], "the citation of the newer by the older paper is ignored");
 });
-await test("blocks: every card has its own place inside its block, blocks keep their order", () => {
-	const groups = [{ title: "A", ids: ["1", "2", "3", "4", "5"] }, { title: "empty", ids: [] }, { title: "B", ids: ["6"] }, { title: "C", ids: ["7", "8", "9"] }];
-	const { positions, frames } = A.blocks(groups, { w: 160, h: 268, aspect: 1.5 });
-	assert.deepEqual([...frames.map(f => f.title)], ["A", "B", "C"]);
-	assert.equal(positions.size, 9);
-	const cells = new Set([...positions.values()].map(p => `${p.x},${p.y}`));
-	assert.equal(cells.size, 9);
-	for (const [id, p] of positions) {
-		const f = frames[["1", "2", "3", "4", "5"].includes(id) ? 0 : id === "6" ? 1 : 2];
-		assert.ok(p.x >= f.x && p.x + 160 <= f.x + f.w && p.y >= f.y && p.y + 268 <= f.y + f.h, `card ${id} lies in its block`);
-	}
-	for (let i = 0; i < frames.length; i++) {
-		for (let j = i + 1; j < frames.length; j++) {
-			const a = frames[i], b = frames[j];
-			assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, "blocks do not overlap");
-		}
-	}
-});
 console.log(`\n${n} tests passed`);

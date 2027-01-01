@@ -141,20 +141,10 @@ const renderToolbarState = app.renderToolbarState;
 }
 
 {
-	// The only Desk is the Canvas. Its commands must stay local to the
-	// current view, and loading older state must leave the import data intact.
 	const legacy = { PAPER: { x: 7, y: 8, page: 2 } };
 	app.state = app.restoreState({ view: "desk", desk: { cards: legacy } });
-	const originalViews = app.views;
-	const commands = [];
-	app.views = { desk: { command: name => commands.push(name) } };
-	await app.command("desk", "note");
-	app.state.view = "graph";
-	await app.command("desk", "remove");
-	assert.deepEqual(commands, ["note"]);
+	assert.equal(app.state.view, "graph");
 	assert.deepEqual(JSON.parse(JSON.stringify(app.state.desk.cards)), legacy);
-	app.views = originalViews;
-	console.log("ok - Desk commands stay on the Canvas and legacy positions survive restore");
 }
 
 app.state = app.defaults();
@@ -222,16 +212,13 @@ const statusElement = () => ({ children: [], append(...nodes) { this.children.pu
 	link.onclick();
 	assert.deepEqual(commands, ["lookup"]);
 
-	// Not beside a selection, not on a canvas and not when every paper has its answer.
+	// Not beside a selection, not when every paper has its answer.
 	app.byID = new Map([["1", { label: "Paper", g: "g" }]]);
 	app.selected = new Set(["1"]);
 	message = statusElement();
 	app.renderLibraryStatus(message);
 	assert.deepEqual([message.textContent, message.children.length], ["4 items · Paper", 0]);
-	Object.assign(app, { selected: new Set(), settings: { embedded: true, board: { id: "B" } } });
-	message = statusElement();
-	app.renderLibraryStatus(message);
-	assert.equal(message.children.length, 0);
+	app.selected = new Set();
 	app.settings = { embedded: true };
 	app.nodes = [{ resolved: true }, { resolved: false, notFound: true }];
 	message = statusElement();
@@ -395,8 +382,7 @@ assert.ok(app.refreshPending);
 // Expansion should respect a saved Desk and the collection's chosen layout.
 {
 	let focused;
-	app.state = app.restoreState({ view: "desk", graph: { layout: "wheel" }, layers: { citation: false } });
-	app.state.desk.notes.push({ text: "Read this" });
+	app.state = app.restoreState({ view: "desk", desk: { notes: [{ text: "Read this" }] }, graph: { layout: "wheel" }, layers: { citation: false } });
 	app.view = null;
 	app.goToPaper = id => { focused = id; };
 	app.setView = name => {
@@ -434,7 +420,7 @@ console.log("ok - expand straight into Graph from a saved Desk, overview or open
 	let mounts = 0;
 	page.context.CGGraphView = class {
 		mount() {
-			if (++mounts < 3) throw Error("no canvas");
+			if (++mounts < 3) throw Error("no stage");
 		}
 
 		unmount() {}
@@ -446,7 +432,7 @@ console.log("ok - expand straight into Graph from a saved Desk, overview or open
 	const failureShown = () => {
 		assert.equal(elements.get("#app").hidden, true);
 		assert.equal(elements.get("#boot").hidden, false);
-		assert.match(elements.get("#boot").textContent, /could not be built.*no canvas/);
+		assert.match(elements.get("#boot").textContent, /could not be built.*no stage/);
 		assert.equal(app.view, null, "a half-mounted view is never kept");
 	};
 	await app.start();

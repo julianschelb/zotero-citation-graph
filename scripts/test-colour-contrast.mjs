@@ -37,7 +37,7 @@ function parseRules(css, media = "") {
 	return rules;
 }
 
-const rules = ["zotero.css", "app.css", "deskcanvas.css", "canvasnotes.css", "desknotes.css"].flatMap(name => parseRules(sheet(name)));
+const rules = ["zotero.css", "app.css"].flatMap(name => parseRules(sheet(name)));
 const DARK = "@media (prefers-color-scheme: dark)";
 const applies = (rule, theme) => !rule.media || (rule.media === DARK && theme === "dark");
 
@@ -160,12 +160,9 @@ const marks = [
 	["lane heading", ".lane text", "fill", headings, TEXT],
 	["year on the axis", ".axis text", "fill", [plain], TEXT],
 	["caption of a layout guide", ".graph .guides text", "fill", [plain], TEXT],
-	["label of a connector on the Desk", ".scratch svg.links text", "fill", [plain], TEXT],
 	["link drawn by hand", ".link.manual", "stroke", everywhere, LINE],
 	["reference of the selected paper", ".link.in", "stroke", everywhere, LINE],
 	["paper citing the selected paper", ".link.out", "stroke", everywhere, LINE],
-	["connector on the Desk", ".scratch svg.links g path", "stroke", [plain], LINE],
-	["chosen connector on the Desk", ".scratch svg.links g path:is(:hover, .picked, .preview)", "stroke", [plain], LINE]
 ];
 
 // Measure every mark before reporting, so that one colour does not hide the next.
@@ -191,13 +188,12 @@ const report = Array.from(lowest, ([what, ratio]) => `${what} ${ratio.toFixed(2)
 
 // The stage is the plain background. A gradient or a tint would change every number above.
 for (const theme of ["light", "dark"]) {
-	for (const view of ["graph", "timeline", "desk"]) {
+	for (const view of ["graph", "timeline"]) {
 		const selector = `:root[data-view="${view}"] .stage`;
 		assert.equal(declared(selector, "background", theme) ?? declared(selector, "background-color", theme), undefined, view + " has a background of its own");
 	}
 	assert.equal(declared(".stage", "background", theme), "var(--material-background)");
 }
-assert.match(declared(':root[data-view="desk"] .stage', "background-image", "light"), /^radial-gradient\(circle, var\(--fill-quarternary\) 1px, transparent [\d.]+px\)$/, "the Desk keeps one dot grid");
 for (const rule of rules) {
 	for (const [property, value] of rule.declarations) {
 		if (/^(--|background)/.test(property)) assert.doesNotMatch(value, /linear-gradient\(\d+deg, #|radial-gradient\(circle at/, rule.selector + " paints a tinted gradient");

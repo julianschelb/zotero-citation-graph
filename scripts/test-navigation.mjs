@@ -23,11 +23,6 @@ function fixture() {
 	const app = {
 		state: {
 			view: "graph", colorBy: "group", hidden: [], graph: { layout: "force" },
-			desk: { notes: [
-				{ id: "linked", paperKeys: ["A"], text: "Check\n  proof" },
-				{ id: "other", paperKeys: ["B"], text: "Unrelated" },
-				{ id: "old", text: "Legacy note" }
-			] }
 		},
 		byID: new Map([
 			["1", { id: "1", key: "A", g: "a", title: "Alpha", pdf: true, notes: 1 }],
@@ -47,17 +42,13 @@ function fixture() {
 		select(ids, { record = true, centre = false } = {}) {
 			if (record && ids.length === 1) nav.remember({ paper: ids[0] });
 			this.selected = new Set(ids);
-			this.note = null;
 			if (centre) this.centred = ids[0];
 			nav.update();
 		},
 		goToPaper: id => nav.goToPaper(id),
-		goToNote: id => nav.goToNote(id),
 		navigatePaper(...args) { this.destination = args; },
 		view: {
 			viewport: { t: { x: 100, y: 70, k: 2 }, moved: true, set(t) { this.t = { ...t }; } },
-			selectedNoteID: () => app.note,
-			goToNote(id) { app.note = id; app.selected.clear(); return true; }
 		},
 		host: {
 			navigation: async () => destinations,
@@ -116,57 +107,17 @@ function fixture() {
 
 {
 	const { app, nav } = fixture();
-	nav.goToNote("linked");
-	assert.equal(app.state.view, "desk");
-	nav.goToPaper("2");
-	nav.move("back");
-	assert.equal(app.note, "linked");
-	nav.move("back");
-	assert.equal(app.state.view, "graph");
-	assert.equal(app.centred, "1");
-	app.state.desk.notes = [];
-	nav.move("forward");
-	assert.equal(app.centred, "2", "skip the removed note");
-	app.byID.delete("1");
-	nav.update();
-	assert.ok(nav.controls.back.disabled, "a removed paper cannot be visited");
-	assert.equal(nav.goToPaper("1"), false);
-	assert.equal(nav.goToNote("linked"), false);
-	assert.deepEqual([...app.selected], ["2"]);
-}
-
-// The page of a graph has no canvas. Its menu offers no notes of a board to go
-// to or to add, although the saved view of an earlier version still holds some.
-{
-	const { app, nav } = fixture();
-	app.hasCanvas = () => false;
 	app.host.choice = null;
-	await nav.menu();
-	const labels = app.host.items.map(entry => entry.label || "");
-	assert.ok(labels.some(label => label.startsWith("References")));
-	assert.equal(labels.some(label => /Canvas|Linked Note/.test(label)), false);
-	assert.equal(nav.hasNote("linked"), false);
-	app.hasCanvas = () => true;
-	assert.equal(nav.hasNote("linked"), true);
-}
-
-{
-	const { app, nav } = fixture();
-	app.host.choice = "sticky:linked";
 	await nav.menu();
 	const items = app.host.items;
 	const group = label => items.find(entry => entry.label?.startsWith(label)).items;
 	assert.ok(items.some(entry => entry.id === "open"));
-	assert.ok(items.some(entry => entry.label === "Add Zotero Note to Canvas…"));
 	assert.equal(group("References")[0].id, "paper:2");
 	assert.equal(group("References")[0].itemType, "book");
 	assert.match(group("References")[1].label, /in Library/);
 	assert.equal(group("Cited by")[0].id, "paper:3");
 	assert.equal(group("Zotero Notes")[0].label, "Reading group");
 	assert.equal(group("Collections")[0].id, "collection:5");
-	assert.equal(group("Canvas Notes").length, 1, "show only Desk notes linked to the selected key");
-	assert.equal(group("Canvas Notes")[0].label, "Check proof");
-	assert.deepEqual(app.destination, ["1", "sticky", "linked"]);
 	app.host.items = null;
 	await nav.menu(nav.controls.go, "notes");
 	assert.equal(app.host.items, null, "a single note opens without a second menu");
@@ -175,98 +126,20 @@ function fixture() {
 	await nav.menu(nav.controls.go, "cites");
 	assert.equal(app.host.items.length, 2, "multiple references open a list");
 	assert.deepEqual(app.destination, ["1", "paper", "2"]);
-	app.host.navigation = () => assert.fail("Desk notes need no library lookup");
-	await nav.menu(nav.controls.go, "sticky");
-	assert.deepEqual(app.destination, ["1", "sticky", "linked"]);
-}
-
-{
-	const { app, nav } = fixture();
-	app.setView("desk");
-	app.select(["1", "2"]);
-	await nav.menu(nav.controls.go, "choose-note");
-	assert.equal(app.host.items, undefined, "no bulk pinning");
-	app.select(["1"]);
-	const history = nav.back.length;
-	await nav.menu(nav.controls.go, "choose-note");
-	assert.equal(app.host.items.length, 1, "offer a choice even with one Zotero note");
-	assert.equal(app.host.items[0].checked, false);
-	assert.equal(nav.back.length, history, "cancelling the picker leaves navigation alone");
-}
-
-{
-	const { app, nav } = fixture();
-	const selections = ["choose-note", "NOTE1"];
-	const queries = [];
-	app.host.navigation = (paper, section) => {
-		queries.push([paper, section]);
-		return destinations;
-	};
-	app.host.menu = () => selections.shift();
-	app.view.pinZoteroNote = async (paper, note, options) => {
-		assert.equal(app.state.view, "desk");
-		assert.equal(options.record, false);
-		assert.equal(paper, app.byID.get("1"));
-		assert.equal(note, destinations.notes[0]);
-		app.state.desk.notes.push({ id: "pin", paperKeys: [paper.key], zoteroKey: note.key });
-		app.view.goToNote("pin");
-	};
-	await nav.menu();
-	assert.deepEqual(queries, [["1", null], ["1", "notes"]]);
-	assert.equal(app.note, "pin");
-	assert.equal(nav.back.length, 1);
-	nav.move("back");
-	assert.equal(app.state.view, "graph", "the source view can be restored");
-	const labels = () => nav.deskNoteItems(app.byID.get("1"));
-	assert.equal(labels().at(-1).label, "Zotero Note");
-	assert.equal(nav.deskNoteItems(app.byID.get("1"), destinations.notes).at(-1).label, "Reading group");
-	app.views = { desk: { zoteroNotes: new Map([["pin", { title: "Reading group" }]]) } };
-	assert.equal(labels().at(-1).label, "Reading group");
-	app.host.menu = (items, x, y) => {
-		assert.deepEqual([x, y], [55, 80]);
-		assert.equal(items[0].type, "checkbox");
-		assert.ok(items[0].checked, "a pinned note gets a check mark");
-		return items[0].id;
-	};
-	app.view.pinZoteroNote = () => app.view.goToNote("pin");
-	await nav.menu(null, "choose-note", { left: 55, top: 80 });
-	assert.equal(app.note, "pin");
 }
 
 for (const method of ["navigation", "menu"]) {
 	const { app, nav } = fixture();
 	let respond;
 	app.host[method] = () => new Promise(resolve => { respond = resolve; });
-	const pending = nav.menu(nav.controls.go, "choose-note");
+	const pending = nav.menu(nav.controls.go, "cites");
 	await new Promise(resolve => setImmediate(resolve));
 	app.select(["2"]);
-	respond(method === "navigation" ? destinations : "NOTE1");
+	respond(method === "navigation" ? destinations : "paper:2");
 	await pending;
-	assert.equal(app.state.view, "graph", "a stale picker cannot switch to Desk");
+	assert.equal(app.destination, undefined);
 	assert.equal(nav.back.length, 1, "only the new selection affects history");
 	if (method === "navigation") assert.equal(app.host.items, undefined);
-}
-
-{
-	const { app, nav } = fixture();
-	app.setView("desk");
-	app.view.canvas = { active: true, close() { this.active = false; } };
-	app.view.command = (name, { paper }) => {
-		assert.equal(app.view.canvas.active, true, "add notes without unmounting the Desk");
-		assert.equal(paper, app.byID.get("1"));
-		app.action = name;
-	};
-	await nav.followChoice("new-note", app.byID.get("1"));
-	assert.equal(app.action, "note");
-}
-
-{
-	const { app, nav } = fixture();
-	app.host.choice = "NOTE1";
-	app.view.pinZoteroNote = () => { throw Error("Source no longer available"); };
-	app.host.showText = (title, message) => { app.error = message; };
-	await nav.menu(nav.controls.go, "choose-note");
-	assert.match(app.error, /still attached/);
 }
 
 {
@@ -299,8 +172,6 @@ for (const method of ["navigation", "menu"]) {
 	assert.equal(go["aria-expanded"], "false");
 }
 
-
-
 {
 	const { nav, app } = fixture();
 	for (let i = 1; i <= 61; i++) {
@@ -312,27 +183,4 @@ for (const method of ["navigation", "menu"]) {
 	assert.equal(nav.back.at(-1).paper, "61");
 }
 
-{
-	const { app, nav } = fixture();
-	app.state.desk.canvas = { cards: [
-		{ kind: "note", id: 8, legacyNoteID: "linked", paperKeys: ["A"], text: "After import" },
-		{ kind: "paper", id: 9, key: "A" }
-	] };
-	assert.equal(nav.exists({ note: "linked" }), true);
-	assert.equal(nav.exists({ note: "9" }), false);
-	await nav.menu(nav.controls.go, "sticky");
-	assert.deepEqual(app.destination, ["1", "sticky", "8"]);
-	app.state.desk.canvas.cards.length = 0;
-	assert.equal(nav.exists({ note: "linked" }), false, "clearing a board must not resurrect old notes");
-}
-
-{
-	const { app, nav } = fixture();
-	app.setView("desk");
-	app.note = "linked";
-	assert.equal(nav.current().paper, null, "an active note takes precedence over the sidebar selection");
-	nav.goToPaper("1");
-	assert.equal(nav.back.at(-1).note, "linked");
-}
-
-console.log("ok - navigation history, filters, deleted targets, note links and stale menus");
+console.log("ok - navigation history, filters, deleted targets and stale menus");

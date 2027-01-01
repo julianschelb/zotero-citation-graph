@@ -23,10 +23,10 @@ for (const part of ["CGViewState", "CGPaperList", "CGPageCommands", "CGShortcuts
 	}
 }
 
-// A broken layout preference should never prevent the last edited note reaching the host.
+// A broken layout preference should never prevent the last edited link reaching the host.
 app.state = app.restoreState({
 	graph: { layout: "wheel", transforms: "invalid" },
-	desk: { notes: [{ text: "Last edit" }] }
+	desk: { links: [{ label: "Last edit" }] }
 });
 assert.equal(app.state.graph.transforms, undefined);
 let snapshot;
@@ -34,7 +34,7 @@ page.addEventListener("citation-graph-snapshot", event => { snapshot = JSON.pars
 app.view = { remember() { throw Error("camera already detached"); } };
 app.edit = 2;
 app.flush();
-assert.equal(snapshot.state.desk.notes[0].text, "Last edit");
+assert.equal(snapshot.state.desk.links[0].label, "Last edit");
 assert.equal(snapshot.edit, 2);
 
 // A superseded build must leave current data and selection alone.
@@ -77,7 +77,7 @@ console.log("ok - closing snapshots, superseded builds, topic cache and shortcut
 		[...readFileSync(join(root, "content", name), "utf8").matchAll(/\bicon\("([^"]+)"/g)].map(match => match[1]));
 	assert.ok(requested.length > 10);
 	// Compact buttons choose icons by tool, rather than a literal icon() call.
-	const libraryIcons = ["colour", "relations", "pin", "image", "note", "trash", "undo"];
+	const libraryIcons = ["colour", "relations"];
 	for (const name of new Set([...requested, ...Object.keys(strings.views), ...libraryIcons])) {
 		assert.doesNotMatch(icon(name), /undefined/, `No drawing for the "${name}" icon`);
 	}

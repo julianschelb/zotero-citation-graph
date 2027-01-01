@@ -170,10 +170,11 @@ delete prefs["fileHandler.pdf"];
 	delete library.mount;
 	library.reader = null;
 	const classes = new Set();
-	library.host = { classList: { add: name => classes.add(name), remove: name => classes.delete(name) } };
+	library.host = { setAttribute() {}, removeAttribute() {}, classList: { add: name => classes.add(name), remove: name => classes.delete(name) } };
 	tree.style = { width: "40%" };
 	const panes = [];
 	context.CitationGraphReader = class {
+		root = { setAttribute() {} };
 		constructor(...args) {
 			Object.assign(this, { args, shown: [], closable: false });
 			panes.push(this);
@@ -205,6 +206,7 @@ delete prefs["fileHandler.pdf"];
 
 	// A pane that cannot start leaves the activation to Zotero.
 	context.CitationGraphReader = class {
+		root = { setAttribute() {} };
 		constructor() { throw Error("No reader"); }
 	};
 	click(paper);
@@ -225,13 +227,14 @@ assert.deepEqual([handler, clicked], [null, null]);
 assert.equal(library.reader, null);
 assert.equal(opened.length, 2);
 
-// The Desk can request page zero or a later page. For ordinary selections
+// An external view can request page zero or a later page. For ordinary selections
 // Zotero should keep its saved position, even when it opens the PDF itself.
 const embeddedPages = [], nativePages = [];
 const layout = { pdfDivider: {}, setReader(reader) { this.reader = reader; } };
 tree.parentElement = library.host;
 const embedded = new context.CitationGraphLibraryReader(plugin, win, view, tree, layout);
 context.CitationGraphReader = class {
+		root = { setAttribute() {} };
 	constructor(owner, anchor) {
 		assert.equal(owner, win);
 		assert.equal(anchor, layout.pdfDivider);
@@ -264,6 +267,7 @@ assert.deepEqual(errors, []);
 	const follow = new context.CitationGraphLibraryReader(plugin, win, view, tree, layout);
 	const selects = [], events = [];
 	context.CitationGraphReader = class {
+		root = { setAttribute() {} };
 		select(items, file, location, explicit) { selects.push([Array.from(items, entry => entry.id), file?.id ?? null, !!explicit]); }
 		destroy() { this.closed = true; }
 	};
@@ -279,7 +283,7 @@ assert.deepEqual(errors, []);
 	assert.deepEqual(selects, [], "selection never opens a closed reader");
 	assert.equal(events.length, 0);
 
-	// A PDF is opened from a card while another row is selected. Zotero announces
+	// A PDF is opened from a paper while another row is selected. Zotero announces
 	// that row again when it draws its list anew, and the PDF must stay.
 	const row = { id: 9, isRegularItem: () => true, isPDFAttachment: () => false };
 	selected = [row];
@@ -330,7 +334,7 @@ assert.deepEqual(errors, []);
 	delete table.removeListener;
 	delete table.getSelectedItems;
 }
-console.log("ok - library double-click routing, Desk pages, native fallback, stale activations and removal");
+console.log("ok - library double-click routing, specific pages, native fallback, stale activations and removal");
 console.log("ok - the library reader follows one selected paper or PDF and nothing else");
 
 // Beside an open PDF, Zotero's item pane shows the paper of that PDF wherever the
@@ -341,6 +345,7 @@ console.log("ok - the library reader follows one selected paper or PDF and nothi
 	let subject = null;
 	const shown = [];
 	context.CitationGraphReader = class {
+		root = { setAttribute() {} };
 		get subject() { return subject; }
 		select(items) {
 			shown.push(Array.from(items, entry => entry.id));
@@ -367,7 +372,7 @@ console.log("ok - the library reader follows one selected paper or PDF and nothi
 	};
 	const one = { id: 1, isRegularItem: () => true, isPDFAttachment: () => false, getAttachments: () => [2], getBestAttachment: async () => pdf };
 	const two = { id: 7, isRegularItem: () => true, isPDFAttachment: () => false };
-	const card = { id: 8, isRegularItem: () => true, isPDFAttachment: () => false, getAttachments: () => [2], getBestAttachment: async () => pdf };
+	const paperElsewhere = { id: 8, isRegularItem: () => true, isPDFAttachment: () => false, getAttachments: () => [2], getBestAttachment: async () => pdf };
 	assert.deepEqual(zoteroDraws(), ["drawn by Zotero", []], "without a PDF pane the item pane is Zotero's own");
 	assert.equal(Object.hasOwn(itemPane, "render"), false);
 
@@ -381,13 +386,13 @@ console.log("ok - the library reader follows one selected paper or PDF and nothi
 	assert.equal(subject, two);
 	assert.deepEqual(select([]), [7]);
 
-	// A card of another collection moves the PDF while the list keeps its row.
+	// A paper of another collection moves the PDF while the list keeps its row.
 	selected = [one];
 	for (const fn of listeners) fn();
 	itemPane.drawn.length = 0;
-	beside.showElsewhere(card);
+	beside.showElsewhere(paperElsewhere);
 	assert.deepEqual(shown.at(-1), [8]);
-	assert.deepEqual(itemPane.drawn.splice(0), [[8]], "the item pane is drawn again, for the card's paper");
+	assert.deepEqual(itemPane.drawn.splice(0), [[8]], "the item pane is drawn again, for the paper's paper");
 	assert.deepEqual(zoteroDraws()[1], [8], "and stays on it while Zotero announces the same row");
 	// A click on that row is a choice of its paper. A modified click, or one beside the rows, is not.
 	const press = (options = {}) => {
@@ -396,7 +401,7 @@ console.log("ok - the library reader follows one selected paper or PDF and nothi
 	};
 	itemPane.drawn.length = 0;
 	for (const options of [{ button: 2 }, { shiftKey: true }, { metaKey: true }, { target: { closest: () => null } }]) press(options);
-	assert.deepEqual([subject, itemPane.drawn.length], [card, 0]);
+	assert.deepEqual([subject, itemPane.drawn.length], [paperElsewhere, 0]);
 	press();
 	assert.deepEqual([subject, shown.at(-1), itemPane.drawn.splice(0)], [one, [1], [[1]]], "the PDF and the item pane are back on the row");
 	const before = shown.length;
@@ -404,12 +409,12 @@ console.log("ok - the library reader follows one selected paper or PDF and nothi
 	assert.equal(shown.length, before, "a click on the row whose paper is shown asks for nothing");
 
 	// Another row ends the choice that was made elsewhere, also when it names the same papers again later.
-	beside.showElsewhere(card);
+	beside.showElsewhere(paperElsewhere);
 	assert.deepEqual(select([two]), [7]);
 	assert.deepEqual(select([one]), [1]);
-	// With several rows selected the card still counts, until the selection changes.
+	// With several rows selected the paper still counts, until the selection changes.
 	select([one, two]);
-	beside.showElsewhere(card);
+	beside.showElsewhere(paperElsewhere);
 	assert.deepEqual(zoteroDraws()[1], [8]);
 	assert.deepEqual(select([two, one]), [7, 1], "the same rows in another order are the same selection");
 	// A double-click on the selected row is no choice from elsewhere.
@@ -418,13 +423,13 @@ console.log("ok - the library reader follows one selected paper or PDF and nothi
 	await beside.openPaper(one);
 	assert.equal(beside.elsewhere, null);
 	// Opening the PDF of a paper that is not the selected row is one.
-	await beside.openPaper(card);
+	await beside.openPaper(paperElsewhere);
 	assert.deepEqual(zoteroDraws()[1], [8]);
 
 	// A paper that has left Zotero is no longer shown, and closing gives the pane back.
 	subject = null;
 	assert.deepEqual(select([]), []);
-	subject = card;
+	subject = paperElsewhere;
 	assert.deepEqual(zoteroDraws()[1], [8]);
 	itemPane.drawn.length = 0;
 	beside.close();

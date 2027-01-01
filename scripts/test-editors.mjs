@@ -181,41 +181,36 @@ console.log("ok - the page in front edits, a page behind it rests, and a page lo
 
 // ---------------------------------------------------------------- a flush sees the page as an editor
 {
-	const file = "/data/citation-graph/boards/1-BREVIEW1.json";
-	write(file, "cards 1");
-	const board = { libraryID: 1, id: "BREVIEW1" };
-	const tab = page("canvas tab", win, file, { tabID: "tab-2" });
-	tab.board = board;
+	const file = "/data/citation-graph/desks/1-CREVIEW1.json";
+	write(file, "graph 1");
+	const tab = page("graph tab", win, file, { tabID: "tab-2" });
 	win.Zotero_Tabs.selectedID = "tab-2";
 	editors.changed(plugin, win);
 	assert.deepEqual(took(), ["lone tab flushes"]);
 	tab.read();
-	const boardPane = {};
+	const graphPane = {};
 	plugin._libraryPanes.clear();
-	plugin._libraryPanes.set({ tabID: null }, boardPane);
-	const canvas = page("canvas in the pane", win, file, { pane: boardPane });
-	canvas.board = board;
+	plugin._libraryPanes.set({ tabID: null }, graphPane);
+	const surface = page("graph in the pane", win, file, { pane: graphPane });
 	// The pane is in front when its page reads the file, so it takes the turn at once.
 	win.Zotero_Tabs.selectedID = "zotero-pane";
-	canvas.read();
-	assert.deepEqual(took(), ["canvas tab flushes"], "the snapshot is taken while the page still counts as the editor");
-	assert.deepEqual([editors.edits(canvas), canvas.suspended, tab.suspended], [true, false, true]);
+	surface.read();
+	assert.deepEqual(took(), ["graph tab flushes"], "the snapshot is taken while the page still counts as the editor");
+	assert.deepEqual([editors.edits(surface), surface.suspended, tab.suspended], [true, false, true]);
 
-	// Papers that Zotero gave a resting page reach it when it wakes.
 	win.Zotero_Tabs.selectedID = "tab-2";
 	editors.changed(plugin, win);
 	await settle();
-	assert.deepEqual(took(), ["canvas in the pane flushes", "store flushed", "drops to canvas tab"]);
+	assert.deepEqual(took(), ["graph in the pane flushes", "store flushed"]);
 	assert.deepEqual([editors.editors.get(file), editors.shown.get(win)], [tab, tab]);
 	editors.flush(tab, true);
-	assert.deepEqual([tab.closed, took()], [true, ["canvas tab flushes"]], "a closing page gets its final save");
+	assert.deepEqual([tab.closed, took()], [true, ["graph tab flushes"]], "a closing page gets its final save");
 	assert.deepEqual([editors.editors.has(file), editors.shown.has(win)], [false, false], "and nothing keeps it alive afterwards");
 	editors.flush(tab, true);
 	assert.deepEqual(took(), [], "once");
 	// A resting page that closes sends nothing, and leaves the editor of its file alone.
 	const later = page("later tab", win, file, { tabID: "tab-3" });
 	win.Zotero_Tabs.selectedID = "tab-3";
-	later.board = board;
 	later.read();
 	const resting = page("resting tab", win, file, { tabID: "tab-4" }).read();
 	assert.deepEqual([editors.edits(later), resting.suspended], [true, true]);
@@ -223,7 +218,7 @@ console.log("ok - the page in front edits, a page behind it rests, and a page lo
 	assert.deepEqual([took(), editors.edits(later)], [[], true]);
 	editors.left(later);
 	assert.equal(editors.editors.has(file), false, "a tab that Zotero closes frees its file too");
-	console.log("ok - a page is flushed before it rests, and a page that wakes takes the papers Zotero gave it");
+	console.log("ok - a page flushes before it rests and can resume");
 }
 
 // ---------------------------------------------------------------- two windows

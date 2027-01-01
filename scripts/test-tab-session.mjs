@@ -86,37 +86,4 @@ await plugin.restoreTabs();
 assert.deepEqual(Array.from(plugin._tabs.values(), tab => tab.scope.id), [4]);
 assert.deepEqual(remembered(), [4], "entries that are no scope are dropped");
 assert.deepEqual(errors, []);
-// Canvas tabs are remembered in a list of their own, which an earlier version
-// ignores. Opening a restored graph writes both lists again, so the canvases
-// must have been read before the first tab opens.
-{
-	const boards = [{ libraryID: 1, id: "BREVIEW1", name: "Review" }, { libraryID: 1, id: "BGONE0001", name: "Deleted since" }];
-	const store = context.CitationGraphBoards;
-	Object.assign(store, {
-		get: async (libraryID, id) => id === "BREVIEW1" ? { ...boards[0] } : null,
-		scanLegacy: async () => assert.fail("only the first session of this version looks for earlier Desks"),
-		leftOnDesk: async () => assert.fail("a later session leaves graph tabs as graphs")
-	});
-	third.unload();
-	plugin.onMainWindowUnload(third);
-	const win = makeWindow();
-	context.Zotero.getMainWindow = () => win;
-	plugin.canvasFields = board => ({ board, key: plugin.boardKey(board), scope: { type: "items", libraryID: 1, itemIDs: [] } });
-	prefs.set("citationgraph.openTabs", JSON.stringify([{ type: "collection", id: 7 }]));
-	prefs.set("citationgraph.openCanvasTabs", JSON.stringify(boards.map(board => [board.libraryID, board.id])));
-	await plugin.restoreTabs();
-	const restored = [...plugin._tabs.values()].map(entry => entry.board ? entry.board.name : "collection " + entry.scope.id);
-	assert.deepEqual(restored, ["collection 7", "Review"], "the graph and the canvas that still exists");
-	assert.deepEqual(remembered(), [7], "the list of graphs holds no canvas");
-	assert.deepEqual(JSON.parse(prefs.get("citationgraph.openCanvasTabs")), [[1, "BREVIEW1"]]);
-	assert.equal(plugin.firstCanvasSession(), false);
-
-	// Until this version has ended a session, the list of canvases was never written.
-	prefs.delete("citationgraph.openCanvasTabs");
-	assert.equal(plugin.firstCanvasSession(), true);
-	prefs.set("citationgraph.openCanvasTabs", "");
-	assert.equal(plugin.firstCanvasSession(), true, "the default of a new profile");
-	win.unload();
-	plugin.onMainWindowUnload(win);
-}
 console.log("ok - user-closed tabs are forgotten; quitting, closing the window or starting without one keeps the open graphs");

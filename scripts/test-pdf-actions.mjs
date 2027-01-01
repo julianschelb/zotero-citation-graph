@@ -170,14 +170,13 @@ test("Clearing citation data includes PDF findings and never skips an independen
 	const cleared = [];
 	let allowed = false;
 	context.Services = { prompt: { confirm: () => allowed } };
-	context.CitationGraphDesk.clearThumbs = async () => cleared.push("thumbs");
 	files.clear = async () => cleared.push("pdfs");
 	resolver.clear = () => { throw Error("Catalogue store unavailable"); };
 	await plugin.clearCache();
 	assert.deepEqual(cleared, []);
 	allowed = true;
 	await assert.rejects(plugin.clearCache(), /Catalogue store/);
-	assert.deepEqual(cleared, ["pdfs", "thumbs"]);
+	assert.deepEqual(cleared, ["pdfs"]);
 	assert.equal(refresh.length, 1);
 	assert.match(strings, /citation-graph-clear-confirm =\s+\{ \$count ->\s+\[one\].*PDF findings and excerpts/);
 });
@@ -308,13 +307,13 @@ test("An inventory without links refreshes the sidebar without redrawing the gra
 	assert.deepEqual(refresh, []);
 });
 
-test("Switching to Canvas pauses local work and returning to the graph resumes it", async () => {
+test("Switching library panels pauses local work and returning to the graph resumes it", async () => {
 	const { plugin, entry, win, files, timers, start, select, messages, refresh } = opening();
-	const canvas = { win, board: {}, iframe: { _cgReady: true } };
-	const pane = { win, activeEntry: canvas };
+	const another = { win, iframe: { _cgReady: true } };
+	const pane = { win, activeEntry: another };
 	plugin._libraryPanes.set({}, pane);
 	const show = visible => { pane.activeEntry = visible; select("zotero-pane"); };
-	show(canvas);
+	show(another);
 	plugin.schedulePDFRead(entry);
 	assert.equal(timers.size, 0);
 	show(entry);
@@ -327,9 +326,9 @@ test("Switching to Canvas pauses local work and returning to the graph resumes i
 	});
 	const pending = start();
 	const stopped = await reading;
-	pane.activeEntry = canvas;
+	pane.activeEntry = another;
 	assert.equal(stopped(), true, "the native selection may change before its notification");
-	show(canvas);
+	show(another);
 	assert.equal(stopped(), true);
 	show(entry);
 	assert.equal(stopped(), true, "the old job cannot start again");
@@ -351,7 +350,7 @@ test("Stop, opting out and opening a non-collection never enqueue a later backgr
 	plugin.stopReading();
 	plugin.schedulePDFRead(entry);
 	assert.equal(timers.size, 0);
-	for (const change of [{ limited: true }, { scope: { type: "library" } }, { board: {} }, { itemIDs: new Set() }]) {
+	for (const change of [{ limited: true }, { scope: { type: "library" } }, { itemIDs: new Set() }]) {
 		plugin.schedulePDFRead({ ...entry, readOnOpenHandled: false, ...change });
 	}
 	assert.equal(timers.size, 0);
