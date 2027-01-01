@@ -150,7 +150,7 @@ var CitationGraphSection = class {
 		const options = CitationGraphSection.orders.map(id => ({
 			id, label: this.text("sort-" + id), type: "radio", checked: id === this.order
 		}));
-		const choice = await this.plugin.showMenu(button, options, 0, button.offsetHeight);
+		const choice = await this.plugin.showMenu(button, options, 0, button.offsetHeight, this.body);
 		if (!this.active() || !CitationGraphSection.orders.includes(choice) || choice === this.order) return;
 		this.plugin.setPref("sectionSort", choice);
 		this.render(this.info);
@@ -255,7 +255,7 @@ var CitationGraphSection = class {
 		// An uncertain match is for inspection only. It cannot grant access
 		// through navigation, which accepts only confirmed library links.
 		const menu = async (button, x, y) => {
-			const action = await this.plugin.showMenu(button, [{ id: "new", label: this.text("new-tab") }], x, y);
+			const action = await this.plugin.showMenu(button, [{ id: "new", label: this.text("new-tab") }], x, y, this.body);
 			if (action === "new") await this.go(paper.item, true);
 		};
 		const row = paper.kind === "possible" ? this.paperRow(paper) : this.paperRow(paper, () => this.go(paper.item), menu);
@@ -440,7 +440,7 @@ var CitationGraphSection = class {
 			if (roots.length) options.push({ label: this.text("add-collection"), items: () => this.collectionChoices(roots) });
 		}
 		if (!options.length) return;
-		const action = await this.plugin.showMenu(button, options, x, y);
+		const action = await this.plugin.showMenu(button, options, x, y, this.body);
 		if (!action || !this.active() || this.adding.has(work.id)) return;
 		if (action === "online") return open();
 		const collectionID = action === "library" ? null : Number(action);

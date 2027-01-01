@@ -117,7 +117,7 @@ In a narrow panel, Look Up Online and its results have their own row above the z
 
 Right-click papers or a collection and choose a PDF or online citation command. Zotero opens a progress window with a row for each paper. The columns show the result for each enabled source. A checkmark means the source completed its work. Closing the window lets the task continue. Click the progress bar at the bottom of Zotero or choose Tools → Citation Graph → Reference Extraction to reopen it.
 
-The window has two actions. Both use the same papers even if you have changed your selection.
+Both actions use the papers listed in the window, even if you change your selection in Zotero.
 
 - Run Local Reference Extraction reads the PDFs again, including papers whose local matches you previously replaced.
 - Run Reference Extraction with APIs sends titles or DOIs to the enabled catalogues. It replaces a paper’s local matches when the lookup saves a usable reference list. Failed, incomplete or empty results leave that paper’s local matches intact. There is no confirmation prompt.

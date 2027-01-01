@@ -82,7 +82,7 @@ async function scenario(dev) {
 		const rows = selector => [...body.querySelectorAll(selector)];
 		const local = paper => body.querySelector('.row[data-item="' + paper.id + '"] .box');
 		const external = () => rows(".row[data-work]");
-		const choose = async (control, labels, context = false) => {
+		const choose = async (control, labels, context = false, afterCommand) => {
 			control.scrollIntoView({ block: "nearest" });
 			if (context) dev.mouse(control, "contextmenu", { button: 2 });
 			else control.click();
@@ -97,7 +97,10 @@ async function scenario(dev) {
 						item.open = true;
 						await dev.until(() => menu.state === "open", 2500, "submenu for " + label);
 					}
-					else item.dispatchEvent(new win.Event("command"));
+					else {
+						item.dispatchEvent(new win.Event("command"));
+						afterCommand?.();
+					}
 				}
 			}
 			finally {
@@ -183,7 +186,11 @@ async function scenario(dev) {
 			await dev.until(() => local(saved) && external().length === 2, 8000, "reference moved into library group");
 			const same = await plugin.addReference({ ...missing[0], id: "https://openalex.org/W9900890" }, collection.libraryID, child.id);
 			assert(same.id === saved.id && child.getChildItems().length === 1, "Duplicate import");
-			await choose(external()[1].querySelector(".box"), ["Add to Library"], true);
+			// A notification for the first import can redraw the list while
+			// Zotero is still dismissing the menu for the second import.
+			await choose(external()[1].querySelector(".box"), ["Add to Library"], true, () => {
+				body._cgSection.render(body._cgSection.info);
+			});
 			await dev.until(() => external().length === 1 && rows(".row[data-item]").length === 11, 8000, "library reference");
 			const imported = rows(".row[data-item]").find(row => row.querySelector(".cg-title").textContent === missing[1].title);
 			assert(imported && Zotero.Items.get(Number(imported.dataset.item)).getCollections().length === 0, "Wrong destination");

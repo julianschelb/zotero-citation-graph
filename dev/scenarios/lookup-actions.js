@@ -88,7 +88,8 @@ async function measure(dev, page, name) {
 	check(bar.width === 320 && bar.height <= 60, name + " bar " + bar.width + " × " + bar.height);
 	checkTargets(frame, bar, name, result.buttons);
 	if (!note.hidden) {
-		check(line.title === line.textContent && line.clientWidth > 0 && line.getBoundingClientRect().height <= 22,
+		const hint = note.dataset.tone === "busy" ? " · Show reference extraction" : "";
+		check(line.title === line.textContent + hint && line.clientWidth > 0 && line.getBoundingClientRect().height <= 22,
 			name + " unreadable status");
 		if (line.scrollWidth > line.clientWidth) check(frame.win.getComputedStyle(line).textOverflow === "ellipsis", "Missing ellipsis");
 	}

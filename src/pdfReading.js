@@ -132,6 +132,10 @@ var CitationGraphPDFRun = class {
 	// Only changed papers enter the write batch. Defer pruning their old
 	// copies of extracted text until the new records are safely on disk.
 	stagePaper(item, files, previous) {
+		// A missing attachment changes the item pane but adds no graph work.
+		// Losing an old match, including by removing its PDF, still changes links.
+		const hasMatches = file => file.findings.length > 0;
+		if (files.some(hasMatches) || previous?.files.some(hasMatches)) this.records.linksChanged = true;
 		const versions = new Set(files.map(file => file.version));
 		if (previous?.files.some(old => !versions.has(old.version))) this.records.prune = true;
 		const status = ["read", "truncated", "error", "empty"].find(s => files.some(file => file.status === s));
@@ -164,6 +168,7 @@ var CitationGraphPDFRun = class {
 		}
 		this.unwritten.length = 0;
 		this.summary.changed = true;
+		if (this.records.linksChanged) this.summary.linksChanged = true;
 		CitationGraphPDFs.snapshots.delete(this.records.libraryID);
 	}
 
@@ -183,7 +188,9 @@ var CitationGraphPDFRun = class {
 					const status = await this.readPaper(item, attachments);
 					if (!status) break;
 					report(item, status);
-					if (this.dirty >= 32) await this.flush();
+					// Thousands of missing files are cheap to rediscover. Avoid
+					// rewriting the entire index every 32 rows in a metadata-only library.
+					if (this.dirty >= 32 && status !== "missing") await this.flush();
 				}
 			}
 		}
@@ -300,7 +307,7 @@ var CitationGraphPDFs = {
 	async run(items, options, progress) {
 		const summary = {
 			read: 0, cached: 0, scanned: 0, searched: 0, extracted: 0, long: 0, missing: 0,
-			empty: 0, truncated: 0, error: 0, possible: 0, links: 0, stopped: false, changed: false
+			empty: 0, truncated: 0, error: 0, possible: 0, links: 0, stopped: false, changed: false, linksChanged: false
 		};
 		const libraries = this.byLibrary(items);
 		let done = 0;

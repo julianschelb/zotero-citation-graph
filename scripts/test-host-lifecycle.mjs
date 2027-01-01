@@ -64,7 +64,7 @@ function menuWindow(plugin) {
 	const frame = { isConnected: true, ownerDocument: win.document };
 	return {
 		win, frame, timers, popups, observers,
-		open: () => plugin.showMenu(frame, [{ id: "add", label: "Add" }], 10, 5),
+		open: owner => plugin.showMenu(frame, [{ id: "add", label: "Add" }], 10, 5, owner),
 		checkClosed() {
 			assert.equal(popups.length, 0, "native popup removed");
 			assert.equal(timers.size, 0, "no delayed menu callback");
@@ -105,6 +105,23 @@ const scenarios = {
 		}
 		assert.equal(await result, "add");
 		menu.checkClosed();
+	},
+
+	async "a refreshed citation row keeps the choice until its section closes"() {
+		for (const sectionOpen of [true, false]) {
+			const menu = menuWindow(createHost().plugin);
+			const section = { isConnected: true };
+			const result = menu.open(section);
+			const [popup] = menu.popups;
+			popup.children[0].dispatchEvent(new Event("command"));
+			popup.dispatchEvent(new Event("popuphidden"));
+			menu.frame.isConnected = false;
+			section.isConnected = sectionOpen;
+			for (const notify of menu.observers) notify();
+			for (const finish of [...menu.timers]) finish();
+			assert.equal(await result, sectionOpen ? "add" : null);
+			menu.checkClosed();
+		}
 	},
 
 	async "removing a menu anchor cancels the choice before a late command"() {

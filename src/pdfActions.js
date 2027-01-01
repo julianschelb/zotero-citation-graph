@@ -124,8 +124,15 @@ var CitationGraphPDFActions = {
 			clearTimeout(showProgress);
 			operation?.finish({ cancelled: task.stopped || summary?.stopped, error: failure });
 			this._pdfReads.delete(task);
-			if (summary?.changed) this.refreshViews(null, new Set([entry.libraryID]));
+			if (summary?.changed && !this._shuttingDown) this.refreshAfterReading(entry.libraryID, summary);
 		}
+	},
+
+	// Recording a missing file must not rebuild a Timeline during a scroll.
+	refreshAfterReading(libraryID, summary) {
+		const libraries = new Set([libraryID]);
+		if (summary.linksChanged) this.refreshViews(null, libraries);
+		else this.refreshCitationSections(libraries);
 	},
 
 	// Menu commands and page commands both join the reader's serial queue.

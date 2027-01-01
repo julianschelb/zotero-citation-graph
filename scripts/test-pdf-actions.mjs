@@ -297,6 +297,17 @@ test("Only a visible collection starts a read, once, after navigation settles", 
 	assert.ok(messages.every(row => row.page === entry.iframe && row.message.automatic));
 });
 
+test("An inventory without links refreshes the sidebar without redrawing the graph", async () => {
+	const { plugin, files, select, start, refresh, entry } = opening();
+	const sections = [];
+	plugin.refreshItemSections = ids => sections.push(...ids);
+	files.read = async () => ({ ...summary, changed: true, linksChanged: false, missing: 3000 });
+	select("graph");
+	await start();
+	assert.deepEqual(sections, [entry.libraryID]);
+	assert.deepEqual(refresh, []);
+});
+
 test("Switching to Canvas pauses local work and returning to the graph resumes it", async () => {
 	const { plugin, entry, win, files, timers, start, select, messages, refresh } = opening();
 	const canvas = { win, board: {}, iframe: { _cgReady: true } };
@@ -310,7 +321,7 @@ test("Switching to Canvas pauses local work and returning to the graph resumes i
 	let finish;
 	const reading = new Promise(resolve => {
 		files.read = (items, { stopped }) => new Promise(complete => {
-			finish = () => complete({ ...summary, changed: true, stopped: stopped() });
+			finish = () => complete({ ...summary, changed: true, linksChanged: true, stopped: stopped() });
 			resolve(stopped);
 		});
 	});
@@ -327,7 +338,7 @@ test("Switching to Canvas pauses local work and returning to the graph resumes i
 	assert.equal(refresh.length, 1, "partial findings are available");
 	assert.deepEqual(messages.map(row => row.message.phase), ["idle"]);
 	assert.ok(messages.every(row => row.page === entry.iframe));
-	files.read = async () => ({ ...summary, scanned: 1, changed: true });
+	files.read = async () => ({ ...summary, scanned: 1, changed: true, linksChanged: true });
 	await start();
 	assert.equal(messages.at(-1).message.phase, "done");
 	assert.equal(timers.size, 0);

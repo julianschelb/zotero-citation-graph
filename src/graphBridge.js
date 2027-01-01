@@ -181,7 +181,7 @@ var CitationGraphBridge = {
 	 * Opens a native menu over a page and resolves with the id of the chosen entry, or null.
 	 * items: [{ id, label, type: "checkbox"|"radio", checked, disabled } | { separator: true } | { label, items: […] }]
 	 */
-	showMenu(frame, items, x, y) {
+	showMenu(frame, items, x, y, owner = frame) {
 		const doc = frame.ownerDocument;
 		const win = doc.defaultView;
 		if (this._shuttingDown || !frame.isConnected || !win || win.closed) return Promise.resolve(null);
@@ -191,7 +191,9 @@ var CitationGraphBridge = {
 			this.buildMenuItems(doc, popup, items, "top", id => { chosen = id; });
 			const menu = { win, cancel: () => finish(null) };
 			const observer = new win.MutationObserver(() => {
-				if (!frame.isConnected || !popup.isConnected) menu.cancel();
+				// A refreshed citation list can replace the anchor row between
+				// command and popuphidden. Its section still owns the choice.
+				if (!owner.isConnected || !popup.isConnected) menu.cancel();
 			});
 			const hidden = event => {
 				if (event.target !== popup || timer !== undefined) return;

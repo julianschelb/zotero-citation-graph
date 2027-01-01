@@ -120,11 +120,22 @@ test("A hot read neither rescans nor rewrites. A new or edited target is searche
 	assert.equal(calls.at(-1).searched.join(), "T");
 	next.deleted = true;
 	const deleted = await reader.read([source]);
+	assert.equal(deleted.linksChanged, true);
 	assert.deepEqual([deleted.cached, deleted.searched, deleted.links, deleted.changed], [1, 0, 0, true]);
 	reader.snapshots.clear();
 	assert.equal((await hits()).length, 0);
 	next.deleted = false;
 	assert.equal((await reader.read([source])).links, 1);
+});
+
+test("A large inventory of missing files needs one save and no graph refresh", async () => {
+	const { reader, paper, writes } = setup();
+	const papers = Array.from({ length: 3000 }, (_, i) => paper("M" + i, "Missing " + i));
+	const result = await reader.read(papers);
+	assert.equal(result.missing, papers.length);
+	assert.equal(result.linksChanged, false);
+	assert.equal(result.changed, true);
+	assert.equal(writes.length, 1);
 });
 
 test("Stop between attachments retains the first result and reports progress only for whole papers", async () => {
@@ -156,7 +167,9 @@ test("A replaced file supersedes its index and old fallback. A forced rebuild sk
 	assert.equal((await reader.read([source], { force: true })).extracted, 1);
 	assert.equal((await hits())[0].snippet, "replacement");
 	first.deleted = true;
-	assert.equal((await reader.read([source])).missing, 1);
+	const missing = await reader.read([source]);
+	assert.equal(missing.missing, 1);
+	assert.equal(missing.linksChanged, true, "removing the old attachment must retire its edges");
 	assert.deepEqual(texts(), []);
 	assert.equal(files.get(first.cache).text, "partial");
 });

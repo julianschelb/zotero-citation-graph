@@ -76,17 +76,23 @@ var CitationGraphPDFRecords = class {
 		}
 		if (stopped()) return [];
 		this.changed = next.revision !== revision || Object.keys(targets).length !== candidates.length;
-		if (this.changed) {
-			for (const [key, record] of Object.entries(papers)) {
-				if (!next.papers[key]) this.prune = true;
-				// Forget stale evidence even for sources outside today's selection.
-				for (const file of record.files) {
-					file.findings = file.findings.filter(hit => next.targets[hit.key]?.revision <= file.through);
-				}
-			}
-		}
+		if (this.changed) this.retireStaleMatches(papers, next);
 		this.data = next;
 		return candidates.sort((a, b) => a.revision - b.revision);
+	}
+
+	// A changed target invalidates matches even outside today's collection.
+	// Keep the graph stable when the inventory changed but its edges did not.
+	retireStaleMatches(papers, next) {
+		for (const [key, record] of Object.entries(papers)) {
+			const removed = !next.papers[key];
+			if (removed) this.prune = true;
+			for (const file of record.files) {
+				const before = file.findings.length;
+				file.findings = file.findings.filter(hit => next.targets[hit.key]?.revision <= file.through);
+				if (before && (removed || before !== file.findings.length)) this.linksChanged = true;
+			}
+		}
 	}
 
 	// Keep version keys so a normal collection opening respects the choice

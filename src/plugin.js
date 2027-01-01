@@ -983,12 +983,16 @@ var CitationGraph = {
 	/** User actions refresh all views. Library notifications can narrow the work. */
 	refreshViews(except = null, libraries = null) {
 		if (this._shuttingDown) return;
-		this._neighbourRequests = new WeakMap();
-		this.refreshItemSections(libraries);
+		this.refreshCitationSections(libraries);
 		for (const pane of this._libraryPanes.values()) pane.refreshLibrary(except, libraries);
 		for (const frame of this.frames(libraries)) {
 			if (frame !== except && frame._cgHost) this.post(frame, { cg: "refresh" });
 		}
+	},
+
+	refreshCitationSections(libraries) {
+		this._neighbourRequests = new WeakMap();
+		this.refreshItemSections(libraries);
 	},
 
 	refreshItemSections(libraries) {
