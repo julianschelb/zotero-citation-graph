@@ -442,6 +442,10 @@ async function scenario(dev) {
 			const others = await otherFiles(dev, pdfDir, sample.items[0]);
 			await falseMatches(dev, others);
 			const mixed = await enableCatalogue(dev, sample, expected);
+			// A tab notification from the previously closed graph can leave
+			// Zotero deferring the new sidebar's first render on Windows.
+			check(dev.win.Zotero_Tabs.selectedID === mixed.entry.tabID, "Mixed graph is not the selected tab");
+			mixed.entry.details.skipRender = true;
 			const light = await inspectTheme(dev, mixed, sample.items, false);
 			const dark = await inspectTheme(dev, mixed, sample.items, true);
 			check(light.text !== dark.text, "Evidence kept its old text colour after changing theme");

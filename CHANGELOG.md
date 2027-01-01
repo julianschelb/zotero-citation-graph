@@ -6,6 +6,7 @@
 - Choose Look Up Online for additional links and citation counts. A reference found by both sources counts once.
 - Dashed arrows mark links found only in PDFs. Use the info button beside a citation to see which sources and matching methods confirmed it.
 - A new progress window shows each paper and source. Close it to keep working and click the footer to reopen it. You can reread PDFs or replace local matches with usable API results.
+- Reopening a graph displays the selected paper’s details even if Zotero is still closing the previous tab.
 - Adding a reference to the library still works if the Citations list refreshes while the menu closes.
 - A background check for missing PDFs keeps the Timeline in place while you scroll.
 - Reading a long PDF checks the pages beyond Zotero’s indexing limit. Findings stay on this computer and can be rebuilt or deleted.

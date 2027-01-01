@@ -267,6 +267,11 @@ var CitationGraphPane = {
 			deck.selectedPanel = details;
 			sidenav.toggleDefaultStatus(false);
 		}
+		// A late tab notification can leave the foreground pane suspended
+		// after closing and reopening a graph. Only resume the active tab.
+		if (details.skipRender && entry.tabID && entry.win.Zotero_Tabs?.selectedID === entry.tabID) {
+			details.skipRender = false;
+		}
 		await details.render();
 
 		// Zotero can defer the initial pin. Once it accepts the request,

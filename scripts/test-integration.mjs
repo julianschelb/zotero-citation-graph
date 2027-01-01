@@ -146,10 +146,18 @@ for (const ids of [[], [1, 2]]) {
 	assert.equal(scrolls, 2, "opening a hidden pane retries a pending pin");
 	tab.initialPinHandled = false;
 	tab.details.pinnedPane = "";
+	tab.tabID = "restored";
+	tab.win.Zotero_Tabs = { selectedID: "other" };
 	tab.details.skipRender = true;
 	await plugin.showSelection(tab, [1]);
+	assert.equal(tab.details.skipRender, true, "background panes stay suspended");
 	assert.equal(pin, "citations", "a restored background tab still receives the initial pin");
 	assert.equal(scrolls, 2, "let Zotero scroll when the tab becomes active");
+	tab.win.Zotero_Tabs.selectedID = tab.tabID;
+	let renderedItem;
+	tab.details.render = () => { if (!tab.details.skipRender) renderedItem = tab.details.item; };
+	await plugin.showSelection(tab, [2]);
+	assert.equal(renderedItem, item, "an active tab cannot silently skip a new selection");
 	plugin._paneID = null;
 }
 let logged;
