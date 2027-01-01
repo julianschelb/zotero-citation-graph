@@ -102,7 +102,16 @@ var CitationGraphCompanion = class {
 		if (this.ownsPDF) {
 			const pdf = reader?.reader;
 			if (pdf && this.plugin._shuttingDown && this.peer) {
-				this.resume.set(view, { paper: pdf.subject, attachment: pdf.attachment, kept: pdf.kept });
+				// The old PDF can still be visible while the next paper loads.
+				const pending = pdf.request;
+				this.resume.set(view, {
+					paper: pdf.subject,
+					attachment: pending ? pending.attachment : pdf.attachment,
+					location: pending?.location,
+					explicit: !!pending?.explicit,
+					kept: pdf.kept,
+					selectionWhileKept: pdf.selectionWhileKept
+				});
 			}
 			reader?.destroy();
 		}
@@ -126,13 +135,17 @@ var CitationGraphCompanion = class {
 		}
 	}
 
-	restore(view, { paper, attachment, kept }) {
+	restore(view, state) {
+		const { paper, attachment, location, explicit, kept, selectionWhileKept } = state;
 		const controller = this.plugin._libraryReaders.get(view);
 		if (!paper || paper.deleted) return controller.toggle();
 		controller.mount();
-		controller.reader.select([paper], attachment, undefined, true);
+		controller.reader.select([paper], attachment, location, explicit);
 		controller.chosen(paper);
-		if (kept) controller.reader.setKept(true);
+		if (kept) {
+			controller.reader.setKept(true);
+			controller.reader.selectionWhileKept = selectionWhileKept;
+		}
 	}
 
 	stop() {
