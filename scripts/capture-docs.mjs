@@ -60,7 +60,7 @@ const loops = [
 const LOOP_THEME = "dark";
 // The zoom through 3,000 papers. Its scenario saves sixty frames for each second in a
 // larger window. Every sixth frame at this width keeps the loop within its budget.
-const tour = { scenario: "landmark-tour", file: "landmarks.webp", width: 840, interval: 100, quality: 40 };
+const tour = { scenario: "landmark-tour", file: "landmarks.webp", width: 760, interval: 100, quality: 32 };
 
 function fail(message) {
 	console.error(message);
