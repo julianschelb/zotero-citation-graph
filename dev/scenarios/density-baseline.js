@@ -40,6 +40,8 @@ async function scenario(dev) {
 				await dev.resize(width, height);
 				await dev.until(() => !view._layoutJob && view._zoom == null && view.viewport._raf == null &&
 					view.nodes?.length === count && !view.density?.camera.moving, 15000, "layout");
+				// Outgoing marks remain in the DOM while the previous level fades.
+				await dev.until(() => !view.density?.camera.fading.size, 5000, "last fade");
 				await dev.wait(300);
 				await dev.shot("baseline-" + count + "-" + width, { scale: 1 });
 				const result = measure(tab.doc, view, count);
@@ -73,7 +75,7 @@ function measure(doc, view, count) {
 		const ids = new Set(dots.map(dot => dot.id));
 		const points = view.density.current.points;
 		if (!dots.length || dots.length !== points.length || points.some(point => !ids.has(point.id))) {
-			throw Error("Missing interactive landmarks at " + count);
+			throw Error("Interactive landmarks at " + count + ": " + dots.length + " targets for " + points.length + " papers");
 		}
 	}
 	else if (dots.length !== count) throw Error("Missing dots at " + count);

@@ -59,8 +59,8 @@ var CitationGraphDev = {
 		}
 		catch (e) {
 			this.fail("scenario", e);
+			this.report.stack = String(e.stack || "");
 			if (this.audit) {
-				this.report.stack = String(e.stack || "");
 				await this.shot("failure-audit", { scale: 1 }).catch(() => {});
 			}
 			Zotero.logError(e);

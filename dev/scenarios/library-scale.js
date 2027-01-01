@@ -152,9 +152,10 @@ async function measureLibrary(dev) {
 			throw Error("Incorrect membership or citation direction at " + n);
 		}
 		// Avoid restoring the selection on the next open.
+		const edges = links.length;
 		dev.call(tab, "select", []);
 		await close(id);
-		return { open, count, edges: links.length, citations };
+		return { open, count, edges, citations };
 	}
 	async function openLibrary() {
 		const id = await plugin.openGraph(library);

@@ -193,7 +193,7 @@ writeFileSync(join(profile, "prefs.js"), Object.entries(prefs).map(([key, value]
 console.log("Running", name, "with test data and screenshots in", run);
 // Later steps of a GitHub job keep the report and screenshots of a failed scenario.
 if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, `CG_TEST_RUN=${run}\n`);
-const args = ["-profile", profile, "-datadir", data, "-no-remote", "-purgecaches"];
+const args = ["-profile", profile, "-datadir", data, "-no-remote", "-purgecaches", "-ZoteroSkipBundledFiles"];
 if (process.platform === "win32") args.push("-wait-for-browser");
 if (interactive) console.log("Using a disposable Zotero library. Quit the demo window when you finish.");
 // A command-line macOS process can have no active window. Ask Launch Services
