@@ -236,7 +236,12 @@
 			if (pdf) actions.append(action("read", strings.read, strings.readHint));
 			if (!pending) return actions;
 
-			if (pdf) actions.append(" · ");
+			if (pdf) {
+				const divider = document.createElement("span");
+				divider.className = "action-divider";
+				divider.textContent = " · ";
+				actions.append(divider);
+			}
 			else {
 				const detail = document.createElement("span");
 				detail.className = "pending-count";

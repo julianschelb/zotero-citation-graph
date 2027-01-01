@@ -482,9 +482,16 @@ body > :is(.app, .scope-picker) { min-height: 0; }
     white-space: normal;
   }
 }
-@media (max-width: 420px) {
-  /* Keep the timeline at a fixed height. The count is also in the tooltip. */
-  .library-mode[data-view="timeline"] .msg:has(#status-lookup) .item-count { display: none; }
+/* Size the Timeline footer against Zotero's text size, not just the pane width.
+   Reserve both rows even while a selection replaces the reference actions. */
+.library-mode[data-view="timeline"] .app { container: timeline / inline-size; }
+@container timeline (max-width: 32em) {
+  .msg:has(#status-lookup) .item-count, .msg .pending-count { display: none; }
+}
+@container timeline (max-width: 24em) {
+  .app .statusbar { min-height: calc(3.3em + 1px); }
+  .reference-actions { display: flex; flex-direction: column; align-items: flex-start; }
+  .reference-actions .action-divider { display: none; }
 }
 @media (max-width: 460px) {
   /* Keep the graph's first row even after the last lookup finishes.

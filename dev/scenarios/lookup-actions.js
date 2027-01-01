@@ -101,6 +101,26 @@ async function measure(dev, page, name) {
 	return result;
 }
 
+// Enlarged type needs room for both actions. A selection must not resize the
+// Timeline, which would interrupt navigation through its year columns.
+async function checkTimelineTextSize(dev, page, item) {
+	const style = page.frame.doc.documentElement.style;
+	const previous = style.getPropertyValue("--font-size");
+	try {
+		style.setProperty("--font-size", "16px");
+		const bar = await measure(dev, page, "timeline-large-text");
+		check(bar.buttons.includes("status-read") && bar.buttons.includes("status-lookup"), "Missing action at larger text size");
+		await page.table.selectItem(item.id);
+		await dev.until(() => !page.find("#status-lookup"), 3000, "selection in Timeline");
+		check(Math.abs(page.find("#statusbar").getBoundingClientRect().height - bar.height) < 1, "Timeline jumped on selection");
+		page.table.selection.clearSelection();
+		await dev.until(() => page.find("#status-lookup"), 3000, "Timeline commands after clearing selection");
+	}
+	finally {
+		style.setProperty("--font-size", previous);
+	}
+}
+
 async function cancel(dev, page, resolver) {
 	const { find } = page;
 	let pending;
@@ -199,6 +219,7 @@ async function scenario(dev) {
 			for (const bar of [graph, timeline]) {
 				check(bar.buttons.includes("status-read") && bar.buttons.includes("status-lookup"), "Missing reference action");
 			}
+			await checkTimelineTextSize(dev, page, items[0]);
 			await dev.click(page.frame, '.views [data-view="graph"]');
 			return graph;
 		});
