@@ -12,8 +12,6 @@ The PDF stays as it is when you clear the selection, select several items or sel
 
 A paper without a PDF on this computer takes the place of the last PDF. The pane is headed with its title and says that the paper has no PDF, that the file is missing on this computer or that it has to be downloaded in Zotero first. Nothing is downloaded and no other window opens.
 
-A card on a canvas can show a paper that the current list does not hold. Selecting such a card moves the PDF and the item pane to that paper, while the list keeps its row. Click that row, or select another one, to return to the list.
-
 To compare a PDF with another paper’s details, click the pin in the PDF header (Keep This PDF). Select the other paper. The item pane changes and the reader stays put. Click the pin again and the reader switches to the selected paper straight away. Double-clicking a paper also opens it and releases the pin.
 
 A paper you only pass on the way does not count as read. Zotero records a PDF as read after it has been in the pane for three seconds, or as soon as you scroll or click in it.
@@ -24,9 +22,9 @@ This behavior is on by default for local PDFs when you use Zotero’s built-in r
 
 [Dark appearance](screenshot-library-dark.png) · [Narrow library](screenshot-library-narrow.png)
 
-## Graph and canvas tabs
+## Graph tabs
 
-Click PDF in a graph or canvas tab and select a paper. Its PDF opens to the left of Zotero’s item pane. Drag either divider to adjust the layout. Click × to close just the PDF.
+Click PDF in a graph tab and select a paper. Its PDF opens to the left of Zotero’s item pane. Drag either divider to adjust the layout. Click × to close just the PDF.
 
 The same selection and pin controls apply here. Clearing the selection leaves the PDF and item pane on the last paper. Selecting several papers keeps the PDF open and shows the selection count. Release Keep This PDF with one paper selected to see its PDF or the reason the file is unavailable.
 
@@ -54,7 +52,7 @@ node scripts/zotero-test.mjs /Applications/Zotero.app/Contents/MacOS/zotero demo
 
 ## Scope
 
-In graph tabs, the reader follows the paper you selected last on its own and uses the same primary PDF as the cards of a canvas. A comment you type just before closing the tab is saved. The file must be available locally. Zotero controls editing permissions. With a read-only library, you can still read and search the PDF.
+In graph tabs, the reader follows the paper you selected last on its own and opens its primary PDF. A comment you type just before closing the tab is saved. The file must be available locally. Zotero controls editing permissions. With a read-only library, you can still read and search the PDF.
 
 In graph tabs the PDF closes when you open Overview or make the Zotero window narrower than 700 pixels. Opening and closing it leaves your item pane width, visibility and pinned section alone. The PDF’s own sidebar lists annotations, thumbnails and the outline. Open the PDF in a tab for the regular reader’s context pane and note editor.
 

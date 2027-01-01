@@ -1,6 +1,6 @@
 # Citation Graph 0.4.0 production review
 
-27 December 2026 · [Readiness plan](PRODUCTION-READINESS.md) · [Test matrix](READINESS-TEST-MATRIX.md) · [Recovery instructions](USER-GUIDE.md#recover-a-desk)
+27 December 2026 · [Readiness plan](PRODUCTION-READINESS.md) · [Test matrix](READINESS-TEST-MATRIX.md) · [Recovery instructions](USER-GUIDE.md#recover-a-saved-view)
 
 **Decision • Ship 0.4.0 for Zotero 8 through 11.** No release-blocking failure remained in the checks below. The package passed 59 syntax checks, lint, 15 automated test suites and verification of the 36 distribution files. The release includes the navigation changes and the fixes listed here.
 

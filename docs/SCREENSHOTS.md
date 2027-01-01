@@ -1,12 +1,12 @@
 # Citation Graph screenshots
 
-[README](../README.md) · [Library panel](#library-panel) · [PDF reader](#pdf-reader) · [Sidebar](#sidebar-graphs) · [Items](#items) · [Graph layouts](#graph-layouts) · [Timeline and Canvas](#timeline-and-canvas) · [Large collections](#large-collections) · [Follow a paper](#follow-a-paper) · [Shortcuts](#keyboard-shortcuts)
+[README](../README.md) · [Library panel](#library-panel) · [PDF reader](#pdf-reader) · [Sidebar](#sidebar-graphs) · [Items](#items) · [Graph layouts](#graph-layouts) · [Timeline](#timeline) · [Large collections](#large-collections) · [Follow a paper](#follow-a-paper) · [Shortcuts](#keyboard-shortcuts)
 
 Most screenshots and recordings use the [sample collection](../dev/sample-library.json) in Zotero 10 on macOS. [One command retakes the main views](DEVELOPMENT.md#retake-the-pictures). The Items list and Overview were captured with 0.6.0. Click any screenshot to open it at full size.
 
 ## Library panel
 
-Click Citation Graph in Zotero’s toolbar. The panel opens beside your item list. Its Citation Graph tab shows the listed papers as a Graph or a Timeline. Its Canvas tab holds a [canvas](#canvas) of the library. The Citation Graph and PDF buttons stay highlighted while their panes are open.
+Click Citation Graph in Zotero’s toolbar. The panel shows the papers in your list as a Graph or a Timeline. The Citation Graph and PDF buttons stay highlighted while their panes are open. Click the icon beside × to open the current view in its own Zotero tab.
 
 | Light | Dark |
 | --- | --- |
@@ -30,7 +30,7 @@ Move the panel below the list, switch to Timeline, scroll sideways to its last y
 
 ## PDF reader
 
-Double-click a paper in the library, or choose PDF in a graph or canvas tab. Click the pin to keep the PDF open while you select another paper. Click it again to read the selected paper. [Read about annotations and opening a separate tab](PDF-READER.md).
+Double-click a paper in the library, or choose PDF in a graph tab. Click the pin to keep the PDF open while you select another paper. Click it again to read the selected paper. [Read about annotations and opening a separate tab](PDF-READER.md).
 
 | Light | Dark |
 | --- | --- |
@@ -114,9 +114,7 @@ Malmi 2019 is the focal paper on the left. The next column holds directly connec
 | --- | --- |
 | [![Citation Pathways for Malmi 2019 in light mode](screenshot-pathways.png)](screenshot-pathways.png) | [![Citation Pathways for Malmi 2019 in dark mode](screenshot-pathways-dark.png)](screenshot-pathways-dark.png) |
 
-## Timeline and Canvas
-
-### Timeline
+## Timeline
 
 In the panel, Timeline keeps Zotero’s row height and scrolls sideways through the years. Beside the list it has the height for one lane per subcollection. Select a paper to see its references in orange and the papers that cite it in blue.
 
@@ -131,42 +129,6 @@ A lower pane fills each year from top to bottom and keeps the group colours.
 | [![Timeline in the panel below the item list with the papers of each year in rows, in light mode](screenshot-timeline-below.png)](screenshot-timeline-below.png) | [![Timeline in the panel below the item list with the papers of each year in rows, in dark mode](screenshot-timeline-below-dark.png)](screenshot-timeline-below-dark.png) |
 
 The icon beside × opens Timeline in a graph tab with pan and zoom. [See it with a selected paper](#follow-a-paper).
-
-### Canvas
-
-A [canvas](CANVAS.md) is a named board for papers, single pages, notes and images. Find the canvases of a library under Canvases below the collection tree, and click one to open it in the Canvas tab of the panel.
-
-| Light | Dark |
-| --- | --- |
-| [![Canvases list below Zotero’s collection tree with two canvases, the open one marked, in light mode](screenshot-canvases.png)](screenshot-canvases.png) | [![Canvases list below Zotero’s collection tree with two canvases, the open one marked, in dark mode](screenshot-canvases-dark.png)](screenshot-canvases-dark.png) |
-
-Here three papers sit beside the first page of one of them and a note that two papers are connected to.
-
-| Light | Dark |
-| --- | --- |
-| [![Canvas in the panel beside the item list with three papers, a pinned page and a connected note, in light mode](screenshot-canvas.png)](screenshot-canvas.png) | [![Canvas in the panel beside the item list with three papers, a pinned page and a connected note, in dark mode](screenshot-canvas-dark.png)](screenshot-canvas-dark.png) |
-| [![The same canvas in the panel below the item list, in light mode](screenshot-canvas-below.png)](screenshot-canvas-below.png) | [![The same canvas in the panel below the item list, in dark mode](screenshot-canvas-below-dark.png)](screenshot-canvas-below-dark.png) |
-
-Drag papers from Zotero’s list, or select them and choose Add Paper. Drag the lower right corner of a card to resize it. Choose Pin on the card to keep a page in view while you turn to another one. Drag a round handle to connect two cards.
-
-[![Still from the recording: the canvas Literature review in the panel with three papers, a pinned page and a note](demo-canvas.png)](demo-canvas.webp)
-
-Open the canvas Literature review from the Canvases list, select Levenshtein Transformer in the item list and choose Add Paper, pin its first page, write a note and connect two papers to it, open the canvas in a tab beside the graph tab, switch between the two tabs and return to the library, where the panel shows the same canvas.
-
-### Canvas and graph tabs
-
-The icon beside × in the panel header opens what the panel shows in a Zotero tab of its own. A graph tab and a canvas tab stay open side by side. Each has its own icon and is named after its collection or canvas.
-
-| Light | Dark |
-| --- | --- |
-| [![Zotero’s tab bar with the library, a graph tab and a canvas tab, in light mode](screenshot-tabs.png)](screenshot-tabs.png) | [![Zotero’s tab bar with the library, a graph tab and a canvas tab, in dark mode](screenshot-tabs-dark.png)](screenshot-tabs-dark.png) |
-| [![Canvas tab with its papers listed on the left and the Citations pane of the selected paper on the right, in light mode](screenshot-canvas-tab.png)](screenshot-canvas-tab.png) | [![Canvas tab with its papers listed on the left and the Citations pane of the selected paper on the right, in dark mode](screenshot-canvas-tab-dark.png)](screenshot-canvas-tab-dark.png) |
-
-### Notes on a canvas
-
-Press N to write a note. Double-click the text to edit it, select a passage to format it and use the note’s menu to change its colour or text size. For a shortcut back to a paper, select it and choose Go To → Add Linked Note.
-
-To display a note from your library, select its paper and choose Go To → Add Zotero Note to Canvas. Click Zotero note on the card to edit the original.
 
 ## Large collections
 

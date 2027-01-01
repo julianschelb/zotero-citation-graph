@@ -11,7 +11,7 @@ In a crowded Constellation graph, [Landmarks](GRAPH-DENSITY.md) shows some paper
 Choose Display → Overview and Filters to search the entire collection, including papers outside the current graph.
 
 1. Choose a collection, publication year or item type. You can combine filters with a search for a title, creator, year, DOI or Zotero item key.
-2. Open Matches appears when the filters narrow the list to a smaller set of at most 500 papers. To pick your own set, check up to 500 papers across pages and choose Open Selection. Both commands open a new tab with its own Desk.
+2. Open Matches appears when the filters narrow the list to a smaller set of at most 500 papers. To pick your own set, check up to 500 papers across pages and choose Open Selection. Both commands open a new tab with its own saved view.
 3. In the original tab, choose Show All to return to the collection. If the collection is too large to show in full, the button reads Return to Graph.
 
 For example, the [overview screenshots](SCREENSHOTS.md#large-collections) show how choosing the 2000s and one subcollection narrows 625 papers to 29.
@@ -24,7 +24,7 @@ Above 2,500 papers, Citation Graph loads a shorter record for each paper. It als
 
 You can still follow citations, open a local PDF beside the graph, draw your own links and export the papers and links in the tab. Zotero finds the PDF when you select a paper with the reader open.
 
-Right-click a paper to open its attached notes. For full author lists, tags, Desk PDF previews and note counts, open a smaller set. The smaller set also lets the plugin check for shared authors, shared references, Zotero Related items and frequently cited works missing from the collection.
+Right-click a paper to open its attached notes. For full author lists, tags and note counts, open a smaller set. The smaller set also lets the plugin check for shared authors, shared references, Zotero Related items and frequently cited works missing from the collection.
 
 ## When a collection exceeds 10,000 papers
 

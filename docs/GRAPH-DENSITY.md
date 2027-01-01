@@ -18,7 +18,7 @@ Constellation gives priority to the selected paper and its neighbours. Elsewhere
 
 Ordinary graphs zoom from 8% to 400%. Landmarks extends this range to 0.1% through 1,200%. The graph moves as soon as you zoom. After a short pause, Constellation checks which labels fit. Changes fade in or out over 280 milliseconds. Small graphs use the same fades. If you prefer instant changes, turn on reduced motion in your operating system.
 
-Landmarks applies only to Constellation. Switching to another layout, Timeline or Desk keeps the same set of papers.
+Landmarks applies only to Constellation. Switching to another layout or Timeline keeps the same set of papers.
 
 ## When Landmarks turns on
 

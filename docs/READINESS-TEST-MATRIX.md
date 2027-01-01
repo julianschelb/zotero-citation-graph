@@ -1,6 +1,6 @@
 # Production test matrix and simulated user study
 
-Companion to the [production readiness plan](PRODUCTION-READINESS.md). These are planned cases. Run them in disposable profiles with independent data directories. Each run starts from a documented fixture and ends with a comparison against a saved answer key.
+This is the original test plan for 0.4.0, a companion to the [production readiness plan](PRODUCTION-READINESS.md). For current checks, see [Testing in Zotero](DEVELOPMENT.md#test-in-zotero). Run them in disposable profiles with independent data directories. Each run starts from a documented fixture and ends with a comparison against a saved answer key.
 
 ## Build the fixtures
 
