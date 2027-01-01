@@ -122,14 +122,11 @@ var CitationGraphSearch = {
 		const page = new this.QueryPage(this, { start, size, words, facets, keepIDs: !!index });
 		if (!await page.scan(all, shouldCancel) || shouldCancel?.()) return null;
 
-		const summary = { total: all.length, matches: page.matches };
-		if (facets) {
-			summary.facets = facets.summary();
-			summary.matchIDs = page.matches === page.matchIDs.length ? page.matchIDs : [];
-			if (index) {
-				summary.summaryRevision = ++this._summaryRevision;
-				Object.assign(index, { scope, key, ids: page.ids, summary });
-			}
+		const summary = page.summary(all.length);
+		// Only indexed queries with facets retain the IDs needed for paging.
+		if (page.ids) {
+			summary.summaryRevision = ++this._summaryRevision;
+			Object.assign(index, { scope, key, ids: page.ids, summary });
 		}
 		return { ...summary, items: page.items };
 	},
@@ -168,6 +165,16 @@ var CitationGraphSearch = {
 			}
 			if (!filtered) this.matches = all.length;
 			return true;
+		}
+
+		summary(total) {
+			const result = { total, matches: this.matches };
+			if (this.facets) {
+				result.facets = this.facets.summary();
+				// Only offer to open all matches when we retained every ID.
+				result.matchIDs = this.matches === this.matchIDs.length ? this.matchIDs : [];
+			}
+			return result;
 		}
 
 		consider(item, filtered) {
