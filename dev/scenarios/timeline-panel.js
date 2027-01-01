@@ -425,9 +425,14 @@ async function scenario(dev) {
 
 		// Back in the library the pane scrolls, changes size and view. None of it reaches the camera.
 		win.Zotero_Tabs.select(library);
-		await wait(() => timeline()?.plan && page().state.view === "timeline", "Return to the pane");
-		await dev.wait(500);
-		check(JSON.stringify(page().state.timeline.transform) === saved, "The pane did not load the tab's camera: " + JSON.stringify(page().state.timeline.transform));
+		// The suspended pane can paint its old Timeline before the new editor
+		// has read the tab's save and replaced the frame. Wait for that handoff.
+		const paneHasCamera = () => {
+			const current = page();
+			return !panel.entry.suspended && current?.view?.panel?.plan && current.state.view === "timeline"
+				&& JSON.stringify(current.state.timeline.transform) === saved;
+		};
+		await wait(paneHasCamera, "the pane to load the tab's camera " + saved);
 		key("End");
 		await resizePanel(480, 260);
 		await dev.click(frame(), '.views [data-view="graph"]');
@@ -436,10 +441,11 @@ async function scenario(dev) {
 		await dev.wait(900);
 		check(JSON.stringify(page().state.timeline.transform) === saved, "The pane changed the tab's camera");
 		panel.layout.root.querySelector(".cg-library-open").click();
-		await wait(() => win.Zotero_Tabs.selectedID === full.id && full.page?.CitationGraphPage?.app?.view?.viewport, "Timeline tab again");
-		await dev.wait(600);
-		const again = full.page.CitationGraphPage.app;
-		check(JSON.stringify(again.state.timeline.transform) === saved, "The tab lost its camera: " + JSON.stringify(again.state.timeline.transform));
+		await wait(() => {
+			const current = full.page?.CitationGraphPage?.app;
+			return win.Zotero_Tabs.selectedID === full.id && plugin._tabs.get(full.id)?.suspended === false
+				&& current?.view?.viewport && JSON.stringify(current.state.timeline.transform) === saved;
+		}, "Timeline tab to restore its camera " + saved);
 		win.Zotero_Tabs.close(full.id);
 		win.Zotero_Tabs.select(library);
 		await wait(() => timeline()?.plan, "pane after closing the tab");
