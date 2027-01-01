@@ -69,7 +69,10 @@ console.log("ok - optional selection threshold, duplicate memberships and early 
 	assert.equal(entry.itemIDs.size, total);
 	assert.equal((await graph(host, "overview")).reason, "overview");
 	assert.equal(entry.itemIDs.size, 0);
-	const superseded = host.searchScope("article", 0, 100);
+	// Closing a content browser invalidates its objects while Zotero reads items.
+	const page = Proxy.revocable({ type: "17" }, {});
+	const superseded = host.searchScope("article", 0, 100, page.proxy);
+	page.revoke();
 	const filtered = await host.searchScope("article", 0, 100, { year: "1984" });
 	assert.equal(await superseded, null, "cancel the previous search when filters change");
 	assert.deepEqual(Array.from(filtered.items, row => row.id), ["1"]);
@@ -194,7 +197,9 @@ console.log("ok - moving a paper cancels a cached page read and refreshes the fi
 	// A tab can switch modes while Zotero is still reading the chosen papers.
 	let verify;
 	model.checkIDsInScope = () => new Promise(resolve => { verify = resolve; });
-	const opening = host.openSubset(["1"]);
+	const selection = Proxy.revocable(["1"], {});
+	const opening = host.openSubset(selection.proxy);
+	selection.revoke();
 	await graph(host, "detail");
 	verify(true);
 	await assert.rejects(opening, /select fewer papers/);

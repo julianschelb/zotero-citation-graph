@@ -104,15 +104,21 @@ var CitationGraphTabSession = class {
 		const index = entry.overviewIndex ||= {};
 		const shouldCancel = () => this.closed || request !== this.searchRequest || index !== entry.overviewIndex || !entry.limited;
 		return CitationGraphModel.searchScope(entry.scope, String(query), {
-			offset, limit, filters, index, summaryRevision, shouldCancel, resultIDs: entry.resultIDs
+			// Own the filter values before the first await. Zotero can discard
+			// the sending document in the middle of a large library query.
+			offset, limit, filters: { ...filters }, index, summaryRevision, shouldCancel, resultIDs: entry.resultIDs
 		});
 	}
 
 	async openSubset(ids, focus = false) {
 		const { entry, plugin } = this;
 		const results = entry.resultIDs;
-		if (!entry.limited || !Array.isArray(ids) || ids.length > CitationGraphModel.MAX_SUBSET ||
-			(results && ids.some(id => !results.has(Number(id)))) ||
+		// Copy only bounded selections. The page can close during the membership check.
+		if (!entry.limited || !Array.isArray(ids) || ids.length > CitationGraphModel.MAX_SUBSET) {
+			throw new Error("The selection changed. Clear it and select papers again.");
+		}
+		ids = Array.from(ids);
+		if ((results && ids.some(id => !results.has(Number(id)))) ||
 			!await CitationGraphModel.checkIDsInScope(entry.scope, ids)) {
 			throw new Error("The selection changed. Clear it and select papers again.");
 		}

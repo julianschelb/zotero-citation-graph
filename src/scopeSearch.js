@@ -116,6 +116,7 @@ var CitationGraphSearch = {
 
 		// A tab owns its last completed query. Superseded scans publish nothing.
 		const all = await this.scopeItems(scope, options.resultIDs);
+		if (shouldCancel?.()) return null;
 		const words = this.normalizeQuery(query).split(/\s+/).filter(Boolean);
 		const facets = filters && this.scopeFacets(scope, filters);
 		const page = new this.QueryPage(this, { start, size, words, facets, keepIDs: !!index });
