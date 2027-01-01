@@ -40,7 +40,7 @@ function changeOwner(pdf) {
 		select([paper], attachment, location) { Object.assign(this, { paper, attachment, location }); },
 		setKept(kept) { this.kept = kept; this.selectionWhileKept = null; }
 	};
-	plugin._libraryReaders.set(view, { reader, mount() {}, chosen() {} });
+	plugin._libraryReaders.set(view, { reader, mount() {}, chosen() { reader.overrodeSelection = true; }, drawItemPane() {} });
 	owner.restore(view, owner.resume.get(view));
 	return reader;
 }
@@ -49,6 +49,7 @@ const first = { id: 1 }, second = { id: 2 };
 const waiting = { item: second, attachment: null };
 const kept = changeOwner({ subject: first, attachment: { parentItemID: 1 }, kept: true, selectionWhileKept: waiting });
 assert.equal(kept.kept, true);
+assert.ok(!kept.overrodeSelection, "the native item pane still follows the selection while pinned");
 assert.equal(kept.selectionWhileKept, waiting, "unpin returns to the recent selection");
 
 const request = { item: second, attachment: null, location: { pageIndex: 6 } };

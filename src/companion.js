@@ -141,7 +141,10 @@ var CitationGraphCompanion = class {
 		if (!paper || paper.deleted) return controller.toggle();
 		controller.mount();
 		controller.reader.select([paper], attachment, location, explicit);
-		controller.chosen(paper);
+		// A kept PDF can differ from the selected row. In that case the
+		// native details already belong to the paper we will follow next.
+		if (kept && selectionWhileKept) controller.drawItemPane();
+		else controller.chosen(paper);
 		if (kept) {
 			controller.reader.setKept(true);
 			controller.reader.selectionWhileKept = selectionWhileKept;
