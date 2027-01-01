@@ -4,7 +4,7 @@
 (function () {
 	"use strict";
 
-	const { icon } = window.CGPageTools;
+	const { icon, strings } = window.CGPageTools;
 	const LINGER = { done: 5000, warning: 14000 };
 
 	const items = count => count === 1 ? "1 item" : `${count} items`;
@@ -52,7 +52,7 @@
 	function readingResult({ read, cached, links, possible, missing, empty, truncated, error, stopped }) {
 		const files = count => count === 1 ? "1 PDF" : count + " PDFs";
 		const saved = cached === 1 ? "1 saved result" : cached + " saved results";
-		const details = [`${files(read)} read · ${saved} reused`];
+		const details = [`${files(read)} checked · ${saved} reused`];
 		if (possible) {
 			const matches = possible === 1 ? "1 possible match appears" : possible + " possible matches appear";
 			details.push(matches + " only in the paper details.");
@@ -60,8 +60,8 @@
 		if (missing) details.push("No PDF on this computer for " + (missing === 1 ? "1 item." : missing + " items."));
 		if (empty) details.push(files(empty) + (empty === 1 ? " has" : " have") + " no text.");
 		if (truncated) details.push(files(truncated) + (truncated === 1 ? " has" : " have") + " incomplete text.");
-		if (error) details.push(files(error) + " could not be read. Choose Read PDFs to retry.");
-		if (stopped) details.push("Choose Read PDFs again to continue with the remaining files.");
+		if (error) details.push(`${files(error)} could not be read. Choose ${strings.read} to retry.`);
+		if (stopped) details.push(`Choose ${strings.read} to continue with the remaining files.`);
 		return {
 			text: readingStatus(links, stopped, error, possible),
 			details, tone: stopped || missing || empty || truncated || error ? "warning" : "done"
@@ -235,7 +235,7 @@
 			const lookup = document.createElement("button");
 			lookup.className = "link";
 			lookup.id = "note-lookup";
-			lookup.textContent = "Look Up Online";
+			lookup.textContent = strings.lookup;
 			this.app.describeLookup(lookup, offer);
 			lookup.onclick = () => {
 				this.hide();
@@ -247,9 +247,9 @@
 		pdfProgress({ phase, fraction, text, summary, message, automatic }, retry) {
 			if (phase === "idle") this.hide();
 			else if (phase === "done") this.showPDFResult(summary, automatic);
-			else if (phase === "failed") this.failure("Could not read PDFs", message, retry);
+			else if (phase === "failed") this.failure("Could not extract references from PDFs", message, retry);
 			else if (phase === "start" || phase === "progress") this.show({
-				text: text || "Reading PDFs…", tone: "busy", fraction: Number(fraction) || 0,
+				text: text || "Extracting references…", tone: "busy", fraction: Number(fraction) || 0,
 				action: { label: "Stop", run: () => this.app.host.stopReading(!!automatic) }
 			});
 		}
@@ -264,11 +264,11 @@
 				return;
 			}
 			const { phase, count, fraction, text, summary, message } = update;
-			if (phase === "start") this.show({ text: `Looking up ${count === 1 ? "1 item" : count + " items"}…`, tone: "busy", fraction: 0 });
-			else if (phase === "progress") this.show({ text: String(text || "Looking up citations…"), tone: "busy", fraction: Number(fraction) || 0 });
+			if (phase === "start") this.show({ text: `Looking up references for ${items(count)}…`, tone: "busy", fraction: 0 });
+			else if (phase === "progress") this.show({ text: String(text || "Looking up references online…"), tone: "busy", fraction: Number(fraction) || 0 });
 			else if (phase === "cancelled") this.show({ text: "Lookup cancelled" });
 			else if (phase === "done") this.show(lookupResult(summary, this.app.nodes?.some(paper => paper.hasPDFLink)));
-			else if (phase === "failed") this.failure("Could not look up citations", message, retry);
+			else if (phase === "failed") this.failure("Could not look up references online", message, retry);
 		}
 
 		failure(text, message, retry = null) {

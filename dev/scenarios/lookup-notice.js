@@ -134,7 +134,7 @@ async function scenario(dev) {
 		// ------------------------------------------------------------ a failure
 		resolver.resolveItems = async () => { throw new Error(broken); };
 		await plugin.fetchItems(items, { force: true, win }).catch(() => {});
-		await noted("a failed command of Zotero", "Could not look up citations", "error");
+		await noted("a failed command of Zotero", "Could not look up references online", "error");
 		check(details().join() === "Could not write the citation cache to …/cache.json: the disk is full (NS_ERROR_FILE_NO_DEVICE_SPACE)",
 			"The failure is explained as: " + sentences().join(" | "));
 		check(doc().getElementById("note-action").hidden, "A command of Zotero cannot be tried again from the page");
@@ -145,7 +145,7 @@ async function scenario(dev) {
 		let tries = 0;
 		resolver.resolveItems = async () => { tries++; throw new Error(broken); };
 		await app().lookup(null, true);
-		await noted("a failed lookup of the page", "Could not look up citations", "error");
+		await noted("a failed lookup of the page", "Could not look up references online", "error");
 		const again = doc().getElementById("note-action");
 		check(!again.hidden && again.textContent === "Try Again" && tries === 1, "A failed lookup cannot be tried again");
 		quiet("after a failed lookup of the page");
@@ -182,7 +182,7 @@ async function scenario(dev) {
 			return { done, popup };
 		};
 		resolver.getJSON = async (url, options) => { await hold(); return nothing(url, options); };
-		const { done } = await shown("start", () => plugin.fetchItems(items, { force: true, win }), ["Looking up 12 items"]);
+		const { done } = await shown("start", () => plugin.fetchItems(items, { force: true, win }), ["Looking up references for 12 items"]);
 		resolver.getJSON = answers.unknown;
 		open();
 		await done;

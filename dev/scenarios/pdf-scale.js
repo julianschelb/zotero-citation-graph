@@ -65,9 +65,9 @@ function observeProgress(win) {
 			if (url?.includes("commonDialog")) bounds.dialog = true;
 			if (!url?.includes("progressWindow")) continue;
 			const text = other.document?.documentElement?.textContent || "";
-			if (!text.includes("Reading PDFs") && !text.includes("possible")) continue;
+			if (!text.includes("Extracting references") && !text.includes("possible")) continue;
 			popup = other;
-			if (text.includes("Reading PDFs")) bounds.reading = true;
+			if (text.includes("Extracting references")) bounds.reading = true;
 			if (text.includes("possible")) bounds.done = true;
 			bounds.width = Math.max(bounds.width, other.innerWidth);
 			bounds.height = Math.max(bounds.height, other.innerHeight);

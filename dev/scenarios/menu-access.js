@@ -7,25 +7,25 @@
 const tools = {
 	"menu-open-selection": "Show Graph of Selected Collection or Library",
 	"menu-open-items": "Show Graph of Selected Items",
-	"menu-read-selection": "Read PDFs of Selected Collection or Library",
-	"menu-fetch-selection": "Look Up Selected Collection or Library Online…",
-	"menu-read-items": "Read PDFs of Selected Items",
-	"menu-fetch-items": "Look Up Selected Items Online…",
+	"menu-read-selection": "Extract References for Collection or Library",
+	"menu-fetch-selection": "Look Up References Online for Collection or Library…",
+	"menu-read-items": "Extract References for Selected Items",
+	"menu-fetch-items": "Look Up References Online for Selected Items…",
 	"menu-extraction": "Reference Extraction…",
-	"menu-stop-reading": "Stop Reading PDFs",
+	"menu-stop-reading": "Stop Extracting References",
 	"menu-clear-cache": "Delete Stored Citation Data…",
 	"menu-preferences": "Citation Graph Settings…"
 };
 const collections = {
 	"collection-open": "Show Citation Graph",
-	"collection-read": "Read Citations from PDFs",
-	"collection-fetch": "Look Up Citations Online…"
+	"collection-read": "Extract References from PDFs",
+	"collection-fetch": "Look Up References Online…"
 };
 const items = {
 	"item-focus": "Show in Citation Graph",
 	"item-open": "Show Citation Graph of Selected Items",
-	"item-read": "Read Citations from Selected PDFs",
-	"item-fetch": "Look Up Citations Online…",
+	"item-read": "Extract References from Selected PDFs",
+	"item-fetch": "Look Up References Online…",
 	"item-canvas": "Add to Canvas…"
 };
 

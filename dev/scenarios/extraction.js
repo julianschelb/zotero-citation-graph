@@ -30,7 +30,7 @@ async function inspect(dev, items) {
 	let resume;
 	const held = new Promise(resolve => { resume = resolve; });
 	reader.read = async (papers, options) => {
-		options.progress(0.25, "Reading PDFs");
+		options.progress(0.25, "Extracting references");
 		await held;
 		return read.call(reader, papers, options);
 	};

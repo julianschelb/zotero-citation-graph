@@ -64,7 +64,7 @@ function fixture() {
 		}
 	};
 	const task = {
-		id: 1, mode: "pdf", running: true, completed: 0, progress: 0.4, sources: ["pdf", "openalex", "s2"], message: "Reading local PDFs",
+		id: 1, mode: "pdf", running: true, completed: 0, progress: 0.4, sources: ["pdf", "openalex", "s2"], message: "Extracting references from PDFs",
 		rows: [{ id: 8, title: "<i>Test</i>", status: "running", pdf: "running", openalex: "idle", s2: "idle" }]
 	};
 	const extraction = {
@@ -82,7 +82,7 @@ function fixture() {
 test("the native queue tracks progress, renders plain titles and decorates only visible source cells", () => {
 	const { task, view, header, title, queue, row, cell } = fixture();
 	assert.equal(view.progress.value, 40);
-	assert.equal(view.label.value, "Reading local PDFs · 0 of 1");
+	assert.equal(view.label.value, "Extracting references from PDFs · 0 of 1");
 	assert.ok(view.local.disabled && view.online.disabled);
 	assert.equal(title.title, "<i>Test</i>");
 	assert.equal(queue.getRows()[0].id, row.dataset.itemId);

@@ -222,7 +222,7 @@ var CitationGraphExtractionWindow = class {
 			bar.append(button);
 			return button;
 		};
-		this.local = addButton("pdf", "Run Local Reference Extraction", "Read the local PDFs without sending anything online.");
+		this.local = addButton("pdf", "Run Local Reference Extraction", "Extract references from local PDFs without sending anything online.");
 		this.online = addButton("verify", "Run Reference Extraction with APIs",
 			"Send titles and DOIs to the enabled catalogues. Only successful lookups replace local results.");
 		this.root.append(bar);

@@ -315,7 +315,7 @@ var CitationGraphPDFs = {
 		const report = (item, status) => {
 			options.onSource?.(item, "pdf", status);
 			done++;
-			progress?.(done / total, "Reading PDFs · " + done + " of " + total);
+			progress?.(done / total, "Extracting references · " + done + " of " + total);
 		};
 		try {
 			for (const [libraryID, papers] of libraries) {

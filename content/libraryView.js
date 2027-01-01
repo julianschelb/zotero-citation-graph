@@ -200,30 +200,15 @@
 		// The panel shares its toolbar with Zotero. Offer citation commands
 		// beside the item count, leaving selection details in place.
 		libraryCitationCommands(message) {
-			const action = (name, label, title) => {
-				const button = document.createElement("button");
-				button.id = "status-" + name;
-				button.className = "link";
-				button.textContent = label;
-				button.title = title;
-				button.onclick = () => this.command(name);
-				return button;
-			};
-			if (this.settings.sources?.pdf) {
-				message.append(" · ", action("read", strings.read, strings.readHint));
-			}
+			// Keep the commands together when the count moves beside the zoom controls.
+			const pdf = this.settings.sources?.pdf;
 			const pending = this.pendingLookups();
-			if (pending) {
-				message.append("\u00a0· ");
-				if (!this.settings.sources?.pdf) {
-					const detail = document.createElement("span");
-					detail.className = "pending-count";
-					detail.textContent = this.lookupCount(pending) + " ";
-					message.append(detail);
-				}
-				const lookup = action("lookup", strings.lookup, "");
-				this.describeLookup(lookup, pending);
-				message.append(lookup);
+			if (pdf || pending) {
+				const count = document.createElement("span");
+				count.className = "item-count";
+				count.textContent = message.textContent;
+				message.textContent = "";
+				message.append(count, this.referenceActions(pdf, pending));
 			}
 			if (this.linkSources) {
 				const links = document.createElement("span");
@@ -233,6 +218,35 @@
 				message.title += links.textContent;
 				message.append(links);
 			}
+		},
+
+		referenceActions(pdf, pending) {
+			const actions = document.createElement("span");
+			actions.className = "reference-actions";
+			const action = (name, label, title) => {
+				const button = document.createElement("button");
+				button.id = "status-" + name;
+				button.className = "link";
+				button.textContent = label;
+				button.title = title;
+				button.onclick = () => this.command(name);
+				return button;
+			};
+
+			if (pdf) actions.append(action("read", strings.read, strings.readHint));
+			if (!pending) return actions;
+
+			if (pdf) actions.append(" · ");
+			else {
+				const detail = document.createElement("span");
+				detail.className = "pending-count";
+				detail.textContent = this.lookupCount(pending) + " ";
+				actions.append(detail);
+			}
+			const lookup = action("lookup", strings.lookup, "");
+			this.describeLookup(lookup, pending);
+			actions.append(lookup);
+			return actions;
 		}
 	};
 })();

@@ -125,7 +125,7 @@ async function scenario(dev) {
 			await open();
 			await capture("initial");
 			const notice = settings.document.getElementById("citation-graph-prefs").textContent;
-			for (const text of ["local PDFs", "stay on this computer", "Look Up Online", "OpenAlex", "Semantic Scholar"]) {
+			for (const text of ["local PDFs", "stay on this computer", "Look Up References Online", "OpenAlex", "Semantic Scholar"]) {
 				check(notice.includes(text), "Missing explanation of " + text);
 			}
 			check(/titles (and|or) DOIs/.test(notice), "Missing explanation of the data sent online");
@@ -158,7 +158,7 @@ async function scenario(dev) {
 	await use("S03", "Keep Zotero’s usual PDF handling and use only OpenAlex", async act => {
 		await act("Disable Semantic Scholar", () => toggle("use-s2", "useSemanticScholar"));
 		await act("Turn off Related links", () => toggle("related", "includeRelated"));
-		await act("Read PDFs only when requested", () => toggle("read-on-open", "readOnOpen"));
+		await act("Extract references only when requested", () => toggle("read-on-open", "readOnOpen"));
 		await act("Turn off the side reader", () => toggle("library-reader", "libraryReader"));
 		await act("Close Settings", close);
 		await act("Reopen Settings and verify each choice", async () => {

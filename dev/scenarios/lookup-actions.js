@@ -193,7 +193,14 @@ async function scenario(dev) {
 		await step("minimum width lookup", async () => {
 			const lookup = page.find("#status-lookup");
 			check(lookup.title.includes("titles and DOIs") && lookup.clientWidth, "No disclosure on Look Up");
-			return measure(dev, page, "idle");
+			const graph = await measure(dev, page, "idle");
+			await dev.click(page.frame, '.views [data-view="timeline"]');
+			const timeline = await measure(dev, page, "timeline");
+			for (const bar of [graph, timeline]) {
+				check(bar.buttons.includes("status-read") && bar.buttons.includes("status-lookup"), "Missing reference action");
+			}
+			await dev.click(page.frame, '.views [data-view="graph"]');
+			return graph;
 		});
 		await step("cancel at minimum width", () => cancel(dev, page, resolver));
 		const failure = "Fixture volume is read-only. Citation data could not be saved.";

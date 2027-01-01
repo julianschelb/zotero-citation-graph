@@ -1,6 +1,6 @@
-# Reading citations from PDFs
+# Extracting references from PDFs
 
-Since 0.12.0, Citation Graph reads local PDFs by default. Online lookup is optional. See [Citation sources](USER-GUIDE.md#citation-sources) for the controls.
+Since 0.12.0, Citation Graph extracts references from local PDFs by default. Online lookup is optional. See [Citation sources](USER-GUIDE.md#citation-sources) for the controls.
 
 ## Result
 
@@ -47,15 +47,15 @@ The matcher was frozen at `3567fea` before scoring one held-back library, ACL. T
 
 ## Defaults and storage
 
-Both sources are enabled. The initial evaluation used manual reading to isolate the measurements. After review, opening a collection now starts local reading by default. The 600 ms delay avoids starting work while browsing through folders. Users can turn it off and still choose Read PDFs. Look Up Online requires a separate click. A PDF-only link is dashed. The Citations section lists possible findings separately and can show the evidence with the keyboard. Catalogue totals stay unchanged. Disabling PDFs reproduces the 49-paper, 135-link graph from 0.11.0, checked against its serialized model apart from the generation time and source setting.
+Both sources are enabled. The initial evaluation used manual extraction to isolate the measurements. Opening a collection now starts local extraction by default. The 600 ms delay avoids starting work while browsing through folders. Users can turn off automatic extraction and still choose Extract References. Look Up References Online requires a separate click. A PDF-only link is dashed. The Citations section lists possible findings separately and can show the evidence with the keyboard. Catalogue totals stay unchanged. Disabling PDFs reproduces the 49-paper, 135-link graph from 0.11.0, checked against its serialized model apart from the generation time and source setting.
 
-The scale test supports using every paper in the library as a target. A read scans only the requested sources. An unchanged attachment reuses completed work, and added or edited targets are searched incrementally. A known replacement or explicit rebuild goes back to the file. A replacement with identical key, size and timestamp requires a rebuild. The local cache, excerpts and any extra whole-file texts stay on this computer. [Storage and lifecycle](ARCHITECTURE.md#reading-citations-from-pdfs) describes the write queue.
+The scale test supports using every paper in the library as a target. A read scans only the requested sources. An unchanged attachment reuses completed work, and added or edited targets are searched incrementally. A known replacement or explicit rebuild goes back to the file. A replacement with identical key, size and timestamp requires a rebuild. The local cache, excerpts and any extra whole-file texts stay on this computer. [Storage and lifecycle](ARCHITECTURE.md#extracting-references-from-pdfs) describes the write queue.
 
 ## Installer checks
 
 The macOS checks used disposable profiles with Zotero 8.0, 9.0, 10.0.12 and 11.0, each in light and dark mode. The [scenario](../dev/scenarios/pdf-citations.js) checks the known bibliography, offline reopening, Stop and resume, replacement, missing and textless files, the final page of a 408-page book, false matches and keyboard access. All eight runs passed. Each generated reference list uses the sample's known links, with a synthetic DOI for a short title that otherwise only qualifies as likely. All 135 links were certain. No extra link was drawn. The evidence disclosure fit a 289 px wide item pane.
 
-The updated installer scenario opens the sample collection with the default settings and checks that all 135 links appear without a click. It checks that an opt-out prevents a scan, then exercises Look Up Online with fixture responses and compares the combined graph with each source alone. The accuracy samples above use the same matcher and have not been rescored for this workflow change.
+The updated installer scenario opens the sample collection with the default settings and checks that all 135 links appear without a click. It checks that an opt-out prevents a scan, then exercises Look Up References Online with fixture responses and compares the combined graph with each source alone. The accuracy samples above use the same matcher and have not been rescored for this workflow change.
 
 The book indexed only 100 pages. The whole-file read and match took 2.65 to 2.79 seconds on Zotero 8 and 9 and 59 to 61 ms on Zotero 10 and 11. Those are elapsed times. The request counter observed zero catalogue calls, HTTP calls or network channels during reading. Earlier runs caught Zotero’s own retraction checks and sync websocket. Those background services are disabled only in the disposable PDF scenarios. An additional eLife replay saw a native channel to www.zotero.org at the two-minute update check, with no plugin request. The launcher now initializes the last check time in these temporary profiles so longer imports can run past that timer.
 

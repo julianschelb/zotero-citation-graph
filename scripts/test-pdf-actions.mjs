@@ -20,7 +20,7 @@ function prepare() {
 	const files = {
 		async read(items, options) {
 			read.push({ items, options });
-			options.progress(1, "Reading PDFs");
+			options.progress(1, "Extracting references");
 			return summary;
 		},
 		async shutdown() {}
@@ -236,7 +236,7 @@ test("The graph in front receives the result if a collection switch replaces the
 	plugin._tabs.set("tab", { win, iframe: current });
 	win.Zotero_Tabs.selectedID = "tab";
 	files.read = async (items, { progress }) => {
-		for (let i = 0; i < 5000; i++) progress(i / 5000, "Reading PDFs");
+		for (let i = 0; i < 5000; i++) progress(i / 5000, "Extracting references");
 		progress(1, "Done");
 		old.isConnected = false;
 		return summary;
@@ -361,5 +361,5 @@ test("Stop, opting out and opening a non-collection never enqueue a later backgr
 	plugin.setPref("readOnOpen", false);
 	assert.equal(timers.size, 0);
 	await plugin.readPDFScope(entry.scope, { entry });
-	assert.equal(read.length, 1, "the explicit Read PDFs command still works");
+	assert.equal(read.length, 1, "the explicit Extract References command still works");
 });

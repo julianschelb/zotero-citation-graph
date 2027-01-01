@@ -17,17 +17,17 @@ The two icons in the panel header place it beside the list or below it. Drag a d
 
 Click PDF beside Citation Graph, or double-click a paper, to [read its PDF](#read-and-annotate-a-pdf). Each toolbar button stays highlighted while its pane is open. Use Tab to move between controls. Look for a blue outline on buttons and a blue line on dividers. Hover over an icon to see its action or a shortened title to read it in full.
 
-Open a collection in Graph or Timeline and the plugin checks local PDFs for citations. Saved links appear immediately. Choose Look Up Online if you also want catalogue links and citation counts. The status bar shows progress and Details lists papers the plugin could not read.
+Open a collection in Graph or Timeline and the plugin extracts references from local PDFs. Saved links appear immediately. Choose Look Up References Online if you also want catalogue links and citation counts. The status bar shows progress and Details lists papers the plugin could not read.
 
-While a lookup runs, the status line shows progress and a Cancel button. Cancelling keeps the batches already saved. If a service is unavailable or you reach a request limit, choose Details. Dismiss the message and choose Look Up Online later to retry the unfinished papers.
+While a lookup runs, the status line shows progress and a Cancel button. Cancelling keeps the batches already saved. If a service is unavailable or you reach a request limit, choose Details. Dismiss the message and choose Look Up References Online later to retry the unfinished papers.
 
 You can open the same graph or canvas in the panel, in a tab and in a second window. Edit in the window you’re using. The others pick up the saved changes when you return. Each tab keeps its own selected papers.
 
 ## Start with a collection
 
-To open a graph in a tab directly, right-click a Zotero collection and choose Show Citation Graph. The collection menu’s Look Up Citations Online command uses that same collection, including on Zotero 8 and 9. To compare a few papers instead, select them, right-click and choose Show Citation Graph of Selected Items.
+To open a graph in a tab directly, right-click a Zotero collection and choose Show Citation Graph. The collection menu’s Look Up References Online command uses that same collection, including on Zotero 8 and 9. To compare a few papers instead, select them, right-click and choose Show Citation Graph of Selected Items.
 
-A collection starts with [local reading](#citation-sources). For a hand-picked selection or a whole library, choose Read PDFs when you’re ready. [What does a lookup send?](#privacy)
+Collections start [local extraction](#extract-references) automatically. For a selection or an entire library, choose Extract References when you’re ready. [What does a lookup send?](#privacy)
 
 The collection opens directly. [Very large collections](LARGE-COLLECTIONS.md#when-a-collection-exceeds-10000-papers) start with up to 10,000 papers. To search the entire collection, choose Display → Overview and Filters.
 
@@ -93,50 +93,54 @@ The PNG shows the current view. The CSV exports include the papers or links load
 
 By default, the graph uses local PDFs and any catalogue results already on this computer. Opening a collection never starts an online lookup. In Settings → Citation Graph you can show links from both sources, PDFs only or online catalogues only. Switching sources keeps your saved results.
 
-### Read PDFs
+### Extract References
 
-Reading starts once the collection is visible in Graph or Timeline. You can move through the collection tree without starting a scan for every folder. Leaving a graph pauses its automatic read. Returning to it reuses completed work. Background tabs and Canvas leave PDFs alone.
+Extraction starts once the collection is visible in Graph or Timeline. You can move through the collection tree without starting a scan for every folder. Leaving a graph pauses automatic extraction. Returning to it reuses completed work. Background tabs and Canvas leave PDFs alone.
 
-To read on demand, turn off Read PDFs automatically when I open a collection in Citation Graph in Settings → Citation Graph. Choose Read PDFs in the graph or right-click a collection and choose Read Citations from PDFs. To read just a few papers, select them in Zotero, right-click and choose Read Citations from Selected PDFs. You can also read one paper in its Citations section.
+To start extraction yourself, go to Settings → Citation Graph and turn off Extract references automatically when I open a collection in Citation Graph.
 
-The plugin looks for references to papers anywhere in the same library. Only links between papers in the current view appear in the graph. The count inside your library combines the enabled sources and counts each link once. Reading PDFs leaves the catalogues’ published counts alone.
+- In a graph or a paper’s Citations section, choose Extract References.
+- Right-click a collection and choose Extract References from PDFs.
+- For a few papers, select them in Zotero, right-click and choose Extract References from Selected PDFs.
 
-Open a paper’s Citations section and click the info button beside a citation to see which sources confirmed it. For PDFs you can also see whether the DOI or title matched. Press Escape to close the details. Possible matches are listed separately. A missing attachment, a scan without text or an incomplete read each have their own message. A scan needs searchable text before the plugin can read it.
+The plugin looks for references to papers anywhere in the same library. Only links between papers in the current view appear in the graph. The count inside your library combines the enabled sources and counts each link once. Local extraction leaves the catalogues’ published counts unchanged.
 
-Use Stop in the graph or Tools → Citation Graph → Stop Reading PDFs. The current attachment can finish. Choose Read PDFs again to resume. When you add a paper, repeat the read to check earlier PDFs for the new paper. Use Rebuild Links from PDFs to discard the saved matches for the current scope and read again.
+Open a paper’s Citations section and click the info button beside a citation to see which sources confirmed it. For PDFs you can also see whether the DOI or title matched. Press Escape to close the details. Possible matches have their own list. The plugin also flags missing attachments, scans without searchable text and incomplete extractions.
 
-### Look Up Online
+Use Stop in the graph or Tools → Citation Graph → Stop Extracting References. The plugin finishes the current attachment. Choose Extract References to resume or to check earlier PDFs for references to a newly added paper. Rebuild Links from PDFs discards saved matches for the current scope and starts over.
 
-If a paper is missing a PDF or a scan has no searchable text, choose Look Up Online to check for additional links. You can do this from the graph or from Details after automatic reading finishes. A match from both sources counts once. The info button lists both sources when they agree.
+### Look Up References Online
+
+If a paper is missing a PDF or a scan has no searchable text, choose Look Up References Online to check for additional links. You can do this from the graph or from Details after local extraction finishes. A match from both sources counts once. The info button lists both sources when they agree.
 
 Citation Graph matches reference lists from [OpenAlex](https://openalex.org) and [Semantic Scholar](https://www.semanticscholar.org) to items in your library. Coverage varies, especially for books and older papers. If a service limits requests, retry later. The plugin keeps the results it already has.
 
-In a narrow panel, Look Up Online and its results have their own row above the zoom controls. Click Details to read a shortened message.
+In a narrow panel, Look Up References Online and its results have their own row above the zoom controls. Click Details to read a shortened message.
 
 ### Reference Extraction
 
-Right-click papers or a collection and choose a PDF or online citation command. Zotero opens a progress window with a row for each paper. The columns show the result for each enabled source. A checkmark means the source completed its work. Closing the window lets the task continue. Click the progress bar at the bottom of Zotero or choose Tools → Citation Graph → Reference Extraction to reopen it.
+Right-click papers or a collection and choose a [local extraction command](#extract-references) or [Look Up References Online](#look-up-references-online). Zotero opens a progress window with a row for each paper. The columns show the result for each enabled source. A checkmark means the source completed its work. Closing the window lets the task continue. Click the progress bar at the bottom of Zotero or choose Tools → Citation Graph → Reference Extraction to reopen it.
 
 Both actions use the papers listed in the window, even if you change your selection in Zotero.
 
-- Run Local Reference Extraction reads the PDFs again, including papers whose local matches you previously replaced.
+- Run Local Reference Extraction checks the PDFs again, including those whose local matches you previously replaced.
 - Run Reference Extraction with APIs sends titles or DOIs to the enabled catalogues. It replaces a paper’s local matches when the lookup saves a usable reference list. Failed, incomplete or empty results leave that paper’s local matches intact. There is no confirmation prompt.
 
 No references means the catalogue identified the paper but returned no usable reference list. No match means the lookup found no matching paper. Failed means the request did not complete successfully.
 
-The graph’s Look Up Online action adds catalogue results alongside local matches. It does not replace them. If you enable Semantic Scholar after a lookup with OpenAlex alone, the next lookup checks the skipped papers. Earlier versions saved skipped lookups and unsuccessful searches the same way. To recheck those older records, use Run Reference Extraction with APIs.
+The graph’s Look Up References Online action adds catalogue results alongside local matches. It does not replace them. If you enable Semantic Scholar after a lookup with OpenAlex alone, the next lookup checks the skipped papers. Earlier versions saved skipped lookups and unsuccessful searches the same way. To recheck those older records, use Run Reference Extraction with APIs.
 
 If a catalogue limits your requests, choose Details → Open Settings from the status line. You can also go to Settings → Citation Graph at any time. There you can turn off Semantic Scholar or enter optional API keys for [OpenAlex](https://openalex.org/settings/api) and [Semantic Scholar](https://www.semanticscholar.org/product/api).
 
-Hover over Look Up Online or use Tab to see what the lookup sends and where. Press Escape to close the hint or Enter to start. The hint updates as soon as you change the Semantic Scholar setting. Turning it on takes effect on your next lookup. When you use OpenAlex alone, the results describe only what OpenAlex found.
+Hover over Look Up References Online or use Tab to see what the lookup sends and where. Press Escape to close the hint or Enter to start. The hint updates as soon as you change the Semantic Scholar setting. Turning it on takes effect on your next lookup. When you use OpenAlex alone, the results describe only what OpenAlex found.
 
 ## Privacy
 
-A lookup started in a graph tab covers papers loaded in that tab, including papers hidden by the current filter or zoom. A lookup started from a collection or library menu in Zotero covers the whole collection or library. To limit a lookup, select the papers in Zotero and choose Look Up Citations Online.
+A lookup started in a graph tab covers papers loaded in that tab, including papers hidden by the current filter or zoom. A lookup started from a collection or library menu in Zotero covers the whole collection or library. To limit a lookup, select the papers in Zotero and choose Look Up References Online.
 
 Lookups can send titles and DOIs to OpenAlex and, by default, Semantic Scholar. Showing missing references sends uncached work IDs to OpenAlex. Adding a paper may fetch its full author list. Optional email addresses and API keys go only to the service you entered them for.
 
-Read PDFs makes no network requests. Matches, excerpts and any extra text needed for long, unindexed or rebuilt PDFs stay on this computer. Zotero does not sync them.
+Local extraction makes no network requests. Matches, excerpts and any extra text needed for long, unindexed or rebuilt PDFs stay on this computer. Zotero does not sync them.
 
 Citation Graph renders PDFs locally and never uploads them. Zotero manages PDF annotations and syncs them according to your library settings. The plugin stores citation data, saved views and canvases in the `citation-graph` folder inside your Zotero data directory. Canvases stay on this computer. Zotero does not sync them, and they take none of your Zotero storage. Notes on a canvas and copies of images you add are saved locally. A linked Zotero note stays in your library and the canvas saves a reference to it.
 

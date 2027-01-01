@@ -12,7 +12,8 @@ export const prerequisites = {
 	"src/graphReader.js": ["nativeReader"],
 	"src/libraryReader.js": ["nativeReader", "libraryLayout"],
 	"src/plugin.js": ["graphPane", "graphBridge", "nativeColours", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "deskState", "boards", "canvasTabs", "canvasList", "libraryChanges", "libraryColours", "editors", "libraryPane", "lookupReport", "pdfText", "pdfRecords", "pdfReading", "pdfActions", "extractionTask", "extractionWindow", "extraction"],
-	"content/graphview.js": ["timelineLayout", "timelineYearList", "timelinePanel", "graphLabels", "graphDetail", "landmarkMotion", "graphDensity"],
+	"content/graphview.js": ["timelineLayout", "timelineYearList", "timelinePanel", "graphLabels", "graphDetail", "landmarkMotion", "graphDensity", "pageTools"],
+	"content/notice.js": ["pageTools"],
 	"content/deskview.js": ["deskPages", "canvasState", "canvasnotes", "canvaspdf", "deskcanvas"],
 	"content/app.js": ["navigation", "pageTools", "pageBridge", "notice", "viewState", "paperList", "pageCommands", "shortcuts", "libraryView", "boardView"]
 };

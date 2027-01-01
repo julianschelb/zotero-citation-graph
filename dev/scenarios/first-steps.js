@@ -212,8 +212,8 @@ async function scenario(dev) {
 				await dev.until(() => lookup() && !page().selected.size, 5000, "first lookup button");
 				observations.uncached = find("#status-msg").textContent;
 				const read = find("#status-read");
-				check(read?.textContent === "Read PDFs" && read.getBoundingClientRect().width, "Missing local read command");
-				check(lookup().textContent === "Look Up Online" && /Look up 2 items\b/.test(lookup().title),
+				check(read?.textContent === "Extract References" && read.getBoundingClientRect().width, "Missing local read command");
+				check(lookup().textContent === "Look Up References Online" && /Look up references for 2 items\b/.test(lookup().title),
 					"Missing online option or pending count");
 				await shot("uncached");
 			});
@@ -358,7 +358,7 @@ async function scenario(dev) {
 				items.push(await addPaper({ title: "Recognition and recall", doi: "10.0000/103" }));
 				await view.itemsView.selectItem(items[2].id);
 			});
-			await act("Look up citations for the selected item", async () => {
+			await act("Look up references for the selected item", async () => {
 				service.mode = "silent";
 				pending = plugin.runFetchCommand(() => plugin.fetchItems(view.itemsView.getSelectedItems(), { win }));
 				const popup = await dev.until(() => progressWindows().find(other => /Looking up/.test(other.document.documentElement.textContent))
@@ -399,7 +399,7 @@ async function scenario(dev) {
 				check(!current.needsFetch(items[0]) && !current.needsFetch(items[1]) && current.needsFetch(items[2]), "The wrong papers need a retry");
 				await shot("resumed");
 				observations.resumed = find("#status-msg").textContent;
-				check(/Looking up 1 item\b/.test(observations.progressLine) && /Look up 1 item\b/.test(lookup().title),
+				check(/Looking up references for 1 item\b/.test(observations.progressLine) && /Look up references for 1 item\b/.test(lookup().title),
 					"Singular forms: " + observations.progressLine + " / " + lookup().title);
 				check(observations.focus.keyboard && observations.focus.shadow.includes("inset"), "Look Up lost its focus ring to clipping");
 			});

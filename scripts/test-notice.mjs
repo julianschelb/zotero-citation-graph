@@ -24,7 +24,7 @@ class Element {
 }
 const timers = [];
 const context = vm.createContext({
-	window: { CGPageTools: { icon: name => `<svg class="i ${name}"></svg>` } },
+	window: {},
 	document: { createElement: tag => new Element(tag) },
 	setTimeout: (run, ms) => timers.push({ run, ms }) && timers.at(-1),
 	clearTimeout: timer => { if (timers.includes(timer)) timers.splice(timers.indexOf(timer), 1); }
@@ -87,14 +87,14 @@ const plain = value => JSON.parse(JSON.stringify(value));
 	// While a lookup runs: a line and how far it is. Nothing to open and nothing that leaves by itself.
 	note.lookup({ phase: "start", count: 12 });
 	assert.deepEqual([note.shown, note.text.textContent, note.root.dataset.tone, note.more.hidden, note.action.hidden],
-		[true, "Looking up 12 items…", "busy", true, true]);
+		[true, "Looking up references for 12 items…", "busy", true, true]);
 	assert.deepEqual([note.meter.hidden, note.meter.style.width, bar.classList.names.has("noting"), timers.length], [false, "4%", true, 0]);
 	note.lookup({ phase: "progress", fraction: .5, text: "OpenAlex · 6 of 12" });
 	assert.deepEqual([note.text.textContent, note.meter.style.width], ["OpenAlex · 6 of 12", "50%"]);
 	note.lookup({ phase: "progress", fraction: 7, text: "" });
-	assert.deepEqual([note.text.textContent, note.meter.style.width], ["Looking up citations…", "100%"]);
+	assert.deepEqual([note.text.textContent, note.meter.style.width], ["Looking up references online…", "100%"]);
 	note.lookup({ phase: "start", count: 1 });
-	assert.equal(note.text.textContent, "Looking up 1 item…");
+	assert.equal(note.text.textContent, "Looking up references for 1 item…");
 
 	const close = note.root.querySelector("#note-close");
 	note.app.host.cancelLookup = async () => opened.push("cancelled");
@@ -150,14 +150,14 @@ const plain = value => JSON.parse(JSON.stringify(value));
 
 	// A failure stays until it is dismissed. A page that asked can try again.
 	let retried = 0;
-	note.failure("Could not look up citations", "The disk is full", () => retried++);
+	note.failure("Could not look up references online", "The disk is full", () => retried++);
 	assert.deepEqual([note.text.textContent, note.root.dataset.tone, note.action.hidden, note.action.textContent, timers.length],
-		["Could not look up citations", "error", false, "Try Again", 0]);
+		["Could not look up references online", "error", false, "Try Again", 0]);
 	assert.deepEqual(note.sheet.children.map(line => line.textContent), ["The disk is full"]);
 	note.action.onclick();
 	assert.deepEqual([retried, note.shown], [1, false]);
 	note.lookup({ phase: "failed", message: "No answer" });
-	assert.deepEqual([note.text.textContent, note.action.hidden, note.more.hidden], ["Could not look up citations", true, false],
+	assert.deepEqual([note.text.textContent, note.action.hidden, note.more.hidden], ["Could not look up references online", true, false],
 		"a lookup that Zotero started has nothing to try again here");
 	note.root.querySelector("#note-close").onclick();
 	assert.equal(note.shown, false);
@@ -181,7 +181,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 	const note = new CGNotice({ host: { stopReading() { stops++; } } }, bar);
 	const tell = message => note.lookup({ pdf: true, ...message });
 	tell({ phase: "start" });
-	assert.deepEqual([note.text.textContent, note.action.hidden, note.action.textContent], ["Reading PDFs…", false, "Stop"]);
+	assert.deepEqual([note.text.textContent, note.action.hidden, note.action.textContent], ["Extracting references…", false, "Stop"]);
 	assert.equal(note.close.title, "Dismiss", "local reading has a separate Stop action");
 	tell({ phase: "progress", fraction: 0.6, text: "Reading 3 of 5" });
 	assert.equal(note.meter.style.width, "60%");
@@ -193,7 +193,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 	assert.equal(note.action.hidden, true);
 	note.more.onclick();
 	const details = note.sheet.children.map(item => item.textContent).join("\n");
-	for (const part of ["3 PDFs read", "4 saved", "6 possible", "No PDF", "3 PDFs have no text", "5 PDFs have incomplete", "1 PDF could not be read", "continue"]) {
+	for (const part of ["3 PDFs checked", "4 saved", "6 possible", "No PDF", "3 PDFs have no text", "5 PDFs have incomplete", "1 PDF could not be read", "continue"]) {
 		assert.ok(details.includes(part), part);
 	}
 	// A read with only failures must not look like a clean empty result.
@@ -201,7 +201,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 	tell({ phase: "done", summary: { ...blank, error: 2 } });
 	assert.equal(note.root.dataset.tone, "warning");
 	assert.equal(note.text.textContent, "0 links from PDFs · 2 PDFs unreadable");
-	assert.equal(note.sheet.children.at(-1).textContent, "2 PDFs could not be read. Choose Read PDFs to retry.");
+	assert.equal(note.sheet.children.at(-1).textContent, "2 PDFs could not be read. Choose Extract References to retry.");
 	tell({ phase: "done", summary: { ...blank, possible: 2 } });
 	assert.equal(note.text.textContent, "0 links from PDFs · 2 possible");
 	assert.equal(note.root.dataset.tone, "done");
@@ -209,7 +209,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 	note.lookup({ phase: "done", summary: { attempted: 2, resolved: 0 } });
 	assert.match(note.sheet.children[0].textContent, /Links from PDFs are still shown/);
 	tell({ phase: "failed", message: "Disk full" });
-	assert.deepEqual([note.text.textContent, note.root.dataset.tone], ["Could not read PDFs", "error"]);
+	assert.deepEqual([note.text.textContent, note.root.dataset.tone], ["Could not extract references from PDFs", "error"]);
 	assert.equal(note.action.hidden, true);
 	note.hide();
 	console.log("ok - PDF reading can be stopped and its report separates unread files and possible matches");
@@ -220,7 +220,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 	const commands = [];
 	const app = {
 		pendingLookups: () => 3,
-		describeLookup(button, count) { button.title = "Look up " + count + " items in OpenAlex"; },
+		describeLookup(button, count) { button.title = "Look up references for " + count + " items in OpenAlex"; },
 		command: id => commands.push(id),
 		host: { stopReading: () => {} }
 	};
@@ -239,15 +239,15 @@ const plain = value => JSON.parse(JSON.stringify(value));
 	note.more.onclick();
 	const lookup = note.sheet.lastElementChild.children.at(-1);
 	assert.notEqual(lookup, note.action);
-	assert.equal(lookup.textContent, "Look Up Online");
-	assert.equal(lookup.title, "Look up 3 items in OpenAlex");
+	assert.equal(lookup.textContent, "Look Up References Online");
+	assert.equal(lookup.title, "Look up references for 3 items in OpenAlex");
 	assert.match(note.sheet.children.at(-1).textContent, /titles or DOIs/);
 	lookup.onclick();
 	assert.deepEqual(commands, ["lookup"]);
 	note.lookup({ phase: "start", count: 3 });
 	for (const phase of ["progress", "done", "idle"]) tell(phase);
 	assert.equal(note.shown, true);
-	assert.equal(note.text.textContent, "Looking up 3 items…");
+	assert.equal(note.text.textContent, "Looking up references for 3 items…");
 	note.hide();
 	app.pendingLookups = () => 0;
 	tell("done");

@@ -63,7 +63,7 @@ The page posts to its own window. The plugin listens on the page's `<browser>` e
 | `getState()`, `recoveryWarning()`, `saveState(json, edit)` | load the view, report recovery options or queue a save. The final snapshot of a closing tab goes to the host directly, not through this call |
 | `fetch(force)` / `fetchItems(ids)` | looks up citations and returns the summary and the new graph. The host reports the progress to the page as `{cg:"lookup"}` messages |
 | `openExtraction()` | Show the native progress window for this page’s reference extraction. Closing the window leaves the worker running. |
-| `readPDFs(ids, force)` / `stopReading()` | Read local PDFs for the selected IDs or current graph. A forced read rebuilds the findings. Stop cancels active and queued reads and keeps completed papers. |
+| `readPDFs(ids, force)` / `stopReading()` | Extract references from local PDFs for the selected IDs or current graph. A forced run rebuilds the findings. Stop cancels active and queued runs and keeps completed papers. |
 | `libraryReady(view)` | report the active view to the native library header |
 | `libraryColours(json)` | update group markers in the owning library tree for the current graph |
 | `select(ids)` | shows the selection in the tab's item pane |
@@ -166,7 +166,7 @@ The Constellation layout reads and writes `graph.positions` by Zotero item key. 
 
 `src/citationIndex.js` builds an identity index in batches. Concurrent readers share the build for one library revision. Above 500,000 stored references, the index keeps the most recent paper's neighbours on demand. The preview, Citations section and navigation menu can reuse that result. A new revision invalidates the old index. A changed highlight, attachment or note does not.
 
-## Reading citations from PDFs
+## Extracting references from PDFs
 
 `src/pdfActions.js` starts the same operation from Zotero’s menus, the item pane or the graph. A graph command resolves selected IDs through its tab session. Both sources are available by default. Only an explicit lookup can contact a provider. The PDF reader has no provider callback.
 
@@ -174,7 +174,7 @@ The Constellation layout reads and writes `graph.positions` by Zotero item key. 
 
 An explicit API rerun uses the resolver’s new, committed answers. The PDF queue checks each result again before clearing its matches. A record keeps its file versions so opening the same collection respects the replacement until a file changes or the user reruns local extraction.
 
-The host owns automatic reading because it knows which graph the user sees. A completed graph build or a switch to an already loaded graph schedules one local read after 600 ms. Only a visible collection is eligible. Leaving it cancels the timer or pauses the read. Stop, clearing the cache and disabling automatic reading prevent a refresh from starting it again. Changes to links refresh the library’s graphs. An inventory of missing files updates the item pane without rearranging the graph. Background reports stay in their own page and yield to explicit lookup messages.
+The host manages automatic extraction because it knows which graph the user sees. A completed graph build or a switch to an already loaded graph schedules local extraction after 600 ms. Only a visible collection is eligible. Leaving it cancels the timer or pauses extraction. Stop, clearing the cache and disabling automatic extraction prevent a refresh from starting it again. Changes to links refresh the library’s graphs. An inventory of missing files updates the item pane without rearranging the graph. Background reports stay in their own page and yield to explicit lookup messages.
 
 `src/pdfReading.js` serializes changes across reads and deletion. It sends a library index to one worker in batches of 250 and waits for each attachment before sending the next. Stop finishes the current file, saves completed work and leaves the rest for the next run. Periodic saves limit lost work if Zotero exits unexpectedly.
 

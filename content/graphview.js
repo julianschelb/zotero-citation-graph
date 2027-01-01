@@ -376,13 +376,14 @@
 			}
 			else if (kind === "nodata") {
 				const { pdf, catalogue } = app.settings?.sources || { catalogue: true };
+				const { strings } = window.CGPageTools;
 				this.notice.innerHTML = `<h2>Find citation links</h2>
-					${pdf ? "<p>Read PDFs to find references to papers in this library. Nothing leaves your computer.</p>" : ""}
+					${pdf ? "<p>Extract references from local PDFs to find links between papers in this library. Nothing leaves your computer.</p>" : ""}
 					${catalogue ? "<p>Looking online sends titles and DOIs to OpenAlex and, if enabled, Semantic Scholar.</p>" : ""}
 					<div class="notice-actions">
-						${pdf ? '<button class="btn primary" id="start-read" title="Find citations in local PDFs">Read PDFs</button>' : ""}
-						${catalogue ? `<button class="btn ${pdf ? "" : "primary"}" id="start-lookup" title="Look up citations for this view">Look Up Online</button>` : ""}
-						<button class="btn" id="skip-lookup" title="Continue without looking up citations">Browse Papers</button>
+						${pdf ? `<button class="btn primary" id="start-read" title="${strings.readHint}">${strings.read}</button>` : ""}
+						${catalogue ? `<button class="btn ${pdf ? "" : "primary"}" id="start-lookup" title="Look up references for this view online">${strings.lookup}</button>` : ""}
+						<button class="btn" id="skip-lookup" title="Continue without checking references">Browse Papers</button>
 					</div>`;
 				this.notice.querySelector("#skip-lookup").onclick = () => this.dismissLookup();
 				if (pdf) this.notice.querySelector("#start-read").onclick = () => app.command("read");

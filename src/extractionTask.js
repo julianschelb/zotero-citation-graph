@@ -9,7 +9,7 @@ var CitationGraphExtractionTask = class {
 		this.sources = sources;
 		this.running = true;
 		this.progress = 0;
-		this.message = mode === "pdf" ? "Reading local PDFs" : "Checking online catalogues";
+		this.message = mode === "pdf" ? "Extracting references from PDFs" : "Looking up references online";
 		this.steps = sources.filter(source => (source === "pdf") === (mode === "pdf"));
 		this.completed = 0;
 		this.byID = new Map();

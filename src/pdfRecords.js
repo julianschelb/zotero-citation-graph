@@ -29,7 +29,7 @@ var CitationGraphPDFRecords = class {
 		}
 		catch {
 			this.rebuild = true;
-			Zotero.logError(Error("Damaged PDF citation data. Read PDFs again to rebuild it."));
+			Zotero.logError(Error("Damaged PDF citation data. Extract references again to rebuild it."));
 		}
 		return this;
 	}

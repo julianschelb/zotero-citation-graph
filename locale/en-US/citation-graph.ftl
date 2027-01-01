@@ -8,15 +8,15 @@ citation-graph-menu-open-selection =
 citation-graph-menu-open-items =
     .label = Show Graph of Selected Items
 citation-graph-menu-read-selection =
-    .label = Read PDFs of Selected Collection or Library
+    .label = Extract References for Collection or Library
 citation-graph-menu-read-items =
-    .label = Read PDFs of Selected Items
+    .label = Extract References for Selected Items
 citation-graph-menu-stop-reading =
-    .label = Stop Reading PDFs
+    .label = Stop Extracting References
 citation-graph-menu-fetch-selection =
-    .label = Look Up Selected Collection or Library Online…
+    .label = Look Up References Online for Collection or Library…
 citation-graph-menu-fetch-items =
-    .label = Look Up Selected Items Online…
+    .label = Look Up References Online for Selected Items…
 citation-graph-menu-extraction =
     .label = Reference Extraction…
 citation-graph-menu-clear-cache =
@@ -28,17 +28,17 @@ citation-graph-menu-preferences =
 citation-graph-collection-open =
     .label = Show Citation Graph
 citation-graph-collection-read =
-    .label = Read Citations from PDFs
+    .label = Extract References from PDFs
 citation-graph-collection-fetch =
-    .label = Look Up Citations Online…
+    .label = Look Up References Online…
 citation-graph-item-focus =
     .label = Show in Citation Graph
 citation-graph-item-open =
     .label = Show Citation Graph of Selected Items
 citation-graph-item-read =
-    .label = Read Citations from Selected PDFs
+    .label = Extract References from Selected PDFs
 citation-graph-item-fetch =
-    .label = Look Up Citations Online…
+    .label = Look Up References Online…
 citation-graph-item-canvas =
     .label = Add to Canvas…
 citation-graph-toolbar-open =
@@ -67,9 +67,9 @@ citation-graph-section-sidenav =
 citation-graph-section-button-open =
     .tooltiptext = Show in Citation Graph
 citation-graph-section-button-read =
-    .tooltiptext = Read Citations from This Item’s PDF
+    .tooltiptext = Extract References from This Item’s PDF
 citation-graph-section-button-fetch =
-    .tooltiptext = Look Up This Item’s Citations Online
+    .tooltiptext = Look Up This Item’s References Online
 citation-graph-section-cites = References ({ $count })
 citation-graph-section-cited-by = Cited by ({ $count })
 citation-graph-section-possible = Possible PDF matches ({ $count }) · excluded
@@ -85,8 +85,8 @@ citation-graph-section-match-short = PDF (shortened title)
 citation-graph-section-match-near = PDF (similar title)
 citation-graph-section-unknown = No citation data yet.
 citation-graph-section-incomplete = The last lookup was incomplete. Try again.
-citation-graph-section-read = Read PDF
-citation-graph-section-lookup = Look Up Online
+citation-graph-section-read = Extract References
+citation-graph-section-lookup = Look Up References Online
 citation-graph-section-total-references = Total References
 citation-graph-section-total-citations = Total Citations
 citation-graph-section-source = Source
@@ -122,8 +122,8 @@ citation-graph-section-untitled = Untitled
 citation-graph-progress-title = Citation Graph
 citation-graph-progress-start =
     { $count ->
-        [one] Looking up 1 item…
-       *[other] Looking up { $count } items…
+        [one] Looking up references for 1 item…
+       *[other] Looking up references for { $count } items…
     }
 citation-graph-progress-done =
     { $count ->
@@ -162,8 +162,8 @@ citation-graph-clear-confirm =
         [one] Delete catalogue data for 1 item, all PDF findings and excerpts, and all page thumbnails? Your library items and PDFs will stay in place.
        *[other] Delete catalogue data for { $count } items, all PDF findings and excerpts, and all page thumbnails? Your library items and PDFs will stay in place.
     }
-citation-graph-reading = Reading PDFs · 0 of { $count }
-citation-graph-reading-progress = Reading PDFs · { $done } of { $count }
+citation-graph-reading = Extracting references · 0 of { $count }
+citation-graph-reading-progress = Extracting references · { $done } of { $count }
 citation-graph-reading-stop = Stop in Tools → Citation Graph
 citation-graph-reading-done =
     { $links ->
@@ -171,8 +171,8 @@ citation-graph-reading-done =
        *[other] { $links } links · { $possible } possible
     }
 citation-graph-reading-stopped = Stopped · { citation-graph-reading-done }
-citation-graph-reading-files = { $read } read · { $cached } reused · { $skipped } incomplete
-citation-graph-reading-failed = Could not read PDFs
+citation-graph-reading-files = { $read } checked · { $cached } reused · { $skipped } incomplete
+citation-graph-reading-failed = Could not extract references from PDFs
 citation-graph-export-title = Export
 
 ## Local citation preview

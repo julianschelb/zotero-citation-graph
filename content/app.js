@@ -841,7 +841,7 @@
 				return;
 			}
 			if (!this.data.missing) {
-				box.innerHTML = `<div class="hint">${!this.nodes.length ? "There are no papers here yet." : this.data.unresolved === this.nodes.length ? "Choose Look Up Online to find references outside this collection." : "Nothing that several papers here cite is missing from this collection."}</div>`;
+				box.innerHTML = `<div class="hint">${!this.nodes.length ? "There are no papers here yet." : this.data.unresolved === this.nodes.length ? `Choose ${strings.lookup} to find papers outside this collection.` : "Nothing that several papers here cite is missing from this collection."}</div>`;
 				return;
 			}
 			if (!this.suggestions) {
@@ -966,7 +966,7 @@
 		onlineLookupTitle(count) {
 			const items = count === 1 ? "1 item" : count + " items";
 			const services = (this.lookupPreference ?? this.settings.useSemanticScholar) === false ? "OpenAlex" : "OpenAlex and Semantic Scholar";
-			return `Look up ${items} in ${services}. This sends paper titles and DOIs.`;
+			return `Look up references for ${items} in ${services}. This sends paper titles and DOIs.`;
 		},
 
 		citationStatusActions(pending) {
@@ -974,7 +974,7 @@
 				? ` · <button class="link" id="status-read" title="${strings.readHint}">${strings.read}</button>` : "";
 			if (!pending) return read;
 			const detail = read ? "" : this.lookupCount(pending) + " ";
-			return read + ` · ${detail}<button class="link" id="status-lookup" title="${this.onlineLookupTitle(pending)}">Look Up Online</button>`;
+			return read + ` · ${detail}<button class="link" id="status-lookup" title="${this.onlineLookupTitle(pending)}">${strings.lookup}</button>`;
 		},
 
 		collectionStatus() {
@@ -1109,7 +1109,7 @@
 				id: "read" + suffix, label: mode === "all" ? "Rebuild Links from PDFs" : strings.read
 			});
 			if (sources?.catalogue !== false) commands.push({
-				id: "lookup" + suffix, label: mode === "all" ? "Look Up All Citations Online Again" : strings.lookup
+				id: "lookup" + suffix, label: mode === "all" ? "Look Up All References Online Again" : strings.lookup
 			});
 			return commands;
 		},

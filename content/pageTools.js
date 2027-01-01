@@ -98,8 +98,8 @@
 			pathways: "Citation Pathways"
 		},
 		sidebar: "Show or Hide the Sidebar",
-		display: "Display", read: "Read PDFs", lookup: "Look Up Online", export: "Export",
-		readHint: "Find citations in local PDFs without sending anything",
+		display: "Display", read: "Extract References", lookup: "Look Up References Online", export: "Export",
+		readHint: "Extract references from local PDFs without sending anything online.",
 		filter: "Filter Items", papers: "Items", relations: "Relations",
 		colourBy: { group: "Collections", topic: "Topics" },
 		layers: { citation: "Citations", coauthor: "Shared Authors", coupling: "Shared References", related: "Related in Zotero", manual: "My Links" },

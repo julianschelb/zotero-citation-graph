@@ -100,7 +100,7 @@ async function openWithDefaults(dev, collection, expected) {
 		check(note.action.hidden && note.sheet.hidden, "Automatic reading exposed an immediate network action");
 		note.more.click();
 		const refine = note.sheet.querySelector("button");
-		check(!note.sheet.hidden && refine?.textContent === "Look Up Online" && refine !== note.action,
+		check(!note.sheet.hidden && refine?.textContent === "Look Up References Online" && refine !== note.action,
 			"Online refinement should be a separate action in Details");
 		note.more.click();
 		await dev.wait(1200);

@@ -101,7 +101,7 @@ svg.i16 { width: 16px; height: 16px; }
   .toolbar .tb.text { padding: 0 4px; }
 }
 #tb-lookup .i { display: none; }
-@media (max-width: 960px) {
+@media (max-width: 1100px) {
   #tb-lookup .lookup-text, #tb-read span { display: none; }
   #tb-lookup .i { display: inline; }
 }
@@ -463,10 +463,28 @@ body > :is(.app, .scope-picker) { min-height: 0; }
 .library-mode .statusbar { padding: 0 6px; gap: 3px; min-height: 26px; }
 .library-mode .statusbar:has(.msg button) { flex-wrap: nowrap; padding-block: 0; }
 .library-mode .statusbar .msg:has(button) { flex-basis: auto; order: 0; white-space: nowrap; }
+.library-mode .item-count::after { content: " · "; }
 @media (max-width: 560px) {
   /* Keep the same height when Timeline selection changes. Redrawing
      the rows would discard the focused year and its open list. */
   .library-mode[data-view="timeline"] .statusbar .pending-count { display: none; }
+  /* The commands take the first row. The count shares the second with zoom. */
+  :root.library-mode[data-view="graph"] .statusbar:has(.reference-actions) {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-block: 2px;
+  }
+  .library-mode[data-view="graph"] .statusbar:not(.noting) .msg:has(.reference-actions) { display: contents; }
+  .library-mode[data-view="graph"] .item-count::after { content: none; }
+  .library-mode[data-view="graph"] .reference-actions {
+    flex-basis: 100%;
+    order: -1;
+    white-space: normal;
+  }
+}
+@media (max-width: 420px) {
+  /* Keep the timeline at a fixed height. The count is also in the tooltip. */
+  .library-mode[data-view="timeline"] .msg:has(#status-lookup) .item-count { display: none; }
 }
 @media (max-width: 460px) {
   /* Keep the graph's first row even after the last lookup finishes.
@@ -483,7 +501,6 @@ body > :is(.app, .scope-picker) { min-height: 0; }
     flex-basis: 100%;
     min-height: max(20px, 1.65em);
   }
-  .library-mode[data-view="graph"] .statusbar .msg:has(#status-read, #status-lookup) { white-space: normal; }
 }
 .library-mode .tip { max-width: min(340px, calc(100vw - 20px)); max-height: 75vh; overflow: hidden; }
 

@@ -172,7 +172,7 @@ async function scenario(dev) {
 				await select(item);
 				const message = find(".cg-note")?.textContent;
 				const actions = all(".cg-lookup");
-				check(message === expected && actions.map(button => button.title).join() === "Read PDF,Look Up Online"
+				check(message === expected && actions.map(button => button.title).join() === "Extract References,Look Up References Online"
 					&& actions.every(button => !button.disabled), "Unexpected lookup state " + message);
 				messages.push(message);
 			}

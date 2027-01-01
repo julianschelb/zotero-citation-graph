@@ -130,11 +130,11 @@
 
 		readPDFs(ids = null, force = false) {
 			if (this.view?.showingLookup) this.view.dismissLookup();
-			return this.requestCitations("#tb-read", "Could not read PDFs", () => this.host.readPDFs(ids, force));
+			return this.requestCitations("#tb-read", "Could not extract references from PDFs", () => this.host.readPDFs(ids, force));
 		},
 
 		lookup(ids, again = false) {
-			return this.requestCitations("#tb-lookup", "Could not look up citations",
+			return this.requestCitations("#tb-lookup", "Could not look up references online",
 				() => ids ? this.host.fetchItems(ids) : this.host.fetch(again));
 		},
 
