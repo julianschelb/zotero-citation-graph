@@ -108,7 +108,7 @@ async function scenario(dev) {
 		await scholar("L03", "Find books without identifiers in two scripts", async act => {
 			await act("Open a small archive and browse without sending titles", async () => {
 				graph = await openGraph(collection, 3);
-				await dev.click(graph.frame, "#skip-lookup");
+				check(graph.app.settings.sources.readOnOpen, "Automatic reading is not enabled");
 				check(graph.app.view.notice.hidden && graph.app.nodes.every(node => !node.doi), "Missing DOI prevented browsing");
 			});
 			await act("Find an Arabic title and open its metadata", () => filter("الكتابة", arabic));
@@ -268,7 +268,7 @@ async function scenario(dev) {
 			await act("Open the reading room collection and select a book", async () => {
 				check(!Zotero.Libraries.get(group.libraryID).editable && !first.isEditable(), "Group fixture stayed editable");
 				graph = await openGraph(collection, 2);
-				await dev.click(graph.frame, "#skip-lookup");
+				check(graph.app.view.notice.hidden, "A lookup prompt blocked the read-only collection");
 				await dev.call(graph.frame, "select", [String(first.id)]);
 				await wait(() => graph.entry.details.item?.id === first.id && status().textContent.includes("Read-only"), "read-only book");
 				check(!graph.entry.details.editable && graph.app.nodes.every(book => !book.editable), "A group book became editable");

@@ -286,6 +286,38 @@ const scenarios = {
 		assert.equal(reopened.recoveryWarning().retry, true, "the draft waits for a retry");
 	},
 
+	async "stopping a lookup or choosing PDFs only releases the page for a later lookup"() {
+		const { plugin, zotero, resolver, Paper } = createHost();
+		const except = { _cgReady: true }, paper = new Paper(1);
+		const observers = new Map(), phases = [];
+		let mode = "both";
+		zotero.Prefs.get = name => name === "citationgraph.sources" ? mode : undefined;
+		zotero.Prefs.registerObserver = (name, callback) => observers.set(name, callback);
+		plugin.watchCitationSources();
+		plugin.post = (page, message) => phases.push(message.phase);
+		resolver.resolveItems = async (items, { job }) => {
+			await Promise.resolve();
+			resolver.checkLookup(job);
+			return { attempted: 1, resolved: 1, incomplete: 0, throttled: [] };
+		};
+		const lookup = () => plugin.fetchItems([paper], { except });
+		const stopped = lookup();
+		plugin.cancelLookup(except);
+		await stopped;
+
+		const switched = lookup();
+		mode = "pdf";
+		observers.get("citationgraph.sources")();
+		await switched;
+		await assert.rejects(lookup(), /Enable catalogues/);
+
+		mode = "both";
+		observers.get("citationgraph.sources")();
+		await lookup();
+		assert.deepEqual(phases, ["start", "cancelled", "start", "cancelled", "start", "done"]);
+		assert.equal(plugin._pageLookups.get(except), undefined);
+	},
+
 	async "collection commands stay in the selected collection on every supported version"() {
 		const { plugin, zotero } = createHost();
 		let commands;
@@ -296,7 +328,7 @@ const scenarios = {
 		plugin.rootURI = "resource://test/";
 		plugin.registerMenus();
 		const scopes = [];
-		plugin.openGraph = plugin.fetchScope = async scope => scopes.push(scope && { ...scope });
+		plugin.openGraph = plugin.readPDFScope = plugin.fetchScope = async scope => scopes.push(scope && { ...scope });
 		const event = { target: { ownerDocument: { defaultView: {} } } };
 		const row = { isCollection: () => true, ref: { id: 27, libraryID: 5 } };
 		const legacy = { collectionTreeRow: row };

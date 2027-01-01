@@ -9,14 +9,15 @@
 
 	const items = count => count === 1 ? "1 item" : `${count} items`;
 
-	function missingItems(count, openAlexOnly) {
+	function missingItems(count, openAlexOnly, pdf) {
 		const where = openAlexOnly ? "not in OpenAlex" : "in neither OpenAlex nor Semantic Scholar";
-		if (count === 1) return `1 item is ${where}. It stays in the view, without links of its own.`;
-		return `${count} items are ${where}. They stay in the view, without links of their own.`;
+		const missing = count === 1 ? `1 item is ${where}. It stays` : `${count} items are ${where}. They stay`;
+		const links = pdf ? ". Links from PDFs are still shown." : `, without links of ${count === 1 ? "its" : "their"} own.`;
+		return missing + " in the view" + links;
 	}
 
 	/** What a finished lookup found: one line, and the sentences behind it. */
-	function lookupResult({ attempted = 0, resolved = 0, incomplete = 0, throttled = [], openAlexOnly = false } = {}) {
+	function lookupResult({ attempted = 0, resolved = 0, incomplete = 0, throttled = [], openAlexOnly = false } = {}, pdf = false) {
 		if (!attempted) return { text: "All items had been looked up already", details: [], tone: "done" };
 		let summary = `${resolved} of ${items(attempted)} found`;
 		const details = [];
@@ -31,10 +32,39 @@
 		}
 		// A paper that a service did not answer for may still be found. Only the rest is in neither catalogue.
 		const unknown = Math.max(0, attempted - resolved - incomplete);
-		if (unknown) details.push(missingItems(unknown, openAlexOnly));
+		if (unknown) details.push(missingItems(unknown, openAlexOnly, pdf));
 		return {
 			text: incomplete ? `${summary} · ${incomplete} to retry` : summary,
 			details, tone: incomplete ? "warning" : "done", settings: throttled.length > 0
+		};
+	}
+
+	function readingStatus(links, stopped, error, possible) {
+		// Announce an unreadable file even when Details stays closed.
+		const parts = [links === 1 ? "1 link from PDFs" : `${links} links from PDFs`];
+		if (stopped) parts.unshift("Stopped");
+		if (error) parts.push((error === 1 ? "1 PDF" : error + " PDFs") + " unreadable");
+		else if (possible) parts.push(possible + " possible");
+		return parts.join(" · ");
+	}
+
+	// A possible match belongs to the paper's details, never the link total.
+	function readingResult({ read, cached, links, possible, missing, empty, truncated, error, stopped }) {
+		const files = count => count === 1 ? "1 PDF" : count + " PDFs";
+		const saved = cached === 1 ? "1 saved result" : cached + " saved results";
+		const details = [`${files(read)} read · ${saved} reused`];
+		if (possible) {
+			const matches = possible === 1 ? "1 possible match appears" : possible + " possible matches appear";
+			details.push(matches + " only in the paper details.");
+		}
+		if (missing) details.push("No PDF on this computer for " + (missing === 1 ? "1 item." : missing + " items."));
+		if (empty) details.push(files(empty) + (empty === 1 ? " has" : " have") + " no text.");
+		if (truncated) details.push(files(truncated) + (truncated === 1 ? " has" : " have") + " incomplete text.");
+		if (error) details.push(files(error) + " could not be read. Choose Read PDFs to retry.");
+		if (stopped) details.push("Choose Read PDFs again to continue with the remaining files.");
+		return {
+			text: readingStatus(links, stopped, error, possible),
+			details, tone: stopped || missing || empty || truncated || error ? "warning" : "done"
 		};
 	}
 
@@ -62,16 +92,25 @@
 			this.sheet.className = "note-details";
 			this.sheet.id = "note-details";
 			this.sheet.setAttribute("role", "note");
+			this.sheet.setAttribute("aria-label", "Details");
+			this.sheet.tabIndex = 0; // Long reports scroll in narrow graphs.
 			this.sheet.hidden = true;
 			bar.querySelector("#status-msg").after(this.root);
 			bar.append(this.meter);
 			bar.after(this.sheet);
 			this.more.onclick = () => this.unfold(this.sheet.hidden);
 			this.close = this.root.querySelector("#note-close");
-			this.close.onclick = () => this.root.dataset.tone === "busy" ? this.cancelLookup() : this.hide();
-			this.root.addEventListener("keydown", event => {
-				if (event.key === "Escape" && !this.sheet.hidden) this.unfold(false);
-			});
+			this.close.onclick = () => this.canCancelLookup ? this.cancelLookup() : this.hide();
+			// Closing Details must not also clear the selected paper.
+			const closeDetails = event => {
+				if (event.key !== "Escape" || this.sheet.hidden) return;
+				event.preventDefault();
+				event.stopPropagation();
+				this.unfold(false);
+				this.more.focus();
+			};
+			this.root.addEventListener("keydown", closeDetails);
+			this.sheet.addEventListener("keydown", closeDetails);
 		}
 
 		async cancelLookup() {
@@ -108,14 +147,17 @@
 		 */
 		show({ text, details = [], tone = "done", fraction = null, action = null, settings = false }) {
 			clearTimeout(this.timer);
+			this.automatic = false;
 			this.root.dataset.tone = tone;
 			this.text.textContent = this.text.title = text;
-			const closeTitle = tone === "busy" ? "Cancel lookup" : "Dismiss";
+			// Local reading has its own Stop action. Only a catalogue lookup can be cancelled here.
+			this.canCancelLookup = tone === "busy" && !action;
+			const closeTitle = this.canCancelLookup ? "Cancel lookup" : "Dismiss";
 			if (this.close.title !== closeTitle) {
 				this.close.title = closeTitle;
 				this.close.setAttribute("aria-label", closeTitle);
-				this.close.className = tone === "busy" ? "link" : "tb";
-				this.close.innerHTML = tone === "busy" ? "Cancel" : icon("close");
+				this.close.className = this.canCancelLookup ? "link" : "tb";
+				this.close.innerHTML = this.canCancelLookup ? "Cancel" : icon("close");
 			}
 			this.more.title = "Show or hide details";
 			this.more.hidden = !details.length;
@@ -168,12 +210,48 @@
 			this.bar.classList.remove("noting");
 		}
 
+		// Never turn the focused Stop control into a network action. Put the
+		// optional lookup in Details, beside what it would send.
+		showPDFResult(summary, automatic) {
+			const result = readingResult(summary);
+			const offer = automatic && !summary.stopped && this.app.pendingLookups();
+			if (offer) result.details.push("For additional links and citation counts, send titles or DOIs from this view to the enabled catalogues.");
+			this.show(result);
+			if (!offer) return;
+			const lookup = document.createElement("button");
+			lookup.className = "link";
+			lookup.textContent = "Look Up Online";
+			lookup.onclick = () => {
+				this.hide();
+				if (this.app.pendingLookups()) this.app.command("lookup");
+			};
+			this.sheet.lastElementChild.append(" ", lookup);
+		}
+
+		pdfProgress({ phase, fraction, text, summary, message, automatic }, retry) {
+			if (phase === "idle") this.hide();
+			else if (phase === "done") this.showPDFResult(summary, automatic);
+			else if (phase === "failed") this.failure("Could not read PDFs", message, retry);
+			else if (phase === "start" || phase === "progress") this.show({
+				text: text || "Reading PDFs…", tone: "busy", fraction: Number(fraction) || 0,
+				action: { label: "Stop", run: () => this.app.host.stopReading(!!automatic) }
+			});
+		}
+
 		/** A lookup as the host reports it: its start, each step, its result or its failure. */
-		lookup({ phase, count, fraction, text, summary, message }, retry = null) {
+		lookup(update, retry = null) {
+			// A background check must never cover or dismiss an explicit lookup.
+			if (update.automatic && this.shown && !this.automatic) return;
+			if (update.pdf) {
+				this.pdfProgress(update, retry);
+				this.automatic = !!update.automatic;
+				return;
+			}
+			const { phase, count, fraction, text, summary, message } = update;
 			if (phase === "start") this.show({ text: `Looking up ${count === 1 ? "1 item" : count + " items"}…`, tone: "busy", fraction: 0 });
 			else if (phase === "progress") this.show({ text: String(text || "Looking up citations…"), tone: "busy", fraction: Number(fraction) || 0 });
 			else if (phase === "cancelled") this.show({ text: "Lookup cancelled" });
-			else if (phase === "done") this.show(lookupResult(summary));
+			else if (phase === "done") this.show(lookupResult(summary, this.app.nodes?.some(paper => paper.hasPDFLink)));
 			else if (phase === "failed") this.failure("Could not look up citations", message, retry);
 		}
 

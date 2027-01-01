@@ -38,8 +38,9 @@
 		libraryRelationsMenu() {
 			return Object.entries(strings.layers).map(([key, label]) => {
 				const count = this.links[key]?.length || 0;
+				const dashed = key === "citation" && this.pdfOnlyCount ? ` · ${this.pdfOnlyCount} dashed from PDFs` : "";
 				return {
-					id: "layer:" + key, label: `${label} (${count})`, type: "checkbox",
+					id: "layer:" + key, label: `${label} (${count})${dashed}`, type: "checkbox",
 					checked: this.state.layers[key], disabled: !count
 				};
 			});
@@ -152,9 +153,7 @@
 		// Native tooltips are hard to discover from a keyboard. Show the
 		// same disclosure above the status bar before a lookup is started.
 		describeLookup(button, count) {
-			const services = (this.lookupPreference ?? this.settings.useSemanticScholar) === false ? "OpenAlex" : "OpenAlex and Semantic Scholar";
-			const items = count === 1 ? "1 item" : count + " items";
-			button.title = button.ariaDescription = `Look up ${items} in ${services}. This sends paper titles and DOIs.`;
+			button.title = button.ariaDescription = this.onlineLookupTitle(count);
 			button.onfocus = () => this.note.showHint(button.title);
 			button.onblur = () => this.note.hideHint();
 			button.onkeydown = event => {
@@ -169,17 +168,7 @@
 			const paper = this.selected.size === 1 && this.byID.get(this.selected.values().next().value);
 			const summary = paper ? paper.label : this.selected.size ? `${this.selected.size} selected` : "";
 			message.textContent = message.title = summary ? items + " · " + summary : items;
-			// The library has no other place to ask for citations. Offer it while nothing is selected.
-			const pending = this.selected.size || this.settings.board ? 0 : this.pendingLookups();
-			if (pending) {
-				const lookup = document.createElement("button");
-				lookup.id = "status-lookup";
-				lookup.className = "link";
-				lookup.textContent = "Look Up";
-				this.describeLookup(lookup, pending);
-				lookup.onclick = () => this.command("lookup");
-				message.append("\u00a0· " + this.lookupCount(pending) + " ", lookup);
-			}
+			if (!this.selected.size && !this.settings.board && count) this.libraryCitationCommands(message);
 			if (!paper || !this.hidden.has(paper.g)) return;
 
 			// A row can be selected in Zotero even when its group is hidden here.
@@ -190,6 +179,44 @@
 			reveal.title = "Show the group containing " + paper.label;
 			reveal.onclick = () => this.command("group", paper.g);
 			message.prepend(reveal, " · ");
+		},
+
+		// The panel shares its toolbar with Zotero. Offer citation commands
+		// beside the item count, leaving selection details in place.
+		libraryCitationCommands(message) {
+			const action = (name, label, title) => {
+				const button = document.createElement("button");
+				button.id = "status-" + name;
+				button.className = "link";
+				button.textContent = label;
+				button.title = title;
+				button.onclick = () => this.command(name);
+				return button;
+			};
+			if (this.settings.sources?.pdf) {
+				message.append(" · ", action("read", strings.read, "Find citations in local PDFs without sending anything"));
+			}
+			const pending = this.pendingLookups();
+			if (pending) {
+				message.append("\u00a0· ");
+				if (!this.settings.sources?.pdf) {
+					const detail = document.createElement("span");
+					detail.className = "pending-count";
+					detail.textContent = this.lookupCount(pending) + " ";
+					message.append(detail);
+				}
+				const lookup = action("lookup", strings.lookup, "");
+				this.describeLookup(lookup, pending);
+				message.append(lookup);
+			}
+			if (this.linkSources) {
+				const links = document.createElement("span");
+				links.className = "wide";
+				const count = this.links.citation?.length || 0;
+				links.textContent = ` · ${count === 1 ? "1 link" : count + " links"} from ${this.linkSources}`;
+				message.title += links.textContent;
+				message.append(links);
+			}
 		}
 	};
 })();

@@ -41,6 +41,8 @@ var CitationGraphProviders = {
 	/** Bound the wait independently of the transport, which can ignore an
 	 * abort or fail to deliver a timeout event. A late reply cannot commit. */
 	async requestJSON(url, options, epoch) {
+		// A retry or a menu that predates a change to local-only mode must stay offline.
+		if (Zotero.Prefs.get("citationgraph.sources") === "pdf") throw new Error("Catalogue lookups are disabled.");
 		let cancel, interrupt, interrupted = false;
 		const stopped = new Promise((resolve, reject) => {
 			interrupt = () => reject(new Error("Catalogue request stopped."));

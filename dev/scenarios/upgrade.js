@@ -28,6 +28,12 @@ async function scenario(dev) {
 			if (phase === "seed") plugin.setPref(name, value);
 			if (plugin.pref(name) !== value) throw Error("The " + name + " setting changed");
 		}
+		if (phase === "upgrade" || phase === "reopen") {
+			const sources = plugin.citationSources();
+			if (!sources.pdf || !sources.catalogue || !sources.readOnOpen) {
+				throw Error("Expected automatic PDF reading with optional online lookup after upgrade");
+			}
+		}
 		dev.report.settings = settings;
 	});
 	const step = dev.step.bind(dev);

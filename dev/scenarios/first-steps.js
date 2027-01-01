@@ -211,7 +211,10 @@ async function scenario(dev) {
 				view.itemsView.selection.clearSelection();
 				await dev.until(() => lookup() && !page().selected.size, 5000, "first lookup button");
 				observations.uncached = find("#status-msg").textContent;
-				check(/2 need a lookup/.test(observations.uncached), "No hint that both papers need a lookup");
+				const read = find("#status-read");
+				check(read?.textContent === "Read PDFs" && read.getBoundingClientRect().width, "Missing local read command");
+				check(lookup().textContent === "Look Up Online" && /Look up 2 items\b/.test(lookup().title),
+					"Missing online option or pending count");
 				await shot("uncached");
 			});
 		});
@@ -396,8 +399,8 @@ async function scenario(dev) {
 				check(!current.needsFetch(items[0]) && !current.needsFetch(items[1]) && current.needsFetch(items[2]), "The wrong papers need a retry");
 				await shot("resumed");
 				observations.resumed = find("#status-msg").textContent;
-				check(/Looking up 1 item\b/.test(observations.progressLine) && /1 needs a lookup/.test(observations.resumed),
-					"Singular forms: " + observations.progressLine + " / " + observations.resumed);
+				check(/Looking up 1 item\b/.test(observations.progressLine) && /Look up 1 item\b/.test(lookup().title),
+					"Singular forms: " + observations.progressLine + " / " + lookup().title);
 				check(observations.focus.keyboard && observations.focus.shadow.includes("inset"), "Look Up lost its focus ring to clipping");
 			});
 			await act("Finish the interrupted lookup without sending the first two papers again", async () => {

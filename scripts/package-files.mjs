@@ -7,11 +7,11 @@ export const filename = `citation-graph-${manifest.version}.xpi`;
 
 export const prerequisites = {
 	"src/resolver.js": ["citationCache", "citationProviders", "citationIndex"],
-	"src/model.js": ["scopeMembership", "scopeSearch", "graphRelations"],
+	"src/model.js": ["scopeMembership", "scopeSearch", "graphRelations", "citationEvidence"],
 	"src/desk.js": ["deskState", "deskFiles"],
 	"src/graphReader.js": ["nativeReader"],
 	"src/libraryReader.js": ["nativeReader", "libraryLayout"],
-	"src/plugin.js": ["graphPane", "graphBridge", "nativeColours", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "deskState", "boards", "canvasTabs", "canvasList", "libraryChanges", "libraryColours", "editors", "libraryPane", "lookupReport"],
+	"src/plugin.js": ["graphPane", "graphBridge", "nativeColours", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "deskState", "boards", "canvasTabs", "canvasList", "libraryChanges", "libraryColours", "editors", "libraryPane", "lookupReport", "pdfText", "pdfRecords", "pdfReading", "pdfActions"],
 	"content/graphview.js": ["timelineLayout", "timelineYearList", "timelinePanel", "graphLabels", "graphDetail", "landmarkMotion", "graphDensity"],
 	"content/deskview.js": ["deskPages", "canvasState", "canvasnotes", "canvaspdf", "deskcanvas"],
 	"content/app.js": ["navigation", "pageTools", "pageBridge", "notice", "viewState", "paperList", "pageCommands", "shortcuts", "libraryView", "boardView"]
@@ -20,7 +20,7 @@ export const prerequisites = {
 // Keep this list explicit. Local screenshots, scratch files, test hooks and
 // credentials must never enter a release through a recursive directory copy.
 export const files = [
-	"LICENSE", "manifest.json", "bootstrap.js", "prefs.js",
+	"LICENSE", "manifest.json", "bootstrap.js", "prefs.js", "content/pdfMatcher.js",
 	"locale/en-US/citation-graph.ftl",
 	...new Set(Object.entries(prerequisites).flatMap(([entry, names]) =>
 		names.map(name => entry.split("/")[0] + "/" + name + ".js")

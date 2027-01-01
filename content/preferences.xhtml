@@ -6,8 +6,20 @@
 		<checkbox id="cg-library-reader" label="Open PDFs beside the library list on double-click" tooltiptext="Open PDFs beside the library list on double-click" preference="extensions.zotero.citationgraph.libraryReader" native="true"/>
 	</groupbox>
 	<groupbox>
-		<label><html:h2>Citation data</html:h2></label>
-		<description style="white-space: pre-wrap">When you start a citation lookup, the plugin sends titles and DOIs to OpenAlex and, if enabled, Semantic Scholar. It saves reference lists in your Zotero data directory and leaves your library items unchanged.</description>
+		<label><html:h2>Citation sources</html:h2></label>
+		<hbox align="center">
+			<label value="Show links from" control="cg-sources"/>
+			<menulist id="cg-sources" tooltiptext="Choose which citation sources to use">
+				<menupopup>
+					<menuitem value="both" label="PDFs and online catalogues"/>
+					<menuitem value="pdf" label="PDFs only (offline)"/>
+					<menuitem value="catalogue" label="Online catalogues only"/>
+				</menupopup>
+			</menulist>
+		</hbox>
+		<description style="white-space: pre-wrap">Citation Graph reads local PDFs first and reuses saved results. Matches and excerpts stay on this computer.</description>
+		<checkbox id="cg-read-on-open" label="Read PDFs automatically when I open a collection in Citation Graph" tooltiptext="Read PDFs automatically when I open a collection in Citation Graph" preference="extensions.zotero.citationgraph.readOnOpen" native="true"/>
+		<description style="white-space: pre-wrap">Choose Look Up Online for additional links and citation counts. Only an online lookup sends titles or DOIs to OpenAlex and, if enabled, Semantic Scholar.</description>
 		<checkbox id="cg-use-s2" label="Also query Semantic Scholar (slower without an API key, but finds more references)" tooltiptext="Also query Semantic Scholar (slower without an API key, but finds more references)" preference="extensions.zotero.citationgraph.useSemanticScholar" native="true"/>
 		<hbox align="center">
 			<label value="Semantic Scholar API key (optional):" control="cg-s2-key"/>

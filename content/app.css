@@ -101,9 +101,11 @@ svg.i16 { width: 16px; height: 16px; }
   .toolbar .tb.text { padding: 0 4px; }
 }
 #tb-lookup .i { display: none; }
-@media (max-width: 640px) {
-  #tb-lookup .lookup-text { display: none; }
+@media (max-width: 960px) {
+  #tb-lookup .lookup-text, #tb-read span { display: none; }
   #tb-lookup .i { display: inline; }
+}
+@media (max-width: 640px) {
   .views button span, #tb-layout span, #tb-overview span, #tb-reader span { display: none; }
 }
 
@@ -288,6 +290,8 @@ svg.graph.panning { cursor: grabbing; }
   stroke-opacity: var(--bundle-opacity); stroke-width: 1.2px;
 }
 .timeline .link { stroke-opacity: .58; }
+/* The arrowhead still gives direction. A long dash means PDF evidence alone. */
+.link.citation[data-pdf-only] { stroke-dasharray: 9 3; }
 .link.coauthor { stroke: var(--tag-purple); stroke-dasharray: 1.5 4; stroke-width: 1.8px; stroke-linecap: round; }
 .link.coupling { stroke: var(--tag-teal); stroke-dasharray: 5 4; }
 .link.related { stroke: var(--fill-secondary); stroke-dasharray: 7 3 1.5 3; }
@@ -443,7 +447,7 @@ body > :is(.app, .scope-picker) { min-height: 0; }
 /* The library already supplies the list and the reader. Keep all three views
    reachable even when the native paper list and PDF are both open. */
 .library-mode .toolbar { height: max(37px, 2.3em); gap: 2px; padding: 0 6px; }
-.library-mode .toolbar :is(#tb-sidebar, #tb-reader, #tb-overview, #tb-export, #tb-lookup),
+.library-mode .toolbar :is(#tb-sidebar, #tb-reader, #tb-overview, #tb-export, #tb-read, #tb-lookup),
 .library-mode[data-view="desk"] #tb-relations { display: none; }
 .library-mode .views button { padding: 0 7px; gap: 4px; }
 .library-mode .toolbar .tb { padding: 0 4px; gap: 3px; }
@@ -456,19 +460,23 @@ body > :is(.app, .scope-picker) { min-height: 0; }
 .library-mode .statusbar { padding: 0 6px; gap: 3px; min-height: 26px; }
 .library-mode .statusbar:has(.msg button) { flex-wrap: nowrap; padding-block: 0; }
 .library-mode .statusbar .msg:has(button) { flex-basis: auto; order: 0; white-space: nowrap; }
-/* At the library's minimum width the counts can bury the only lookup action.
-   Keep the action and each result on their own row above the zoom controls. */
-@media (max-width: 460px) {
-  .statusbar.noting, .library-mode .statusbar:has(#status-lookup, #status-note:not([hidden])) {
+@media (max-width: 560px) {
+  /* Keep the same height when Timeline selection changes. Redrawing
+     the rows would discard the focused year and its open list. */
+  .library-mode[data-view="timeline"] .statusbar .pending-count { display: none; }
+  /* Keep the actions and progress visible above the zoom controls. */
+  :root:not(.library-mode[data-view="timeline"]) .statusbar.noting,
+  .library-mode:not([data-view="timeline"]) .statusbar:has(#status-read, #status-lookup) {
     flex-wrap: wrap;
     row-gap: 0;
     padding-block: 2px;
   }
-  .statusbar.noting .note, .library-mode .statusbar .msg:has(#status-lookup) {
+  :root:not(.library-mode[data-view="timeline"]) .statusbar.noting .note,
+  .library-mode:not([data-view="timeline"]) .statusbar .msg:has(#status-read, #status-lookup) {
     order: -1;
     flex-basis: 100%;
   }
-  .library-mode .statusbar .msg:has(#status-lookup) { white-space: normal; }
+  .library-mode:not([data-view="timeline"]) .statusbar .msg:has(#status-read, #status-lookup) { white-space: normal; }
 }
 .library-mode .tip { max-width: min(340px, calc(100vw - 20px)); max-height: 75vh; overflow: hidden; }
 

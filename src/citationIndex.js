@@ -85,6 +85,19 @@ var CitationGraphIndex = {
 		}
 	},
 
+	drawFinding({ id, grade }, from) {
+		return id !== from && (grade === "certain" || grade === "likely");
+	},
+
+	// Both graph sizes visit the same sources. Repeated evidence for one
+	// pair is combined by the caller before it applies the link budget.
+	visitGraphCitations(index, item, visit, entry, evidence) {
+		if (evidence?.sources.catalogue !== false) this.visitCitations(index, item, visit, entry);
+		for (const finding of evidence?.readings?.get(item.id)?.findings || []) {
+			if (this.drawFinding(finding, item.id) && visit(finding.id, "pdf") === false) return;
+		}
+	},
+
 	itemIndex(items, snapshot = null) {
 		const index = this.identityIndex();
 		const semantic = items.some(item => {
@@ -103,7 +116,8 @@ var CitationGraphIndex = {
 		return ambiguous || entry?.s2?.references?.some(reference => this.semanticTarget(index, reference));
 	},
 
-	async scopeIdentities(items, scope, { snapshot, shouldCancel } = {}) {
+	async scopeIdentities(items, scope, { snapshot, shouldCancel, evidence } = {}) {
+		if (evidence?.sources.catalogue === false) return this.identityIndex();
 		const index = this.itemIndex(items, snapshot);
 		if (scope.type === "library") return index;
 		const duplicate = await this.duplicateWorks();
@@ -117,16 +131,16 @@ var CitationGraphIndex = {
 		return index;
 	},
 
-	async scopeEdges(items, scope, maxEdges, { snapshot, shouldCancel } = {}) {
+	async scopeEdges(items, scope, maxEdges, options = {}) {
 		if (items.length < 2) return [];
-		const index = await this.scopeIdentities(items, scope, { snapshot, shouldCancel });
-		if (!index || shouldCancel?.()) return null;
-		return this.buildEdges(items, { maxEdges, index, snapshot });
+		const index = await this.scopeIdentities(items, scope, options);
+		if (!index || options.shouldCancel?.()) return null;
+		return this.buildEdges(items, { maxEdges, index, snapshot: options.snapshot, evidence: options.evidence });
 	},
 
 	/** Directed from the cited paper (source) to the citing one (target).
 	 * Return null when the view budget is exceeded, never a partial graph. */
-	buildEdges(items, { maxEdges = Infinity, index, snapshot } = {}) {
+	buildEdges(items, { maxEdges = Infinity, index, snapshot, evidence } = {}) {
 		index ||= this.itemIndex(items, snapshot);
 		const inScope = new Set(items.map(item => item.id));
 		const edges = new Map();
@@ -139,10 +153,10 @@ var CitationGraphIndex = {
 		};
 		for (const item of items) {
 			const entry = snapshot?.get(item.id).entry;
-			this.visitCitations(index, item, (cited, via) => add(item.id, cited, via), entry);
+			this.visitGraphCitations(index, item, (cited, via) => add(item.id, cited, via), entry, evidence);
 			if (edges.size > maxEdges) return null;
 		}
-		return [...edges.values()].map(({ source, target, via }) => ({ source, target, via: [...via].sort() }));
+		return [...edges.values()].map(({ source, target, via }) => ({ source, target, via: [...via] }));
 	},
 
 	/** An import into one library must not restart scans in another. An
@@ -310,20 +324,26 @@ var CitationGraphIndex = {
 		}
 
 		async scanLists(focus) {
-			const cites = new Map(), citedBy = new Map();
+			const cites = new Map(), citedBy = new Map(), providers = new Map();
+			// Share the three possible source arrays across the whole revision.
+			const names = { openalex: ["openalex"], semanticscholar: ["semanticscholar"] };
+			const both = ["openalex", "semanticscholar"];
 			for (let i = 0; i < this.sources.length; i++) {
 				if (i && i % 128 === 0) {
 					await this.yieldIfBusy();
 					if (!this.isCurrent()) return null;
 				}
 				const item = this.sources[i];
-				const unique = new Set();
-				this.resolver.visitCitations(this.identities, item, id => {
-					if (!focus || item.id === focus || id === focus) unique.add(id);
+				const unique = new Map();
+				this.resolver.visitCitations(this.identities, item, (id, via) => {
+					if (focus && item.id !== focus && id !== focus) return;
+					const prior = unique.get(id);
+					unique.set(id, prior && prior !== names[via] ? both : names[via]);
 				});
 				if (!unique.size) continue;
-				if (!focus || item.id === focus) cites.set(item.id, [...unique].map(id => this.byID.get(id)));
-				for (const id of unique) {
+				providers.set(item.id, unique);
+				if (!focus || item.id === focus) cites.set(item.id, Array.from(unique.keys(), id => this.byID.get(id)));
+				for (const id of unique.keys()) {
 					if (focus && id !== focus) continue;
 					if (!citedBy.has(id)) citedBy.set(id, []);
 					citedBy.get(id).push(item);
@@ -336,7 +356,7 @@ var CitationGraphIndex = {
 				this.sources = null;
 			}
 			const { openAlex, aliases } = this.identities;
-			return { cites, citedBy, openAlex, aliases };
+			return { cites, citedBy, openAlex, aliases, providers };
 		}
 	}
 };

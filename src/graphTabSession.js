@@ -53,7 +53,9 @@ var CitationGraphTabSession = class {
 		data.sequence = sequence;
 		this.updateScope(data);
 		if (entry.deck) await this.syncItemPane();
-		return shouldCancel() ? null : data;
+		if (shouldCancel()) return null;
+		this.plugin.schedulePDFRead(entry);
+		return data;
 	}
 
 	updateScope(data) {
@@ -156,6 +158,7 @@ var CitationGraphTabSession = class {
 		entry.graphOnly = false;
 		return {
 			version: this.plugin.version,
+			sources: this.plugin.citationSources(),
 			fontSize: style.fontSize,
 			fontFamily: style.fontFamily,
 			density: root.getAttribute("zoteroUIDensity") || "comfortable",
@@ -203,19 +206,19 @@ var CitationGraphTabSession = class {
 	}
 
 	async suggestions() {
-		if (this.closed || this.entry.limited || this.entry.citationOnly) return "[]";
+		if (this.closed || this.entry.limited || this.entry.citationOnly || !this.plugin.citationSources().catalogue) return "[]";
 		const request = this.sequence;
 		const { items } = await this.plugin.collectForLookup(this.entry.scope, this.entry);
-		if (request !== this.sequence || this.closed) return "[]";
+		if (request !== this.sequence || this.closed || !this.plugin.citationSources().catalogue) return "[]";
 		const missing = CitationGraphModel.missingWorks(items);
 		const results = await this.plugin.findMissingReferences(items, missing);
-		if (request !== this.sequence || this.closed) return "[]";
+		if (request !== this.sequence || this.closed || !this.plugin.citationSources().catalogue) return "[]";
 		this.suggested = new Map(results.filter(work => work.doi).map(work => [work.doi, work]));
 		return JSON.stringify(results);
 	}
 
 	async addWork(doi) {
-		if (this.closed || !this.suggested.has(doi)) throw new Error("Choose a paper from the current suggestions.");
+		if (this.closed || !this.plugin.citationSources().catalogue || !this.suggested.has(doi)) throw new Error("Choose a paper from the current suggestions.");
 		const { scope, libraryID } = this.entry;
 		const collectionID = scope.type === "collection" ? scope.id : null;
 		this.plugin.referenceDestination(libraryID, collectionID);

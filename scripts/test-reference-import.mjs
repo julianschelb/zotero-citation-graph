@@ -222,5 +222,13 @@ console.log("ok - a cancelled reference lookup cannot return stale results after
 	translators = [{}];
 	assert.equal(await plugin.addByDOI("10.5555/absent", 1, null), 1);
 	assert.equal(lookups.at(-1).collections, false, "without a collection the item goes to the library root");
+
+	const sources = plugin.citationSources;
+	const pending = plugin.addByDOI("10.5555/absent", 1, null);
+	plugin.citationSources = () => ({ pdf: true, catalogue: false });
+	await assert.rejects(pending, /Enable catalogues/);
+	await assert.rejects(plugin.addSuggestedWork({ id: absentID, doi: "10.5555/absent", title: "Unknown" }, 1), /Enable catalogues/);
+	assert.equal(lookups.length, 2, "switching to offline mode prevents a late translator lookup");
+	plugin.citationSources = sources;
 }
 console.log("ok - a suggested work the library already holds is filed, others use Zotero's lookup");

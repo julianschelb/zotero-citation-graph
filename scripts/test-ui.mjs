@@ -179,21 +179,22 @@ assert.doesNotMatch(counts, /status-menu|Set Status|Status:/);
 	let message = line();
 	app.renderLibraryStatus(message);
 	assert.equal(message.textContent, "4 items");
-	const [text, link] = message.children;
-	assert.equal(text, "\u00a0· 2 need a lookup ");
-	assert.deepEqual([link.id, link.className, link.textContent], ["status-lookup", "link", "Look Up"]);
+	const [separator, pending, link] = message.children;
+	assert.equal(separator + pending.textContent, "\u00a0· 2 need a lookup ");
+	assert.deepEqual([link.id, link.className, link.textContent], ["status-lookup", "link", "Look Up Online"]);
 	assert.match(link.title, /2 items in OpenAlex and Semantic Scholar/);
 	assert.match(link.ariaDescription, /titles and DOIs/);
 	assert.equal(typeof link.onfocus, "function", "keyboard users can read the disclosure before submitting");
 	app.settings.useSemanticScholar = false;
 	const singleService = line();
 	app.renderLibraryStatus(singleService);
-	assert.doesNotMatch(singleService.children[1].title, /Semantic Scholar/);
-	assert.match(singleService.children[1].title, /OpenAlex/);
+	const lookupTitle = singleService.children.find(item => item.id === "status-lookup").title;
+	assert.doesNotMatch(lookupTitle, /Semantic Scholar/);
+	assert.match(lookupTitle, /OpenAlex/);
 	const singlePaper = line();
 	app.nodes[3].incomplete = false;
 	app.renderLibraryStatus(singlePaper);
-	assert.equal(singlePaper.children[0], "\u00a0· 1 needs a lookup ");
+	assert.equal(singlePaper.children[0] + singlePaper.children[1].textContent, "\u00a0· 1 needs a lookup ");
 	app.nodes[3].incomplete = true;
 	const commands = [];
 	app.command = name => commands.push(name);
@@ -684,3 +685,79 @@ console.log("ok - suggested works open their menu with Enter or the Menu key");
 	assert.equal(app.pendingFocus, "6", "without a view the next render shows the paper");
 }
 console.log("ok - a paper chosen in Zotero leaves the overview for the graph");
+
+{
+	const { app, document } = loadPage();
+	const sources = { catalogue: true, pdf: true, readOnOpen: false };
+	const calls = [];
+	app.settings = { sources, embedded: true };
+	app.state = app.defaults();
+	app.nodes = [{ resolved: false }];
+	app.data = { total: 1, nodes: app.nodes, collectionID: 8, sources };
+	app.links = { citation: [{}] };
+	app.linkSources = "PDFs";
+	app.pdfOnlyCount = 1;
+	app.setData = () => {};
+	app.host = { readPDFs(ids, force) { calls.push([ids, force]); return "{}"; } };
+	document.createElement = () => ({});
+	const commands = () => Array.from(app.displayMenu(), entry => entry.id).filter(id => /read|lookup/.test(id));
+	assert.deepEqual(commands(), ["read", "lookup", "read-all", "lookup-all"]);
+	const panel = { children: [], append(...items) { this.children.push(...items); } };
+	app.renderLibraryStatus(panel);
+	assert.deepEqual(panel.children.filter(item => item.id).map(item => item.id), ["status-read", "status-lookup"]);
+	assert.match(panel.title, /1 link from PDFs/);
+	assert.match(app.libraryRelationsMenu().find(item => item.id === "layer:citation").label, /1 dashed from PDFs/);
+	panel.children.find(item => item.id === "status-read").onclick();
+	await settled();
+	await app.command("read-all");
+	assert.deepEqual(calls, [[null, false], [null, true]]);
+	sources.catalogue = false;
+	assert.deepEqual(commands(), ["read", "read-all"]);
+	assert.equal(app.pendingLookups(), 0);
+
+	// When local matching is enabled, online enrichment is optional.
+	sources.catalogue = true;
+	const actions = app.citationStatusActions(app.pendingLookups());
+	assert.doesNotMatch(actions, /need.*lookup/);
+	assert.match(actions, /Look Up Online/);
+	assert.match(actions, /sends paper titles and DOIs/);
+	assert.ok(!panel.children.some(item => item.className === "pending-count"));
+	sources.pdf = false;
+	assert.deepEqual(commands(), ["lookup", "lookup-all"]);
+	console.log("ok - reading is separate from looking online, without counting local papers as missing");
+}
+
+// In one graph a paper can cite a catalogue reference and receive a PDF
+// citation from a different work. Its counts must say which supplied each.
+{
+	const { app } = loadPage();
+	app.state = app.defaults();
+	const [first, second, third] = app.nodes = [
+		{ title: "First" }, { title: "Second" }, { title: "Third", resolved: true, cited: 19 }
+	];
+	app.data = { sources: { pdf: true, catalogue: true } };
+	app.links = { citation: [
+		{ source: first, target: second, via: ["openalex"] },
+		{ source: second, target: third, via: ["pdf"] },
+		{ source: third, target: first, via: ["openalex", "pdf"] }
+	] };
+	app.updateCitationCounts();
+	assert.equal(app.linkSources, "PDFs and catalogues");
+	assert.equal(app.pdfOnlyCount, 1);
+	assert.equal(first.builds, 1, "joint evidence counts just once");
+	assert.equal(second.local, 1);
+	assert.equal(second.builds, 1);
+	assert.match(app.citationTip(second), /References .* from catalogues · Cited by .* from PDFs$/);
+	assert.match(app.paperStatus(second), /Count here from PDFs/);
+	assert.match(app.paperCount(second), /in this view from PDFs"/);
+	assert.match(app.paperCount(third), /in this view from PDFs and catalogues"/);
+	assert.equal(third.cited, 19);
+	app.data.sources.catalogue = false;
+	app.links.citation = [];
+	app.updateCitationCounts();
+	assert.equal(second.citedBySources, "");
+	assert.equal(second.hasPDFLink, false);
+	assert.equal(app.linkSources, "PDFs");
+	assert.match(app.paperCount(second), /No PDF links/);
+}
+console.log("ok - each local count identifies its own sources after a refresh");

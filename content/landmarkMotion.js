@@ -215,10 +215,10 @@
 			const next = new Map();
 			this.visibleLinks = 0;
 			const scale = window.CGGraphDetail.dotScale(frame.k);
-			for (const { a, b, kind } of links.concat(exits)) {
+			for (const { a, b, kind, via } of links.concat(exits)) {
 				const key = a.id + ":" + b.id + ":" + kind;
 				const retained = this.paths.get(key);
-				const edge = retained || this.createEdge(a.paper, b.paper, kind);
+				const edge = retained || this.createEdge(a.paper, b.paper, kind, via);
 				next.set(key, edge);
 				this.view.drawLink(edge, frame.k, scale);
 				if (edge._p.getAttribute("d")) this.visibleLinks++;
@@ -239,11 +239,10 @@
 			this.view.highlightLinks(next.values(), this.view.focus);
 		}
 
-		createEdge(source, target, kind) {
-			const path = svg("path");
-			if (kind === "citation") path.setAttribute("marker-end", "url(#arrow)");
-			this.view.gLinks.appendChild(path);
-			return { source, target, kind, s: source.id, t: target.id, _p: path };
+		createEdge(source, target, kind, via) {
+			const edge = { source, target, kind, via, s: source.id, t: target.id };
+			this.view.createPath(edge);
+			return edge;
 		}
 	}
 

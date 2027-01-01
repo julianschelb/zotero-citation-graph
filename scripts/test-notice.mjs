@@ -131,8 +131,15 @@ const plain = value => JSON.parse(JSON.stringify(value));
 	assert.deepEqual(timers.map(timer => timer.ms), [14000]);
 	timers.shift().run();
 	assert.equal(note.shown, true, "open sentences keep the note");
-	note.root.listeners.keydown({ key: "Escape" });
-	assert.deepEqual([note.sheet.hidden, note.more.attributes["aria-expanded"]], [true, "false"]);
+	assert.equal(note.sheet.tabIndex, 0, "a long report can be scrolled with the keyboard");
+	for (const target of [note.root, note.sheet]) {
+		let prevented = false, consumed = false, focused = false;
+		note.more.focus = () => { focused = true; };
+		note.unfold(true);
+		target.listeners.keydown({ key: "Escape", preventDefault() { prevented = true; }, stopPropagation() { consumed = true; } });
+		assert.deepEqual([note.sheet.hidden, note.more.attributes["aria-expanded"]], [true, "false"]);
+		assert.ok(prevented && consumed && focused, "Escape returns to Details and preserves the selected paper");
+	}
 	note.root.hovered = true;
 	timers.shift().run();
 	assert.equal(note.shown, true, "so does the pointer over it");
@@ -164,4 +171,81 @@ const plain = value => JSON.parse(JSON.stringify(value));
 	note.lookup({ phase: "unknown" });
 	assert.equal(note.shown, false, "an unknown word of the host shows nothing");
 	console.log("ok - the note is one line in the status bar, opens its sentences on request and takes no dialog");
+}
+
+// Reading has a Stop action until completion. Possible matches and each kind
+// of missing text stay in Details and never increase the link count.
+{
+	const bar = new Element("footer");
+	let stops = 0;
+	const note = new CGNotice({ host: { stopReading() { stops++; } } }, bar);
+	const tell = message => note.lookup({ pdf: true, ...message });
+	tell({ phase: "start" });
+	assert.deepEqual([note.text.textContent, note.action.hidden, note.action.textContent], ["Reading PDFs…", false, "Stop"]);
+	assert.equal(note.close.title, "Dismiss", "local reading has a separate Stop action");
+	tell({ phase: "progress", fraction: 0.6, text: "Reading 3 of 5" });
+	assert.equal(note.meter.style.width, "60%");
+	note.action.onclick();
+	assert.equal(stops, 1);
+	tell({ phase: "done", summary: { stopped: true, links: 7, read: 3, cached: 4, missing: 2, empty: 3, truncated: 5, possible: 6, error: 1 } });
+	assert.equal(note.root.dataset.tone, "warning");
+	assert.equal(note.text.textContent, "Stopped · 7 links from PDFs · 1 PDF unreadable");
+	assert.equal(note.action.hidden, true);
+	note.more.onclick();
+	const details = note.sheet.children.map(item => item.textContent).join("\n");
+	for (const part of ["3 PDFs read", "4 saved", "6 possible", "No PDF", "3 PDFs have no text", "5 PDFs have incomplete", "1 PDF could not be read", "continue"]) {
+		assert.ok(details.includes(part), part);
+	}
+	// A read with only failures must not look like a clean empty result.
+	const blank = { links: 0, read: 0, cached: 0, possible: 0 };
+	tell({ phase: "done", summary: { ...blank, error: 2 } });
+	assert.equal(note.root.dataset.tone, "warning");
+	assert.equal(note.text.textContent, "0 links from PDFs · 2 PDFs unreadable");
+	assert.equal(note.sheet.children.at(-1).textContent, "2 PDFs could not be read. Choose Read PDFs to retry.");
+	tell({ phase: "done", summary: { ...blank, possible: 2 } });
+	assert.equal(note.text.textContent, "0 links from PDFs · 2 possible");
+	assert.equal(note.root.dataset.tone, "done");
+	note.app.nodes = [{ hasPDFLink: true }];
+	note.lookup({ phase: "done", summary: { attempted: 2, resolved: 0 } });
+	assert.match(note.sheet.children[0].textContent, /Links from PDFs are still shown/);
+	tell({ phase: "failed", message: "Disk full" });
+	assert.deepEqual([note.text.textContent, note.root.dataset.tone], ["Could not read PDFs", "error"]);
+	assert.equal(note.action.hidden, true);
+	note.hide();
+	console.log("ok - PDF reading can be stopped and its report separates unread files and possible matches");
+}
+
+// A background read can offer an online check, but cannot start one.
+{
+	const commands = [];
+	const app = { pendingLookups: () => 3, command: id => commands.push(id), host: { stopReading: () => {} } };
+	const note = new CGNotice(app, new Element("footer"));
+	const summary = { links: 2, read: 3, cached: 0 };
+	const tell = phase => note.lookup({ phase, summary, pdf: true, automatic: true });
+	tell("start");
+	assert.equal(note.action.textContent, "Stop");
+	tell("idle");
+	assert.equal(note.shown, false);
+	tell("done");
+	assert.deepEqual(commands, []);
+	assert.equal(note.action.hidden, true);
+	assert.equal(note.action.onclick, null, "releasing Stop cannot trigger a request");
+	assert.equal(note.sheet.hidden, true);
+	note.more.onclick();
+	const lookup = note.sheet.lastElementChild.children.at(-1);
+	assert.notEqual(lookup, note.action);
+	assert.equal(lookup.textContent, "Look Up Online");
+	assert.match(note.sheet.children.at(-1).textContent, /titles or DOIs/);
+	lookup.onclick();
+	assert.deepEqual(commands, ["lookup"]);
+	note.lookup({ phase: "start", count: 3 });
+	for (const phase of ["progress", "done", "idle"]) tell(phase);
+	assert.equal(note.shown, true);
+	assert.equal(note.text.textContent, "Looking up 3 items…");
+	note.hide();
+	app.pendingLookups = () => 0;
+	tell("done");
+	assert.equal(note.sheet.lastElementChild.children.length, 0, "No refinement for an offline or fully looked-up graph");
+	note.hide();
+	console.log("ok - optional catalogue refinement needs a click and keeps its status line");
 }

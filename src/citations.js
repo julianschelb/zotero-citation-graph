@@ -60,38 +60,61 @@ var CitationGraphSection = class {
 		}
 	}
 
+	// Reading and looking up are separate actions even when both sources are visible.
+	lookupButtons() {
+		const { pdf, catalogue } = this.plugin.citationSources();
+		const win = this.body.ownerDocument.defaultView?.top;
+		const add = (name, action) => {
+			const button = this.element("button", "cg-lookup", this.text(name));
+			button.type = "button";
+			button.title = button.textContent;
+			button.addEventListener("click", async () => {
+				if (!this.active()) return;
+				button.disabled = true;
+				await this.plugin.runFetchCommand(action);
+				button.disabled = false;
+			});
+			this.body.append(button);
+		};
+		if (pdf) add("read", () => this.plugin.readPDFs([this.item], { win }));
+		if (catalogue && !this.info.resolved) add("lookup", () => this.plugin.fetchItems([this.item], { force: true, win }));
+	}
+
 	render(info) {
 		this.info = info;
 		const order = this.plugin.pref("sectionSort", "oldest");
 		this.order = CitationGraphSection.orders.includes(order) ? order : "oldest";
 		this.body.replaceChildren();
-		if (!info.resolved) {
-			this.body.append(this.element("div", "cg-note", this.text(info.incomplete ? "incomplete" : "unknown")));
-			if (info.citedBy.length) this.list("cited-by", info.citedBy, true);
-			const button = this.element("button", "cg-lookup", this.text("lookup"));
-			button.title = button.textContent;
-			button.addEventListener("click", async () => {
-				if (!this.active()) return;
-				button.disabled = true;
-				try {
-					await this.plugin.fetchItems([this.item], { force: true });
-				}
-				catch {
-					// The lookup progress window already shows the error.
-					button.disabled = false;
-				}
-			});
-			this.body.append(button);
-			return;
+		this.explainSources(info);
+		if (info.resolved || info.pdfStatus || info.cites.length || info.citedBy.length) {
+			this.list("cites", info.cites, true);
+			this.list("cited-by", info.citedBy);
 		}
-		this.list("cites", info.cites, true);
-		this.list("cited-by", info.citedBy);
+		if (info.possible?.length) this.list("possible", info.possible);
+		// A catalogue answer does not repair an unreadable or partial PDF.
+		if (!info.resolved || info.pdfStatus === "error" || info.pdfStatus === "truncated") this.lookupButtons();
 		if (info.outside.length) {
 			this.outside = this.element("div", "cg-outside");
 			this.body.append(this.outside);
 			this.renderOutside();
 		}
-		this.body.append(this.metadata(info));
+		if (info.resolved) this.body.append(this.metadata(info));
+	}
+
+	// The lists count library links, while the footer always gives catalogue
+	// totals. Missing text and a failed lookup describe different problems.
+	explainSources(info) {
+		if (info.pdfStatus) {
+			const note = this.element("div", "cg-note cg-pdf-status", this.text("pdf-" + info.pdfStatus));
+			note.dataset.status = info.pdfStatus;
+			this.body.append(note);
+		}
+		if (info.cites.length || info.citedBy.length) {
+			this.body.append(this.element("div", "cg-note", this.text("links-" + this.linkSources(info.links))));
+		}
+		else if (!info.resolved && !info.pdfStatus) {
+			this.body.append(this.element("div", "cg-note", this.text(info.incomplete ? "incomplete" : "unknown")));
+		}
 	}
 
 	// Catalogue totals can exceed the number of matches in this library.
@@ -148,9 +171,13 @@ var CitationGraphSection = class {
 			heading.append(sort);
 		}
 		this.body.append(heading);
+		const links = this.info?.links[key === "cited-by" ? "citedBy" : key];
 		const rows = items.map(item => {
 			const { title, year } = CitationGraphResolver.meta(item);
-			return { item, title, year, author: item.getField("firstCreator") || "", itemType: item.itemType };
+			return {
+				item, title, year, author: item.getField("firstCreator") || "", itemType: item.itemType,
+				kind: key, link: links?.get(item.id)
+			};
 		});
 		this.sorted(rows);
 		// A frequently cited paper can have thousands of neighbours. Sort the
@@ -172,17 +199,66 @@ var CitationGraphSection = class {
 			this.visibleRows.set(key, shown);
 			if (shown === rows.length) button.remove();
 			else button.title = button.textContent = label();
-			first.querySelector(".box").focus({ preventScroll: true });
+			first.querySelector(".box, summary").focus({ preventScroll: true });
 		});
 		this.body.append(next);
 	}
 
+	// Describe what supplied these links. A source may be enabled but have
+	// no records, and a link supported by both sources counts only once.
+	linkSources({ cites, citedBy }) {
+		let catalogue = false, pdf = false;
+		for (const links of [cites, citedBy]) {
+			for (const { via } of links.values()) {
+				if (via.includes("pdf")) pdf = true;
+				if (via.some(source => source !== "pdf")) catalogue = true;
+				if (catalogue && pdf) return "both";
+			}
+		}
+		return pdf ? "pdf" : "catalogue";
+	}
+
+	sourceNames(via) {
+		const labels = { openalex: "OpenAlex", semanticscholar: "Semantic Scholar", pdf: "PDF" };
+		return via.map(key => labels[key]).join(", ");
+	}
+
+	// A disclosure next to the navigation control keeps the two actions
+	// separate. Keep Zotero's own shortcuts out of the focused disclosure.
+	evidence(paper) {
+		const { via, finding } = paper.link;
+		const title = paper.title || this.text("untitled");
+		const label = this.sourceNames(via) + " · " + this.text("grade-" + finding.grade);
+		const details = this.element("details", "cg-evidence");
+		const summary = this.element("summary", "cg-source", paper.kind === "possible" ? title : label);
+		summary.setAttribute("aria-label", this.text("evidence", { title, label }));
+		summary.tabIndex = 0;
+		summary.addEventListener("keydown", event => {
+			if (event.key !== "Enter" && event.key !== " ") return;
+			event.preventDefault();
+			event.stopPropagation();
+			if (!event.repeat) details.open = !details.open;
+		});
+		// PDF text is untrusted. Do not interpret links, tags or formatting.
+		details.append(summary, this.element("blockquote", "cg-snippet", finding.snippet));
+		return details;
+	}
+
 	localRow(paper) {
-		const row = this.paperRow(paper, () => this.go(paper.item), async (button, x, y) => {
+		// An uncertain match is for inspection only. It cannot grant access
+		// through navigation, which accepts only confirmed library links.
+		const menu = async (button, x, y) => {
 			const action = await this.plugin.showMenu(button, [{ id: "new", label: this.text("new-tab") }], x, y);
 			if (action === "new") await this.go(paper.item, true);
-		});
+		};
+		const row = paper.kind === "possible" ? this.element("div", "row") : this.paperRow(paper, () => this.go(paper.item), menu);
 		row.dataset.item = String(paper.item.id);
+		row.dataset.kind = paper.kind;
+		if (paper.link) {
+			row.dataset.sources = paper.link.via.join(" ");
+			if (paper.link.finding) row.append(this.evidence(paper));
+			else row.querySelector(".label").append(this.element("span", "cg-meta", this.sourceNames(paper.link.via)));
+		}
 		return row;
 	}
 

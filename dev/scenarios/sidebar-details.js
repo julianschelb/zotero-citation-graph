@@ -132,12 +132,15 @@ async function checkWidths(dev, entry, body, papers, capture) {
 async function scenario(dev) {
 	const { plugin, win } = dev;
 	const resolver = plugin.resolver();
-	const original = { openURL: plugin.openURL, fetchItems: plugin.fetchItems, openGraphForItem: plugin.openGraphForItem };
+	const original = {
+		openURL: plugin.openURL, readPDFs: plugin.readPDFs, fetchItems: plugin.fetchItems, openGraphForItem: plugin.openGraphForItem
+	};
 	const getJSON = resolver.getJSON;
-	const links = [], lookups = [], graphs = [];
+	const links = [], reads = [], lookups = [], graphs = [];
 	let requests = 0;
 	resolver.getJSON = async () => { requests++; throw Error("Unexpected citation request"); };
 	plugin.openURL = url => links.push(url);
+	plugin.readPDFs = async papers => reads.push(papers.map(paper => paper.id));
 	plugin.fetchItems = async papers => lookups.push(papers.map(paper => paper.id));
 	plugin.openGraphForItem = async item => graphs.push(item.id);
 	try {
@@ -168,8 +171,9 @@ async function scenario(dev) {
 				[papers.incomplete, "The last lookup was incomplete. Try again."]]) {
 				await select(item);
 				const message = find(".cg-note")?.textContent;
-				const lookup = find(".cg-lookup");
-				check(message === expected && lookup?.title === "Look Up Citations" && !lookup.disabled, "Unexpected lookup state " + message);
+				const actions = all(".cg-lookup");
+				check(message === expected && actions.map(button => button.title).join() === "Read PDF,Look Up Online"
+					&& actions.every(button => !button.disabled), "Unexpected lookup state " + message);
 				messages.push(message);
 			}
 			await capture("sidebar-incomplete");
@@ -230,9 +234,9 @@ async function scenario(dev) {
 		});
 		await dev.step("keyboard navigation", async () => {
 			// Zotero's own header buttons receive native commands. Keep their
-			// handlers, but capture the graph and lookup destinations.
+			// handlers and capture each destination without opening it.
 			const header = body().closest("collapsible-section");
-			for (const selector of [".cg-open", ".cg-fetch"]) {
+			for (const selector of [".cg-open", ".cg-read", ".cg-fetch"]) {
 				const button = header.querySelector(selector);
 				await wait(() => button.getAttribute("tooltiptext"), "header tooltip " + selector);
 				check(button.getAttribute("tabindex") === "0" && !button.disabled, "Header is unreachable " + selector);
@@ -240,14 +244,15 @@ async function scenario(dev) {
 				check(button.ownerDocument.activeElement === button, "Lost header focus " + selector);
 				button.dispatchEvent(new win.Event("command"));
 			}
-			await wait(() => graphs.length === 1 && lookups.length === 1, "both header commands");
-			check(graphs[0] === papers.source.id && lookups[0].join() === String(papers.source.id), "Incorrect header targets");
+			await wait(() => graphs.length === 1 && reads.length === 1 && lookups.length === 1, "all three header commands");
+			check(graphs[0] === papers.source.id && [reads, lookups].every(calls => calls[0].join() === String(papers.source.id)),
+				"Incorrect header targets");
 			const link = find('.row[data-item="' + papers.newer.id + '"] .box');
 			press(win, link, "Enter");
 			await wait(() => entry.selected.join() === String(papers.newer.id) && entry.details.item?.id === papers.newer.id,
 				"selected reference in the same graph");
 			check(win.Zotero_Tabs.selectedID === id && !requests, "Extra tab or catalogue request");
-			return { graphs, lookups, requests, selected: papers.newer.id };
+			return { graphs, reads, lookups, requests, selected: papers.newer.id };
 		});
 	}
 	finally {

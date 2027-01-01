@@ -62,6 +62,7 @@ The page posts to its own window. The plugin listens on the page's `<browser>` e
 | `getSettings()` | font, density, platform, pane and Reader settings, Zotero’s colours and any initial paper to focus |
 | `getState()`, `recoveryWarning()`, `saveState(json, edit)` | load the view, report recovery options or queue a save. The final snapshot of a closing tab goes to the host directly, not through this call |
 | `fetch(force)` / `fetchItems(ids)` | looks up citations and returns the summary and the new graph. The host reports the progress to the page as `{cg:"lookup"}` messages |
+| `readPDFs(ids, force)` / `stopReading()` | Read local PDFs for the selected IDs or current graph. A forced read rebuilds the findings. Stop cancels active and queued reads and keeps completed papers. |
 | `libraryReady(view)` | report the active view to the native library header |
 | `libraryColours(json)` | update group markers in the owning library tree for the current graph |
 | `select(ids)` | shows the selection in the tab's item pane |
@@ -164,6 +165,18 @@ The Constellation layout reads and writes `graph.positions` by Zotero item key. 
 
 `src/citationIndex.js` builds an identity index in batches. Concurrent readers share the build for one library revision. Above 500,000 stored references, the index keeps the most recent paper's neighbours on demand. The preview, Citations section and navigation menu can reuse that result. A new revision invalidates the old index. A changed highlight, attachment or note does not.
 
+## Reading citations from PDFs
+
+`src/pdfActions.js` starts the same operation from Zotero’s menus, the item pane or the graph. A graph command resolves selected IDs through its tab session. Both sources are available by default. Only an explicit lookup can contact a provider. The PDF reader has no provider callback.
+
+The host owns automatic reading because it knows which graph the user sees. A completed graph build or a switch to an already loaded graph schedules one local read after 600 ms. Only a visible collection is eligible. Leaving it cancels the timer or pauses the read. Stop, clearing the cache and disabling automatic reading prevent a refresh from starting it again. A read that commits changes refreshes views of that library. An unchanged cache leaves the graph alone. Background reports stay in their own page and yield to explicit lookup messages.
+
+`src/pdfReading.js` serializes changes across reads and deletion. It sends a library index to one worker in batches of 250 and waits for each attachment before sending the next. Stop finishes the current file, saves completed work and leaves the rest for the next run. Periodic saves limit lost work if Zotero exits unexpectedly.
+
+`src/pdfText.js` checks the local attachment version and the number of indexed pages. When Zotero’s index is absent, stale or short, its PDF worker reads the whole attachment. A known replacement or explicit rebuild always goes back to the file, since a replacement can have an older timestamp than the index. This leaves Zotero’s index and page limit alone.
+
+`content/pdfMatcher.js` runs as a worker. The [evaluation](PDF-CITATIONS.md) loads that same script in Node. Each finding holds the target key, method, grade and surrounding text. The graph receives only the source names on each directed link. The native Citations section displays excerpts and possible matches. `src/citationEvidence.js` indexes incoming matches once per saved snapshot. A PDF never populates the catalogue’s work IDs or counts.
+
 ## Scopes, groups and topics
 
 A scope is a collection including its descendants, a library's top-level regular items or a list of item IDs. `src/scopeMembership.js` visits the tree iteratively, resolves overlapping memberships and distinguishes repeated names. In a collection, groups are the immediate subcollections. Papers filed directly in the parent get the parent's name. In a library or selection, groups are the top-level collections.
@@ -187,6 +200,7 @@ Opening a subset checks the selected IDs against the current scope and opens a s
 The plugin stores these files in `<Zotero data directory>/citation-graph/`.
 
 - `cache.json` stores each item's OpenAlex work and Semantic Scholar paper under `"<libraryID>/<itemKey>"`. The records include identifiers, citation counts and references. OpenAlex can also supply the year, abstract, venue and topic. The `failed` field identifies services to retry without losing earlier results. The `works` field stores metadata for references outside the library.
+- `pdf-citations/<library ID>/findings.json` holds the target signatures and each attachment’s version, status, last searched revision and findings. An unchanged file needs only the new or edited targets. A changed attachment starts over. `src/pdfRecords.js` saves through a temporary file before pruning obsolete text copies. The adjacent versioned text files cover whole-file extraction. Nothing here is synced.
 - `desks/<scope key>.json` stores the active view, display options and graph positions by item key. A file written by a version before 0.10 also holds that version’s Desk, which is read from here until the board is first saved.
 - `boards/<library ID>-<board ID>.json` stores one canvas: card positions, pages, notes, connections, images and the camera. `boards/index.json` lists the boards with their names. A deleted board stays as `<name>.deleted-<time>.json`.
 - Both kinds of file are saved the same way. Saves normally wait half a second. When a tab closes, it hands the host the final snapshot before the browser goes away. Reads and writes share a queue per file. The previous valid revision becomes a backup. Two pages of one file take turns, so they never write against each other. Should a file still change under a page, that page’s edits go to a separate file. If the last save fails, the plugin keeps the draft in memory for the rest of the session.

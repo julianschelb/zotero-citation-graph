@@ -27,7 +27,7 @@ var CitationGraphDeskFiles = {
 		const info = await IOUtils.stat(path);
 		if (!Number.isFinite(info.lastModified) || !Number.isFinite(info.size)) return null;
 		const version = `${attachment.libraryID}-${attachment.key}-${Math.trunc(info.lastModified)}-${info.size}`;
-		return { path, size: info.size, version };
+		return { path, size: info.size, version, modified: info.lastModified };
 	},
 
 	async pdfVersion(itemID) {

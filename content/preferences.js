@@ -6,6 +6,9 @@
 
 var CitationGraphPrefs = {
 	init(pane) {
+		this.updateSources();
+		const sources = pane.querySelector("#cg-sources");
+		sources.addEventListener("command", () => this.chooseSources(sources.value));
 		this.updateCacheInfo();
 		const clear = pane.querySelector("#cg-clear");
 		const prompt = pane.querySelector("#cg-confirm");
@@ -30,6 +33,7 @@ var CitationGraphPrefs = {
 		};
 		pane.addEventListener("showing", () => {
 			dismiss();
+			this.updateSources();
 			this.updateCacheInfo();
 		});
 		clear.addEventListener("command", () => prompt.hidden ? ask() : back());
@@ -49,6 +53,24 @@ var CitationGraphPrefs = {
 		}, true);
 	},
 
+	updateSources() {
+		const sources = Zotero.CitationGraph?.citationSources();
+		if (!sources) return;
+		const menu = document.getElementById("cg-sources");
+		menu.value = sources.pdf ? (sources.catalogue ? "both" : "pdf") : "catalogue";
+		document.getElementById("cg-read-on-open").disabled = !sources.pdf;
+		for (const id of ["cg-use-s2", "cg-s2-key", "cg-oa-key", "cg-mailto"]) {
+			document.getElementById(id).disabled = !sources.catalogue;
+		}
+	},
+
+	chooseSources(value) {
+		const plugin = Zotero.CitationGraph;
+		if (!plugin || !["both", "pdf", "catalogue"].includes(value)) return;
+		plugin.setPref("sources", value);
+		this.updateSources();
+	},
+
 	updateCacheInfo(failed = false) {
 		const plugin = Zotero.CitationGraph;
 		const label = document.getElementById("cg-cache-info");
@@ -57,7 +79,7 @@ var CitationGraphPrefs = {
 		}
 		const resolver = plugin.resolver();
 		const count = resolver.size;
-		label.value = `Citation data for ${count === 1 ? "1 item" : count + " items"} · ${resolver.dir}`;
+		label.value = `Catalogue data for ${count === 1 ? "1 item" : count + " items"} · ${resolver.dir}`;
 		if (failed) label.value = `Could not delete all citation data. Try again. · ${count} remaining`;
 		label.setAttribute("tooltiptext", label.value);
 	},

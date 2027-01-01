@@ -51,6 +51,7 @@
 		search: "<circle cx='8.5' cy='8.5' r='5'/><path d='m12.5 12.5 4.5 4.5'/>",
 		layout: "<rect x='3' y='3.5' width='5.5' height='5.5' rx='1'/><rect x='11.5' y='3.5' width='5.5' height='5.5' rx='1'/><rect x='3' y='11.5' width='5.5' height='5.5' rx='1'/><rect x='11.5' y='11.5' width='5.5' height='5.5' rx='1'/>",
 		sliders: "<path d='M3 6h6m4 0h4M3 14h3m4 0h7'/><circle cx='11' cy='6' r='2'/><circle cx='8' cy='14' r='2'/>",
+		read: "<path d='M4 2.5h8l4 4v11H4zM12 2.5v4h4M7 10h6m-6 3h4'/>",
 		lookup: "<path d='M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M3.5 13v2.5a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V13'/>",
 		share: "<path d='M10 12.5V3m0 0L6.5 6.5M10 3l3.5 3.5M3.5 11v4.5a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V11'/>",
 		caret: "<path d='m1.5 3 2.5 2.5L6.5 3' />",
@@ -97,7 +98,7 @@
 			pathways: "Citation Pathways"
 		},
 		sidebar: "Show or Hide the Sidebar",
-		display: "Display", lookup: "Look Up Citations", export: "Export",
+		display: "Display", read: "Read PDFs", lookup: "Look Up Online", export: "Export",
 		filter: "Filter Items", papers: "Items", relations: "Relations",
 		colourBy: { group: "Collections", topic: "Topics" },
 		layers: { citation: "Citations", coauthor: "Shared Authors", coupling: "Shared References", related: "Related in Zotero", manual: "My Links" },

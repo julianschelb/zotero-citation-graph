@@ -168,4 +168,37 @@ for (const devTimeout of [undefined, 0, -5, "soon"]) {
 		{ message: "timed out waiting for a row" });
 	assert.ok(attempts > 1);
 }
+
+// Local content remains available offline. Even swallowed requests count,
+// and a failed scenario must restore the host's network hooks.
+{
+	const io = { offline: false };
+	const observers = new Set();
+	const obs = { addObserver: fn => observers.add(fn), removeObserver: fn => observers.delete(fn) };
+	const request = (method, url) => url;
+	const getJSON = () => null;
+	const resolver = { getJSON };
+	const HTTP = { request };
+	const context = vm.createContext({ Services: { io, obs }, Zotero: { HTTP } });
+	loadScript(context, "dev/runner.js");
+	const dev = context.CitationGraphDev;
+	dev.plugin = { resolver: () => resolver };
+	dev.report = { steps: [] };
+	await dev.offline(async () => {
+		assert.equal(io.offline, true);
+		assert.equal(await HTTP.request("GET", "file:///test.pdf"), "file:///test.pdf");
+	});
+	assert.deepEqual(JSON.parse(JSON.stringify(dev.report.steps[0].detail)), { catalogue: 0, http: 0, channels: 0 });
+	await assert.rejects(dev.offline(async () => {
+		await assert.rejects(resolver.getJSON(), /Unexpected catalogue request/);
+		await assert.rejects(HTTP.request("GET", "https://example.invalid"), /Unexpected HTTP request/);
+		for (const notify of observers) notify();
+	}), /"catalogue":1,"http":1,"channels":1/);
+	await assert.rejects(dev.offline(() => { throw Error("failed read"); }), /failed read/);
+	assert.equal(dev.report.steps.length, 1);
+	assert.equal(io.offline, false);
+	assert.equal(HTTP.request, request);
+	assert.equal(resolver.getJSON, getJSON);
+	assert.equal(observers.size, 0);
+}
 console.log("ok - the scenario runner refuses everyday profiles, reports hung and failed scenarios and explains timeouts");

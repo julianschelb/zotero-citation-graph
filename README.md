@@ -17,12 +17,12 @@
 
 ## Install
 
-1. Download [Citation Graph 0.11.1 (.xpi)](https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.11.1/citation-graph-0.11.1.xpi) for Zotero 8 through 11.
+1. Download [Citation Graph 0.12.0 (.xpi)](https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.12.0/citation-graph-0.12.0.xpi) for Zotero 8 through 11.
 2. In Zotero, open Tools → Plugins. Click the gear, choose Install Plugin From File… and select the downloaded file.
 3. Choose a collection with papers and click Citation Graph beside New Note in Zotero’s toolbar.
-4. Click the graph background to clear the selection. If any papers need citation data, click Look Up at the bottom of the panel. You can also work offline.
+4. Citation Graph checks your local PDFs automatically. Choose Look Up Online for additional links and citation counts.
 
-Look Up sends paper titles and DOIs to OpenAlex and, by default, Semantic Scholar. You can start without an API key. [How lookups work](docs/USER-GUIDE.md#citation-sources)
+PDFs and excerpts stay on your computer. An online lookup sends titles or DOIs to OpenAlex and, if enabled, Semantic Scholar. [Citation sources and privacy](docs/USER-GUIDE.md#citation-sources)
 
 To try the view above, choose Below list in the panel, select a paper with a local PDF and click the PDF button beside the Citation Graph button.
 

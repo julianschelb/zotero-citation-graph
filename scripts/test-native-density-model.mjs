@@ -63,7 +63,7 @@ console.log("ok - the full 2,500-paper budget retains relations, attachments and
 function tabFor(model, scope) {
 	const context = vm.createContext({ CitationGraphModel: model });
 	loadScript(context, "src/graphTabSession.js");
-	return new context.CitationGraphTabSession({}, { scope });
+	return new context.CitationGraphTabSession({ schedulePDFRead() {} }, { scope });
 }
 
 for (const count of [3000, 10000]) {

@@ -1,0 +1,20 @@
+[
+  {
+    "from": "10.7554/elife.43229",
+    "to": "10.7554/elife.35383",
+    "grade": "certain",
+    "how": "doi",
+    "snippet": "0.1016/j.jsb.2015. 08.008 software cryoSPARC doi: 10.1038/nmeth.416 9 Software cisTEM doi: 10.7554/eLife.3538 3 13 software Bsoft (Blocres) doi: 10.1016/j.jsb.2006. 06.006 software UCSF chimera doi: 10.1002/",
+    "correct": true,
+    "reason": "The list of software names cisTEM and gives its paper DOI, split before the final digit."
+  },
+  {
+    "from": "10.7554/elife.46883",
+    "to": "10.7554/elife.31486",
+    "grade": "certain",
+    "how": "doi",
+    "snippet": "acts 828 are an overlooked protein feature relevant to phase separation. Elife 7:1–48. 829 doi:10.7554/eLife.31486 830 Vogtle FN, Wortelkamp S, Zahedi RP, Becker D, Leidhold C, Gevaert K, Kellermann J, Voos W, 831 Sic",
+    "correct": true,
+    "reason": "The title fragment on phase separation is followed by the same DOI."
+  }
+]

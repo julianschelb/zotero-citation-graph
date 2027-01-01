@@ -17,9 +17,10 @@ var CitationGraphLookupReport = {
 	async fetchItems(items, { force = false, except = null, win = null } = {}) {
 		items = CitationGraphModel.topLevel(items);
 		let summary = { attempted: 0, resolved: 0, incomplete: 0, throttled: [] };
-		if (!items.length) return summary;
-		const frame = except || this.pageInFront(win);
-		const report = frame ? this.pageLookupReport(frame, items.length, !!except) : this.windowLookupReport(items.length);
+		if (!items.length || this._shuttingDown) return summary;
+		this.requireCatalogue();
+		const report = this.lookupReport(items.length, { except, win });
+		const { frame } = report;
 		const job = CitationGraphResolver.newLookup();
 		if (frame) {
 			this._pageLookups ||= new WeakMap();
@@ -34,7 +35,7 @@ var CitationGraphLookupReport = {
 			// A deliberate stop must not raise an alert, open a fallback
 			// progress window or refresh a page that is being torn down.
 			if (this._shuttingDown) return summary;
-			if (job.cancelled) report.cancelled();
+			if (job.cancelled || job.generation === this._offlineLookupGeneration) report.cancelled();
 			else {
 				Zotero.logError(error);
 				report.failed(error);
@@ -57,6 +58,19 @@ var CitationGraphLookupReport = {
 		for (const popup of this._lookupWindows || []) popup.close();
 	},
 
+	lookupReport(count, { except, win, pdf = false }) {
+		const page = except || this.pageInFront(win);
+		const popup = () => pdf ? this.windowPDFReport(count) : this.windowLookupReport(count);
+		if (!page) return popup();
+		const owner = win || page.ownerDocument?.defaultView;
+		const fallback = () => {
+			// A collection switch can replace the asking page before the read ends.
+			const current = this.pageInFront(owner);
+			return current && current !== page ? this.pageLookupReport(current, count, false, pdf, popup) : popup();
+		};
+		return this.pageLookupReport(page, count, !!except, pdf, fallback);
+	},
+
 	// The page of a graph or a canvas that the user looks at, once it listens.
 	pageInFront(win) {
 		win = win?.Zotero_Tabs ? win : Zotero.getMainWindow();
@@ -64,25 +78,26 @@ var CitationGraphLookupReport = {
 		return entry && !entry.closed && entry.iframe?._cgReady ? entry.iframe : null;
 	},
 
-	pageLookupReport(frame, count, asked) {
-		// A page that was replaced meanwhile cannot say how the lookup ended. Zotero's window does then.
+	pageLookupReport(frame, count, asked, pdf, fallback) {
+		// Send each step only while the original browser can receive it.
 		const post = message => {
 			const listening = frame.isConnected !== false && !!frame._cgReady;
-			if (listening) this.post(frame, { cg: "lookup", ...message });
+			if (listening) this.post(frame, { cg: "lookup", ...(pdf ? { pdf } : {}), ...message });
 			return listening;
 		};
 		post({ phase: "start", count });
 		return {
+			frame,
 			progress: (fraction, text) => post({ phase: "progress", fraction, text }),
 			cancelled: () => post({ phase: "cancelled" }),
-			done: summary => post({ phase: "done", summary }) || this.windowLookupReport(count).done(summary),
+			done: summary => post({ phase: "done", summary }) || fallback().done(summary),
 			// The page that asked gets the failure as the answer to its call.
 			failed: error => asked || post({ phase: "failed", message: this.shortError(error) })
-				|| this.windowLookupReport(count).failed(error)
+				|| fallback().failed(error)
 		};
 	},
 
-	windowLookupReport(count) {
+	createProgressWindow() {
 		const progressWindow = new Zotero.ProgressWindow({ closeOnClick: false });
 		// Zotero calls this same close method on timeout. Track only our
 		// own windows so disabling the plugin leaves other progress alone.
@@ -96,6 +111,11 @@ var CitationGraphLookupReport = {
 				close.call(progressWindow);
 			};
 		}
+		return progressWindow;
+	},
+
+	windowLookupReport(count) {
+		const progressWindow = this.createProgressWindow();
 		progressWindow.changeHeadline(this.string("citation-graph-progress-title"));
 		const line = new progressWindow.ItemProgress("journalArticle", this.string("citation-graph-progress-start", { count }));
 		progressWindow.show();
@@ -105,6 +125,7 @@ var CitationGraphLookupReport = {
 		// A further line wraps inside the window. A description would stretch the window to its full length.
 		const add = text => new progressWindow.ItemProgress(null, text, line).setProgress(100);
 		return {
+			cancelled: () => progressWindow.close?.(),
 			progress: (fraction, text) => line.setText(text),
 			done: summary => {
 				const { text, details } = this.lookupSummary(summary);

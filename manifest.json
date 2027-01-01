@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Citation Graph",
-  "version": "0.11.1",
-  "description": "How the papers of a collection relate to each other, inside Zotero: a citation graph, a timeline, and a desk with a page of every PDF. Citations come from the OpenAlex and Semantic Scholar reference lists of your own items.",
+  "version": "0.12.0",
+  "description": "Find citations in local PDFs, explore connections in Graph and Timeline, and arrange papers on Canvas. Online citation lookup is optional.",
   "author": "Julian Schelb",
   "homepage_url": "https://github.com/julianschelb/zotero-citation-graph",
   "icons": {

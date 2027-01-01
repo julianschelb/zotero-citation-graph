@@ -6,8 +6,8 @@
 var CitationGraphRelations = {
 	/** Each layer consumes the budget left by the preceding ones. Returning
 	 * null selects the compact citation graph when a budget is exhausted. */
-	async buildRelations(items, scope, snapshot, shouldCancel) {
-		const options = { snapshot, shouldCancel };
+	async buildRelations(items, scope, options) {
+		const { snapshot, shouldCancel, evidence } = options;
 		const edges = await CitationGraphResolver.scopeEdges(items, scope, this.MAX_EDGES, options);
 		if (!edges || shouldCancel?.()) return null;
 		const citation = edges.map(edge => ({ s: String(edge.source), t: String(edge.target), via: edge.via }));
@@ -18,16 +18,17 @@ var CitationGraphRelations = {
 		const related = this.pref("includeRelated", true) ? this.relatedEdges(items, remaining) : [];
 		if (!related || shouldCancel?.()) return null;
 
-		const coupling = this.couplingEdges(items, { maxPairs: this.MAX_PAIR_VISITS, snapshot });
+		const coupling = evidence.sources.catalogue ? this.couplingEdges(items, { maxPairs: this.MAX_PAIR_VISITS, snapshot }) : [];
 		if (!coupling || coupling.length + related.length > remaining) return null;
 		return { citation, coauthor, related, coupling };
 	},
 
 	// Every paper retains its original ID. Deduplicate one bibliography at
 	// a time so temporary storage depends on its length, not all graph edges.
-	async citationLayer(items, scope, snapshot, shouldCancel) {
+	async citationLayer(items, scope, options) {
 		const resolver = CitationGraphResolver;
-		const index = await resolver.scopeIdentities(items, scope, { snapshot, shouldCancel });
+		const { snapshot, shouldCancel, evidence } = options;
+		const index = await resolver.scopeIdentities(items, scope, options);
 		if (!index || shouldCancel?.()) return null;
 		const citation = [];
 		const targets = new Map();
@@ -36,7 +37,7 @@ var CitationGraphRelations = {
 			const { id, entry } = snapshot.get(item.id);
 			targets.clear();
 			let overflow = false;
-			resolver.visitCitations(index, item, (cited, via) => {
+			resolver.visitGraphCitations(index, item, (cited, via) => {
 				const source = snapshot.get(cited);
 				if (!source) return;
 				const prior = targets.get(cited);
@@ -50,7 +51,7 @@ var CitationGraphRelations = {
 					citation.push(edge);
 				}
 				else if (!prior.via.includes(via)) prior.via.push(via);
-			}, entry);
+			}, entry, evidence);
 			if (overflow) return { overflow };
 			if (await yieldIfBusy() && shouldCancel?.()) return null;
 		}

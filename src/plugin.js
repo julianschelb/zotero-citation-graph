@@ -7,10 +7,10 @@
  */
 
 /* global Zotero, Services, IOUtils, PathUtils, Localization, CitationGraphResolver, CitationGraphModel, CitationGraphDesk */
-/* global CitationGraphSection, CitationGraphPreview, CitationGraphReader, CitationGraphLibraryReader */
+/* global CitationGraphPDFs, CitationGraphSection, CitationGraphPreview, CitationGraphReader, CitationGraphLibraryReader */
 /* global CitationGraphLibraryLayout, CitationGraphLibraryPane, CitationGraphLibraryColours, CitationGraphEditors */
 /* global CitationGraphBridge, CitationGraphPane, CitationGraphNavigation, CitationGraphReferenceImport, CitationGraphLibraryChanges */
-/* global CitationGraphNativeColours, CitationGraphBoards, CitationGraphCanvases, CitationGraphCanvasList, CitationGraphLookupReport */
+/* global CitationGraphNativeColours, CitationGraphBoards, CitationGraphCanvases, CitationGraphCanvasList, CitationGraphLookupReport, CitationGraphPDFActions */
 
 "use strict";
 
@@ -22,6 +22,7 @@ var CitationGraph = {
 	...CitationGraphReferenceImport,
 	...CitationGraphCanvases,
 	...CitationGraphLookupReport,
+	...CitationGraphPDFActions,
 
 	pluginID: "citation-graph@julianschelb.github.io",
 	TAB_TYPE: "citationgraph",          // no "-" allowed: Zotero splits tab types on it
@@ -69,6 +70,10 @@ var CitationGraph = {
 		Zotero.Prefs.set(`citationgraph.${name}`, value);
 	},
 
+	pdfs() {
+		return CitationGraphPDFs;
+	},
+
 	resolver() {
 		return CitationGraphResolver;
 	},
@@ -109,6 +114,7 @@ var CitationGraph = {
 		await step("preview", () => this.registerSection(true));
 		await step("section", () => this.registerSection());
 		await step("preferences", () => this.registerPrefPane());
+		await step("citation sources", () => this.watchCitationSources());
 		await step("notifier", () => this.registerNotifier());
 		await step("graph colour column", () => this.libraryColours.register(this.pluginID));
 		// Rename the tabs of a renamed board and close those of a deleted one.
@@ -188,6 +194,9 @@ var CitationGraph = {
 		release(() => CitationGraphResolver.cancelLookups?.());
 		release(() => this.closeLookupWindows?.());
 		release(() => this.closeMenus());
+		release(() => this.stopReading());
+		for (const id of this._sourceObservers.splice(0)) release(() => Zotero.Prefs.unregisterObserver(id));
+		release(() => this.pdfs().shutdown());
 		clearTimeout(this._refreshTimer);
 		if (this._notifierID) release(() => Zotero.Notifier.unregisterObserver(this._notifierID));
 		this._notifierID = null;
@@ -435,8 +444,6 @@ var CitationGraph = {
 		// "… Selected Items" needs a selection that leads to a regular item. Outside the library tab
 		// Zotero passes the tab's item instead: an attachment in the reader, nothing in a graph tab.
 		const needsItems = (ev, ctx) => ctx.setEnabled(CitationGraphModel.topLevel(ctx.items).length > 0);
-		// A lookup reports in the window the command was given in.
-		const commandWindow = ev => ev?.target?.ownerDocument?.defaultView || null;
 		const needsPaper = (ev, ctx) => ctx.setEnabled(ctx.items?.length === 1 && CitationGraphModel.topLevel(ctx.items).length === 1);
 		add({
 			menuID: "citation-graph-tools",
@@ -450,8 +457,13 @@ var CitationGraph = {
 					{ menuType: "menuitem", l10nID: "citation-graph-menu-open-selection", onCommand: (ev) => this.runFetchCommand(() => this.openGraphForSelection(ev.target.ownerDocument.defaultView)) },
 					{ menuType: "menuitem", l10nID: "citation-graph-menu-open-items", onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.openGraph(this.scopeForItems(ctx.items), { win: ev.target.ownerDocument.defaultView })) },
 					{ menuType: "separator" },
-					{ menuType: "menuitem", l10nID: "citation-graph-menu-fetch-selection", onCommand: (ev) => this.runFetchCommand(() => this.fetchForSelection(ev.target.ownerDocument.defaultView)) },
-					{ menuType: "menuitem", l10nID: "citation-graph-menu-fetch-items", onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchItems(ctx.items, { win: commandWindow(ev) })) },
+					...this.citationMenu("menu-selection"),
+					...this.citationMenu("menu-items"),
+					{
+						menuType: "menuitem", l10nID: "citation-graph-menu-stop-reading",
+						onShowing: (ev, ctx) => ctx.setEnabled(this._pdfReads.size > 0),
+						onCommand: () => this.stopReading()
+					},
 					{ menuType: "separator" },
 					{ menuType: "menuitem", l10nID: "citation-graph-menu-clear-cache", onCommand: () => this.runFetchCommand(() => this.clearCache()) },
 					{ menuType: "menuitem", l10nID: "citation-graph-menu-preferences", onCommand: () => this.openPreferences() }
@@ -464,7 +476,7 @@ var CitationGraph = {
 			target: "main/library/collection",
 			menus: [
 				{ menuType: "menuitem", l10nID: "citation-graph-collection-open", icon, onCommand: (ev, ctx) => this.runFetchCommand(() => this.openGraph(this.collectionMenuScope(ctx), { win: ev.target.ownerDocument.defaultView })) },
-				{ menuType: "menuitem", l10nID: "citation-graph-collection-fetch", icon, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchScope(this.collectionMenuScope(ctx), commandWindow(ev))) }
+				...this.citationMenu("collection", icon)
 			]
 		});
 		add({
@@ -474,7 +486,7 @@ var CitationGraph = {
 			menus: [
 				{ menuType: "menuitem", l10nID: "citation-graph-item-focus", icon, onShowing: needsPaper, onCommand: (ev, ctx) => this.runFetchCommand(() => this.openGraphForItem(ctx.items[0], ev.target.ownerDocument.defaultView)) },
 				{ menuType: "menuitem", l10nID: "citation-graph-item-open", icon, onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.openGraph(this.scopeForItems(ctx.items), { win: ev.target.ownerDocument.defaultView })) },
-				{ menuType: "menuitem", l10nID: "citation-graph-item-fetch", icon, onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.fetchItems(ctx.items, { win: commandWindow(ev) })) },
+				...this.citationMenu("item", icon),
 				{ menuType: "menuitem", l10nID: "citation-graph-item-canvas", icon: this.rootURI + "content/icons/canvas16.svg", onShowing: needsItems, onCommand: (ev, ctx) => this.runFetchCommand(() => this.chooseBoardFor(ctx.items, ev.target.ownerDocument.defaultView)) }
 			]
 		});
@@ -514,20 +526,7 @@ var CitationGraph = {
 			pluginID: this.pluginID,
 			header: { l10nID: name + "-header", icon: icon(16), darkIcon: icon(16, "-dark") },
 			sidenav: { l10nID: name + "-sidenav", icon: icon(20), darkIcon: icon(20, "-dark") },
-			sectionButtons: preview ? [] : [
-				{
-					type: "cg-open",
-					icon: this.rootURI + "content/icons/open16.svg",
-					l10nID: "citation-graph-section-button-open",
-					onClick: ({ item, doc }) => this.runFetchCommand(() => this.openGraphForItem(item, doc?.defaultView?.top))
-				},
-				{
-					type: "cg-fetch",
-					icon: this.rootURI + "content/icons/fetch16.svg",
-					l10nID: "citation-graph-section-button-fetch",
-					onClick: ({ item }) => this.runFetchCommand(() => this.fetchItems([item], { force: true }))
-				}
-			],
+			sectionButtons: preview ? [] : this.citationSectionButtons(),
 			onInit: ({ body, refresh }) => {
 				this._sections.set(body, refresh);
 			},
@@ -553,8 +552,13 @@ var CitationGraph = {
 				}
 				setEnabled(regular);
 			},
-			onRender: ({ body }) => {
+			onRender: ({ body, setSectionButtonStatus }) => {
 				body.classList.add(name);
+				if (!preview && setSectionButtonStatus) {
+					const { pdf, catalogue } = this.citationSources();
+					setSectionButtonStatus("cg-read", { hidden: !pdf });
+					setSectionButtonStatus("cg-fetch", { hidden: !catalogue });
+				}
 			},
 			onAsyncRender: async ({ body, item, setSectionSummary }) => {
 				body._cgAskedID = item?.id;
@@ -657,16 +661,20 @@ var CitationGraph = {
 		}
 	},
 
-	async collectForLookup(scope, entry = null) {
+	async collectForLookup(scope, entry = null, { local = false } = {}) {
 		const resolver = CitationGraphResolver;
 		const epoch = resolver._lookupEpoch;
 		// An import may have enlarged the scope before the tab has refreshed.
 		// Only the explicit Zotero menu command can look up the whole scope.
 		const visible = entry?.itemIDs;
 		if (entry && (entry.limited || !visible)) throw new Error("Open a graph before looking up citations.");
-		const items = visible ? await CitationGraphModel.scopeItems(scope, new Set(Array.from(visible, Number))) : null;
-		const data = await CitationGraphModel.collect(scope, items);
-		resolver.checkLookup(epoch);
+		// PDF reading loads the required fields in batches. Collecting every
+		// attachment and grouping the scope here would delay its first progress update.
+		const requested = visible ? new Set(Array.from(visible, Number)) : null;
+		const items = local || visible ? await CitationGraphModel.scopeItems(scope, requested) : null;
+		const data = local ? { items } : await CitationGraphModel.collect(scope, items);
+		// Switching to PDFs only cancels catalogue requests, not local work.
+		if (!local) resolver.checkLookup(epoch);
 		if (this._shuttingDown || entry?.closed) throw new Error("The view has closed.");
 		if (entry && (entry.limited || data.items.some(item => !entry.itemIDs.has(String(item.id))))) {
 			throw new Error("The graph changed. Start the lookup again.");
@@ -680,10 +688,6 @@ var CitationGraph = {
 		return this.fetchItems(items, { win });
 	},
 
-	async fetchForSelection(win = null) {
-		return this.fetchScope(this.scopeForSelection(win), win);
-	},
-
 	async clearCache() {
 		const win = Zotero.getMainWindow();
 		const ok = Services.prompt.confirm(win, "Citation Graph", this.string("citation-graph-clear-confirm", { count: CitationGraphResolver.size }));
@@ -693,8 +697,12 @@ var CitationGraph = {
 	// The Tools command confirms in Zotero. Settings confirms in its own pane.
 	async deleteCitationData() {
 		try {
-			await CitationGraphResolver.clear();
-			await CitationGraphDesk.clearThumbs();
+			this.stopReading();
+			// A failure of one store must not prevent clearing the others.
+			const stores = [() => CitationGraphResolver.clear(), () => this.pdfs().clear(), () => CitationGraphDesk.clearThumbs()];
+			const results = await Promise.allSettled(stores.map(async clear => clear()));
+			const failed = results.find(result => result.status === "rejected");
+			if (failed) throw failed.reason;
 		}
 		finally {
 			// Even a failed clear cancels in-flight lookups and invalidates their menus.
@@ -1024,7 +1032,7 @@ var CitationGraph = {
 		}
 		body._cgSection.render(info);
 		if (preview) return;
-		setSectionSummary(info.resolved ? this.string("citation-graph-section-summary", {
+		setSectionSummary(info.resolved || info.cites.length || info.citedBy.length ? this.string("citation-graph-section-summary", {
 			cites: info.cites.length, citedBy: info.citedBy.length
 		}) : "");
 	},

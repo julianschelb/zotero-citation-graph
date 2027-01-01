@@ -5,7 +5,7 @@
  * similar reference lists (bibliographic coupling). Nothing here touches the network or the UI.
  */
 
-/* global Zotero, CitationGraphResolver, CitationGraphScopes, CitationGraphSearch, CitationGraphRelations */
+/* global Zotero, CitationGraphResolver, CitationGraphScopes, CitationGraphSearch, CitationGraphRelations, CitationGraphEvidence */
 
 "use strict";
 
@@ -13,6 +13,7 @@ var CitationGraphModel = {
 	...CitationGraphScopes,
 	...CitationGraphSearch,
 	...CitationGraphRelations,
+	...CitationGraphEvidence,
 
 	pref(name, fallback) {
 		let value = Zotero.Prefs.get(`citationgraph.${name}`);
@@ -238,7 +239,7 @@ var CitationGraphModel = {
 	// The compact response keeps all directed citations. Pair analysis,
 	// bibliography suggestions and attachment scans belong to smaller scopes.
 	// A detailed build that ran out of budget hands over the papers it has read.
-	async buildCitations(scope, items, { shouldCancel, preferred, identities }, snapshot = null) {
+	async buildCitations(scope, items, { shouldCancel, preferred, identities, evidence }, snapshot = null) {
 		snapshot ||= await this.citationPapers(items, shouldCancel, preferred);
 		if (!snapshot) return null;
 		const total = items.length;
@@ -248,7 +249,7 @@ var CitationGraphModel = {
 			// the whole library, just like a hand-picked selection.
 			if (snapshot.size < items.length) items = items.filter(item => snapshot.has(item.id));
 			const identityScope = items.length < total ? { type: "items" } : identities;
-			relations = await this.citationLayer(items, identityScope, snapshot, shouldCancel);
+			relations = await this.citationLayer(items, identityScope, { snapshot, shouldCancel, evidence });
 			if (!relations || shouldCancel?.()) return null;
 			// Reduce a pathologically dense set instead of returning partial
 			// links, which would give incorrect local citation counts.
@@ -269,23 +270,28 @@ var CitationGraphModel = {
 		if (shouldCancel?.()) return null;
 		if (mode === "overview" && items.length > 1) return this.limitedScope(scope, items.length, "overview");
 		const identities = resultIDs && scope.type === "library" ? { type: "items" } : scope;
-		return this.buildDetail(scope, items, { shouldCancel, preferred, identities });
+		const evidence = await this.citationEvidence(items[0]?.libraryID);
+		if (shouldCancel?.()) return null;
+		const graph = await this.buildDetail(scope, items, { shouldCancel, preferred, identities, evidence });
+		if (graph) graph.sources = evidence.sources;
+		return graph;
 	},
 
 	async buildDetail(scope, items, options) {
 		if (items.length > this.MAX_ITEMS) return this.buildCitations(scope, items, options);
 
-		const { shouldCancel, identities } = options;
+		const { shouldCancel, identities, evidence } = options;
 		const context = await this.collect(scope, items);
 		if (shouldCancel?.()) return null;
 		const snapshot = new Map(items.map(item => [item.id, this.readPaper(item)]));
-		const relations = await this.buildRelations(items, identities, snapshot, shouldCancel);
+		const relations = await this.buildRelations(items, identities, { snapshot, shouldCancel, evidence });
 		if (shouldCancel?.()) return null;
 		if (!relations) return this.buildCitations(scope, items, options, snapshot);
 
 		const nodes = await this.loadNodes(items, context.groupOf, snapshot, shouldCancel);
 		if (!nodes || shouldCancel?.()) return null;
-		return this.graphData(scope, context, nodes, relations, { missing: this.missingWorks(items, { snapshot }).length });
+		const missing = evidence.sources.catalogue ? this.missingWorks(items, { snapshot }).length : 0;
+		return this.graphData(scope, context, nodes, relations, { missing });
 	},
 
 	graphData(scope, context, nodes, relations, extra) {
@@ -298,29 +304,6 @@ var CitationGraphModel = {
 			unresolved: nodes.filter(node => !node.resolved).length,
 			incomplete: nodes.filter(node => node.incomplete).length,
 			...extra
-		};
-	},
-
-	/** What the item-pane section shows for one item: the library items it cites and those citing it. */
-	async neighbours(item) {
-		const resolver = CitationGraphResolver;
-		const { cites, citedBy, openAlex, aliases } = await resolver.libraryEdges(item.libraryID, item.id);
-		const incoming = citedBy.get(item.id) || [];
-		const outgoing = cites.get(item.id) || [];
-		if (incoming.length || outgoing.length) await Zotero.Items.loadDataTypes([...incoming, ...outgoing], ["itemData"]);
-
-		const ordered = papers => papers.filter(paper => !paper.deleted)
-			.map(paper => ({ paper, ...resolver.meta(paper) }))
-			.sort((a, b) => (a.year || 0) - (b.year || 0) || a.title.localeCompare(b.title))
-			.map(row => row.paper);
-		const entry = resolver.entry(item);
-		const references = new Set(entry?.openalex?.referenced_works || []);
-		return {
-			outside: [...references].filter(id => !openAlex.has(id) && !aliases.has(id)),
-			cites: ordered(outgoing),
-			citedBy: ordered(incoming),
-			...this.citationSummary(entry),
-			sources: [entry?.openalex ? "OpenAlex" : null, entry?.s2 ? "Semantic Scholar" : null].filter(Boolean)
 		};
 	}
 };

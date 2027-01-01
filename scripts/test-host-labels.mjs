@@ -30,7 +30,10 @@ const layout = new host.CitationGraphLibraryLayout(win, {});
 for (const tab of Object.values(layout.tabList().buttons)) checkTip(tab, tab.textContent);
 checkTip(layout.emptyCanvas().children.at(-1), "New Canvas");
 
-const plugin = { pref: () => "", _libraryPanes: new Map(), tabOf: () => null, string: key => key };
+const plugin = {
+	pref: () => "", _libraryPanes: new Map(), tabOf: () => null, string: key => key,
+	citationSources: () => ({ pdf: true, catalogue: true })
+};
 const shelf = Object.assign(Object.create(host.CitationGraphCanvasList.prototype), { win, plugin, tree: element() });
 shelf.build();
 checkTip(shelf.toggle, "Collapse");
@@ -54,7 +57,8 @@ if (document.activeElement !== shelf.toggle) missing.push("Empty list focus");
 
 const body = Object.assign(element(), { ownerDocument: document });
 const section = new host.CitationGraphSection(plugin, body, {});
-section.render({ resolved: false, citedBy: [] });
+section.render({ resolved: false, cites: [], citedBy: [], outside: [] });
+checkTip(body.children.at(-2), "read");
 checkTip(body.children.at(-1), "lookup");
 checkTip(section.button("cg-more", "Show 12 more"), "Show 12 more");
 checkTip(section.button("cg-mini-open", "Open full graph"), "Open full graph");

@@ -7,19 +7,24 @@
 const tools = {
 	"menu-open-selection": "Show Graph of Selected Collection or Library",
 	"menu-open-items": "Show Graph of Selected Items",
-	"menu-fetch-selection": "Look Up Citations of Selected Collection or Library…",
-	"menu-fetch-items": "Look Up Citations of Selected Items…",
+	"menu-read-selection": "Read PDFs of Selected Collection or Library",
+	"menu-fetch-selection": "Look Up Selected Collection or Library Online…",
+	"menu-read-items": "Read PDFs of Selected Items",
+	"menu-fetch-items": "Look Up Selected Items Online…",
+	"menu-stop-reading": "Stop Reading PDFs",
 	"menu-clear-cache": "Delete Stored Citation Data…",
 	"menu-preferences": "Citation Graph Settings…"
 };
 const collections = {
 	"collection-open": "Show Citation Graph",
-	"collection-fetch": "Look Up Citations…"
+	"collection-read": "Read Citations from PDFs",
+	"collection-fetch": "Look Up Citations Online…"
 };
 const items = {
 	"item-focus": "Show in Citation Graph",
 	"item-open": "Show Citation Graph of Selected Items",
-	"item-fetch": "Look Up Citations of Selected Items…",
+	"item-read": "Read Citations from Selected PDFs",
+	"item-fetch": "Look Up Citations Online…",
 	"item-canvas": "Add to Canvas…"
 };
 
@@ -170,29 +175,31 @@ async function scenario(dev) {
 		};
 		await dev.step("Tools before selection", async () => {
 			await select();
-			await menu(dev, "empty-tools", tools, ["menu-open-items", "menu-fetch-items"]);
+			await menu(dev, "empty-tools", tools, ["menu-open-items", "menu-read-items", "menu-fetch-items", "menu-stop-reading"]);
 		});
 		await dev.step("collection commands", async () => {
 			const plugin = Zotero.CitationGraph;
-			const { openGraph, fetchScope } = plugin;
+			const { openGraph, readPDFScope, fetchScope } = plugin;
 			const targets = dev.report.menuTargets = [];
 			try {
-				plugin.openGraph = async scope => targets.push(scope);
-				plugin.fetchScope = async scope => targets.push(scope);
+				plugin.openGraph = async scope => targets.push({ action: "open", scope });
+				plugin.readPDFScope = async scope => targets.push({ action: "read", scope });
+				plugin.fetchScope = async scope => targets.push({ action: "fetch", scope });
 				await menu(dev, "collection", collections, [], root => {
 					for (const key of Object.keys(collections)) command(root, key).doCommand();
 				});
-				await dev.until(() => targets.length === 2, 3000, "two collection commands");
-				check(targets.every(scope => scope?.type === "collection" && scope.id === collection.id),
+				await dev.until(() => targets.length === 3, 3000, "three collection commands");
+				check(targets.map(target => target.action).join() === "open,read,fetch", "Incorrect collection command");
+				check(targets.every(({ scope }) => scope?.type === "collection" && scope.id === collection.id),
 					"Expected collection " + collection.id + ", got " + JSON.stringify(targets));
 			}
 			finally {
-				Object.assign(plugin, { openGraph, fetchScope });
+				Object.assign(plugin, { openGraph, readPDFScope, fetchScope });
 			}
 		});
 		await dev.step("one paper and Tools", async () => {
 			await select(papers[0]);
-			await menu(dev, "paper-tools", tools, []);
+			await menu(dev, "paper-tools", tools, ["menu-stop-reading"]);
 			await menu(dev, "paper", items, []);
 		});
 		await dev.step("multiple papers", async () => {

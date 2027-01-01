@@ -274,6 +274,9 @@ async function scenario(dev) {
 		// Keyboard: the arrow keys reach a count, it opens its list, and the list selects papers.
 		table.selection.clearSelection();
 		await wait(() => !app.selected.size, "cleared selection");
+		await dev.wait(180);
+		check(timeline().plan.rows === 2 && chips.every(chip => chip.isConnected),
+			"Showing the PDF command changed the Timeline height or replaced its year buttons");
 		key("Home");
 		doc().querySelector("svg.graph").focus();
 		for (let presses = 0; presses < 40 && !doc().activeElement.classList.contains("tl-count"); presses++) {

@@ -45,7 +45,7 @@ async function chooseConfirmation(dev, control, accept) {
 
 function geometry(win) {
 	const pane = win.document.getElementById("citation-graph-prefs");
-	const controls = [...pane.querySelectorAll("input, checkbox, #cg-clear, #cg-cache-info")];
+	const controls = [...pane.querySelectorAll("input, checkbox, #cg-sources, #cg-clear, #cg-cache-info")];
 	const bounds = controls.map(element => {
 		const { x, y, width, height } = element.getBoundingClientRect();
 		const name = element.getAttribute("label") || pane.querySelector('label[control="' + element.id + '"]')?.value || element.value;
@@ -100,6 +100,18 @@ async function scenario(dev) {
 		option.click();
 		await wait(() => !option.checked && plugin.pref(name) === false, "turn off " + name);
 	};
+	// Dispatch through the installed pane so a broken command binding cannot
+	// be hidden by changing the preference directly from the test.
+	const chooseSources = async mode => {
+		const menu = field("sources");
+		menu.value = mode;
+		menu.dispatchEvent(new settings.Event("command", { bubbles: true }));
+		await wait(() => plugin.pref("sources") === mode && menu.value === mode, "choose " + mode);
+		check(field("read-on-open").disabled === (mode === "catalogue"), "Wrong PDF controls in " + mode);
+		for (const control of ["use-s2", "s2-key", "oa-key", "mailto"]) {
+			check(field(control).disabled === (mode === "pdf"), "Wrong state of " + control + " in " + mode);
+		}
+	};
 	const type = async (control, name, value) => {
 		const input = field(control);
 		input.focus();
@@ -113,11 +125,17 @@ async function scenario(dev) {
 			await open();
 			await capture("initial");
 			const notice = settings.document.getElementById("citation-graph-prefs").textContent;
-			for (const text of ["titles and DOIs", "OpenAlex", "Semantic Scholar", "library items unchanged"]) {
+			for (const text of ["local PDFs", "stay on this computer", "Look Up Online", "OpenAlex", "Semantic Scholar"]) {
 				check(notice.includes(text), "Missing explanation of " + text);
 			}
+			check(/titles (and|or) DOIs/.test(notice), "Missing explanation of the data sent online");
+			check(field("sources").value === "both" && field("read-on-open").checked && plugin.citationSources().readOnOpen,
+				"Expected automatic local reading and optional online lookup");
 			check(field("cache-info").value.includes(String(count)), "Missing cache count");
 		});
+		await act("Use only local PDFs", () => chooseSources("pdf"));
+		await act("Use only online catalogues", () => chooseSources("catalogue"));
+		await act("Restore both sources", () => chooseSources("both"));
 		await act("Make more room for the settings", async () => {
 			settings.resizeTo(1190, 800);
 			await wait(() => settings.innerWidth >= 1000, "wide settings");
@@ -140,6 +158,7 @@ async function scenario(dev) {
 	await use("S03", "Keep Zotero’s usual PDF handling and use only OpenAlex", async act => {
 		await act("Disable Semantic Scholar", () => toggle("use-s2", "useSemanticScholar"));
 		await act("Turn off Related links", () => toggle("related", "includeRelated"));
+		await act("Read PDFs only when requested", () => toggle("read-on-open", "readOnOpen"));
 		await act("Turn off the side reader", () => toggle("library-reader", "libraryReader"));
 		await act("Close Settings", close);
 		await act("Reopen Settings and verify each choice", async () => {
@@ -148,7 +167,8 @@ async function scenario(dev) {
 			for (const name of ["oa-key", "s2-key"]) {
 				check(field(name).value === "fixture-" + name && field(name).type === "password", "Lost masked key " + name);
 			}
-			for (const name of ["use-s2", "related", "library-reader"]) check(!field(name).checked, "Reset " + name);
+			for (const name of ["use-s2", "related", "library-reader", "read-on-open"]) check(!field(name).checked, "Reset " + name);
+			check(field("sources").value === "both", "Reset citation sources");
 			await capture("reopened");
 		});
 	});
@@ -204,7 +224,8 @@ async function scenario(dev) {
 			dev.report.restarted = true;
 			const registrations = ["_windows", "_tabs", "_sections", "_toolbarButtons", "_libraryPanes", "_libraryReaders", "_canvasLists"];
 			for (const name of registrations) check(!plugin[name].size, "Leaked registration " + name);
-			check(!plugin._notifierID && !plugin._lookupPreference && !plugin._prefPaneID && !plugin._menuIDs.length, "Leaked callbacks or Settings");
+			check(!plugin._sourceObservers.length && !plugin._notifierID && !plugin._lookupPreference
+				&& !plugin._prefPaneID && !plugin._menuIDs.length, "Leaked callbacks or Settings");
 			check(!oldList.isConnected && !page.isConnected && !oldControls.some(button => button.isConnected), "Stale UI");
 			check(!panel.removeListeners.length && !panel.layout.observer && !panel.table, "Panel still listening after disable");
 			check(restarted._toolbarButtons.size === oldControls.length && restarted._libraryPanes.has(view), "Duplicate or missing toolbar");
@@ -215,11 +236,12 @@ async function scenario(dev) {
 			await open();
 			await wait(() => field("mailto").value === "reader@example.invalid", "restarted preference controls");
 			check(!field("use-s2").checked && !field("library-reader").checked && !field("related").checked, "Options reset on disable");
+			check(field("sources").value === "both" && !field("read-on-open").checked, "Citation settings reset on disable");
 			await capture("restarted");
 			// A temporary data path is much longer than a usual home directory.
 			// A count and its command must still be readable at normal window width.
 			for (const { width, name, bounds } of state.sizes) {
-				check(bounds.length === 8, "Missing settings controls");
+				check(bounds.length === 10, "Missing settings controls");
 				for (const box of bounds) {
 					const label = name + " " + box.id;
 					check(box.named && box.tooltip && box.width && box.height, "Unnamed or empty control " + label);
@@ -232,11 +254,12 @@ async function scenario(dev) {
 		await act("Uninstall the test copy and return to the ordinary library", async () => {
 			const active = Zotero.CitationGraph;
 			const nodes = [...active._toolbarButtons, ...Array.from(active._canvasLists.values(), list => list.root)];
-			check(active._lookupPreference && nodes.length >= 3, "Missing subscriptions before uninstall");
+			check(active._sourceObservers.length === 2 && active._lookupPreference && nodes.length >= 3, "Missing subscriptions before uninstall");
 			await dev.uninstallTestPlugin();
 			const features = ["_windows", "_tabs", "_sections", "_toolbarButtons", "_libraryPanes", "_libraryReaders", "_canvasLists"];
 			for (const name of features) check(!active[name].size, "Leaked registration " + name);
-			check(!active._lookupPreference && !active._notifierID && !active._prefPaneID && !active._menuIDs.length, "Registrations left after uninstall");
+			check(!active._sourceObservers.length && !active._lookupPreference && !active._notifierID
+				&& !active._prefPaneID && !active._menuIDs.length, "Registrations left after uninstall");
 			check(!nodes.some(node => node.isConnected) && !active.nativeColours.watched.size, "Controls or theme listeners left after uninstall");
 			check(ids.every(id => Zotero.Items.get(id)), "Uninstall removed a library record");
 		});

@@ -110,7 +110,7 @@ async function commands(dev, graph, urls) {
 
 	const missing = app.nodes.find(item => !item.doi && !item.pdf);
 	dev.call(graph.tab, "select", []);
-	await choose(dev, row(missing.id), "Look Up Its Citations", {
+	await choose(dev, row(missing.id), "Look Up Online", {
 		context: true, disabled: ["Open PDF", "Open DOI in Browser"]
 	});
 	await dev.until(() => lookups.length === 1 && !find("#tb-lookup").disabled, 5000, "single lookup");
@@ -122,7 +122,7 @@ async function commands(dev, graph, urls) {
 	const connected = [paper.id, ...app.neighbours(paper.id)];
 	await choose(dev, row(paper.id), "Select Connected Items", { context: true });
 	await dev.until(() => sameIDs(app.selected, connected), 5000, "connected items");
-	await display("Look Up All Citations Again");
+	await display("Look Up All Citations Online Again");
 	await dev.until(() => lookups.length === 2 && !find("#tb-lookup").disabled, 5000, "forced lookup");
 	check(lookups[1].force && sameIDs(new Set(lookups[1].ids), app.nodes.map(item => item.id)), "Wrong lookup scope");
 	await display("Keyboard Shortcuts");
