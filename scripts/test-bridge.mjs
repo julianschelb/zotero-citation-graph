@@ -34,11 +34,11 @@ const refused = error => [{ cgReply: 1, ok: false, error }];
 	assert.deepEqual(posted, [{ cgReply: 1, ok: true, result: "a" }, { cgReply: 2, ok: true, result: null }]);
 }
 
-// The first paint of a restored board posts its selection. A quick close
+// The first paint of a restored graph posts its selection. A quick close
 // can retire the session before the queued message reaches the browser.
 {
 	const entry = { itemIDs: new Set(["7"]), libraryPane: { selectRows() { throw Error("changed a closed view"); } } };
-	const { deliver, posted } = connect(plugin.makeHost("canvas", entry));
+	const { deliver, posted } = connect(plugin.makeHost("graph", entry));
 	await deliver(call("select", [["8"]]));
 	assert.deepEqual(posted.splice(0), refused("A selected paper is no longer in this view."));
 	logged.length = 0;
@@ -153,14 +153,14 @@ const refused = error => [{ cgReply: 1, ok: false, error }];
 	assert.deepEqual(posted.splice(0), [{ cg: "start" }]);
 	// Only the host decides that a tab is closing. A page that sends the event
 	// on its own gets an ordinary save, with its size limit.
-	snapshot(JSON.stringify({ state: { view: "desk" }, edit: 3 }));
-	assert.deepEqual(calls.splice(0), [['{"view":"desk"}', 3, false]]);
+	snapshot(JSON.stringify({ state: { view: "timeline" }, edit: 3 }));
+	assert.deepEqual(calls.splice(0), [['{"view":"timeline"}', 3, false]]);
 	session.closed = true;
-	snapshot(JSON.stringify({ state: { view: "desk" }, edit: 4 }));
-	assert.deepEqual(calls.splice(0), [['{"view":"desk"}', 4, true]]);
+	snapshot(JSON.stringify({ state: { view: "timeline" }, edit: 4 }));
+	assert.deepEqual(calls.splice(0), [['{"view":"timeline"}', 4, true]]);
 
 	// The page controls the event: anything but one JSON string is dropped before the host sees it.
-	snapshot({ state: { view: "desk" }, edit: 4 });
+	snapshot({ state: { view: "timeline" }, edit: 4 });
 	assert.deepEqual([calls, logged], [[], []]);
 	snapshot("{");
 	assert.equal(calls.length, 0);

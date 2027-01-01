@@ -64,7 +64,7 @@ var CitationGraphHost = {
 		const { entry, plugin } = session;
 		return {
 			select(ids) {
-				// A tab can close between painting its saved cards and delivering
+				// A tab can close between painting its graph and delivering
 				// the initial selection. There is no longer a pane to update.
 				if (session.closed) return;
 				// The page counts what it announces. Zotero's list answers with the number it has heard.

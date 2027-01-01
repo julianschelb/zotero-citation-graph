@@ -63,23 +63,7 @@ var CitationGraphBridge = {
 			reply.error = String((e && e.message) || e);
 			Zotero.logError(e);
 		}
-		if (frame.contentDocument === document) this.sendReply(frame, reply);
-	},
-
-	/** Nothing here reads a PDF again once it is sent, and it can be 80 MB: move
-	 * its buffer to the page. Every other reply is small enough to copy. */
-	sendReply(frame, reply) {
-		const buffer = reply.result?.bytes?.buffer;
-		if (buffer) {
-			try {
-				frame.contentWindow.postMessage(reply, "*", [buffer]);
-				return;
-			}
-			catch (error) {
-				Zotero.logError(error);
-			}
-		}
-		this.post(frame, reply);
+		if (frame.contentDocument === document) this.post(frame, reply);
 	},
 
 	connectPage(frame, document) {

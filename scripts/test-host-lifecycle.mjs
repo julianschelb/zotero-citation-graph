@@ -21,8 +21,6 @@ function createHost() {
 	loadScript(context, "src/plugin.js");
 	// The windows below have no styles to resolve. test-native-colours.mjs has one that does.
 	context.CitationGraphNativeColours.read = () => null;
-	// These hosts have no folder of boards. test-boards.mjs reads and writes one.
-	Object.assign(context.CitationGraphBoards, { async scanLegacy() {}, async reset() {}, async index() { return { boards: [] }; } });
 	return { ...data, plugin: context.CitationGraph, context, errors };
 }
 
@@ -398,31 +396,6 @@ const scenarios = {
 		]);
 	},
 
-	async "a PDF is handed to the page without a second copy"() {
-		const { plugin } = createHost();
-		const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
-		const sent = [];
-		const page = { postMessage: (message, origin, transfer) => sent.push({ message, transfer }) };
-		const host = { pdf: async () => ({ bytes, version: "v1" }), thumb: async () => bytes, pdfVersion: async () => "v1" };
-		const frame = { contentWindow: page, contentDocument: { documentURI: plugin.PAGE }, _cgHost: host };
-		const call = method => plugin.handleMessage({ source: page, data: { cg: "call", id: method, method, args: [] } }, frame);
-		for (const method of ["pdf", "thumb", "pdfVersion"]) await call(method);
-		const [pdf, thumb, version] = sent;
-		assert.equal(pdf.message.result.bytes, bytes);
-		assert.equal(pdf.transfer.length, 1);
-		assert.equal(pdf.transfer[0], bytes.buffer, "the buffer moves with the reply");
-		assert.ok(!thumb.transfer?.length && !version.transfer?.length, "small replies are copied");
-
-		// A window that cannot take the buffer over still gets its answer.
-		page.postMessage = (message, origin, transfer) => {
-			if (transfer?.length) throw new Error("The buffer could not be transferred.");
-			sent.push({ message });
-		};
-		await call("pdf");
-		assert.equal(sent[3].message.result.bytes, bytes);
-		assert.deepEqual(errors.splice(0).map(error => error.message), ["The buffer could not be transferred."]);
-	},
-
 	async "the page cannot choose what kind of file it exports"() {
 		const { plugin } = createHost();
 		const saved = [];
@@ -599,7 +572,7 @@ const scenarios = {
 			["add", "item", [1]], ["modify", "item", [1]], ["modify", "item", [highlight, 1]], ["modify", "item", [unloaded]],
 			["add", "item", [note]], ["modify", "item", [note]], ["add", "item", [attachment]], ["modify", "item", [attachment]],
 			["trash", "item", [1]], ["trash", "item", [highlight]], ["delete", "item", [erased]], ["delete", "item", [1]],
-			// All Zotero sends when a download has put a PDF on disk, where the Desk reads it.
+			// All Zotero sends when a download has put a PDF on disk, where the reader opens it.
 			["redraw", "item", [attachment]], ["redraw", "item", [1]], ["redraw", "item", []],
 			["add", "collection-item", ["7-1"]], ["remove", "collection-item", ["7-1"]],
 			["add", "item-tag", ["1-9"]], ["modify", "item-tag", ["1-9"]], ["remove", "item-tag", ["1-9"]],
