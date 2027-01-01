@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.2 - 2027-01-01
+
+- The graph button now uses the three connected dots from the Citations sidebar. The PDF button shows the letters PDF.
+- Choose Extract References to find links in local PDFs or Look Up References Online to check the catalogues.
+- In narrow graph panels, the reference actions sit above the item count and zoom controls.
+
 ## 0.12.1 - 2027-01-01
 
 - If you look up papers with Semantic Scholar turned off, you can now check those papers after turning it on. The lookup count updates in open graphs. Changing the setting sends no requests.

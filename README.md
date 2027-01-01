@@ -17,7 +17,7 @@
 
 ## Install
 
-1. Download [Citation Graph 0.12.1 (.xpi)](https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.12.1/citation-graph-0.12.1.xpi) for Zotero 8 through 11.
+1. Download [Citation Graph 0.12.2 (.xpi)](https://github.com/julianschelb/zotero-citation-graph/releases/download/v0.12.2/citation-graph-0.12.2.xpi) for Zotero 8 through 11.
 2. In Zotero, open Tools → Plugins. Click the gear, choose Install Plugin From File… and select the downloaded file.
 3. Choose a collection with papers and click Citation Graph beside New Note in Zotero’s toolbar.
 4. Citation Graph automatically extracts references from local PDFs. Choose Look Up References Online for additional links and citation counts.
