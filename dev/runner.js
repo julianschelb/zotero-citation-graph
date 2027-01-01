@@ -518,20 +518,27 @@ var CitationGraphDev = {
 			colls.push(c);
 		}
 		let items = [], groupOf = [];
-		await Zotero.DB.executeTransaction(async () => {
-			for (let i = 0; i < n; i++) {
-				let g = Math.floor(rand() * collections);
-				let item = new Zotero.Item("journalArticle");
-				item.libraryID = libraryID;
-				item.setField("title", `${topics[g % topics.length]} ${nouns[Math.floor(rand() * nouns.length)]} for ${nouns[Math.floor(rand() * nouns.length)]}: Study ${i + 1}`);
-				item.setField("date", String(1985 + Math.floor(40 * (i / n)) + Math.floor(rand() * 2)));
-				item.setCreators([{ lastName: names[Math.floor(rand() * names.length)], firstName: "A.", creatorType: "author" }, { lastName: names[Math.floor(rand() * names.length)], firstName: "B.", creatorType: "author" }]);
-				item.setCollections([colls[g].id]);
-				await item.save();
-				items.push(item);
-				groupOf.push(g);
-			}
-		});
+		// Zotero runs rollback callbacks when another writer waits 30 seconds.
+		// Keep imports short so it cannot unload a paper during its own save.
+		const batchSize = 250;
+		const saveOptions = n > batchSize ? { skipSelect: true } : undefined;
+		for (let start = 0; start < n; start += batchSize) {
+			const end = Math.min(start + batchSize, n);
+			await Zotero.DB.executeTransaction(async () => {
+				for (let i = start; i < end; i++) {
+					let g = Math.floor(rand() * collections);
+					let item = new Zotero.Item("journalArticle");
+					item.libraryID = libraryID;
+					item.setField("title", `${topics[g % topics.length]} ${nouns[Math.floor(rand() * nouns.length)]} for ${nouns[Math.floor(rand() * nouns.length)]}: Study ${i + 1}`);
+					item.setField("date", String(1985 + Math.floor(40 * (i / n)) + Math.floor(rand() * 2)));
+					item.setCreators([{ lastName: names[Math.floor(rand() * names.length)], firstName: "A.", creatorType: "author" }, { lastName: names[Math.floor(rand() * names.length)], firstName: "B.", creatorType: "author" }]);
+					item.setCollections([colls[g].id]);
+					await item.save(saveOptions);
+					items.push(item);
+					groupOf.push(g);
+				}
+			});
+		}
 		await CitationGraphResolver.load();
 		items.forEach((item, i) => {
 			let refs = new Set();
