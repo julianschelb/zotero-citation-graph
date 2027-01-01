@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Citation Graph",
-  "version": "0.12.2",
-  "description": "Find citations in local PDFs, explore connections in Graph and Timeline, and arrange papers on Canvas. Online citation lookup is optional.",
+  "version": "0.13.0",
+  "description": "Find citations in local PDFs and explore connections in Graph and Timeline. Online citation lookup is optional.",
   "author": "Julian Schelb",
   "homepage_url": "https://github.com/julianschelb/zotero-citation-graph",
   "icons": {

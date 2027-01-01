@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0 - 2027-01-01
+
+- Canvas has moved to [Paper Canvas](https://github.com/julianschelb/zotero-paper-canvas/releases/latest). Install it to copy your saved boards. The originals stay in the Zotero data folder.
+- Graph and Timeline keep their saved views. If you have canvases, the library panel shows a link to Paper Canvas once.
+- With both plugins installed, choose Add to Canvas on a paper or drag it from the graph's list. A paper card can take you back to Citation Graph. Both panels use the same space and PDF reader.
+
 ## 0.12.2 - 2027-01-01
 
 - The graph button now uses the three connected dots from the Citations sidebar. The PDF button shows the letters PDF.
