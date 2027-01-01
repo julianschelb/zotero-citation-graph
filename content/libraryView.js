@@ -70,19 +70,8 @@
 			if (selected.length === this.selected.size && selected.every(id => this.selected.has(id))) return;
 			const added = selected.find(id => !this.selected.has(id));
 			this.select(selected, { record: false, notify: false });
-			// Graph and Timeline bring the paper into view once the selection rests. A canvas stays where it is.
+			// Graph and Timeline bring the paper into view once the selection rests.
 			if (added) this.view.revealSoon?.(added);
-		},
-
-		/** Papers that the host has just allowed on this board, from a drop on the
-		 * page or from a command in Zotero. Without a place they go beside the cards. */
-		async dropLibraryPapers(ids, x, y) {
-			if (!this.settings.board || !Array.isArray(ids) || !ids.length) return;
-			if (ids.some(id => !this.byID.has(String(id)))) await this.refresh("detail");
-			const canvas = this.view?.canvas;
-			if (!canvas?.active) return;
-			const placed = Number.isFinite(x) && Number.isFinite(y);
-			canvas.addLibraryPapers(ids, placed ? canvas.point({ clientX: x, clientY: y }) : undefined);
 		},
 
 		// Open in Tab may reuse a matching tab that is still starting up.
@@ -184,7 +173,7 @@
 			const paper = this.selected.size === 1 && this.byID.get(this.selected.values().next().value);
 			const summary = paper ? paper.label : this.selected.size ? `${this.selected.size} selected` : "";
 			message.textContent = message.title = summary ? items + " · " + summary : items;
-			if (!this.selected.size && !this.settings.board && count) this.libraryCitationCommands(message);
+			if (!this.selected.size && count) this.libraryCitationCommands(message);
 			if (!paper || !this.hidden.has(paper.g)) return;
 
 			// A row can be selected in Zotero even when its group is hidden here.

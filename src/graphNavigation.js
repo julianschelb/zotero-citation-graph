@@ -1,7 +1,7 @@
 /* Route graph actions to the originating Zotero window. Validate item access
  * again whenever a request crosses the asynchronous host/page boundary.
  */
-/* global Zotero, Components, CitationGraphResolver, CitationGraphModel */
+/* global Zotero, CitationGraphResolver, CitationGraphModel */
 "use strict";
 
 var CitationGraphNavigation = {
@@ -27,8 +27,6 @@ var CitationGraphNavigation = {
 		button.setAttribute("data-l10n-id", "citation-graph-toolbar-back");
 		button.addEventListener("command", () => {
 			this.clearGraphReturn(destination);
-			// A canvas is found by its board. Its papers are not a scope to open a graph for.
-			if (entry.board) return this.runFetchCommand(() => this.openCanvas(entry.board, { win }));
 			const focus = entry.itemIDs.has(sourceID) ? sourceID : null;
 			this.runFetchCommand(() => this.openGraph(entry.scope, { win, focus }));
 		});
@@ -103,30 +101,6 @@ var CitationGraphNavigation = {
 			notes: notes.map(note => ({ id: String(note.id), key: note.key, title: note.getNoteTitle() || "Untitled Note" })),
 			collections: collections.sort((a, b) => a.title.localeCompare(b.title))
 		};
-	},
-
-	/** Read just the pinned child. A saved Desk may outlive the note or its link to the paper. */
-	async deskNote(entry, itemID, noteKey) {
-		if (typeof noteKey !== "string" || !/^[A-Z0-9]{8}$/.test(noteKey)) return null;
-		const attachedNote = () => {
-			if (entry.closed) return null;
-			const paper = this.sourcePaper(entry, itemID);
-			const note = Zotero.Items.getByLibraryAndKey(paper.libraryID, noteKey);
-			if (!note || note.deleted || !note.isNote() || note.libraryID !== paper.libraryID ||
-				note.parentID !== paper.id || !paper.getNotes().includes(note.id)) return null;
-			return note;
-		};
-		const note = attachedNote();
-		if (!note) return null;
-		await Zotero.Items.loadDataTypes([note], ["itemData", "note"]);
-		if (attachedNote() !== note) return null;
-
-		// Gecko's text encoder handles entities and paragraphs without inserting
-		// Zotero's HTML or loading its embedded images into the Desk.
-		const { classes, interfaces } = Components;
-		const parser = classes["@mozilla.org/parserutils;1"].getService(interfaces.nsIParserUtils);
-		const text = parser.convertToPlainText(note.getNote(), 0, 0).trim();
-		return { id: String(note.id), key: note.key, title: note.getNoteTitle() || "Untitled Note", text };
 	},
 
 	/** Reject stale navigation before it can switch the active library tab.

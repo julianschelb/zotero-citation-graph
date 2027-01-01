@@ -12,7 +12,7 @@ var CitationGraphSection = class {
 		this.plugin = plugin;
 		this.body = body;
 		this.item = item;
-		// A detached row must never keep a closed tab's browser or Desk alive.
+		// A detached row must never keep a closed tab's browser alive.
 		this.tabID = plugin.tabOf(body)?.tabID;
 		this.epoch = CitationGraphResolver._lookupEpoch;
 		this.works = new Map();

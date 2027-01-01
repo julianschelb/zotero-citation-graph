@@ -10,11 +10,6 @@
 	-moz-context-properties: fill, fill-opacity;
 	fill: var(--fill-secondary);
 }
-.icon-item-type[data-item-type="citation-graph-canvas"] {
-	background: url("icons/canvas16.svg") no-repeat center/contain;
-	-moz-context-properties: fill, fill-opacity;
-	fill: var(--fill-secondary);
-}
 .citation-graph-tb {
 	list-style-image: url("icons/glyph20.svg");
 	-moz-context-properties: fill, fill-opacity;
@@ -42,94 +37,6 @@
 	list-style-image: url("chrome://zotero/skin/20/universal/arrow-left.svg");
 	-moz-context-properties: fill;
 	fill: currentColor;
-}
-
-/* The canvases of the selected library, below Zotero's collection tree. Rows
-   have the height, inset and highlight of the rows of that tree. */
-.cg-canvases {
-	flex: none;
-	display: flex;
-	flex-direction: column;
-	min-height: 0;
-	max-height: 40%;
-	padding: 2px 8px 6px;
-	border-top: var(--material-panedivider);
-	background: var(--material-sidepane);
-	color: var(--fill-primary);
-	--cg-row: 28px;
-}
-:root[zoteroUIDensity="compact"] .cg-canvases { --cg-row: 22px; }
-.cg-canvases button {
-	appearance: none;
-	margin: 0;
-	padding: 0;
-	border: none;
-	background: transparent;
-	font: inherit;
-	color: inherit;
-}
-.cg-canvases-head { display: flex; align-items: center; gap: 2px; }
-.cg-canvases-toggle {
-	flex: 1;
-	display: flex;
-	align-items: center;
-	gap: 4px;
-	min-width: 0;
-	height: var(--cg-row);
-	padding-inline: 4px;
-	border-radius: 5px;
-	text-align: start;
-	color: var(--fill-secondary);
-	font-weight: 590;
-}
-.cg-canvases-twisty, .cg-canvases-icon, .cg-canvases-new::before {
-	flex: none;
-	width: 16px;
-	height: 16px;
-	background-color: currentColor;
-}
-.cg-canvases-twisty {
-	mask: url("chrome://zotero/skin/8/universal/chevron-8.svg") center / 8px no-repeat;
-	transition: transform .12s ease-out;
-}
-.cg-canvases-toggle[aria-expanded="false"] .cg-canvases-twisty { transform: rotate(-90deg); }
-.cg-canvases-toggle[aria-expanded="false"] .cg-canvases-twisty:dir(rtl) { transform: rotate(90deg); }
-.cg-canvases-new {
-	display: grid;
-	place-items: center;
-	width: 24px;
-	height: 24px;
-	border-radius: 5px;
-	color: var(--fill-secondary);
-}
-.cg-canvases-new::before {
-	content: "";
-	mask: url("chrome://zotero/skin/16/universal/plus.svg") center / contain no-repeat;
-}
-.cg-canvases-new:hover { background-color: var(--fill-quinary); }
-.cg-canvases :is(button, .cg-canvases-row):focus-visible { outline: 2px solid var(--accent-blue); outline-offset: -2px; }
-.cg-canvases-list { overflow-y: auto; min-height: 0; }
-.cg-canvases-list[hidden] { display: none; }
-.cg-canvases-row {
-	display: flex;
-	align-items: center;
-	gap: 4px;
-	height: var(--cg-row);
-	padding-inline: 24px 6px;
-	border-radius: 5px;
-	cursor: default;
-}
-.cg-canvases-icon {
-	color: var(--fill-secondary);
-	background: url("icons/canvas16.svg") no-repeat center / contain;
-	-moz-context-properties: fill, fill-opacity;
-	fill: currentColor;
-}
-.cg-canvases-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cg-canvases-row[aria-current="true"] { background-color: var(--color-quarternary-on-sidepane, var(--fill-quinary)); }
-.cg-canvases-empty { padding-inline: 24px 6px; line-height: var(--cg-row); color: var(--fill-tertiary); }
-@media (prefers-reduced-motion: reduce) {
-	.cg-canvases-twisty { transition: none; }
 }
 
 /* Graph and optional PDF | item pane | Zotero section buttons */
@@ -497,7 +404,7 @@
 	min-width: 0;
 	min-height: 0;
 }
-.cg-library-reader:not(.cg-library-grid) > .cg-reader {
+.cg-library-reader:not([data-paper-grid]) > .cg-reader {
 	width: min(55%, 900px);
 	min-width: 300px;
 	max-width: calc(100% - 330px);
@@ -506,8 +413,8 @@
    sliver of space while the library becomes narrower. */
 @container cg-library (max-width: 649px) {
 	.cg-library-reader > splitter { display: none; }
-	.cg-library-reader:not(.cg-library-grid) > div { flex-basis: 100%; height: 40%; }
-	.cg-library-reader:not(.cg-library-grid) > .cg-reader {
+	.cg-library-reader:not([data-paper-grid]) > div { flex-basis: 100%; height: 40%; }
+	.cg-library-reader:not([data-paper-grid]) > .cg-reader {
 		flex: 0 0 100%;
 		max-width: none;
 		height: 60%;
@@ -527,7 +434,7 @@
 	grid-template-columns: var(--cg-list-size) 1px minmax(0, 1fr) var(--cg-pdf-gap) var(--cg-pdf-size);
 	grid-template-rows: minmax(0, 1fr);
 }
-.cg-library-grid.cg-library-reader { --cg-pdf-gap: 1px; }
+.cg-library-grid[data-paper-pdf] { --cg-pdf-gap: 1px; }
 .cg-library-grid[data-cg-grid="below"] {
 	grid-template-areas:
 		"list  reader-split reader"
@@ -542,9 +449,9 @@
 	grid-template-rows: var(--cg-list-size) 1px minmax(0, 1fr) var(--cg-pdf-gap) var(--cg-pdf-size);
 }
 .cg-library-grid > .cg-library-tree { grid-area: list; }
-.cg-library-grid > .cg-reader { grid-area: reader; }
+.cg-library-grid > [data-paper-reader] { grid-area: reader; }
 .cg-library-grid > splitter { display: none; }
-.cg-library-grid > :is(.cg-library-tree, .cg-reader) {
+.cg-library-grid > :is(.cg-library-tree, [data-paper-reader]) {
 	/* The PDF-only splitter can leave inline widths on both sides. */
 	width: auto !important;
 	min-width: 0;
@@ -585,7 +492,6 @@
 	background: var(--material-background);
 	color: var(--fill-primary);
 }
-/* One page per tab. The hidden one takes no part in layout and painting. */
 .cg-library-page {
 	flex: 1;
 	display: flex;
@@ -593,7 +499,6 @@
 	min-height: 0;
 	min-width: 0;
 }
-.cg-library-page[hidden] { display: none; }
 .cg-library-page > browser {
 	flex: 1;
 	min-height: 0;
@@ -605,69 +510,21 @@
 	min-height: max(36px, 2.3em);
 }
 .cg-library-space { flex: 1; }
-/* Two tabs that are local to the panel, drawn as the tabs of Zotero's own tab bar:
-   the chosen one is raised in the button colour, the other lies flat. */
-.cg-library-panel .cg-reader-bar { background-color: var(--material-tabbar, var(--material-toolbar)); }
-.cg-library-tabs {
-	display: flex;
-	align-items: center;
-	gap: 2px;
-	min-width: 0;
-}
-.cg-library-panel button.cg-library-tab {
-	display: flex;
-	align-items: center;
-	gap: 5px;
-	height: 28px;
-	min-height: 28px;
-	min-width: 0;
-	padding-inline: 8px 10px;
-	border-radius: 5px;
+.cg-library-panel button.cg-library-notice {
+	flex-shrink: 0;
+	padding: 4px 8px;
 	white-space: nowrap;
-	color: var(--fill-primary);
-	transition: background-color .1s ease-out;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	text-align: start;
+	color: var(--accent-blue);
+	background-color: var(--material-toolbar);
+	border-bottom: var(--material-panedivider);
 }
-/* The same icons, drawn the same way, as on the full tabs of the two views. */
-.cg-library-panel button.cg-library-tab::before {
-	content: "";
-	flex: none;
-	width: 16px;
-	height: 16px;
-	background: no-repeat center / contain;
-	-moz-context-properties: fill, fill-opacity;
-	fill: var(--fill-secondary);
-}
-#cg-library-tab-graph::before { background-image: url("icons/glyph16.svg"); }
-#cg-library-tab-canvas::before { background-image: url("icons/canvas16.svg"); }
-.cg-library-panel button.cg-library-tab[aria-selected="true"] {
-	background-color: var(--material-button, var(--material-background));
-	box-shadow: 0 0 0 .5px rgb(0 0 0 / .05), 0 .5px 2.5px 0 rgb(0 0 0 / .3);
-}
-.cg-library-panel button.cg-library-tab[aria-selected="true"]:hover {
-	background-color: var(--material-button, var(--material-background));
-}
-.cg-library-panel:-moz-window-inactive .cg-library-tabs { opacity: .6; }
-.cg-library-tab { overflow: hidden; text-overflow: ellipsis; }
-/* At its narrowest the panel keeps both names, the layout switch and both actions on one line. */
+.cg-library-panel button.cg-library-notice:hover { text-decoration: underline; }
 .cg-library-panel { container: cg-panel / inline-size; }
 @container cg-panel (max-width: 400px) {
 	.cg-library-panel .cg-reader-bar { gap: 3px; }
-	.cg-library-panel button.cg-library-tab { padding-inline: 6px; }
-	.cg-library-panel button.cg-library-tab::before { display: none; }
-}
-.cg-library-empty {
-	margin: auto;
-	padding: 16px;
-	max-width: 26em;
-	text-align: center;
-	color: var(--fill-secondary);
-}
-.cg-library-empty[hidden] { display: none; }
-.cg-library-panel button.cg-library-new {
-	margin-top: 8px;
-	color: var(--fill-primary);
-	background-color: var(--color-button, var(--material-background));
-	box-shadow: 0 0 0 0.5px var(--fill-quarternary), 0 0.5px 2.5px rgb(0 0 0 / .3);
 }
 .cg-library-arrange {
 	display: flex;

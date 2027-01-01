@@ -152,7 +152,6 @@
 				: `<div class="hint">${this.query ? "No item matches “" + escapeHTML(this.query) + "”." : "No visible items."}</div>`;
 			const buttons = rows.querySelectorAll(".paper");
 			for (const button of buttons) {
-				if (this.view?.canvas?.active) this.view.canvas.enableDrag(button);
 				if (button.dataset.item === focused) button.focus({ preventScroll: true });
 				button.onclick = event => this.select([button.dataset.item], { centre: true, add: event.metaKey || event.ctrlKey || event.shiftKey });
 				button.ondblclick = () => this.command("open", button.dataset.item);

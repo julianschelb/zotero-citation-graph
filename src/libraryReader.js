@@ -72,7 +72,7 @@ var CitationGraphLibraryReader = class {
 		const version = ++this.version;
 		if (CitationGraphPDFPolicy.trashed(item) || !this.tree.isConnected || this.win.closed) return;
 
-		// Desk passes a zero-based PDF page index. Ordinary activations
+		// The reader accepts a zero-based PDF page index. Ordinary activations
 		// should resume at the reader's saved position.
 		const location = Number.isSafeInteger(pageIndex) && pageIndex >= 0 ? { pageIndex } : undefined;
 		if (!this.enabled() || !Zotero.Reader?.openPreview || !this.acceptsItem(item, this.view.itemsView)) {
@@ -177,7 +177,7 @@ var CitationGraphLibraryReader = class {
 	// ------------------------------------------------------------------ the item pane
 	// Zotero's item pane shows the row that is selected. Beside an open PDF it
 	// shows the paper of that PDF wherever the list names no row for it: with
-	// nothing selected, and for a paper that was chosen on a canvas or in the
+	// nothing selected, and for a paper that was chosen in the
 	// graph while the list kept its rows. Zotero still draws the pane itself.
 	watchItemPane() {
 		const pane = this.view.getElement?.("zotero-item-pane") || this.win.document.getElementById("zotero-item-pane");
@@ -239,7 +239,7 @@ var CitationGraphLibraryReader = class {
 		this.drawItemPane();
 	}
 
-	/** Shows a paper that the list has no row for, such as a card of another collection. */
+	/** Shows a paper that the list has no row for, for example in a different collection. */
 	showElsewhere(paper) {
 		if (!this.reader) return;
 		this.reader.select([paper]);
@@ -282,6 +282,8 @@ var CitationGraphLibraryReader = class {
 			if (reader && await reader.canClose() && this.reader === reader) this.close();
 		}, true);
 		this.host.classList.add("cg-library-reader");
+		this.host.setAttribute("data-paper-pdf", "1");
+		this.reader.root.setAttribute("data-paper-reader", "1");
 		this.layout?.setReader(this.reader);
 		this.follow();
 		this.watchItemPane();
@@ -300,6 +302,7 @@ var CitationGraphLibraryReader = class {
 		this.button?.setAttribute("aria-pressed", "false");
 		this.releaseItemPane();
 		this.host.classList.remove("cg-library-reader");
+		this.host.removeAttribute("data-paper-pdf");
 		this.tree.style.width = this.originalWidth;
 		this.layout?.setReader(null);
 	}

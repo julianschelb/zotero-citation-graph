@@ -120,7 +120,7 @@
 			if (this.panel) return [{}, "transform"];
 			const state = this.app.state[this.mode];
 			if (this.mode === "timeline" || this.layoutName === "force") return [state, "transform"];
-			// Ignore a damaged optional camera map without losing an edited Desk.
+			// Ignore a damaged optional camera map without losing saved positions.
 			if (!state.transforms || typeof state.transforms !== "object" || Array.isArray(state.transforms)) state.transforms = {};
 			return [state.transforms, this.layoutName];
 		}
@@ -571,7 +571,7 @@
 				});
 			}
 			// The simulation operates on its own coordinates. No half-settled
-			// locations can leak into another layout, a drag or a saved desk.
+			// locations can leak into another layout, a drag or a saved view.
 			const points = this.nodes.map(n => ({ _r: n._r }));
 			const byNode = new Map(this.nodes.map((node, i) => [node, points[i]]));
 			const links = this.links.map(l => ({ source: byNode.get(l.source), target: byNode.get(l.target), kind: l.kind }));
@@ -1072,7 +1072,7 @@
 		// so that a fitted graph stays fitted while rows are selected.
 		reveal(id) {
 			if (!this.app.selected.has(id)) return;
-			// A Canvas card can select a paper while the graph has no size.
+			// A selection may arrive while the graph has no size.
 			// Centring in that rectangle would move its dot to the top left.
 			const { width, height } = this.svg.getBoundingClientRect();
 			if (!width || !height) {

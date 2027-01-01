@@ -1,5 +1,5 @@
 /* A tab can show an overview without constructing any paper nodes or links.
- * Filtering only changes the overview. Subsets have their own tabs and Desks. */
+ * Filtering only changes the overview. Subsets have their own tabs and saved views. */
 (function () {
 	"use strict";
 

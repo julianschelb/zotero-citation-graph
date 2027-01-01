@@ -36,14 +36,13 @@
 
 	function runPageShortcut(app, event) {
 		const unmodified = !event.metaKey && !event.ctrlKey;
-		if (unmodified && !event.altKey && ["1", "2", "3"].includes(event.key)) {
-			// The numbers follow the views of this page: Graph and Timeline, or the Canvas alone.
+		if (unmodified && !event.altKey && ["1", "2"].includes(event.key)) {
 			const view = Object.keys(window.CGPageTools.strings.views)[Number(event.key) - 1];
 			if (view) app.setView(view);
 		}
 		else if (unmodified && event.key.toLowerCase() === "l" && app.selected.size === 2) {
 			const [sourceID, targetID] = app.selected;
-			if (app.state.view !== "desk") app.addLink(sourceID, targetID);
+			app.addLink(sourceID, targetID);
 		}
 		else if (event.key === "+" || event.key === "=") app.view.zoom(1.25);
 		else if (event.key === "-") app.view.zoom(0.8);

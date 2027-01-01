@@ -1,7 +1,7 @@
 /* Zotero supplies the font, the density and its colours. The host reads the colours named in
    NATIVE_COLOURS (pageTools.js) from its window and the page sets them on the root element.
    The copies below are Zotero's own values, for the moment before they arrive. Use the same
-   group palette on the canvas, in the sidebar and on the desk. */
+   group palette for the graph and sidebar. */
 :root {
   --accent-blue: #4072e5; --accent-blue10: rgba(64, 114, 229, .1); --accent-blue30: rgba(64, 114, 229, .3);
   --accent-green: #39bf68; --accent-orange: #ff794c; --accent-red: #db2c3a; --accent-yellow: #faa700; --accent-white: #fff;
@@ -112,12 +112,8 @@ svg.i16 { width: 16px; height: 16px; }
 /* ---------- body ---------- */
 .main { flex: 1; min-height: 0; display: flex; }
 .sidebar { flex: none; width: 288px; display: flex; flex-direction: column; min-height: 0; background: var(--material-sidepane); border-inline-end: var(--material-panedivider); }
-/* Graph and Timeline have the plain background of Zotero's item list. The Desk adds a dot grid. */
+/* Graph and Timeline have the plain background of Zotero's item list. */
 .stage { flex: 1; min-width: 0; position: relative; overflow: hidden; background: var(--material-background); }
-:root[data-view="desk"] .stage {
-  background-image: radial-gradient(circle, var(--fill-quarternary) 1px, transparent 1.15px);
-  background-size: 24px 24px;
-}
 
 /* sidebar: the search field of Zotero's toolbar and sections like the ones of the item pane */
 .search { position: relative; margin: 12px 12px 5px; flex: none; }
@@ -326,18 +322,12 @@ svg.graph.dense .link.dim { visibility: hidden; }
 .node.dim .lab { display: none; }
 .node.match circle.body { stroke: var(--fill-primary); }
 
-/* ---------- desk ---------- */
-.world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
-.world > svg.links { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
-
 /* graph: the title under the label only for the selected paper; keyboard focus on the canvas */
 .node:not(.selected) .lab text.sub { display: none; }
 svg.graph:focus-visible { box-shadow: none; outline: var(--focus-ring) solid var(--color-focus-border); outline-offset: calc(-1 * var(--focus-ring)); }
 
 /* Recovery controls stay available even if the graph needs to be narrowed. */
 .layout-progress { position: absolute; right: 12px; bottom: 12px; padding: 5px 9px; border-radius: 6px; background: var(--material-background); color: var(--fill-secondary); font-size: 12px; pointer-events: none; }
-/* Let the page give up space while a save needs attention. Floating a
-   warning over the bottom of the page blocks the Canvas editing tools. */
 body:has(> .save-alert:not([hidden])) { display: flex; flex-direction: column; }
 body > :is(.app, .scope-picker) { min-height: 0; }
 .save-alert {
@@ -451,15 +441,10 @@ body > :is(.app, .scope-picker) { min-height: 0; }
    reachable even when the native paper list and PDF are both open. */
 .library-mode .toolbar { height: max(37px, 2.3em); gap: 2px; padding: 0 6px; }
 .library-mode .toolbar :is(#tb-sidebar, #tb-reader, #tb-overview, #tb-export, #tb-read, #tb-lookup),
-.library-mode[data-view="desk"] #tb-relations { display: none; }
 .library-mode .views button { padding: 0 7px; gap: 4px; }
 .library-mode .toolbar .tb { padding: 0 4px; gap: 3px; }
 .library-mode .toolbar .tb:enabled { color: var(--fill-secondary); }
 .library-mode .toolbar .tb .i:not(.caret) { width: 18px; height: 18px; }
-/* The name of the open canvas stays readable at every width of the panel. */
-.toolbar #tb-board { min-width: 0; flex-shrink: 1; color: var(--fill-primary); font-weight: 600; }
-.toolbar #tb-board .board-name { display: inline; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.library-mode .toolbar #tb-board .caret { display: inline; }
 .library-mode .statusbar { padding: 0 6px; gap: 3px; min-height: 26px; }
 .library-mode .statusbar:has(.msg button) { flex-wrap: nowrap; padding-block: 0; }
 .library-mode .statusbar .msg:has(button) { flex-basis: auto; order: 0; white-space: nowrap; }

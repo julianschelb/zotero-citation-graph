@@ -33,7 +33,7 @@ var CitationGraphPDFActions = {
 	// Decide once for each collection page. A graph may load in the background,
 	// and a completed read causes a refresh of that same graph.
 	schedulePDFRead(entry) {
-		if (entry.scope?.type !== "collection" || entry.board || entry.limited || !entry.itemIDs?.size) return;
+		if (entry.scope?.type !== "collection" || entry.limited || !entry.itemIDs?.size) return;
 		if (entry.readOnOpenHandled || entry.closed || this._shuttingDown) return;
 		if (!entry.win?.Zotero_Tabs || !entry.iframe?._cgReady || this.pageInFront(entry.win) !== entry.iframe) return;
 		entry.readOnOpenHandled = true;

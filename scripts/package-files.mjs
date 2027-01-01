@@ -11,11 +11,10 @@ export const prerequisites = {
 	"src/desk.js": ["deskState", "deskFiles"],
 	"src/graphReader.js": ["nativeReader"],
 	"src/libraryReader.js": ["nativeReader", "libraryLayout"],
-	"src/plugin.js": ["graphPane", "graphBridge", "nativeColours", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "deskState", "boards", "canvasTabs", "canvasList", "libraryChanges", "libraryColours", "editors", "libraryPane", "lookupReport", "pdfText", "pdfRecords", "pdfReading", "pdfActions", "extractionTask", "extractionWindow", "extraction"],
+	"src/plugin.js": ["graphPane", "graphBridge", "nativeColours", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "deskState", "libraryChanges", "libraryColours", "editors", "libraryPane", "lookupReport", "pdfText", "pdfRecords", "pdfReading", "pdfActions", "extractionTask", "extractionWindow", "extraction", "companion"],
 	"content/graphview.js": ["timelineLayout", "timelineYearList", "timelinePanel", "graphLabels", "graphDetail", "landmarkMotion", "graphDensity", "pageTools"],
 	"content/notice.js": ["pageTools"],
-	"content/deskview.js": ["deskPages", "canvasState", "canvasnotes", "canvaspdf", "deskcanvas"],
-	"content/app.js": ["navigation", "pageTools", "pageBridge", "notice", "viewState", "paperList", "pageCommands", "shortcuts", "libraryView", "boardView"]
+	"content/app.js": ["navigation", "pageTools", "pageBridge", "notice", "viewState", "paperList", "pageCommands", "shortcuts", "libraryView"]
 };
 
 // Keep this list explicit. Local screenshots, scratch files, test hooks and
@@ -28,10 +27,10 @@ export const files = [
 	)),
 	...["citations", "desk", "graphReader", "libraryReader", "model", "plugin", "preview", "resolver"].map(name => `src/${name}.js`),
 	...[
-		"analysis.js", "app.css", "app.js", "canvasnotes.css", "deskcanvas.css", "desknotes.css", "desknotes.js", "deskview.js", "graph.html",
+		"analysis.js", "app.css", "app.js", "graph.html",
 		"graphlayouts.js", "graphview.js", "preferences.js", "preferences.xhtml",
 		"scopepicker.js", "viewport.js", "zotero.css", "lib/LICENSE-d3.txt", "lib/d3.min.js",
-		"icons/canvas16.svg", "icons/fetch16.svg", "icons/glyph16.svg", "icons/glyph20.svg", "icons/icon.svg",
+		"icons/fetch16.svg", "icons/glyph16.svg", "icons/glyph20.svg", "icons/icon.svg",
 		"icons/icon48.png", "icons/icon96.png", "icons/open16.svg", "icons/pdf20.svg", "icons/preview.svg", "icons/section16-dark.svg",
 		"icons/section16.svg", "icons/section20-dark.svg", "icons/section20.svg"
 	].map(path => "content/" + path)

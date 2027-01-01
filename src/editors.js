@@ -1,4 +1,4 @@
-/* One page edits a saved view at a time. A graph or a canvas can be open in the
+/* One page edits a saved view at a time. A graph can be open in the
  * library pane, in a tab and in another window together. The page the user has
  * in front of them is the editor of its file. Every other page of that file
  * rests: the host drops what it saves, and it reads the file again before it
@@ -65,7 +65,7 @@ var CitationGraphEditors = {
 		const next = this.selectedPage(plugin, win);
 		const previous = this.shown.get(win);
 		this.shown.set(win, next);
-		// Restored tabs and the graph behind Canvas first become eligible here.
+		// Restored tabs first become eligible here.
 		if (previous !== next) {
 			if (plugin.extraction?.active.size) plugin.extraction.schedule();
 			if (previous) plugin.pausePDFRead(previous);
@@ -135,7 +135,7 @@ var CitationGraphEditors = {
 		const desk = entry.session.desk;
 		if (!desk || desk.revision === undefined || desk.conflict || desk.revision === desk.currentRevision) return false;
 		try {
-			const keepTimelineCamera = !!entry.libraryPane && !entry.board;
+			const keepTimelineCamera = !!entry.libraryPane;
 			return !desk.isUpToDate(await IOUtils.readUTF8(desk.file), { keepTimelineCamera });
 		}
 		catch {
@@ -156,7 +156,6 @@ var CitationGraphEditors = {
 	// The page edits from now on, and takes the papers Zotero gave it while it rested.
 	wake(plugin, entry) {
 		entry.suspended = false;
-		if (entry.board) plugin.deliverDrops(entry);
 	},
 
 	// The PDF and the native selection stay where they are while the page loads again.
@@ -167,7 +166,7 @@ var CitationGraphEditors = {
 			// The shared file can hold another window’s most recent selection.
 			entry.initialSelection = entry.selected?.slice();
 			// The new document says when it is ready. Until then a message would reach the old one.
-			entry.iframe._cgReady = entry.canvasShown = false;
+			entry.iframe._cgReady = false;
 			entry.iframe.contentWindow.location.reload();
 		}
 	},

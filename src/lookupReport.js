@@ -92,7 +92,7 @@ var CitationGraphLookupReport = {
 		return this.pageLookupReport(page, count, !!except, pdf, fallback);
 	},
 
-	// The page of a graph or a canvas that the user looks at, once it listens.
+	// The page of a graph that the user looks at, once it listens.
 	pageInFront(win) {
 		win = win?.Zotero_Tabs ? win : Zotero.getMainWindow();
 		const entry = win && !win.closed ? CitationGraphEditors.selectedPage(this, win) : null;

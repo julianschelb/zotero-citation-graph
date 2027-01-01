@@ -1,12 +1,4 @@
-/* Saved views, Desk cards and their PDF attachments.
- *
- * One JSON file per scope in <data dir>/citation-graph/desks/ holds the state of its tab: the
- * view that was open, the positions of the papers, and everything the user put on the desk
- * (links drawn by hand, notes, groups). Page thumbnails are cached as JPEG files separately.
- * The PDF bytes and the PDF engine (the pdf.js that ships with Zotero) are handed to the page,
- * which renders them without privileges.
- */
-
+/* Saved graph and Timeline settings, one file per scope in citation-graph/desks. */
 /* global IOUtils, PathUtils, CitationGraphResolver, CitationGraphDeskFiles, CitationGraphDeskSession, CitationGraphDeskState */
 
 "use strict";
@@ -21,12 +13,56 @@ var CitationGraphDesk = {
 
 	folder: "desks",                      // named in messages that point the user to a file
 
-	get dir() {
-		return PathUtils.join(CitationGraphResolver.dir, this.folder);
+	// Check only when a panel opens, never while Zotero starts. Share the
+	// search across windows, including when there are no older files.
+	hasEarlierWork() {
+		this.migrationCheck ||= this.findEarlierWork().catch(error => {
+			this.migrationCheck = null;
+			throw error;
+		});
+		return this.migrationCheck;
 	},
 
-	get thumbDir() {
-		return PathUtils.join(CitationGraphResolver.dir, "thumbnails");
+	async findEarlierWork() {
+		const index = PathUtils.join(CitationGraphResolver.dir, "boards", "index.json");
+		const hidden = new Set();
+		if (await IOUtils.exists(index)) {
+			const entries = await this.legacyJSON(index);
+			for (const entry of Array.isArray(entries?.boards) ? entries.boards : []) {
+				if (entry?.id && !entry.hidden) return true;
+				if (entry?.legacy) hidden.add(entry.legacy);
+			}
+		}
+
+		// A manual graph link alone doesn't imply a board. An empty saved
+		// card list takes precedence over the earlier layout it replaced.
+		if (!await IOUtils.exists(this.dir)) return false;
+		for (const file of await IOUtils.getChildren(this.dir)) {
+			const key = /^(\d+-(?:C[A-Z0-9]+|library|S[0-9a-f]{12}))\.json$/.exec(PathUtils.filename(file))?.[1];
+			if (!key || hidden.has(key)) continue;
+			const desk = (await this.legacyJSON(file))?.desk;
+			if (desk?.canvas ? desk.canvas.cards?.length : this.hasEarlierLayout(desk)) return true;
+		}
+		return false;
+	},
+
+	hasEarlierLayout(desk) {
+		return desk && (Object.keys(desk.cards || {}).length > 0
+			|| ["notes", "frames", "labels"].some(key => desk[key]?.length));
+	},
+
+	async legacyJSON(file) {
+		try {
+			return JSON.parse(await IOUtils.readUTF8(file));
+		}
+		catch {
+			// A damaged file should not hide work in the rest of the library.
+			return null;
+		}
+	},
+
+	get dir() {
+		return PathUtils.join(CitationGraphResolver.dir, this.folder);
 	},
 
 	file(key) {
@@ -67,9 +103,7 @@ var CitationGraphDesk = {
 			try {
 				return { original: json, restored: this.checkState(json) };
 			}
-			catch (error) {
-				// Recovering the backup would later set the newer file aside.
-				if (error.message === CitationGraphDeskState.NEWER_FORMAT) throw error;
+			catch {
 				if (!(await IOUtils.exists(file + ".bak"))) {
 					throw new Error(`The saved view is damaged. The original file has been kept in citation-graph/${this.folder}.`);
 				}

@@ -39,10 +39,8 @@ citation-graph-item-read =
     .label = Extract References from Selected PDFs
 citation-graph-item-fetch =
     .label = Look Up References Online…
-citation-graph-item-canvas =
-    .label = Add to Canvas…
 citation-graph-toolbar-open =
-    .tooltiptext = Show or hide the Citation Graph and Canvas panel in the library
+    .tooltiptext = Show or hide the Citation Graph panel in the library
     .aria-label = Toggle Citation Graph
 citation-graph-toolbar-pdf =
     .tooltiptext = Show or hide the PDF of the selected paper beside the list
@@ -159,8 +157,8 @@ citation-graph-progress-see-log = See Zotero’s error log for details.
 citation-graph-progress-failed = The lookup failed
 citation-graph-clear-confirm =
     { $count ->
-        [one] Delete catalogue data for 1 item, all PDF findings and excerpts, and all page thumbnails? Your library items and PDFs will stay in place.
-       *[other] Delete catalogue data for { $count } items, all PDF findings and excerpts, and all page thumbnails? Your library items and PDFs will stay in place.
+        [one] Delete catalogue data for 1 item and all PDF findings and excerpts? Your library items and PDFs will stay in place.
+       *[other] Delete catalogue data for { $count } items and all PDF findings and excerpts? Your library items and PDFs will stay in place.
     }
 citation-graph-reading = Extracting references · 0 of { $count }
 citation-graph-reading-progress = Extracting references · { $done } of { $count }

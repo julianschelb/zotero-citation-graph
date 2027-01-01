@@ -190,7 +190,7 @@ var CitationGraphReader = class extends CitationGraphNativeReader {
 			local = file.local;
 			if (local && this.native?.itemID === local.id && this.fileVersion === file.version) {
 				this.displayPDF(local, request);
-				// A second Desk card can point to another page in this same PDF.
+				// An explicit request may point to another page in this same PDF.
 				if (location) await this.native.navigate(location);
 				return;
 			}

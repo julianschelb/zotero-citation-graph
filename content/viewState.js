@@ -23,7 +23,7 @@
 				selected: [],
 				graph: { layout: "force", anchor: null, positions: {}, transform: null },
 				timeline: { transform: null },
-				desk: { cards: {}, notes: [], frames: [], links: [], labels: [], transform: null }
+				desk: { links: [] } // Manual links use the original saved-view key.
 			};
 		},
 
@@ -31,7 +31,6 @@
 		restoreState(saved) {
 			const state = this.merge(this.defaults(), saved);
 			delete state.rings;
-			// A graph page has no Canvas and a canvas page nothing else.
 			if (!Object.hasOwn(strings.views, state.view)) state.view = Object.keys(strings.views)[0];
 
 			// A tab restored directly from an older session may bypass the file reader.
@@ -78,8 +77,7 @@
 			}
 			catch (error) {
 				if (edit > this.saved) {
-					const subject = this.settings?.board ? "canvas" : "view";
-					this.saveAlert("Could not save this " + subject + ". " + error.message, true);
+					this.saveAlert("Could not save this view. " + error.message, true);
 				}
 			}
 		},
@@ -99,9 +97,7 @@
 		// final snapshot to the host synchronously, before Zotero closes the tab.
 		flush() {
 			if (!this.state) return;
-			this.view?.cancelDrag?.();
-			this.view?.finishNote?.();
-			// Camera capture is optional. A detached view must not block note recovery.
+			// Camera capture is optional. A detached view must not block recovery of other edits.
 			try {
 				const [store, key] = this.view?.camera?.() || [this.state[this.state.view], "transform"];
 				const before = JSON.stringify(store?.[key]);

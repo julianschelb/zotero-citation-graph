@@ -1,4 +1,4 @@
-/* Pan and zoom controls shared by Graph and Desk.
+/* Pan and zoom controls shared by Graph and Timeline.
  *
  * Two fingers on a trackpad move the canvas, a pinch (or Ctrl/Cmd + wheel) zooms at the pointer,
  * a mouse wheel zooms, dragging the background moves. The transform is { x, y, k }: a point p of
@@ -17,7 +17,6 @@
 		constructor(element, onChange, { min = 0.08, max = 4, isBackground = () => true } = {}) {
 			this.element = element;
 			this.onChange = onChange;
-			this.defaultMin = min;
 			this.min = min;
 			this.max = max;
 			this.t = { x: 0, y: 0, k: 1 };
@@ -128,15 +127,12 @@
 		/**
 		 * Show a box of the world as large as it fits, at most at 100 %.
 		 * @param {Object} box - { x0, y0, x1, y1 }
-		 * @param {Object} [options] - animate; extendMin: go below the usual minimum zoom; padding and maxZoom as for fitScale
+		 * @param {Object} [options] - animate, padding and maxZoom as for fitScale
 		 */
 		fit(box, options = {}) {
-			const { animate = false, extendMin = false } = options;
+			const { animate = false } = options;
 			const r = this.element.getBoundingClientRect();
 			const fitScale = this.fitScale(box, options);
-			// A very wide Desk may need a smaller scale. Keep this floor during
-			// subsequent wheel gestures and restore it on the next smaller Desk.
-			if (extendMin && fitScale > 0) this.min = Math.max(1e-6, Math.min(this.defaultMin, fitScale));
 			const k = Math.max(this.min, fitScale);
 			const t = { x: r.width / 2 - k * (box.x0 + box.x1) / 2, y: r.height / 2 - k * (box.y0 + box.y1) / 2, k };
 			this.moved = false;

@@ -21,9 +21,9 @@ var lifecycle = null;                  // the startup or shutdown still running,
 var hostScripts = [
 	"citationCache", "citationProviders", "citationIndex", "resolver",
 	"scopeMembership", "scopeSearch", "graphRelations", "citationEvidence", "model",
-	"deskState", "deskFiles", "desk", "boards", "citations", "preview",
+	"deskState", "deskFiles", "desk", "citations", "preview",
 	"nativeReader", "graphReader", "libraryLayout", "libraryReader", "libraryColours", "editors", "libraryPane",
-	"graphPane", "graphBridge", "nativeColours", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "canvasTabs", "canvasList", "libraryChanges", "lookupReport", "pdfText", "pdfRecords", "pdfReading", "pdfActions", "extractionTask", "extractionWindow", "extraction", "plugin"
+	"graphPane", "graphBridge", "nativeColours", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "libraryChanges", "lookupReport", "pdfText", "pdfRecords", "pdfReading", "pdfActions", "extractionTask", "extractionWindow", "extraction", "companion", "plugin"
 ];
 
 function log(msg) {

@@ -1,7 +1,7 @@
 /* The page may call only these own properties. Keep the privileged plugin,
  * the tab session and all state validators off the message surface.
  */
-/* global CitationGraphTabSession, CitationGraphDesk, Services, Zotero */
+/* global CitationGraphTabSession, Services, Zotero */
 "use strict";
 
 var CitationGraphHost = {
@@ -11,8 +11,6 @@ var CitationGraphHost = {
 		return {
 			...this.dataCommands(session),
 			...this.navigationCommands(session),
-			...this.deskCommands(session),
-			...this.boardCommands(session),
 			...this.windowCommands(session)
 		};
 	},
@@ -26,7 +24,8 @@ var CitationGraphHost = {
 			},
 			searchScope: (...args) => session.searchScope(...args),
 			openSubset: (ids, focus) => session.openSubset(ids, focus),
-			getSettings: () => ({ ...session.getSettings(), useSemanticScholar: plugin.pref("useSemanticScholar", true) }),
+			getSettings: () => ({ ...session.getSettings(), companion: !!plugin.companion?.available,
+				useSemanticScholar: plugin.pref("useSemanticScholar", true) }),
 			getState: () => session.loadState(),
 			recoveryWarning: () => session.recoveryWarning(),
 			// Whether a save is the last one of a closing tab is for the host to say (graphBridge.js).
@@ -74,15 +73,13 @@ var CitationGraphHost = {
 				if (entry.libraryPane) return entry.libraryPane.selectRows(entry, selected);
 				return plugin.showSelection(entry, selected);
 			},
-			libraryReady: view => entry.libraryPane ? entry.libraryPane.ready(entry, view) : plugin.canvasReady(entry),
+			libraryReady: view => entry.libraryPane?.ready(entry, view),
 			libraryColours: json => entry.libraryPane?.colours(entry, json),
+			addToCanvas: ids => plugin.companion?.send(session.paperIDs(ids), entry.win),
 			navigation: (itemID, section) => plugin.navigation(entry, itemID, section),
 			navigate: (sourceID, kind, targetID, preferLocal) => plugin.navigate(entry, sourceID, kind, targetID, preferLocal),
 			showInLibrary(itemID) {
 				const paper = plugin.sourcePaper(entry, itemID);
-				// A card can show a paper that the current list does not hold. Going
-				// to it is an explicit request, which may change the collection.
-				if (entry.libraryPane && entry.board) return entry.libraryPane.showInLibrary(paper.id);
 				if (entry.libraryPane) return entry.libraryPane.selectRows(entry, [paper.id]);
 				return plugin.showFromGraph(entry, paper.id, paper.id);
 			},
@@ -99,37 +96,6 @@ var CitationGraphHost = {
 				return plugin.openPDF(id, pageIndex, entry.iframe.ownerDocument.defaultView);
 			},
 			itemIcons: types => plugin.itemIcons([].concat(types || []))
-		};
-	},
-
-	// Only the page of a canvas has a board to list, rename or delete.
-	boardCommands(session) {
-		const { entry, plugin } = session;
-		const board = action => (...args) => {
-			if (!entry.board || session.closed) throw new Error("This view is not a canvas.");
-			return action(...args);
-		};
-		return {
-			boards: board(() => plugin.boardList(entry)),
-			chooseBoard: board(id => plugin.chooseBoard(entry, id)),
-			newBoard: board(() => plugin.newBoardFor(entry)),
-			renameBoard: board(() => plugin.renameBoard(entry)),
-			deleteBoard: board(() => plugin.deleteBoard(entry)),
-			// Papers selected in Zotero's own list, for the canvas in the library pane.
-			addSelection: board(() => entry.libraryPane?.addSelection(entry) || [])
-		};
-	},
-
-	deskCommands(session) {
-		const { entry, plugin } = session;
-		return {
-			deskNote: (itemID, noteKey) => plugin.deskNote(entry, itemID, noteKey),
-			thumb: (itemID, page, version) => CitationGraphDesk.thumb(session.paperID(itemID), page, version),
-			saveThumb: (itemID, page, bytes, version) => CitationGraphDesk.saveThumb(session.paperID(itemID), page, bytes, version),
-			pdfVersion: itemID => CitationGraphDesk.pdfVersion(session.paperID(itemID)),
-			pdf: itemID => CitationGraphDesk.pdf(session.paperID(itemID)),
-			pdfLib: () => CitationGraphDesk.pdfLib(),
-			pdfFile: (kind, name) => CitationGraphDesk.pdfFile(kind, name)
 		};
 	},
 

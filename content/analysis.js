@@ -1,7 +1,7 @@
 /* Analysis of papers and their relationships.
  *
  * Topic clusters (Louvain community detection on the weighted relations), their names (the terms
- * that set a cluster apart from the rest), citation depth, and the arrangements of the desk.
+ * that set a cluster apart from the rest), and citation depth.
  * Pure functions without DOM or Zotero: the page loads this file with a <script>, and the tests
  * evaluate it in a separate JavaScript context.
  */
@@ -274,68 +274,6 @@
 		}
 		return depth;
 	};
-
-	// ------------------------------------------------------------------ arrangements of the desk
-	/**
-	 * Places each group in a titled grid. Grids fill rows in the order given.
-	 * Choose the grid heights and row breaks that fit all groups into the
-	 * window at the largest scale for its aspect ratio (width / height).
-	 * @param {{ title: string, ids: string[] }[]} groups
-	 * @param {object} size - { w, h: card; gap: between cards; pad, head: of a block; between: blocks; aspect }
-	 * @returns {{ positions: Map<string, {x, y}>, frames: { title, x, y, w, h }[] }} frames in the order of the non-empty groups
-	 */
-	analysis.blocks = function (groups, { w = 160, h = 268, gap = 18, pad = 20, head = 46, between = 44, aspect = 1.4 } = {}) {
-		const filled = groups.filter(g => g.ids.length);
-		// Keep the familiar small grids. For a large group also try row counts
-		// around the aspect-matched rectangle instead of making a long strip.
-		const candidates = new Set([1, 2, 3, 4, 5, 6, 7, 8]);
-		const largest = Math.max(0, ...filled.map(group => group.ids.length));
-		const ideal = Math.sqrt(largest * (w + gap) / (aspect * (h + gap)));
-		if (ideal > 8) {
-			candidates.add(Math.floor(ideal));
-			candidates.add(Math.ceil(ideal));
-		}
-		let best = null;
-		for (const rows of candidates) {
-			const sized = filled.map((g) => {
-				// at least two cards wide, so that the name of the block has room
-				const cols = Math.max(Math.min(2, g.ids.length), Math.ceil(g.ids.length / rows)), used = Math.ceil(g.ids.length / cols);
-				return { g, cols, fw: pad * 2 + cols * w + (cols - 1) * gap, fh: head + pad + used * h + (used - 1) * gap + pad };
-			});
-			if (!sized.length) break;
-			const min = Math.max(...sized.map(s => s.fw)), sum = sized.reduce((a, s) => a + s.fw + between, 0);
-			for (let i = 0; i <= 16; i++) {
-				const layout = shelves(sized, min + (sum - min) * i / 16, between);
-				const scale = Math.min(aspect / layout.w, 1 / layout.h);
-				if (!best || scale > best.scale * 1.0001) best = { scale, layout, sized };
-			}
-		}
-		const positions = new Map(), frames = [];
-		if (!best) return { positions, frames };
-		best.sized.forEach((s, i) => {
-			const { x, y } = best.layout.at[i];
-			frames.push({ title: s.g.title, x, y, w: s.fw, h: s.fh });
-			s.g.ids.forEach((id, j) => positions.set(id, { x: x + pad + (j % s.cols) * (w + gap), y: y + head + pad + Math.floor(j / s.cols) * (h + gap) }));
-		});
-		return { positions, frames };
-	};
-
-	function shelves(sized, width, between) {
-		const at = [];
-		let x = 0, y = 0, rowH = 0, w = 0;
-		for (const s of sized) {
-			if (x > 0 && x + s.fw > width + 0.5) {
-				x = 0;
-				y += rowH + between;
-				rowH = 0;
-			}
-			at.push({ x, y });
-			x += s.fw + between;
-			w = Math.max(w, x - between);
-			rowH = Math.max(rowH, s.fh);
-		}
-		return { at, w, h: y + rowH };
-	}
 
 	if (typeof module !== "undefined" && module.exports) module.exports = analysis;
 	else root.CGAnalysis = analysis;

@@ -52,11 +52,7 @@
 		lookup: app => app.lookup(null),
 		"lookup-all": app => app.lookup(null, true),
 		open: (app, paperID) => app.openPaper(paperID),
-		export: (app, format) => app.exportAs(format),
-		board: (app, action) => app.boardCommand(action),
-		desk(app, command) {
-			if (app.state.view === "desk") app.views.desk?.command(command);
-		}
+		export: (app, format) => app.exportAs(format)
 	}));
 
 	function linkDetail(layer, link) {
@@ -121,10 +117,7 @@
 			const paper = this.byID.get(String(paperID));
 			if (!paper) return;
 			if (!paper.pdf && !this.settings?.embedded) return this.host.showInLibrary(paper.id);
-			// A canvas may show several independent pages of the same PDF.
-			const board = this.view?.canvas;
-			const page = board?.active ? board.pageOf(paper) : null;
-			this.host.openPDF(paper.id, page ?? this.view?.pageOf?.(paper.id) ?? null);
+			this.host.openPDF(paper.id, null);
 		},
 
 

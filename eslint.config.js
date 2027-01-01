@@ -42,7 +42,7 @@ export default [
 		ignores: ["content/preferences.js"],
 		languageOptions: {
 			sourceType: "script",
-			globals: { ...globals.browser, d3: "readonly", module: "readonly", CGAnalysis: "readonly", CGViewport: "readonly", CGGraphLayouts: "readonly", CGGraphView: "readonly", CGDeskView: "readonly" }
+			globals: { ...globals.browser, d3: "readonly", module: "readonly", CGAnalysis: "readonly", CGViewport: "readonly", CGGraphLayouts: "readonly", CGGraphView: "readonly" }
 		},
 		rules: { "no-redeclare": noRedeclare, "no-unused-vars": ["warn", { args: "after-used", caughtErrors: "none" }] }
 	},

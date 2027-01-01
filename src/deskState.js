@@ -5,8 +5,6 @@
 "use strict";
 
 var CitationGraphDeskState = {
-	NEWER_FORMAT: "This view was saved by a newer version of Citation Graph. Update the plugin to open it.",
-
 	isRecord(value) {
 		return !!value && typeof value === "object" && !Array.isArray(value);
 	},
@@ -28,104 +26,15 @@ var CitationGraphDeskState = {
 
 		if (state.graph && "positions" in state.graph) this.require(this.isRecord(state.graph.positions));
 		if (state.sidebar && "sections" in state.sidebar) this.require(this.isRecord(state.sidebar.sections));
-		this.validateLayout(state.desk);
-		this.validateLayout(state.desk?.own);
+		// Only manual paper links are shared with older layouts. Pass the
+		// rest of the saved data through unchanged, even for newer formats.
+		if (state.desk && "links" in state.desk) {
+			this.require(Array.isArray(state.desk.links) && state.desk.links.every(this.isRecord));
+		}
 
 		// A damaged camera can safely fall back to Fit. Keep the original file
-		// as the next backup, and leave the contents of the Desk untouched.
+		// as the next backup, and leave all other fields untouched.
 		return this.restoreCameras(state) ? JSON.stringify(state) : json;
-	},
-
-	validateLayout(layout) {
-		if (layout == null) return;
-		this.require(this.isRecord(layout));
-		if ("canvas" in layout) this.validateCanvas(layout.canvas);
-		if ("cards" in layout) {
-			this.require(this.isRecord(layout.cards));
-			this.require(Object.values(layout.cards).every(this.isRecord));
-		}
-		for (const key of ["notes", "frames", "links", "labels"]) {
-			if (key in layout) this.require(Array.isArray(layout[key]) && layout[key].every(this.isRecord));
-		}
-		for (const note of layout.notes || []) {
-			if ("text" in note) this.require(typeof note.text === "string");
-			if ("paperKeys" in note) this.require(Array.isArray(note.paperKeys));
-		}
-	},
-
-	// IDs share a namespace for selection and deletion. A dangling endpoint
-	// would otherwise fail while drawing the very first frame of the Desk.
-	validateCanvas(canvas) {
-		this.require(this.isRecord(canvas));
-		// A later release may save a board this one cannot read. That is not
-		// damage, so the file and its backup must stay as they are.
-		if (Number.isInteger(canvas.version) && canvas.version > 1) throw new Error(this.NEWER_FORMAT);
-		this.require(canvas.version === 1);
-		this.require(Array.isArray(canvas.cards) && canvas.cards.length <= 15000);
-		this.require(Array.isArray(canvas.links) && canvas.links.length <= 30000);
-		const ids = new Set();
-		let imageBudget = 4 * 1024 * 1024;
-		for (const card of canvas.cards) {
-			this.claimID(card, ids);
-			this.validateCard(card);
-			if (card.kind === "image") {
-				this.require(typeof card.src === "string");
-				imageBudget -= card.src.length;
-				this.require(imageBudget >= 0 && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(card.src));
-			}
-		}
-
-		const cards = new Set(ids);
-		for (const link of canvas.links) {
-			this.claimID(link, ids);
-			this.require(cards.has(link.from) && cards.has(link.to) && link.from !== link.to);
-			if ("label" in link) this.require(typeof link.label === "string");
-		}
-	},
-
-	claimID(item, ids) {
-		this.require(this.isRecord(item) && !Object.hasOwn(item, "__proto__"));
-		this.require(Number.isSafeInteger(item.id) && item.id > 0 && item.id < Number.MAX_SAFE_INTEGER && !ids.has(item.id));
-		ids.add(item.id);
-	},
-
-	validateCard(card) {
-		this.require([card.x, card.y, card.w, card.h].every(Number.isFinite) && card.w > 0 && card.h > 0);
-		if (card.kind === "note") return this.validateNote(card);
-		if (card.kind === "paper" || card.kind === "page") {
-			this.require(typeof card.key === "string" && card.key);
-			if (card.kind === "page" || "page" in card) this.require(Number.isSafeInteger(card.page) && card.page > 0);
-			if (card.kind === "page" || "attachment" in card) this.require(typeof card.attachment === "string" && card.attachment);
-			return;
-		}
-		this.require(["frame", "label", "image"].includes(card.kind));
-		this.require(typeof card.title === "string");
-		if ("colour" in card) this.require(typeof card.colour === "string" && /^--[\w-]+$/.test(card.colour));
-	},
-
-	validateNote(card) {
-		if ("paperKeys" in card) {
-			this.require(Array.isArray(card.paperKeys) && card.paperKeys.every(key => typeof key === "string" && key));
-		}
-		for (const key of ["colour", "size", "legacyNoteID"]) {
-			if (key in card) this.require(typeof card[key] === "string");
-		}
-
-		if ("zoteroKey" in card) {
-			this.require(typeof card.zoteroKey === "string" && card.zoteroKey);
-			this.require(!("text" in card || "marks" in card || "title" in card || "body" in card));
-			return;
-		}
-		this.require(typeof card.text === "string");
-		if (!("marks" in card)) return;
-		this.require(Array.isArray(card.marks));
-		let offset = 0;
-		for (const mark of card.marks) {
-			this.require(this.isRecord(mark) && typeof mark.style === "string" && /^[bius]{1,4}$/.test(mark.style));
-			this.require(Number.isInteger(mark.start) && Number.isInteger(mark.end));
-			this.require(mark.start >= offset && mark.start < mark.end && mark.end <= card.text.length);
-			offset = mark.end;
-		}
 	},
 
 	// A window changes its selection, open view, sidebar and cameras just by
@@ -136,10 +45,10 @@ var CitationGraphDeskState = {
 		// the space above the lookup row when no paper is selected.
 		for (const key of ["selected", "view", "sidebar", "libraryFrames"]) delete state[key];
 		if (!keepTimelineCamera && state.timeline) delete state.timeline.transform;
-		for (const view of [state.graph, state.desk, state.desk?.own]) {
-			if (view) delete view.transform;
+		if (state.graph) {
+			delete state.graph.transform;
+			delete state.graph.transforms;
 		}
-		if (state.graph) delete state.graph.transforms;
 		return JSON.stringify(state);
 	},
 
@@ -151,7 +60,7 @@ var CitationGraphDeskState = {
 
 	restoreCameras(state) {
 		let changed = false;
-		for (const view of [state.graph, state.timeline, state.desk, state.desk?.own]) {
+		for (const view of [state.graph, state.timeline]) {
 			if (view && !this.isCamera(view.transform)) {
 				delete view.transform;
 				changed = true;

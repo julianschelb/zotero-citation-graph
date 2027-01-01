@@ -1,7 +1,5 @@
-/* Each library tab owns its item tree, optional panel and Reader. The panel has
- * two pages: the graph of the current list and one canvas of the library. Neither
- * changes the active library or replaces Zotero's own selection model. */
-/* global CitationGraphModel, CitationGraphDesk, CitationGraphBoards, CitationGraphEditors, Zotero */
+/* The library panel follows one native item tree without changing the active library. */
+/* global CitationGraphModel, CitationGraphDesk, CitationGraphEditors, Zotero */
 "use strict";
 
 var CitationGraphLibraryPane = class {
@@ -12,19 +10,13 @@ var CitationGraphLibraryPane = class {
 		this.tree = tree;
 		this.layout = layout;
 		this.entry = null;                  // the graph of the current list
-		this.canvas = null;                 // the board that is open in the Canvas tab
 		this.onSelect = () => this.syncSelection();
 		this.onRefresh = () => this.scheduleRefresh();
-		this.onDrag = event => this.handleDrag(event);
-	}
-
-	get tab() {
-		return this.layout.tab === "canvas" ? "canvas" : "graph";
 	}
 
 	/** The page the user sees. It takes the turn to edit its file from any other page of that file. */
 	get activeEntry() {
-		return this.tab === "canvas" ? this.canvas : this.entry;
+		return this.entry;
 	}
 
 	toggle() {
@@ -36,17 +28,16 @@ var CitationGraphLibraryPane = class {
 		if (this.table || !this.tree.isConnected || !this.view.itemsView) return;
 		const scope = this.scopeForTree(this.view.itemsView);
 		if (!scope) return;
+		if (this.plugin.companion?.show(this) === false) return;
 		this.table = this.view.itemsView;
 		this.button = this.tree.ownerDocument.getElementById(this.view.tabID
 			? this.plugin.BUTTON_ID + "-" + this.view.tabID : this.plugin.BUTTON_ID);
 		this.button?.setAttribute("checked", "true");
 		this.button?.setAttribute("aria-pressed", "true");
-		this.layout.mount({
-			onClose: () => this.close(), onOpenTab: () => this.openTab(),
-			onTab: name => this.showTab(name), onNewCanvas: () => this.newCanvas()
-		});
+		this.layout.mount({ onClose: () => this.close(), onOpenTab: () => this.openTab() });
 		this.observeTree();
 		this.refresh();
+		this.migrationNotice(this.layout.root).catch(error => Zotero.logError(error));
 	}
 
 	// Newer trees expose event bindings. The older tree sends the same
@@ -74,11 +65,10 @@ var CitationGraphLibraryPane = class {
 		clearTimeout(this.timer);
 		this.refreshMetadata = false;
 		this.release(this.entry);
-		this.release(this.canvas);
-		this.entry = this.canvas = this.table = null;
+		this.entry = this.table = null;
 		this.plugin.libraryColours.clear(this.view);
 		this.layout.unmount();
-		this.tabChanged();
+		CitationGraphEditors.changed(this.plugin, this.win);
 	}
 
 	// Take the final snapshot of a page before its frame goes.
@@ -86,113 +76,20 @@ var CitationGraphLibraryPane = class {
 		if (entry) CitationGraphEditors.flush(entry, true);
 	}
 
-	// ------------------------------------------------------------------ the two tabs
-	async showTab(name) {
-		if (!this.table || name === this.tab) return;
-		this.layout.showTab(name);
-		// The page that comes to the front takes its turn to edit.
-		this.tabChanged();
-		if (name === "canvas") await this.openCanvasTab();
-		else this.refresh();
-	}
-
-	/** The canvas that was open last in this library, once the tab is shown. */
-	openCanvasTab() {
-		// A change of collection and a click on the tab can ask at the same time.
-		this.findingCanvas ||= this.findCanvas().finally(() => { this.findingCanvas = null; });
-		return this.findingCanvas;
-	}
-
-	async findCanvas() {
-		const libraryID = this.libraryID;
-		if (this.canvas?.board.libraryID === libraryID || !libraryID) return;
-		const remembered = this.layout.sizes.boards?.[libraryID];
-		const boards = await CitationGraphBoards.list(libraryID);
-		const board = boards.find(entry => entry.id === remembered) || boards[0] || null;
-		if (!this.table || libraryID !== this.libraryID || this.canvas?.board.libraryID === libraryID) return;
-		this.mountCanvas(board);
-	}
-
-	get libraryID() {
-		return this.entry?.libraryID ?? null;
-	}
-
-	/** Shows a board in the Canvas tab and returns its page entry. */
-	async showBoard(board) {
-		if (!this.table) return null;
-		const current = this.canvas?.board;
-		if (current?.libraryID !== board.libraryID || current.id !== board.id) this.mountCanvas(board);
-		if (this.tab !== "canvas") {
-			this.layout.showTab("canvas");
-			this.tabChanged();
-		}
-		return this.canvas;
-	}
-
-	async newCanvas() {
-		const libraryID = this.libraryID;
-		const board = libraryID && await this.plugin.newBoard(this.win, libraryID);
-		if (board) await this.showBoard(board);
-	}
-
-	mountCanvas(board, reloaded = null) {
-		const previous = this.canvas;
-		if (previous) {
-			this.release(previous);
-			for (const type of ["dragover", "drop"]) previous.iframe.removeEventListener(type, this.onDrag, true);
-		}
-		this.canvas = null;
-		if (board) {
-			const { plugin, win } = this;
-			const iframe = plugin.createFrame(win.document);
-			const entry = this.canvas = {
-				iframe, win, libraryPane: this, ...plugin.canvasFields({ ...board }),
-				selected: [], selectionToken: 0, itemIDs: new Set(), libraryID: board.libraryID
-			};
-			// A page that is loaded again keeps the papers Zotero has given it.
-			for (const id of reloaded?.added || []) entry.added.add(id);
-			entry.pendingDrops = reloaded?.pendingDrops;
-			for (const type of ["dragover", "drop"]) iframe.addEventListener(type, this.onDrag, true);
-			plugin.attachHost(iframe, plugin.makeHost(null, entry), entry.session);
-			this.layout.sizes.boards = { ...this.layout.sizes.boards, [board.libraryID]: board.id };
-			this.layout.save();
-		}
-		this.layout.setFrame("canvas", this.canvas?.iframe || null);
-		this.layout.setBoard(board?.name || "");
-		this.tabChanged();
-	}
-
-	// Another page is in front now, and the list beside the tree marks another board.
-	tabChanged() {
-		CitationGraphEditors.changed(this.plugin, this.win);
-		this.plugin._canvasLists?.get(this.view)?.render();
-	}
-
-	canvasRenamed(entry) {
-		if (entry === this.canvas) this.layout.setBoard(entry.board.name);
-	}
-
-	/** The board was deleted. Show the next one of the library, or the offer for a first. */
-	closeCanvas(entry) {
-		if (entry !== this.canvas) return;
-		this.mountCanvas(null);
-		this.canvas = null;
-		if (this.tab === "canvas") this.openCanvasTab().catch(error => Zotero.logError(error));
-	}
-
-	boardsChanged() {
-		// A first board, or one found from an earlier version, fills the empty tab.
-		if (this.table && this.tab === "canvas" && !this.canvas) this.openCanvasTab().catch(error => Zotero.logError(error));
+	// Another window can show the notice or this panel can close during the file read.
+	async migrationNotice(root) {
+		const { plugin, layout } = this;
+		const shown = () => plugin.pref("migrationNoticeShown", false);
+		if (!root || shown() || !await CitationGraphDesk.hasEarlierWork()) return;
+		if (root !== layout.root || shown()) return;
+		layout.showMigration(() => plugin.openURL("https://github.com/julianschelb/zotero-paper-canvas/releases/latest"));
+		plugin.setPref("migrationNoticeShown", true);
 	}
 
 	// ------------------------------------------------------------------ the graph of the current list
 	refreshLibrary(except, libraries) {
 		const entry = this.entry;
 		if (entry && entry.iframe !== except && (!libraries || libraries.has(entry.libraryID))) this.scheduleRefresh(true);
-		const canvas = this.canvas;
-		if (canvas?.iframe._cgReady && canvas.iframe !== except && (!libraries || libraries.has(canvas.libraryID))) {
-			this.plugin.post(canvas.iframe, { cg: "refresh" });
-		}
 	}
 
 	scheduleRefresh(metadata = false) {
@@ -246,7 +143,6 @@ var CitationGraphLibraryPane = class {
 		this.syncSelection();
 	}
 
-	/** Only the graph follows the collection. A canvas stays while the list changes. */
 	mountGraph(scope, key, resultIDs, initialView) {
 		const { plugin, win } = this;
 		this.refreshMetadata = false;
@@ -259,12 +155,9 @@ var CitationGraphLibraryPane = class {
 			initialView, initialSelection: selected, selected, selectionToken: 0,
 			itemIDs: new Set(), libraryID: this.libraryOf(scope)
 		};
-		this.layout.setFrame("graph", iframe);
+		this.layout.setFrame(iframe);
 		plugin.attachHost(iframe, plugin.makeHost(null, entry), entry.session);
 		CitationGraphEditors.changed(plugin, win);
-		// Another library has canvases of its own.
-		if (this.canvas && this.canvas.board.libraryID !== entry.libraryID) this.mountCanvas(null);
-		if (this.tab === "canvas") this.openCanvasTab().catch(error => Zotero.logError(error));
 	}
 
 	// Zotero removed the pane's single-library getter. It throws while several
@@ -278,11 +171,6 @@ var CitationGraphLibraryPane = class {
 	}
 
 	ready(entry, view) {
-		if (entry === this.canvas) {
-			entry.activeView = "desk";
-			this.plugin.canvasReady(entry);
-			return;
-		}
 		if (this.entry !== entry || !["graph", "timeline"].includes(view)) return;
 		entry.activeView = view;
 		this.layout.setView(view);
@@ -312,7 +200,6 @@ var CitationGraphLibraryPane = class {
 	}
 
 	async selectRows(entry, ids) {
-		if (entry === this.canvas) return this.selectCards(entry, ids);
 		if (this.entry !== entry || !entry.activeView) return;
 		if (ids.some(id => !entry.resultIDs.has(id))) return;
 		if (ids.join() === this.selectedPapers().join()) return;
@@ -335,59 +222,11 @@ var CitationGraphLibraryPane = class {
 		if (inPanel && doc.activeElement !== entry.iframe && entry.iframe.isConnected) entry.iframe.focus();
 	}
 
-	/** A card can show a paper from any collection. The list follows where it
-	 * holds that paper and keeps its own selection where it does not. The PDF
-	 * and the item pane follow the card either way. */
-	async selectCards(entry, ids) {
-		entry.selected = ids.map(String);
-		const listed = this.entry?.resultIDs;
-		const rows = ids.filter(id => listed?.has(id));
-		if (rows.length && rows.length === ids.length && rows.join() !== this.selectedPapers().join()) {
-			await this.selectKeepingFocus(entry, rows);
-		}
-		if (entry !== this.canvas || ids.length !== 1 || rows.length) return;
-		const paper = Zotero.Items.get(ids[0]);
-		if (paper) this.plugin._libraryReaders.get(this.view)?.showElsewhere(paper);
-	}
-
-	/** Explicit navigation from a card to its paper in the library. */
-	showInLibrary(id) {
-		return this.win.ZoteroPane.selectItem(id);
-	}
-
 	async openPDF(id, pageIndex) {
 		const reader = this.plugin._libraryReaders.get(this.view);
 		if (!reader) return this.plugin.openPDF(id, pageIndex, this.win);
 		await reader.openPaper(Zotero.Items.get(id), pageIndex);
 		return true;
-	}
-
-	// ------------------------------------------------------------------ papers onto the canvas
-	handleDrag(event) {
-		const entry = this.canvas;
-		const transfer = event.dataTransfer;
-		if (!entry?.activeView || !transfer?.types.includes("zotero/item")) return;
-		event.preventDefault();
-		event.stopPropagation();
-		transfer.dropEffect = "copy";
-		if (event.type !== "drop") return;
-
-		// Resolve child rows to parents. A drop shows a paper of this library
-		// on the board. It never imports or moves a library item.
-		const keys = transfer.getData("zotero/item").split(",").map(Number).filter(Number.isSafeInteger);
-		const ids = this.plugin.allowPapers(entry, Zotero.Items.get(keys));
-		if (!ids.length) return;
-		const bounds = entry.iframe.getBoundingClientRect();
-		const local = event.view === entry.iframe.contentWindow;
-		const x = event.clientX - (local ? 0 : bounds.left);
-		const y = event.clientY - (local ? 0 : bounds.top);
-		this.plugin.dropOnBoard(entry, ids, x, y);
-	}
-
-	/** Add Paper on the canvas takes the papers that are selected in Zotero's list. */
-	addSelection(entry) {
-		if (entry !== this.canvas || !this.table) return [];
-		return this.plugin.allowPapers(entry, this.table.getSelectedItems());
 	}
 
 	async openTab() {
@@ -398,10 +237,6 @@ var CitationGraphLibraryPane = class {
 			CitationGraphEditors.flush(entry);
 			await CitationGraphDesk.flush();
 			if (entry !== this.activeEntry) return;
-			if (entry.board) {
-				await this.plugin.openCanvas(entry.board, { win: this.win });
-				return;
-			}
 			const handoff = {
 				initialView: entry.activeView, initialSelection: entry.selected.slice(),
 				groupOrder: new Set(entry.groupOrder),
@@ -416,8 +251,7 @@ var CitationGraphLibraryPane = class {
 
 	/** Another editor saved this page's file. Load it again in place. */
 	reload(entry) {
-		if (entry === this.canvas) this.mountCanvas({ ...entry.board }, entry);
 		// A page that is loaded again before it was ready passes on the view it was to show.
-		else if (entry === this.entry) this.mountGraph(entry.scope, entry.key, entry.resultIDs, entry.activeView || entry.initialView);
+		if (entry === this.entry) this.mountGraph(entry.scope, entry.key, entry.resultIDs, entry.activeView || entry.initialView);
 	}
 };
