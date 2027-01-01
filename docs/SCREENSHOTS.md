@@ -220,7 +220,9 @@ To find works cited by several papers in this collection, open Often Cited, Not 
 
 ## Reference extraction
 
-Click the progress bar or start a read from a paper’s context menu. Close the window to continue working. This example uses a test catalogue that returns a usable reference list for just one paper. The other papers keep their local results.
+Click the progress bar or start a lookup from a paper’s context menu. Closing the window keeps the lookup running.
+
+The [offline demo](DEVELOPMENT.md#try-reference-extraction) replays seven Semantic Scholar records. Five have references and two show No references. The seventh row has no match in either sample catalogue, so it keeps the local PDF result.
 
 | Light | Dark |
 | --- | --- |

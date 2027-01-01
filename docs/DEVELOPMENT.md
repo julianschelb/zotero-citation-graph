@@ -98,6 +98,12 @@ gh workflow run build.yml --ref "$(git branch --show-current)" -f stability=true
 
 This adds the six scenarios above, `library-actions` and the seeded sequences to the usual platform checks. Each job uploads its launcher logs and measurements. The upgrade tests run separately with the earlier installers.
 
+### Try reference extraction
+
+Build the XPI, then run `CG_TEST_THEME=dark node scripts/zotero-test.mjs "$ZOTERO" extraction-demo --interactive`. This opens a fresh offline profile with ten papers and generated PDFs. Click Citation Graph to start the local read. The demo slows the reads so you have time to open the progress window from the footer. Choose Run Reference Extraction with APIs when reading finishes.
+
+Both the demo and the automated `extraction --xpi` scenario use the same responses. OpenAlex results come from the sample library. The seven records in `dev/sample-semantic.json` come from a Semantic Scholar batch request for the nine public DOIs on 1 January 2027. The file keeps links within the sample, or one external reference when there are no internal links. Two records had no reference list. The demo simulates empty title searches for the remaining papers. These results illustrate the controls and do not measure catalogue coverage.
+
 ### Try the library pane
 
 Run `CG_TEST_THEME=dark node scripts/zotero-test.mjs "$ZOTERO" demo --interactive` for a disposable library with 32 papers, 12 generated reading sheets, a highlight and a canvas named Method comparison with two papers. Use `CG_DEMO_TAB=1` for the older demo that starts in a separate graph tab.

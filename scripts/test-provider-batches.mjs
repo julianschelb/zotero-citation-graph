@@ -183,6 +183,49 @@ for (const initiallyEnabled of [true, false]) {
 	assert.equal(job.openAlexOnly, true);
 }
 
+// A skipped catalogue and a completed search with no match used to look
+// identical. Only the skipped one should need a lookup after enabling it.
+{
+	const { resolver, model, papers, zotero, calls, respond } = setup(2);
+	const [match, unknown] = papers;
+	let enabled = false;
+	zotero.Prefs.get = key => key.endsWith("useSemanticScholar") ? enabled : undefined;
+	respond(({ method }) => method === "GET"
+		? success({ results: [{ doi: match.DOI, id: "W1", referenced_works: ["W2"] }] })
+		: success([{ paperId: "S1", references: [{ paperId: "S2" }] }, null]));
+	const statuses = new Map();
+	const onSource = (paper, source, status) => {
+		if (source === "s2") statuses.set(paper, status);
+	};
+	await resolver.resolveItems(papers, { onSource });
+	assert.equal(statuses.get(match), "skipped");
+	assert.equal((await resolver.resolveItems(papers)).attempted, 0);
+	assert.ok(papers.every(paper => !model.incomplete(resolver.entry(paper))));
+
+	// Reopening the graph or changing settings alone cannot send requests.
+	resolver._cache = JSON.parse(JSON.stringify(resolver._cache));
+	enabled = true;
+	assert.ok(papers.every(paper => model.incomplete(resolver.entry(paper)) && resolver.needsFetch(paper)));
+	const legacy = { openalex: resolver.entry(match).openalex, s2: null };
+	assert.equal(resolver.needsFetch(match, legacy), false, "an older null may be a genuine miss");
+	assert.ok(model.nodeSummary(match, null, { metadata: resolver.meta(match), entry: resolver.entry(match) }).pendingSemantic);
+	assert.equal(calls.length, 1);
+	assert.equal((await resolver.resolveItems(papers, { onSource })).attempted, 2);
+	assert.equal(statuses.get(match), "done");
+	assert.equal(statuses.get(unknown), "missing");
+	assert.ok(papers.every(paper => !model.incomplete(resolver.entry(paper))));
+
+	// An OpenAlex-only refresh keeps both a previous answer and a genuine miss.
+	enabled = false;
+	await resolver.resolveItems(papers, { force: true, onSource });
+	enabled = true;
+	assert.equal((await resolver.resolveItems(papers, { onSource })).attempted, 0);
+	assert.equal(statuses.get(match), "cached");
+	assert.equal(statuses.get(unknown), "missing");
+	assert.equal(calls.filter(call => call.method === "POST").length, 1);
+}
+console.log("ok - enabling Semantic Scholar checks skipped papers on the next lookup and keeps known answers");
+
 const stored = ({ resolver, papers }) => papers.filter(paper => resolver.entry(paper)).length;
 
 {

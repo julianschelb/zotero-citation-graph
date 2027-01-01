@@ -206,7 +206,8 @@ var CitationGraphResolver = {
 	needsFetch(item, entry = this.entry(item)) {
 		if (!entry) return true;
 		const failed = entry.failed || {};
-		if (failed.openalex || (failed.s2 && this.pref("useSemanticScholar", true))) return true;
+		if (failed.openalex) return true;
+		if ((failed.s2 || entry.s2Skipped) && this.pref("useSemanticScholar", true)) return true;
 		if (entry.openalex || entry.s2) return false;
 		if (!this.matchesIdentity(this.meta(item), entry)) return true;
 		const age = Date.now() - Date.parse(entry.updated);
@@ -483,6 +484,9 @@ var CitationGraphResolver = {
 			s2: semantic?.papers.get(itemID) || ((!semantic || failed.s2) && previous.s2) || null,
 			updated: new Date().toISOString()
 		};
+		// Older caches stored null for both a miss and a skipped service.
+		// Preserve those results until a forced lookup. Mark only known skips.
+		if (!semantic && (previous.s2Skipped || previous.s2 === undefined)) answer.s2Skipped = true;
 		if (previous.referenceIDs) answer.referenceIDs = previous.referenceIDs;
 		if (failed.openalex || failed.s2) answer.failed = failed;
 		return answer;

@@ -49,8 +49,8 @@ var CitationGraphModel = {
 
 	// ------------------------------------------------------------------ papers
 	incomplete(entry) {
-		let failed = entry && entry.failed;
-		return !!(failed && (failed.openalex || (failed.s2 && this.pref("useSemanticScholar", true))));
+		if (entry?.failed?.openalex) return true;
+		return !!(entry?.failed?.s2 || entry?.s2Skipped) && this.pref("useSemanticScholar", true);
 	},
 
 	authorsOf(item) {
@@ -181,6 +181,8 @@ var CitationGraphModel = {
 			resolved: summary.resolved,
 			notFound: !summary.resolved && !!summary.lookedUp && !summary.incomplete,
 			incomplete: summary.incomplete,
+			// Only these rows change lookup state when Semantic Scholar is toggled.
+			...(!entry?.failed?.openalex && (entry?.s2Skipped || entry?.failed?.s2) && { pendingSemantic: true }),
 			lookedUp: summary.lookedUp,
 			cited: summary.citations,
 			refs: summary.references,

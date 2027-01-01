@@ -1,0 +1,63 @@
+[
+	{
+		"doi": "10.1186/s41239-021-00277-8",
+		"paperId": "ff691a484848fa5badd27ddf3d5b63b818548f19",
+		"year": 2021,
+		"citationCount": 36,
+		"references": [
+			"f22965d1fcad60f4c7aec1988f4ac65b2e6f1bde",
+			"be407fd8869b899f36d82b1676f23142302a30a7",
+			"f7451f62986e9994da47804f7b5ca70aa8d492c6"
+		]
+	},
+	{
+		"doi": "10.18653/v1/2023.emnlp-main.746",
+		"paperId": "c54ed3d69422a0a15cdc89b3f050cec254e99f11",
+		"year": 2023,
+		"citationCount": 8,
+		"references": [
+			"f22965d1fcad60f4c7aec1988f4ac65b2e6f1bde"
+		]
+	},
+	{
+		"doi": "10.1162/COLI_a_00166",
+		"paperId": "f7451f62986e9994da47804f7b5ca70aa8d492c6",
+		"year": 2013,
+		"citationCount": 135,
+		"references": null
+	},
+	{
+		"doi": "10.4236/OJML.2014.41016",
+		"paperId": "f22965d1fcad60f4c7aec1988f4ac65b2e6f1bde",
+		"year": 2014,
+		"citationCount": 67,
+		"references": [
+			"be407fd8869b899f36d82b1676f23142302a30a7"
+		]
+	},
+	{
+		"doi": "10.1162/COLI_a_00153",
+		"paperId": "be407fd8869b899f36d82b1676f23142302a30a7",
+		"year": 2013,
+		"citationCount": 151,
+		"references": null
+	},
+	{
+		"doi": "10.18653/v1/D16-1190",
+		"paperId": "d501c08b9ca08ea6afc69a8a9dfe615f1bbc77c7",
+		"year": 2016,
+		"citationCount": 24,
+		"references": [
+			"be407fd8869b899f36d82b1676f23142302a30a7"
+		]
+	},
+	{
+		"doi": "10.18653/v1/D19-1510",
+		"paperId": "a3707f5ce5cde48960475f6c6013f10d2e851f15",
+		"year": 2019,
+		"citationCount": 215,
+		"references": [
+			"7cc6f009feb5ad5ad0e1ff00c551fb318fc95016"
+		]
+	}
+]

@@ -122,7 +122,9 @@ Both actions use the papers listed in the window, even if you change your select
 - Run Local Reference Extraction reads the PDFs again, including papers whose local matches you previously replaced.
 - Run Reference Extraction with APIs sends titles or DOIs to the enabled catalogues. It replaces a paper’s local matches when the lookup saves a usable reference list. Failed, incomplete or empty results leave that paper’s local matches intact. There is no confirmation prompt.
 
-The graph’s Look Up Online action adds catalogue results alongside local matches. It does not replace them.
+No references means the catalogue identified the paper but returned no usable reference list. No match means the lookup found no matching paper. Failed means the request did not complete successfully.
+
+The graph’s Look Up Online action adds catalogue results alongside local matches. It does not replace them. If you enable Semantic Scholar after a lookup with OpenAlex alone, the next lookup checks the skipped papers. Earlier versions saved skipped lookups and unsuccessful searches the same way. To recheck those older records, use Run Reference Extraction with APIs.
 
 If a catalogue limits your requests, choose Details → Open Settings from the status line. You can also go to Settings → Citation Graph at any time. There you can turn off Semantic Scholar or enter optional API keys for [OpenAlex](https://openalex.org/settings/api) and [Semantic Scholar](https://www.semanticscholar.org/product/api).
 

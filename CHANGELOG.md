@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.1 - 2027-01-01
+
+- If you look up papers with Semantic Scholar turned off, you can now check those papers after turning it on. The lookup count updates in open graphs. Changing the setting sends no requests.
+- The offline extraction demo now shows Semantic Scholar matches, papers without reference lists and an unmatched paper that keeps its local results.
+
 ## 0.12.0 - 2027-01-01
 
 - Opening a collection in Graph or Timeline now finds citations in local PDFs automatically. You can stop the read, resume it or turn off automatic reading in Settings.

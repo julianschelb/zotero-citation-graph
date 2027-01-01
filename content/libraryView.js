@@ -142,6 +142,22 @@
 			this.lookupPreference = enabled;
 			if (!this.settings) return;
 			this.settings.useSemanticScholar = enabled;
+			// Update the pending count without rebuilding the graph or sending a request.
+			let changed = false;
+			for (const paper of this.nodes || []) {
+				if (!paper.pendingSemantic || paper.incomplete === enabled) continue;
+				paper.incomplete = enabled;
+				paper.notFound = !enabled && !paper.resolved;
+				changed = true;
+			}
+			if (changed && this.data) {
+				const focused = document.activeElement?.id;
+				this.renderToolbarState();
+				this.renderStatus();
+				if (focused === "status-lookup" || focused === "status-read") {
+					findElement("#" + focused)?.focus({ preventScroll: true });
+				}
+			}
 			for (const id of ["#tb-lookup", "#status-lookup", "#note-lookup"]) {
 				const button = findElement(id);
 				if (!button) continue;

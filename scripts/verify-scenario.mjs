@@ -96,6 +96,7 @@ const expected = {
 		]), "progress and cancellation", "offline"
 	],
 	lifecycle: ["disable clears live resources", "re-enable restores final edit"],
+	"extraction-demo": ["fresh extraction library"],
 	extraction: [
 		"open from a menu and continue after closing", "reopen from the footer", "run with APIs and reread PDFs",
 		"no requests while reading"

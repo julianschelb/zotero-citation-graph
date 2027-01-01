@@ -167,6 +167,26 @@ assert.ok(shown(counts).includes("31 citations overall"));
 assert.equal((counts.match(/<span class="wide">/g) || []).length, 3, "the two counts are local, and the total may go");
 assert.ok(shown(counts.replace(/<span class="wide">.*?<\/span>/g, "")).endsWith("PaperReferences (2)Cited by (7)"));
 assert.doesNotMatch(counts, /status-menu|Set Status|Status:/);
+// An open tab can offer a skipped provider immediately without a new lookup.
+{
+	const { app } = loadPage();
+	app.settings = { useSemanticScholar: false };
+	app.data = {};
+	app.nodes = [
+		{ resolved: true, incomplete: false, pendingSemantic: true },
+		{ notFound: true, incomplete: false, pendingSemantic: true },
+		{ notFound: true },
+		{ resolved: true, incomplete: true }
+	];
+	const changes = [];
+	app.renderToolbarState = () => changes.push(app.pendingLookups());
+	app.renderStatus = () => changes.push(app.pendingLookups());
+	app.setLookupServices(true);
+	assert.equal(app.nodes[1].notFound, false);
+	app.setLookupServices(false);
+	assert.equal(app.nodes[1].notFound, true);
+	assert.deepEqual(changes, [3, 3, 1, 1]);
+}
 // The panel has no toolbar button for a lookup. Its status line offers one while
 // nothing is selected, and counts what a lookup would ask for.
 {

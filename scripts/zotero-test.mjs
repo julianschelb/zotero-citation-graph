@@ -14,13 +14,15 @@ import { verify } from "./verify-scenario.mjs";
 
 const [binary, name = "selftest", mode] = process.argv.slice(2);
 const interactive = mode === "--interactive";
-const archive = mode === "--xpi";
+const extractionDemo = name === "extraction-demo";
+const archive = mode === "--xpi" || extractionDemo;
 const scenario = join(root, "dev", "scenarios", name + ".js");
 if (!binary || !/^[a-z0-9-]+$/.test(name) || !existsSync(scenario) || name === "lookup") {
 	throw Error("Usage: node scripts/zotero-test.mjs <Zotero executable> <offline scenario> [--xpi] or demo --interactive");
 }
 if (process.argv.length > 5 || (mode && !archive && !interactive)) throw Error("Expected --xpi or --interactive");
-if (interactive && name !== "demo") throw Error("Only the demo scenario supports --interactive");
+if (extractionDemo && !interactive) throw Error("Use extraction-demo --interactive to open the demo.");
+if (interactive && name !== "demo" && !extractionDemo) throw Error("Only demos support --interactive");
 if (archive && ["selftest", "demo"].includes(name)) throw Error("Use navigation or edgecases for an XPI smoke test");
 const publicSet = name === "pdf-public" ? publicPapers(archive) : null;
 const previous = process.env.CG_UPGRADE_FROM;
@@ -65,7 +67,7 @@ if (["pdf-scale", "pdf-public", "benchmark", "sidebar-details", "graph-actions",
 	prefs["extensions.zotero.citationgraph.readOnOpen"] = false;
 }
 // Keep Zotero’s retraction checks and sync websocket out of the request counter.
-if (["pdf-scale", "pdf-citations", "extraction", "pdf-public"].includes(name)) {
+if (extractionDemo || ["pdf-scale", "pdf-citations", "extraction", "pdf-public"].includes(name)) {
 	prefs["extensions.zotero.retractions.enabled"] = false;
 	prefs["extensions.zotero.streaming.enabled"] = false;
 	// Gecko clamps the first timer to two minutes. Public imports can take
@@ -107,8 +109,11 @@ else if (["demo", "desk-canvas", "graph-reader", "library-reader", "library-pane
 		if (name === "desk-canvas") writeFileSync(join(pdfs, "6.pdf"), makeScan());
 	}
 }
-else if (name === "pdf-citations" || name === "extraction") {
+else if (name === "pdf-citations" || name === "extraction" || extractionDemo) {
 	const sample = JSON.parse(readFileSync(join(root, "dev/sample-library.json"), "utf8"));
+	if (extractionDemo || name === "extraction") {
+		sample.semantic = JSON.parse(readFileSync(join(root, "dev/sample-semantic.json"), "utf8"));
+	}
 	// A short, DOI-less title can only be likely. Give that one fixture a
 	// test DOI so every bibliography has unambiguous evidence in this test.
 	for (const [index, item] of sample.items.entries()) {

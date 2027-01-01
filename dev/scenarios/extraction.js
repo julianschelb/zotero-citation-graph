@@ -69,18 +69,13 @@ async function verifyResults(dev, items, sample) {
 	const view = manager.views.get(win);
 	const resolver = plugin.resolver();
 	const { getJSON, sleep } = resolver;
-	const local = manager.current.rows.filter(row => row.pdf === "done");
-	check(local.length > 1, "Need two local papers with references");
-	const index = items.findIndex(item => item.id === local[0].id);
-	const paper = sample.items[index];
-	const answer = { ...paper.openalex, title: paper.title, doi: "https://doi.org/" + paper.doi, publication_year: paper.year };
-	// Return a usable list for just one paper. The remaining papers must
-	// retain their PDF results even though this is an explicit API rerun.
-	resolver.getJSON = async (url, options) => {
-		if (url.includes("openalex.org")) return { results: url.includes("filter=") ? [answer] : [] };
-		return options?.body ? JSON.parse(options.body).ids.map(() => null) : { data: [] };
-	};
-	resolver.sleep = async () => {};
+	const paperFor = doi => items.find(item => resolver.meta(item).doi === doi);
+	const matched = paperFor("10.1186/s41239-021-00277-8");
+	const noList = paperFor("10.1162/coli_a_00166");
+	const localOnly = items.find(item => !resolver.meta(item).doi);
+	const row = paper => manager.current.byID.get(paper.id);
+	check(row(matched).pdf === "done" && row(localOnly).pdf === "done", "Missing PDF evidence before lookup");
+	dev.replayCatalogues(sample);
 	const repeat = async button => {
 		const before = manager.current;
 		button.doCommand();
@@ -91,11 +86,16 @@ async function verifyResults(dev, items, sample) {
 			"Unexpected command labels");
 		await repeat(view.online);
 		await capture(dev, view.dialog);
-		const verified = manager.current.byID.get(local[0].id);
-		check(verified.pdf === "replaced" && verified.openalex === "done", JSON.stringify(verified));
-		check(manager.current.byID.get(local[1].id).pdf === "done", "Lost unverified matches");
+		const verified = row(matched);
+		check(verified.pdf === "replaced" && verified.openalex === "done" && verified.s2 === "done", JSON.stringify(verified));
+		check(row(noList).s2 === "empty", "A matched paper without references was reported as missing");
+		check(row(localOnly).s2 === "missing" && row(localOnly).pdf === "done", "Lost unverified matches");
+		const status = view.tree.querySelector('[data-item-id="' + matched.id + '"] [data-source="s2"]');
+		check(status?.textContent === "✓", "Semantic Scholar checkmark missing");
+		const target = resolver.entry(noList).s2.id;
+		check(resolver.entry(matched).s2.references.some(ref => ref.paperId === target), "Missing Semantic Scholar reference");
 		await repeat(view.local);
-		check(manager.current.byID.get(local[0].id).pdf === "done", "Rerun did not restore the PDF evidence");
+		check(row(matched).pdf === "done", "Rerun did not restore the PDF evidence");
 		dev.ok("run with APIs and reread PDFs");
 	}
 	finally {
@@ -108,7 +108,7 @@ async function scenario(dev) {
 	try {
 		await dev.offline(async () => {
 			const pdfDir = plugin.pref("devPDFs");
-			const { items, sample } = await dev.seed({ pdfDir, cache: false, limit: 12, path: PathUtils.join(pdfDir, "sample.json") });
+			const { items, sample } = await dev.seed({ pdfDir, cache: false, limit: 10, path: PathUtils.join(pdfDir, "sample.json") });
 			await inspect(dev, items);
 			await verifyResults(dev, items, sample);
 		});

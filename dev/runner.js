@@ -133,6 +133,44 @@ var CitationGraphDev = {
 		}
 	},
 
+	// Replay the same catalogue records in the interactive demo and the XPI
+	// test. Keep all matching, status updates and persistence in the plugin.
+	replayCatalogues(sample, paced = false) {
+		const resolver = this.plugin.resolver();
+		const openAlex = new Map();
+		for (const paper of sample.items) {
+			if (!paper.doi || !paper.openalex.id.includes("/W")) continue;
+			openAlex.set(resolver.normDOI(paper.doi), {
+				...paper.openalex, title: paper.title, doi: "https://doi.org/" + paper.doi, publication_year: paper.year
+			});
+		}
+
+		// The recorded batch contains seven DOI matches. Keep null lists
+		// distinct from missing papers. Title searches have no recorded hits.
+		const semantic = new Map();
+		for (const { doi, paperId, year, citationCount, references } of sample.semantic) {
+			const key = resolver.normDOI(doi);
+			semantic.set("DOI:" + key, {
+				paperId, year, citationCount, title: openAlex.get(key)?.title, externalIds: { DOI: doi },
+				references: references?.map(id => ({ paperId: id })) ?? null
+			});
+		}
+		resolver.sleep = async () => {};
+		resolver.getJSON = async (url, options) => {
+			if (paced) await this.wait(180);
+			const request = new this.win.URL(url);
+			if (request.origin === "https://api.openalex.org") {
+				const filter = request.searchParams.get("filter");
+				const ids = filter?.startsWith("doi:") ? filter.slice(4).split("|") : [];
+				return { results: ids.map(id => openAlex.get(id)).filter(Boolean) };
+			}
+			if (request.origin !== "https://api.semanticscholar.org") throw Error("Unexpected catalogue");
+			if (request.pathname.endsWith("/paper/search")) return { data: [] };
+			if (!request.pathname.endsWith("/paper/batch")) throw Error("Unexpected catalogue request");
+			return JSON.parse(options.body).ids.map(id => semantic.get(id) || null);
+		};
+	},
+
 	// Count attempts at both plugin and HTTP boundaries. Gecko is also offline
 	// in case a request takes an unexpected route around the catalogue client.
 	async offline(run) {
