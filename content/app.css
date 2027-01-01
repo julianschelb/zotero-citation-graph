@@ -465,22 +465,24 @@ body > :is(.app, .scope-picker) { min-height: 0; }
 .library-mode .statusbar .msg:has(button) { flex-basis: auto; order: 0; white-space: nowrap; }
 .library-mode .item-count::after { content: " · "; }
 @media (max-width: 560px) {
-  /* Keep the same height when Timeline selection changes. Redrawing
-     the rows would discard the focused year and its open list. */
-  .library-mode[data-view="timeline"] .statusbar .pending-count { display: none; }
-  /* The commands take the first row. The count shares the second with zoom. */
-  :root.library-mode[data-view="graph"] .statusbar:has(.reference-actions) {
+  /* Always reserve the first row so starting or dismissing a lookup cannot
+     move the zoom controls. The count shares the second row with zoom. */
+  :root:not(.library-mode[data-view="timeline"]) .statusbar.noting,
+  :root.library-mode[data-view="graph"] .statusbar {
     flex-wrap: wrap;
     row-gap: 0;
     padding-block: 2px;
   }
+  :root:not(.library-mode[data-view="timeline"]) .statusbar.noting .note,
+  .library-mode[data-view="graph"] .statusbar :is(.msg, .reference-actions) {
+    order: -1;
+    flex-basis: 100%;
+    min-height: max(20px, 1.65em);
+  }
   .library-mode[data-view="graph"] .statusbar:not(.noting) .msg:has(.reference-actions) { display: contents; }
   .library-mode[data-view="graph"] .item-count::after { content: none; }
-  .library-mode[data-view="graph"] .reference-actions {
-    flex-basis: 100%;
-    order: -1;
-    white-space: normal;
-  }
+  .library-mode[data-view="graph"] .reference-actions { white-space: normal; }
+  .library-mode[data-view="timeline"] .statusbar .pending-count { display: none; }
 }
 /* Size the Timeline footer against Zotero's text size, not just the pane width.
    Reserve both rows even while a selection replaces the reference actions. */
@@ -492,22 +494,6 @@ body > :is(.app, .scope-picker) { min-height: 0; }
   .app .statusbar { min-height: calc(3.3em + 1px); }
   .reference-actions { display: flex; flex-direction: column; align-items: flex-start; }
   .reference-actions .action-divider { display: none; }
-}
-@media (max-width: 460px) {
-  /* Keep the graph's first row even after the last lookup finishes.
-     Removing its button must not move the zoom controls or resize the graph. */
-  :root:not(.library-mode[data-view="timeline"]) .statusbar.noting,
-  :root.library-mode[data-view="graph"] .statusbar {
-    flex-wrap: wrap;
-    row-gap: 0;
-    padding-block: 2px;
-  }
-  :root:not(.library-mode[data-view="timeline"]) .statusbar.noting .note,
-  .library-mode[data-view="graph"] .statusbar .msg {
-    order: -1;
-    flex-basis: 100%;
-    min-height: max(20px, 1.65em);
-  }
 }
 .library-mode .tip { max-width: min(340px, calc(100vw - 20px)); max-height: 75vh; overflow: hidden; }
 
