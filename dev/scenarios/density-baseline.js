@@ -39,7 +39,7 @@ async function scenario(dev) {
 			for (const [width, height] of windows) {
 				await dev.resize(width, height);
 				await dev.until(() => !view._layoutJob && view._zoom == null && view.viewport._raf == null &&
-					view.nodes?.length === count, 15000, "layout");
+					view.nodes?.length === count && !view.density?.camera.moving, 15000, "layout");
 				await dev.wait(300);
 				await dev.shot("baseline-" + count + "-" + width, { scale: 1 });
 				const result = measure(tab.doc, view, count);
@@ -63,12 +63,25 @@ function measure(doc, view, count) {
 			x: rect.left + rect.width / 2, y: rect.top + rect.height / 2
 		};
 	});
-	if (dots.length !== count) throw Error("Missing dots at " + count);
+	if (view.density) {
+		// Landmarks draws one backdrop dot per paper and individual controls
+		// for the current detail level. Verify both before measuring targets.
+		const paths = Array.from(svg.querySelectorAll(".detail-dots"), path => path.getAttribute("d"));
+		const drawn = paths.join("").split("M").slice(1).sort();
+		const expected = Array.from(view.nodes, paper => paper.x + "," + paper.y + "h0").sort();
+		if (drawn.length !== count || expected.some((dot, i) => drawn[i] !== dot)) throw Error("Missing backdrop dot at " + count);
+		const ids = new Set(dots.map(dot => dot.id));
+		const points = view.density.current.points;
+		if (!dots.length || dots.length !== points.length || points.some(point => !ids.has(point.id))) {
+			throw Error("Missing interactive landmarks at " + count);
+		}
+	}
+	else if (dots.length !== count) throw Error("Missing dots at " + count);
 	const labels = Array.from(svg.querySelectorAll(".node:not(.nolabel) .lab text.main"), text => text.getBoundingClientRect());
 	const visible = labels.filter(rect => rect.width && rect.left >= box.left && rect.right <= box.right &&
 		rect.top >= box.top && rect.bottom <= box.bottom);
 	return {
-		pane: [box.width, box.height], papers: count, labels: visible.length,
+		pane: [box.width, box.height], papers: count, targets: dots.length, labels: visible.length,
 		...measureTargets(doc, dots), ...measureEdges(view, dots, box)
 	};
 }
@@ -108,7 +121,8 @@ function measureEdges(view, dots, box) {
 	const links = Array.from(view.links).filter(link => link.kind === "citation");
 	const edges = [];
 	const { x, y } = view.viewport.t;
-	for (const link of links) {
+	const drawn = view.density ? Array.from(view.density.camera.paths.values()).filter(edge => edge.kind === "citation") : links;
+	for (const link of drawn) {
 		const path = link._p.getAttribute("d");
 		if (!path) continue;
 		const [ax, ay, bx, by, cx, cy] = path.slice(1).split(/[ ,Q]+/).map(Number);
