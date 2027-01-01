@@ -68,7 +68,7 @@ jobs:
     env:
       CG_ZOTERO_MAJOR: ${{ matrix.version }}
       VERSION: ${{ matrix.version }}.0
-      SCENARIOS: pdf-citations extraction library-reader library-pane current-paper shared-editing lookup-notice canvas-boards timeline-panel native-colours graph-reader overview edgecases citations interaction desk-canvas readiness retention
+      SCENARIOS: zotero10-toolbar zotero11-tabs pdf-citations extraction library-reader library-pane current-paper shared-editing lookup-notice timeline-panel native-colours graph-reader overview edgecases citations interaction readiness retention
       # Scenarios share a disposable installation. Keep its version fixed
       # across restarts even if Zotero offers an automatic upgrade.
       TEST_POLICIES: '{"policies":{"DisableAppUpdate":true}}'
@@ -100,7 +100,6 @@ jobs:
       - name: Test the XPI in Zotero for Linux
         if: runner.os == 'Linux'
         run: |
-          if [[ "$CG_ZOTERO_MAJOR" == 11 ]]; then SCENARIOS="$SCENARIOS zotero11-tabs"; fi
           for scenario in $SCENARIOS; do
             xvfb-run -a -s '-screen 0 1600x1000x24' bash scripts/zotero-xvfb.sh "$RUNNER_TEMP/app/zotero" "$scenario"
           done
@@ -119,7 +118,6 @@ jobs:
           $distribution = Join-Path $binary.DirectoryName "distribution"
           New-Item -ItemType Directory -Force -Path $distribution | Out-Null
           Set-Content -LiteralPath (Join-Path $distribution "policies.json") -Value $env:TEST_POLICIES -Encoding ascii
-          if ($env:CG_ZOTERO_MAJOR -eq '11') { $env:SCENARIOS += ' zotero11-tabs' }
           foreach ($scenario in $env:SCENARIOS.Split(' ')) {
             node scripts/zotero-test.mjs $binary.FullName $scenario --xpi
             if ($LASTEXITCODE) { exit $LASTEXITCODE }

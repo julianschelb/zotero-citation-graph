@@ -7,6 +7,11 @@ async function scenario(dev) {
 	const { collection, items } = await dev.seed();
 	Zotero.Prefs.set("recursiveCollections", true);
 	const first = win.ZoteroPane.libraryView;
+	if (!first) {
+		await libraryWindows(dev, collection, items[0]);
+		if (CitationGraph.pref("devQuit", false)) dev.quit();
+		return;
+	}
 	const openPane = async (view, id) => {
 		const pane = dev.plugin._libraryPanes.get(view);
 		await dev.until(() => pane?.entry?.activeView && pane.entry.scope.id === id, 10000, "graph in originating library").catch(() => {
@@ -141,7 +146,7 @@ async function scenario(dev) {
 
 		// A second window shows it too. The window in use edits, and the other one follows.
 		const other = Zotero.openMainWindow();
-		// The plugin exposes its registry of editors as it does its boards. An installed build has no other way in.
+		// The plugin exposes its registry of editors. An installed build has no other way in.
 		const editors = plugin.editors;
 		const inFront = editors.inFront;
 		let front = other;
@@ -177,4 +182,51 @@ async function scenario(dev) {
 		win.Zotero_Tabs.close(secondID);
 	});
 	if (CitationGraph.pref("devQuit", false)) dev.quit();
+}
+
+// Zotero 8 to 10 only has one library per window. Use a second window
+// to check the scope, selection and PDF button of each library independently.
+async function libraryWindows(dev, collection, paper) {
+	const { plugin, win } = dev;
+	const first = win.ZoteroPane;
+	const graph = target => plugin._libraryPanes.get(target.ZoteroPane);
+	const reader = target => plugin._libraryReaders.get(target.ZoteroPane)?.reader;
+	const button = (target, id) => target.document.getElementById("citation-graph-tb" + id);
+	const toggle = (target, id = "") => button(target, id).dispatchEvent(new target.Event("command"));
+	const open = async (target, id) => {
+		await target.ZoteroPane.collectionsView.selectCollection(id);
+		await dev.until(() => plugin.scopeForSelection(target)?.id === id, 10000, "selected collection");
+		toggle(target);
+		await dev.until(() => graph(target)?.entry?.scope?.id === id && graph(target).entry.activeView, 10000, "library graph");
+	};
+	const before = new Set(plugin._windows);
+	Zotero.openMainWindow();
+	const other = await dev.until(() => [...plugin._windows].find(target => !before.has(target)
+		&& target.ZoteroPane?.itemsView && button(target, "")), 20000, "other library window");
+	try {
+		await dev.step("toolbar in each library window", async () => {
+			await open(win, collection.getChildCollections()[0].id);
+			await open(other, collection.id);
+			if (graph(win).entry.scope.id === collection.id) throw Error("Both windows show the same collection");
+			if (!button(win, "-pdf") || !button(other, "-pdf")) throw Error("Missing PDF button");
+			toggle(other, "-pdf");
+			await dev.until(() => reader(other), 10000, "second PDF pane");
+			if (reader(win) || button(win, "-pdf").hasAttribute("checked")) throw Error("Shared PDF button");
+			toggle(other, "-pdf");
+			await dev.until(() => !reader(other), 10000, "second PDF pane closed");
+		});
+		await dev.step("graph and item selection in another window", async () => {
+			await other.ZoteroPane.itemsView.selectItem(paper.id);
+			graph(other).layout.openButton.click();
+			const tab = await dev.until(() => [...plugin._tabs.values()].find(entry =>
+				entry.win === other && entry.itemIDs?.has(String(paper.id))), 15000, "second graph tab");
+			await tab.iframe._cgHost.showInLibrary(paper.id);
+			await dev.until(() => other.Zotero_Tabs.selectedID === "zotero-pane"
+				&& other.ZoteroPane.itemsView.getSelectedItems()[0]?.id === paper.id, 10000, "paper in second library");
+			if (plugin.scopeForSelection(win, first)?.id === collection.id) throw Error("First library changed");
+		});
+	}
+	finally {
+		other.close();
+	}
 }

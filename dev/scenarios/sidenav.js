@@ -9,7 +9,6 @@ async function scenario(dev) {
 	const paper = items.find(it => it.getField("title").startsWith("GECToR"));
 	const other = items.find(it => it.id !== paper.id);
 
-	// A graph tab and a canvas tab each have an item pane and section icons of their own.
 	const sidebar = (tab) => {
 		const entry = plugin._tabs.get(tab.id);
 		const { deck, details, message, pane, sidenav } = entry;
@@ -72,36 +71,21 @@ async function scenario(dev) {
 		dev.ok(view + " section icons");
 	}
 
-	// The canvas opens in a tab of its own. Its pane starts as the graph's did.
-	const canvas = await dev.openCanvas(items, "Sidebar");
-	const board = sidebar(canvas);
-	await board.openFromAttachments();
-	await board.select(other);
-	canvas.app.view.canvas.addPaper(canvas.app.byID.get(String(paper.id)));
-	const card = canvas.doc.querySelector(".scratch-paper header");
-	card.dispatchEvent(new canvas.win.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 7 }));
-	card.dispatchEvent(new canvas.win.PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 7 }));
-	await dev.until(() => board.details.item?.id === paper.id && board.deck.selectedPanel === board.details, 5000, "canvas selection in item pane");
-	board.icons();
-	await board.click("info");
-	await board.click(plugin._paneID);
-	dev.ok("canvas section icons");
+	await side.select(other);
+	await side.select(paper);
+	await side.click("info");
+	await side.click(plugin._paneID);
 	// Citations showed this paper before another one passed while the section was out of view.
-	await dev.until(() => board.details.querySelector(".citation-graph-section .row"), 4000, "citations of the paper");
+	await dev.until(() => side.details.querySelector(".citation-graph-section .row"), 4000, "citations of the paper");
 	dev.ok("citations after returning to a paper");
 	await dev.shot("sidebar-citations");
 
-	// First in the canvas tab, then in the graph tab that was left on Timeline.
-	for (const [tab, pane] of [[canvas, board], [graph, side]]) {
-		win.Zotero_Tabs.select(tab.id);
-		await dev.until(() => win.Zotero_Tabs.selectedID === tab.id && tab.iframe.getBoundingClientRect().width, 5000, "visible tab");
-		for (const selection of [[], [paper, other]]) {
-			await pane.select(...selection);
-			if (!pane.button("info").hasAttribute("disabled")) throw Error("Active item icon without a single paper");
-			await pane.select(paper);
-			await pane.click("info");
-			await pane.click("related");
-		}
+	for (const selection of [[], [paper, other]]) {
+		await side.select(...selection);
+		if (!side.button("info").hasAttribute("disabled")) throw Error("Active item icon without a single paper");
+		await side.select(paper);
+		await side.click("info");
+		await side.click("related");
 	}
 	dev.ok("clear, select several and reselect");
 }

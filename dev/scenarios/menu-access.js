@@ -25,8 +25,7 @@ const items = {
 	"item-focus": "Show in Citation Graph",
 	"item-open": "Show Citation Graph of Selected Items",
 	"item-read": "Extract References from Selected PDFs",
-	"item-fetch": "Look Up References Online…",
-	"item-canvas": "Add to Canvas…"
+	"item-fetch": "Look Up References Online…"
 };
 
 function check(test, why) {
@@ -73,7 +72,7 @@ async function inspect(dev, popup, labels, disabled) {
 		check(!!item.disabled === disabled.includes(key), key + " disabled=" + item.disabled);
 		const icon = item.style.getPropertyValue("--custom-menu-icon-light");
 		if (!key.startsWith("menu-")) {
-			const path = key === "item-canvas" ? "canvas16.svg" : "glyph16.svg";
+			const path = "glyph16.svg";
 			check(icon.includes(path) && item.style.getPropertyValue("--custom-menu-icon-dark").includes(path), "Wrong icon for " + key);
 		}
 		const { x, y, width, height } = item.getBoundingClientRect();

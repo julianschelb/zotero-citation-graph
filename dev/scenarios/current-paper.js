@@ -149,35 +149,26 @@ async function scenario(dev) {
 		await expect("a row of the new collection", { rows: [third.id], pdf: third.id, sidebar: third.id });
 		dev.ok("another collection");
 
-		// ------------------------------------------------------------ a card of a paper that the list does not hold
-		const board = await plugin.boards.create(paper.libraryID, "Reading");
-		const canvas = await dev.paneCanvas(panel, board);
-		const cards = () => canvas.app.view?.canvas?.cards || [];
-		plugin.dropOnBoard(panel.canvas, plugin.allowPapers(panel.canvas, [outside, third]));
-		await dev.until(() => cards().length === 2, 10000, "two cards");
-		dev.call(canvas.frame, "select", [String(third.id)]);
-		await expect("a card of a listed paper", { rows: [third.id], pdf: third.id, sidebar: third.id });
-		dev.call(canvas.frame, "select", [String(outside.id)]);
-		await expect("a card of a paper outside the list", { rows: [third.id], pdf: outside.id, about: outside.id, sidebar: outside.id });
-		aligned("after a card outside the list");
-		await dev.shot("current-paper-card", { scale: 1 });
-		dev.call(canvas.frame, "select", []);
+		library.showElsewhere(outside);
+		await expect("a paper outside the list", { rows: [third.id], pdf: outside.id, about: outside.id, sidebar: outside.id });
+		aligned("after choosing a paper outside the list");
+		await dev.shot("current-paper-external", { scale: 1 });
 		await dev.wait(500);
-		await expect("it stays when the card is let go", { pdf: outside.id, sidebar: outside.id });
+		await expect("it stays until a new selection", { pdf: outside.id, sidebar: outside.id });
 		// The row is still selected. A click on it is a choice too, and moves both back.
 		dev.mouse(panel.tree.querySelector('[aria-selected="true"]'), "click");
 		await expect("the row that was selected all along", { rows: [third.id], pdf: third.id, about: third.id, sidebar: third.id });
 		aligned("after a click on the selected row");
-		dev.call(canvas.frame, "select", [String(outside.id)]);
-		await expect("the card again", { rows: [third.id], pdf: outside.id, sidebar: outside.id });
+		library.showElsewhere(outside);
+		await expect("the external paper again", { rows: [third.id], pdf: outside.id, sidebar: outside.id });
 		// So does another row.
 		const next = withPDF.find(item => item !== third && item.getCollections().includes(sub.id));
 		check(next, "The subcollection holds one paper with a PDF only");
 		await table.selectItem(next.id);
-		await expect("another row after a card", { rows: [next.id], pdf: next.id, about: next.id, sidebar: next.id });
+		await expect("another row after an external selection", { rows: [next.id], pdf: next.id, about: next.id, sidebar: next.id });
 		await table.selectItem(third.id);
 		await expect("the list again", { rows: [third.id], pdf: third.id, sidebar: third.id });
-		dev.ok("a card of a paper that the list does not hold");
+		dev.ok("a paper outside the list");
 
 		// ------------------------------------------------------------ closing the PDF
 		table.selection.clearSelection();
@@ -247,8 +238,6 @@ async function scenario(dev) {
 		dev.ok("the button in the toolbar");
 
 		// ------------------------------------------------------------ the same in a graph tab
-		panel.layout.tabs.buttons.graph.click();
-		await dev.until(() => panel.layout.tab === "graph" && panel.entry?.activeView, 10000, "graph in the pane");
 		await dev.selectCollection(collection);
 		const id = await plugin.openGraph({ type: "collection", id: collection.id }, { win });
 		const tab = await dev.until(() => dev.tab()?.id === id && dev.tab().page?.CitationGraphPage?.app?.view && dev.tab(), 15000, "graph tab");

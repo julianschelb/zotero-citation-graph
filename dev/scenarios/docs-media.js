@@ -44,7 +44,7 @@ async function scenario(dev) {
 		const { view, panel, library } = await dev.openLibraryPane(collection, gector);
 		await dev.resize(...WINDOW);
 		check(win.innerWidth === WINDOW[0] && win.innerHeight === WINDOW[1], "The window did not take the size of the pictures");
-		// Pages and cards are bitmaps. Draw them for a display of twice the density,
+		// Pages are bitmaps. Draw them for a display of twice the density,
 		// so that they stay sharp in a picture that is larger than the window.
 		const sharpen = (browser) => {
 			try {
@@ -57,13 +57,10 @@ async function scenario(dev) {
 		const table = view.itemsView;
 		const element = id => view.getElement ? view.getElement(id) : doc.getElementById(id);
 		const itemPane = view.itemPane || element("zotero-item-pane");
-		const list = plugin._canvasLists.get(view);
 		const libraryTab = tabs.selectedID;
 		const layout = panel.layout;
 		const graphFrame = () => dev.frame(panel.entry.iframe);
 		const graph = () => graphFrame().page?.CitationGraphPage?.app;
-		const canvasFrame = () => dev.frame(panel.canvas.iframe);
-		const board = () => canvasFrame().page?.CitationGraphPage?.app?.view?.canvas;
 		const tabButton = id => doc.querySelector('#tab-bar-container .tab[data-id="' + id + '"]');
 		const within = (frame, selector) => [frame.doc.querySelector(selector), frame.iframe];
 		const settled = () => dev.wait(450);
@@ -118,10 +115,6 @@ async function scenario(dev) {
 			}
 			await settled();
 		};
-		const cardsDrawn = frame => wait(() => {
-			const bodies = [...frame.doc.querySelectorAll(".scratch-pdf .scratch-body")];
-			return bodies.length && bodies.every(body => drawn(win, body.querySelector("canvas")));
-		}, "pages on the cards", 25000);
 
 		// The sidebar follows the selected paper at its Citation Graph section.
 		const details = () => itemPane.querySelector("item-details");
@@ -154,26 +147,6 @@ async function scenario(dev) {
 			await dev.click(graphFrame(), "#zoom-fit");
 			await dev.wait(500);
 		};
-
-		// ------------------------------------------------------------ canvases, before any picture shows their list
-		const review = await plugin.boards.create(gector.libraryID, "Literature review");
-		await plugin.boards.create(gector.libraryID, "Method comparison");
-		await wait(() => list.root.querySelectorAll(".cg-canvases-row").length === 2, "both canvases in the list");
-		const reviewRow = () => [...list.root.querySelectorAll(".cg-canvases-row")].find(entry => entry.textContent === "Literature review");
-		{
-			// Zotero's own drag flavour, as when two rows are dropped on the canvas.
-			const first = await dev.paneCanvas(panel, review);
-			const transfer = new win.DataTransfer();
-			transfer.setData("zotero/item", gector.id + "," + felix.id);
-			first.frame.doc.querySelector(".scratch").dispatchEvent(new win.DragEvent("drop", {
-				dataTransfer: transfer, clientX: 120, clientY: 160, bubbles: true, cancelable: true, view: first.frame.win
-			}));
-			await wait(() => board()?.cards.length === 2, "two papers on the canvas");
-			await cardsDrawn(canvasFrame());
-			board().pick(null);
-			layout.tabs.buttons.graph.click();
-			await wait(() => layout.tab === "graph" && !panel.entry.suspended && graph()?.view, "back on the Citation Graph tab");
-		}
 
 		// ------------------------------------------------------------ below the list, with a PDF
 		await setLayout("below");
@@ -286,7 +259,7 @@ async function scenario(dev) {
 		await shots.frame("layouts", [layout.openButton], 1600);
 		layout.openButton.click();
 		const graphTab = await wait(() => {
-			const open = [...plugin._tabs].find(([, entry]) => !entry.board);
+			const open = [...plugin._tabs][0];
 			const tab = open && dev.frame(open[1].iframe, open[0]);
 			const app = tab?.page?.CitationGraphPage?.app;
 			return tabs.selectedID === tab?.id && app?.view && !app.view._layoutJob && app.nodes.length === items.length && tab;
@@ -301,121 +274,6 @@ async function scenario(dev) {
 		await fitGraph();
 		await row(gector);
 		dev.ok("panel beside the list, layouts and Timeline", { scrollable });
-
-		// ------------------------------------------------------------ a named canvas
-		// A card dragged by its heading to a place on the board, as when tidying up.
-		const cardOf = (item, kind = "paper") => canvasFrame().doc.querySelector('.scratch-' + kind + '[data-item="' + item.id + '"]');
-		const data = card => board().cards.find(entry => entry.id === Number(card.dataset.piece));
-		const moveCard = async (card, x, y) => {
-			const frame = canvasFrame(), scale = board().viewport.t.k, entry = data(card);
-			const handle = card.querySelector("header"), box = (handle.getBoundingClientRect().height ? handle : card).getBoundingClientRect();
-			const from = { clientX: box.left + box.width / 2, clientY: box.top + Math.min(box.height / 2, 8) };
-			const to = { clientX: from.clientX + (x - entry.x) * scale, clientY: from.clientY + (y - entry.y) * scale };
-			pointer(frame, handle, "pointerdown", from);
-			pointer(frame, handle, "pointermove", to);
-			pointer(frame, handle, "pointerup", to);
-			// A drag begins after three pixels on the screen.
-			const near = Math.max(3, 4 / scale);
-			await wait(() => Math.abs(entry.x - x) < near && Math.abs(entry.y - y) < near, "a card in its place");
-		};
-		const tidy = async () => {
-			board().pick(null);
-			board().fit(false);
-			await cardsDrawn(canvasFrame());
-			await settled();
-		};
-		await shots.frame("canvas", [reviewRow()], 1600);
-		reviewRow().click();
-		await wait(() => layout.tab === "canvas" && panel.canvas?.board.id === review.id && !panel.canvas.suspended && board()?.cards.length === 2, "the canvas from the list");
-		await cardsDrawn(canvasFrame());
-		const left = data(cardOf(gector)), gap = 40;
-		const [x0, y0] = [left.x, left.y], column = left.w + gap;
-		await moveCard(cardOf(felix), x0 + column, y0);
-		await tidy();
-		await shots.frame("canvas", [await row(levenshtein)], 1600);
-		await selectRow(levenshtein);
-		await wait(() => !board().selection, "the canvas after a selection in the list");
-		await settled();
-		await shots.frame("canvas", within(canvasFrame(), '[data-tool="paper"]'), 1600);
-		canvasFrame().doc.querySelector('[data-tool="paper"]').click();
-		await wait(() => board().cards.length === 3 && cardOf(levenshtein), "the paper from the list on the canvas");
-		await moveCard(cardOf(levenshtein), x0 + 2 * column, y0);
-		await tidy();
-		const pin = () => cardOf(levenshtein).querySelector('[aria-label="Pin current page"]');
-		await wait(() => pin() && !pin().disabled, "Pin on the new card");
-		await shots.frame("canvas", [pin(), canvasFrame().iframe], 1600);
-		pin().click();
-		const pinned = await wait(() => board().cards.length === 4 && cardOf(levenshtein, "page"), "the pinned page");
-		await moveCard(pinned, x0 + 2 * column + (left.w - data(pinned).w) / 2, y0 + left.h + gap);
-		await tidy();
-		await shots.frame("canvas", within(canvasFrame(), '[data-tool="note"]'), 1600);
-		canvasFrame().doc.querySelector('[data-tool="note"]').click();
-		const field = await wait(() => canvasFrame().doc.querySelector(".scratch-note .note-text[contenteditable=true]"), "the new note");
-		field.textContent = "Which edits can both models make in one pass?";
-		field.dispatchEvent(new (canvasFrame().win.Event)("input", { bubbles: true }));
-		board().notes.finish();
-		const note = () => canvasFrame().doc.querySelector(".scratch-note");
-		await moveCard(note(), x0 + (left.w + column - data(note()).w) / 2, y0 + left.h + 2 * gap);
-		await tidy();
-		// Drag the round handle of a paper onto the note.
-		const connect = (from) => {
-			const port = from.querySelector(".port"), frame = canvasFrame();
-			const at = (target) => {
-				const box = target.getBoundingClientRect();
-				return { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
-			};
-			pointer(frame, port, "pointerdown", at(port));
-			pointer(frame, port, "pointermove", at(note()));
-			pointer(frame, port, "pointerup", at(note()));
-		};
-		await shots.frame("canvas", [cardOf(gector).querySelector(".port"), canvasFrame().iframe], 1600);
-		connect(cardOf(gector));
-		connect(cardOf(felix));
-		await wait(() => board().links.length === 2, "the note connected to two papers");
-		await tidy();
-		await shots.frame("canvas", [layout.openButton], 1800);
-		await sidebarShows(levenshtein);
-		await row(levenshtein);
-		await shots.still("canvas");
-		await shots.still("canvases", shots.around(element("zotero-collections-tree"), list.root), 2);
-
-		layout.openButton.click();
-		const canvasTab = await wait(() => {
-			const open = [...plugin._tabs].find(([, entry]) => entry.board?.id === review.id);
-			const tab = open && dev.frame(open[1].iframe, open[0]);
-			const canvas = tab?.page?.CitationGraphPage?.app?.view?.canvas;
-			return tabs.selectedID === tab?.id && canvas?.cards.length === 5 && tab;
-		}, "canvas in a tab of its own", 30000);
-		const tabBoard = () => canvasTab.page.CitationGraphPage.app.view.canvas;
-		await cardsDrawn(canvasTab);
-		tabBoard().fit(false);
-		await cardsDrawn(canvasTab);
-		await dev.wait(900);
-		await shots.frame("canvas", [tabButton(graphTab.id)], 2000);
-		await shots.still("canvas-tab");
-		const bar = doc.getElementById("zotero-title-bar").getBoundingClientRect();
-		await shots.still("tabs", shots.area(0, 0, Math.ceil(tabButton(canvasTab.id).getBoundingClientRect().right) + 60, Math.ceil(bar.bottom) + 47), 2);
-		tabs.select(graphTab.id);
-		await wait(() => tabs.selectedID === graphTab.id && !plugin._tabs.get(graphTab.id).suspended, "the graph tab");
-		await dev.wait(900);
-		await shots.frame("canvas", [tabButton(canvasTab.id)], 2000);
-		tabs.select(canvasTab.id);
-		await wait(() => tabs.selectedID === canvasTab.id, "the canvas tab again");
-		await dev.wait(900);
-		await shots.frame("canvas", [tabButton(libraryTab)], 2000);
-		tabs.select(libraryTab);
-		await wait(() => tabs.selectedID === libraryTab && !panel.canvas.suspended && board()?.cards.length === 5, "the same canvas in the library");
-		await cardsDrawn(canvasFrame());
-		await dev.wait(700);
-		await shots.frame("canvas", null, 2800);
-
-		// The same canvas below the list.
-		await setLayout("below");
-		await tidy();
-		await row(levenshtein);
-		await shots.still("canvas-below");
-		await setLayout("beside");
-		dev.ok("a named canvas in the panel and in its tab", { cards: board().cards.length, links: board().links.length });
 
 		// ------------------------------------------------------------ the PDF follows the list without the panel
 		panel.close();

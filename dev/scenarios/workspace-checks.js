@@ -149,17 +149,10 @@ async function scenario(dev) {
 			check(result.visible > 0 && !result.collisions.length, "Overlapping graph labels: " + JSON.stringify(result));
 		});
 	});
-	await use("W08", "Switch between the graph and an empty Canvas without a mouse", async act => {
-		await act("Go to the last panel tab", async () => {
-			await keyboardFocus(layout.tabs.buttons.graph);
-			stroke(layout.tabs.buttons.graph, "End");
-			await wait(() => layout.tab === "canvas" && !layout.empty.hidden, "empty Canvas");
-			check(layout.openButton.disabled && layout.tabs.buttons.canvas.tabIndex === 0, "Invalid empty Canvas controls");
-			await dev.shot("W08-empty", { scale: 1 });
-		});
-		await act("Return to the first panel tab", async () => {
-			stroke(layout.tabs.buttons.canvas, "Home");
-			await wait(() => layout.tab === "graph" && !layout.openButton.disabled, "graph controls");
+	await use("W08", "Reach the graph tab control without a mouse", async act => {
+		await act("Focus Open in Tab in the narrow panel", async () => {
+			await keyboardFocus(layout.openButton);
+			check(!layout.openButton.disabled && win.document.activeElement === layout.openButton, "Tab control unavailable");
 		});
 	});
 	await use("W09", "Return to full width and close only the reader", async act => {
@@ -186,12 +179,12 @@ async function scenario(dev) {
 			}
 		});
 	});
-	await checkHiddenGraph(dev, panel, table, collection, bare);
+	await checkHiddenGraph(dev, panel, table, bare);
 }
 
-// Seed 3 on Zotero 11. Selecting a Canvas card updates the hidden graph.
-// On return its camera must still show the paper, without another fit or pan.
-async function checkHiddenGraph(dev, panel, table, collection, paper) {
+// Returning from a full tab must leave the paper visible in the panel.
+
+async function checkHiddenGraph(dev, panel, table, paper) {
 	const { plugin, win } = dev;
 	const { layout } = panel;
 	const id = String(paper.id);
@@ -200,44 +193,32 @@ async function checkHiddenGraph(dev, panel, table, collection, paper) {
 	const dot = () => frame().doc.querySelector('.node[data-item="' + id + '"] circle.body');
 	const wait = (fn, goal) => dev.until(fn, 10000, goal);
 	const idle = () => dot()?.getBoundingClientRect().width && app().view.viewport._raf == null;
-	let canvas;
-	await dev.use("W11", "Spatial thinker", "Locate the paper chosen in Canvas after returning to Graph", async act => {
+	await dev.use("W11", "Spatial thinker", "Locate the selected dot after returning to the panel", async act => {
 		await act("Reopen the graph and fit the whole collection", async () => {
 			panel.open();
 			await wait(() => panel.entry?.activeView === "graph" && idle(), "visible graph");
 			frame().doc.getElementById("zoom-fit").click();
 			await wait(idle, "fitted graph");
-			dev.report.beforeCanvas = paperPosition(dot());
-			if (!dev.report.beforeCanvas.visible) throw Error("The fitted graph omitted a paper");
+			dev.report.beforeTab = paperPosition(dot());
+			if (!dev.report.beforeTab.visible) throw Error("The fitted graph omitted a paper");
 		});
-		await act("Add a different paper to a new board", async () => {
-			const board = await plugin.boards.create(collection.libraryID, "Reading queue");
-			canvas = await dev.paneCanvas(panel, board);
-			await plugin.addToBoard(board, [paper], win);
-			await wait(() => canvas.frame.doc.querySelector(".scratch-paper header"), "card on the board");
-		});
-		await act("Select the paper in Canvas and check the item list", async () => {
-			const header = canvas.frame.doc.querySelector(".scratch-paper header");
-			for (const type of ["pointerdown", "pointerup"]) {
-				header.dispatchEvent(new canvas.frame.win.PointerEvent(type, { bubbles: true, button: 0, pointerId: 7 }));
-			}
+		await act("Select another paper in the library", async () => {
+			await table.selectItem(paper.id);
 			await wait(() => table.getSelectedItems()[0]?.id === paper.id && app().selected.has(id), "same paper in list and graph");
-			await dev.shot("canvas-selection", { element: layout.root });
 		});
-		await act("Inspect the board in a tab and return to the library", async () => {
+		await act("Inspect the graph in a tab and return to the library", async () => {
 			layout.openButton.click();
-			const tab = await wait(() => dev.tab()?.page?.CitationGraphPage?.app?.view?.canvas?.cards.length && dev.tab(), "board tab");
+			const tab = await wait(() => dev.tab()?.page?.CitationGraphPage?.app?.nodes?.length && dev.tab(), "graph tab");
 			win.Zotero_Tabs.close(tab.id);
-			await wait(() => !plugin._tabs.has(tab.id) && plugin.editors.edits(panel.canvas), "board back in panel");
+			await wait(() => !plugin._tabs.has(tab.id) && plugin.editors.edits(panel.entry), "graph back in panel");
 		});
 		await act("Return to Graph and find the selected dot without panning", async () => {
-			layout.tabs.buttons.graph.click();
-			await wait(() => layout.tab === "graph" && app().selected.has(id) && idle(), "graph at rest");
+			await wait(() => panel.entry?.activeView === "graph" && app().selected.has(id) && idle(), "graph at rest");
 			const labels = await dev.inspectLabels(panel.entry.iframe);
-			dev.report.afterCanvas = paperPosition(dot());
-			await dev.shot("graph-after-canvas", { element: layout.root, scale: 3 });
-			if (!dev.report.afterCanvas.visible) throw Error("Graph lost the selected dot " + JSON.stringify(dev.report.afterCanvas));
-			if (!labels.visible || labels.collisions.length) throw Error("Overlapping labels after Canvas: " + JSON.stringify(labels));
+			dev.report.afterTab = paperPosition(dot());
+			await dev.shot("graph-after-tab", { element: layout.root, scale: 3 });
+			if (!dev.report.afterTab.visible) throw Error("Graph lost the selected dot " + JSON.stringify(dev.report.afterTab));
+			if (!labels.visible || labels.collisions.length) throw Error("Overlapping labels after tab closure: " + JSON.stringify(labels));
 		});
 	});
 }

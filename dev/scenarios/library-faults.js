@@ -193,30 +193,27 @@ async function scenario(dev) {
 		});
 		await library.toggle();
 
-		const tab = await dev.openCanvas([damaged, healthy], "Manuscript evidence");
-		const card = item => tab.doc.querySelector('.scratch-paper[data-item="' + item.id + '"]');
-		const add = item => tab.app.view.canvas.addPaper(tab.app.byID.get(String(item.id)));
-		const displayed = item => !!card(item)?.querySelector("canvas")?.width;
-		await scholar("L08", "Keep arranging the board when a file is unreadable", async act => {
-			await act("Add the damaged file to a board and inspect its fallback", async () => {
-				add(damaged);
-				await wait(() => card(damaged)?.querySelector(".scratch-body")?.textContent.includes("unavailable"), "damaged PDF explanation");
-				check(card(damaged).textContent.includes(damaged.getField("title")) && !displayed(damaged), "Damaged file has no title");
-				check(card(damaged).querySelector(".scratch-pages input").disabled, "Page controls active on an unreadable document");
+		const tab = await openGraph(collection, 3);
+		await scholar("L08", "Keep a graph usable when an attachment is unreadable", async act => {
+			await act("Select the paper with a damaged PDF", async () => {
+				dev.call(tab.frame, "select", [String(damaged.id)]);
+				await wait(() => tab.entry.details.item?.id === damaged.id, "metadata of damaged source");
 			});
-			await act("Add an intact document alongside it", async () => {
-				add(healthy);
-				await wait(() => displayed(healthy), "next document despite broken file");
-				await dev.shot("damaged-source", { element: tab.iframe, scale: 3 });
+			await act("Check a healthy document in the graph reader", async () => {
+				dev.call(tab.frame, "select", [String(healthy.id)]);
+				await wait(() => tab.entry.details.item?.id === healthy.id, "healthy source");
+				await plugin.setReader(tab.entry, true);
+				await wait(() => tab.entry.reader?.displayed === healthy.id, "another paper's document");
 			});
-			await act("Replace the damaged file and refresh the board", async () => {
+			await act("Repair the attachment and reopen it in place", async () => {
 				await IOUtils.copy(source, path(damaged), { noOverwrite: false });
 				await tab.app.refresh();
-				await wait(() => displayed(damaged) && displayed(healthy), "both documents after replacement");
-				check(tab.app.view.canvas.cards.length === 2, "Repair duplicated a card");
+				dev.call(tab.frame, "select", [String(damaged.id)]);
+				await wait(() => tab.entry.reader?.displayed === damaged.id, "repaired source");
+				check(tab.app.nodes.length === 3, "Repair duplicated a paper");
 			});
 		});
-		tabs.close(tab.id);
+		tabs.close(tab.entry.tabID);
 	}
 
 	// Let the native popup finish painting, then capture its full bounds at

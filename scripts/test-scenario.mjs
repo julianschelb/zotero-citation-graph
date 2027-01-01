@@ -8,7 +8,7 @@ const status = { started: now, zotero: "11.0", version: "test", errors: [], menu
 	menuIDs: ["1", "2", "3"], section: "s", preview: "v", preferencePane: "p" };
 const steps = (...names) => names.map(name => ({ name, ok: true }));
 const report = { started: now, finished: now, scenario: "/tmp/upgrade.js", upgrade: { from: "previous", to: "test" },
-	steps: steps("restore both tabs", "board, tags and attachments") };
+	steps: steps("restore both tabs", "graph, tags and attachments") };
 const check = (changes, startup = {}) => verify({ ...status, ...startup }, { ...report, ...changes }, "upgrade", "test", 11);
 // Name the check that must refuse each report. Another error, such as a TypeError, would pass for the wrong reason.
 const refuses = (run, reason) => assert.throws(run,
@@ -28,10 +28,10 @@ refuses(() => check({}, { menuIDs: ["1", "2", "3", "3"] }), { actual: 4, expecte
 refuses(() => check({}, { menuKeys: ["citation-graph-tools", "citation-graph-item", "other"] }),
 	{ actual: ["citation-graph-item", "citation-graph-tools", "other"] });
 refuses(() => check({ steps: [report.steps[0], { ...report.steps[1], ok: false, error: "no tag" }] }),
-	/^board, tags and attachments failed: no tag/);
+	/^graph, tags and attachments failed: no tag/);
 // An uncaught error is reported as "scenario". The message names the step that was underway.
 refuses(() => check({ steps: [report.steps[0], { name: "scenario", ok: false, error: "timeout" }] }),
-	/^board, tags and attachments failed: timeout/);
+	/^graph, tags and attachments failed: timeout/);
 refuses(() => check({ steps: [...report.steps, { name: "scenario", ok: false, error: "late" }] }), /^scenario failed: late/);
 refuses(() => check({ finished: null }), /^incomplete report/);
 refuses(() => check({ scenario: "unknown.js" }), { actual: "unknown", expected: "upgrade" });
@@ -49,20 +49,20 @@ assert.match(verify({ ...status, started: after(1) }, lifecycle, "lifecycle", "t
 refuses(() => verify({ ...status, started: after(3) }, lifecycle, "lifecycle", "test"), /^stale report/);
 
 // The release an upgrade starts from registers its menus without recording their keys.
-const seed = { ...report, upgrade: undefined, steps: steps("seed both tabs", "board, tags and attachments") };
+const seed = { ...report, upgrade: undefined, steps: steps("seed both tabs", "graph, tags and attachments") };
 const previous = { ...status, version: "previous", menuKeys: undefined, menuIDs: undefined };
 assert.match(verify(previous, seed, "upgrade-seed", "previous"), /^upgrade-seed passed all 2 steps/);
 
-// The self-test turns pages only when the run supplied PDFs.
+// The same graph checks apply with or without PDF fixtures.
 const selftest = (pdfs) => {
 	const run = steps("seed", "model", "tab", "native menu entries", "selection shows in Zotero's item pane",
-		"filter", "colour by topic", "graph layouts and focal paper", "timeline", "desk", "desk: connect, edit, remove and undo",
+		"filter", "colour by topic", "graph layouts and focal paper", "timeline",
 		"kept between sessions", "section in the library", "a Zotero tag becomes searchable without moving papers");
 	run[0].detail = { pdfs };
 	return { started: now, finished: now, scenario: "selftest", steps: run };
 };
-assert.match(verify(status, selftest(0), "selftest", "test"), /^selftest passed all 14 steps/);
-refuses(() => verify(status, selftest(12), "selftest", "test"), /^missing or unexpected step/);
+assert.match(verify(status, selftest(0), "selftest", "test"), /^selftest passed all 12 steps/);
+assert.match(verify(status, selftest(12), "selftest", "test"), /^selftest passed all 12 steps/);
 refuses(() => verify(status, { ...selftest(0), steps: [] }, "selftest", "test"), /^missing or unexpected step/);
 console.log("ok - incomplete, stale and failed scenario reports are rejected");
 

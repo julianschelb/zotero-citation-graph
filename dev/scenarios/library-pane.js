@@ -69,20 +69,17 @@ async function scenario(dev) {
 				await dev.shot(name + "-" + layout, { scale: 1 });
 			}
 		}
-		// The header has exactly two tabs. Arrow keys move between them, and the
-		// icon beside × names what it would open.
-		const tabs = [...panel.layout.root.querySelectorAll('[role="tablist"] [role="tab"]')];
-		check(tabs.map(node => node.textContent).join() === "Citation Graph,Canvas", "Expected two panel tabs");
-		check(tabs[0].getAttribute("aria-selected") === "true" && tabs[0].tabIndex === 0 && tabs[1].tabIndex === -1, "Graph tab is not the chosen one");
-		check(frame.doc.querySelectorAll(".views [data-view]").length === 2 && !frame.doc.querySelector('.views [data-view="desk"]'),
-			"The graph page still offers a third view");
+		const title = panel.layout.title;
+		check(title.textContent === "Timeline", "Expected Timeline in the header");
+		check([...frame.doc.querySelectorAll(".views [data-view]")].map(node => node.dataset.view).join() === "graph,timeline",
+			"Expected both graph views");
 		check(panel.layout.openButton.title === "Open Timeline in a new tab", "Open button names " + panel.layout.openButton.title);
 		const bar = panel.layout.root.querySelector(".cg-reader-bar");
-		for (const node of [...tabs, panel.layout.openButton]) {
+		for (const node of [title, panel.layout.openButton]) {
 			const box = node.getBoundingClientRect(), outer = bar.getBoundingClientRect();
 			check(box.width > 0 && box.left >= outer.left && box.right <= outer.right, "Header control outside the header: " + (node.textContent || node.title));
 		}
-		// At its narrowest the panel still shows both tab names in full, the
+		// At its narrowest the panel still shows its title, the
 		// layout switch and both actions on one line, and its toolbar fits too.
 		const preferred = { ...panel.layout.sizes };
 		panel.layout.setLayout("beside");
@@ -93,8 +90,7 @@ async function scenario(dev) {
 		const narrow = panel.layout.root.getBoundingClientRect().width;
 		check(narrow <= 330, "The panel did not reach its narrowest width: " + narrow);
 		check(bar.scrollWidth <= bar.clientWidth, "The header overflows at " + narrow + " px");
-		check(tabs.every(node => node.scrollWidth <= node.clientWidth) && tabs[0].getBoundingClientRect().right <= tabs[1].getBoundingClientRect().left,
-			"A tab name is cut off or covered at " + narrow + " px");
+		check(title.scrollWidth <= title.clientWidth, "Panel title cut off at " + narrow + " px");
 		const tools = frame.doc.querySelector("#toolbar");
 		check(tools.scrollWidth <= tools.clientWidth, "The toolbar of the graph overflows at " + narrow + " px");
 		Object.assign(panel.layout.sizes, preferred);
@@ -120,7 +116,7 @@ async function scenario(dev) {
 		await wait(() => selected(paper) && row()?.parentID === paper.id, "Attachment lost its selection");
 		await table.selectItems([paper.id, other.id]);
 		await wait(() => app.selected.size === 2, "Native multiple selection");
-		// An explicit page from the Desk should open in the current Reader.
+		// An explicit PDF page should open in the current Reader.
 		const pdfPage = () => reader.native?._internalReader?._state.primaryViewStats?.pageIndex;
 		await panel.entry.iframe._cgHost.openPDF(String(paper.id), 1);
 		await wait(() => pdfPage() === 1, "Second page of the paper");
@@ -128,57 +124,6 @@ async function scenario(dev) {
 		await wait(() => pdfPage() === 0, "First page of the paper");
 		dev.ok("linked selection");
 
-		// A first canvas fills the Canvas tab. Papers come onto it from Zotero's list.
-		tabs[0].focus();
-		tabs[0].dispatchEvent(new win.KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" }));
-		await wait(() => panel.layout.tab === "canvas" && win.document.activeElement === tabs[1], "Arrow key to the Canvas tab");
-		check(!panel.canvas && !panel.layout.empty.hidden && panel.layout.openButton.disabled, "Expected the offer for a first canvas");
-		check(panel.entry.suspended && panel.entry.iframe.isConnected, "The graph page was not put to rest");
-		await dev.wait(300);
-		await dev.shot("canvas-first", { scale: 1 });
-		const board = await plugin.boards.create(paper.libraryID, "Literature review");
-		const canvas = await dev.paneCanvas(panel);
-		check(panel.canvas.board.id === board.id && panel.layout.empty.hidden, "The new canvas did not fill the tab");
-		check(panel.layout.openButton.title === "Open the canvas “Literature review” in a new tab", "Open button names " + panel.layout.openButton.title);
-		const name = canvas.frame.doc.querySelector("#tb-board .board-name");
-		check(name?.textContent === "Literature review" && name.getBoundingClientRect().width > 40, "The toolbar does not name the canvas");
-		check(!canvas.frame.doc.querySelector(".views")?.getBoundingClientRect().width, "A canvas page shows a view switch");
-		// Capture Zotero's own drag flavour on the in-process browser boundary.
-		const transfer = new win.DataTransfer();
-		transfer.setData("zotero/item", paper.id + "," + other.id);
-		canvas.frame.doc.querySelector(".scratch").dispatchEvent(new win.DragEvent("drop", {
-			dataTransfer: transfer, clientX: 180, clientY: 180,
-			bubbles: true, cancelable: true, view: canvas.frame.win
-		}));
-		const cards = () => panel.canvas?.iframe && dev.frame(panel.canvas.iframe).page?.CitationGraphPage?.app?.view?.canvas?.cards;
-		await wait(() => cards()?.length === 2, "Canvas drop");
-		await table.selectItem(other.id);
-		await dev.wait(350);
-		await dev.shot("desk-cards", { scale: 1 });
-
-		// The canvas opens in a tab of its own. An edit there reaches the pane.
-		panel.layout.openButton.click();
-		const full = await wait(() => {
-			const open = dev.tab();
-			return plugin._tabs.get(open?.id)?.board?.id === board.id && open.page.CitationGraphPage?.app?.view?.canvas && open;
-		}, "Canvas in a full tab");
-		const fullCanvas = full.page.CitationGraphPage.app.view.canvas;
-		await wait(() => fullCanvas.cards.length === 2, "Cards in the full tab");
-		fullCanvas.addNote();
-		await wait(() => fullCanvas.cards.length === 3, "Full tab note");
-		const editor = full.doc.querySelector('[contenteditable="true"]');
-		editor.textContent = "Compare these edits";
-		editor.dispatchEvent(new full.win.Event("input", { bubbles: true }));
-		win.Zotero_Tabs.select(tab);
-		await wait(() => cards()?.some(card => card.text === "Compare these edits"), "Full tab edits missing");
-		check(library.reader === reader, "Open in Tab discarded the PDF");
-		dev.ok("Canvas transfer");
-
-		// The graph of the list opens in a second tab beside the canvas.
-		tabs[0].click();
-		await wait(() => panel.layout.tab === "graph" && !panel.entry.suspended && page()?.view, "Return to the graph tab");
-		const canvasFrame = panel.canvas.iframe;
-		check(!canvasFrame.getBoundingClientRect().width && panel.canvas.suspended, "The hidden canvas still takes part");
 		await table.setFilter("search", "GECToR");
 		await wait(() => page()?.nodes.length > 0 && page().nodes.length < items.length, "Filtered graph");
 		check(page().nodes.length === plugin.topLevel(table.getSortedItems()).length, "Filter result mismatch");
@@ -188,13 +133,13 @@ async function scenario(dev) {
 			await wait(() => page().selected.has(String(target.id)), "Selection before expanding");
 			panel.layout.root.querySelector(".cg-library-open").click();
 			await wait(() => {
-				const open = [...plugin._tabs].find(([, entry]) => !entry.board);
+				const open = [...plugin._tabs][0];
 				graphTab = open && dev.frame(open[1].iframe, open[0]);
 				const active = graphTab?.page?.CitationGraphPage?.app;
 				return win.Zotero_Tabs.selectedID === graphTab?.id && active?.nodes.length === count
 					&& active.selected.has(String(target.id)) && !!active.view;
 			}, "Reusing full tab with " + count + " matching items");
-			check(plugin._tabs.size === 2 && plugin._tabs.has(full.id), "The graph replaced the canvas tab");
+			check(plugin._tabs.size === 1, "Opening the same graph created a duplicate tab");
 			await dev.wait(400);
 			win.Zotero_Tabs.select(tab);
 			await dev.wait(450);
@@ -229,16 +174,10 @@ async function scenario(dev) {
 			await dev.wait(550);
 			await wait(() => page()?.state?.view === name && panel.entry.activeView === name, "Return from " + name);
 		}
-		// Changing the collection rebuilds the graph. The canvas keeps its frame and cards.
 		await dev.selectCollection(Zotero.Collections.get(paper.getCollections()[0]));
 		await wait(() => page()?.nodes.length > 0 && page().nodes.length < items.length, "Subcollection");
-		check(panel.canvas.iframe === canvasFrame && !panel.canvas.closed, "A change of collection replaced the canvas");
-		tabs[1].click();
-		await wait(() => panel.layout.tab === "canvas" && cards()?.length === 3 && !panel.canvas.suspended, "Canvas after a change of collection");
-		check(panel.canvas.iframe === canvasFrame, "The canvas was loaded again");
 		await dev.selectCollection(collection);
 		await wait(() => panel.entry?.resultIDs.size === items.length, "Back in the collection");
-		check(cards()?.length === 3 && panel.canvas.iframe === canvasFrame, "The canvas changed with the list");
 		dev.ok("collection change");
 
 		panel.layout.setLayout("beside");
@@ -249,18 +188,18 @@ async function scenario(dev) {
 		await wait(() => panel.layout.effectiveLayout === "beside", "Restoring preferred layout");
 		panel.layout.setLayout("below");
 		panel.layout.root.querySelector(".cg-library-close").click();
-		await wait(() => !panel.entry && !panel.canvas && !panel.layout.root, "Close library pane");
+		await wait(() => !panel.entry && !panel.layout.root, "Close library pane");
 		check(!panel.tree.querySelector(".cg-library-colour[aria-label]") && reader.root.isConnected, "Close left colours or removed PDF");
 		panel.button.dispatchEvent(new win.Event("command", { bubbles: true }));
-		await wait(() => panel.entry && panel.layout.tab === "canvas" && cards()?.length === 3, "Reopen the canvas from the toolbar");
+		await wait(() => page()?.view && panel.entry.activeView, "Reopen the graph from the toolbar");
 		check(panel.layout.effectiveLayout === "below", "Layout lost on reopen");
 		library.close();
 		await wait(() => !reader.root.isConnected, "Finishing the PDF save");
-		check(panel.canvas.iframe.isConnected, "Closing PDF removed the canvas");
+		check(panel.entry.iframe.isConnected, "Closing PDF removed the graph");
 		panel.close();
 		if (dev.restartPlugin) {
 			panel.open();
-			await wait(() => cards()?.length === 3, "Canvas before plugin restart");
+			await wait(() => page()?.view && panel.entry.activeView, "Graph before plugin restart");
 			dev.report.restarted = true;
 			const updated = await dev.restartPlugin();
 			await wait(() => updated._libraryPanes.has(view), "Re-register library controls");

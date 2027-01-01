@@ -46,7 +46,7 @@ function startup({ rootURI }) {
 				await addon.disable();
 				await dev.until(() => !Zotero.CitationGraph, 8000, "plugin shutdown");
 				// Re-enable as soon as the instance is detached, even when the
-				// last Desk write is still being flushed.
+				// last saved view is still being flushed.
 				await addon.enable();
 				await dev.until(() => Zotero.CitationGraph?.version === version, 8000, "plugin restart");
 				// The plugin records its start at the end of startup. A scenario that ends

@@ -11,9 +11,6 @@ async function scenario(dev) {
 	const entry = plugin._tabs.get(id);
 	const saved = PathUtils.join(plugin.resolver().dir, "desks", collection.libraryID + "-C" + collection.key + ".json");
 
-	// The graph tab and the canvas tab are separate pages. Each has its own keys, commands,
-	// item pane and saved file. A page is { tab, app, entry, saved }, read on every use:
-	// the canvas tab is closed and opened again on the way.
 	const driver = (page) => {
 		const select = item => dev.call(page.tab, "select", [String(item.id)]);
 		const press = (key, options = {}) => page.tab.doc.activeElement.dispatchEvent(new page.tab.win.KeyboardEvent("keydown", {
@@ -106,194 +103,25 @@ async function scenario(dev) {
 		if (rows.parentElement.scrollTop || !rows.firstElementChild.textContent.includes("1955")) throw Error("Sort hid the first result");
 		if (!app.selected.has(first)) throw Error("Sort changed selection");
 	});
-	// The canvas of this scenario: its tab, app, entry in the plugin and the file of its board.
-	const canvas = {};
-	const board = driver(canvas);
-	const sheet = () => canvas.tab.doc;
-	const cards = () => canvas.app.view.canvas;
-	const showCanvas = (frame) => Object.assign(canvas, {
-		tab: frame, app: frame.page.CitationGraphPage.app, entry: plugin._tabs.get(frame.id)
-	});
-	// Closing a canvas tab and opening its board again draws every card from the saved file.
-	const reopenCanvas = async () => {
-		win.Zotero_Tabs.close(canvas.tab.id);
-		const tabID = await plugin.openCanvas(canvas.board, { win });
-		showCanvas(await dev.until(() => {
-			const open = dev.tab();
-			return open?.id === tabID && open.page?.CitationGraphPage?.app?.view?.canvas && open;
-		}, 15000, "canvas tab again"));
-	};
-	const checkDeskIcon = async (label, paper) => {
-		await dev.until(() => {
-			const icon = label.querySelector("img.ti");
-			return icon?.naturalWidth && icon.dataset.type === paper.type && icon.getBoundingClientRect().width > 0;
-		}, 3000, `Visible ${paper.type} icon on the canvas`);
-	};
-	const checkPaperCard = async () => {
-		const paper = canvas.app.nodes.find(n => n.pdf && n.first_author);
-		if (cards().cards.length || sheet().querySelector("#tb-canvas")) throw Error("A new canvas should start blank");
-		board.select(paper);
-		const button = sheet().querySelector('[data-tool="paper"]');
-		if (!button?.getBoundingClientRect().width || button.disabled) throw Error("Missing Add Paper action");
-		button.click();
-		const position = cards().cards[0];
-		const card = sheet().querySelector(`.scratch-paper[data-piece="${position.id}"]`);
-		const { x, y } = position;
-		await dev.until(() => card.querySelector("canvas")?.getAttribute("aria-label")?.includes("page 1 of 2"),
-			15000, "PDF on the canvas");
-		await checkDeskIcon(card.querySelector("header"), paper);
-		if (card.title !== paper.title || !card.querySelector("header").textContent.includes(paper.first_author)) {
-			throw Error("Missing paper title or author");
-		}
-		card.querySelector('[aria-label="Next page"]').click();
-		await dev.until(() => card.querySelector("canvas")?.getAttribute("aria-label")?.includes("page 2 of 2"),
-			15000, "second PDF page");
-		const stored = (await board.readSaved("paper page")).desk.canvas.cards[0];
-		if (stored.page !== 2 || stored.x !== x || stored.y !== y || stored.key !== paper.key) {
-			throw Error("Turning the PDF page moved the paper or lost the reading position");
-		}
-	};
-	const checkPaperNotes = async () => {
-		const paper = items[0];
-		const addNote = async html => {
-			const note = new Zotero.Item("note");
-			note.libraryID = paper.libraryID;
-			note.parentID = paper.id;
-			note.setNote(html);
-			await note.saveTx();
-			return note;
-		};
-		await addNote("<p>Keep this note in Zotero</p>");
-		const source = await addNote("<p>Compare examples</p><p><strong>A &amp; B</strong><br>Literal &lt;img&gt;</p>");
-		const paperID = String(paper.id);
-		await dev.until(() => canvas.app.byID.get(paperID)?.notes === 2, 8000, "new Zotero notes on the canvas page");
-		const { notes } = await canvas.tab.iframe._cgHost.navigation(paperID, "notes");
-		const target = notes.find(n => n.key === source.key);
-		if (!target || target.id !== String(source.id)) throw Error("Missing Zotero note in the picker");
-		const pins = () => cards().cards.filter(n => n.zoteroKey);
-		const choose = async () => {
-			board.select(paper);
-			await board.checkMenu(() => {
-				canvas.app.navigation.menu(null, "choose-note", dev.into(canvas.tab, { left: 20, top: 100 }));
-			}, target.title.replace(/\s+/g, " ").trim());
-		};
-		if (pins().length) throw Error("Paper notes appeared without a selection");
-		await choose();
-		const pin = await dev.until(() => pins().find(n => n.zoteroKey === source.key), 4000, "chosen note on the canvas");
-		// The card is found by its number: the objects of the page end with its tab.
-		const pinID = pin.id;
-		const card = () => sheet().querySelector(`.scratch-note[data-piece="${pinID}"]`);
-		const preview = await dev.until(() => {
-			const body = card()?.querySelector(".note-text");
-			return body?.textContent.includes("Literal") && body;
-		}, 4000, "Zotero note preview");
-		if (!/A & B\s*\n\s*Literal <img>/.test(preview.textContent) || preview.querySelector("img, strong") ||
-			preview.isContentEditable || !card().querySelector(".note-open")) throw Error("Expected read-only, multiline plain text");
-		if (pins().length !== 1 || pin.paperKeys?.[0] !== paper.key || cards().selection !== pinID) {
-			throw Error("Wrong paper note placed or selected");
-		}
-		await checkDeskIcon(card().querySelector(".note-paper"), canvas.app.byID.get(paperID));
-		const stored = (await board.readSaved("Zotero note link")).desk.canvas.cards.find(n => n.id === pinID);
-		if (stored?.zoteroKey !== source.key || JSON.stringify(stored).includes("Literal")) throw Error("Expected only a link to the note");
-		await choose();
-		await dev.until(() => cards().selection === pinID, 4000, "existing note revealed");
-		if (pins().length !== 1) throw Error("Duplicate Zotero note on the canvas");
-		source.setNote("<p>Updated in Zotero</p><p>" + "Long paragraph. ".repeat(30) + "</p>");
-		await source.saveTx();
-		const original = source.getNote();
-		await dev.until(() => card()?.querySelector(".note-text").textContent.startsWith("Updated in Zotero"),
-			8000, "pinned note follows Zotero edits");
-		if (!card().querySelector(".note-text").textContent.includes("Long paragraph")) throw Error("Truncated note update");
-		// The board keeps a link to the note. A canvas that is opened again reads its text from Zotero.
-		await reopenCanvas();
-		if (!canvas.app.byID.has(paperID) || pins().length !== 1) throw Error("The reopened canvas lost the note or its paper");
-		await dev.until(() => card()?.querySelector(".note-text").textContent.startsWith("Updated in Zotero"),
-			8000, "Zotero note on the canvas after reopening");
-		if (!card().querySelector(".note-text").textContent.includes("Long paragraph")) throw Error("Truncated note after reopening");
-		cards().goToNote(pinID);
-		cards().root.focus();
-		board.press("Delete");
-		if (pins().length || card() || source.deleted || !paper.getNotes().includes(source.id) || source.getNote() !== original) {
-			throw Error("Removing a note should only remove its canvas preview");
-		}
-	};
-	// The canvas of a tab that was opened again: a note is typed while the window changes width.
-	const editWhileResizing = async () => {
-		const { tab: page, app: pageApp } = canvas;
+	await dev.step("resize while editing", async () => {
+		const page = tab;
 		const row = page.doc.querySelector("#papers .paper");
 		const rect = row.getBoundingClientRect();
-		await board.checkMenu(() => row.dispatchEvent(new page.win.PointerEvent("contextmenu", {
+		await checkMenu(() => row.dispatchEvent(new page.win.PointerEvent("contextmenu", {
 			bubbles: true, cancelable: true, button: 2, pointerType: "mouse",
 			clientX: rect.left + 5, clientY: rect.top + 5
 		})));
 		dev.call(page, "select", []);
-		await board.command("desk", "note");
-		const field = page.doc.querySelector('[contenteditable="true"]');
-		const text = "Private note Ѧ العربية";
-		field.textContent = text;
-		field.dispatchEvent(new page.win.Event("input", { bubbles: true }));
+		const [first, second] = items;
+		app.addLink(first.id, second.id, "Compare 研究 العربية");
 		const widths = [];
 		for (const width of [690, 900, 1099, 1100, 1101, 1440]) {
-			await board.resizeAndCheckPane(width, 850);
+			await resizeAndCheckPane(width, 850);
 			widths.push(win.innerWidth);
-			if (cards().cards.at(-1)?.text !== text) throw Error("Note lost on resize");
+			if (app.manualLink(first.id, second.id)?.label !== "Compare 研究 العربية") throw Error("Manual link lost on resize");
 		}
-		const before = await board.readSaved("note after resize");
-		if (before.desk.canvas.cards.at(-1)?.text !== text) throw Error("Saved note lost text after resize");
-		const note = cards().cards.at(-1);
-		const selection = page.doc.getSelection();
-		selection.setBaseAndExtent(field.firstChild, 0, field.firstChild, 7);
-		const tools = page.doc.querySelector(".note-tools");
-		if (!tools?.getBoundingClientRect().width) throw Error("No note formatting toolbar");
-		tools.querySelector('[data-format="bold"]').click();
-		tools.querySelector('[data-format="italic"]').click();
-		await dev.until(() => note.marks?.[0]?.style === "bi", 3000, "selected text styles");
-		cards().notes.finish();
-		if (note.text !== text || note.marks[0].end !== 7 || page.doc.querySelector(".note-tools")) throw Error("Note edit changed text");
-		cards().render();
-		const editor = () => page.doc.querySelector(`.scratch-note[data-piece="${note.id}"] .note-text`);
-		if (editor().querySelector("b i")?.textContent !== "Private") throw Error("Missing styled text after redraw");
-		await board.checkMenu(() => editor().parentElement.querySelector(".note-menu").click(), "Green");
-		await dev.until(() => note.colour === "sage", 3000, "new note colour");
-		const stored = (await board.readSaved("note formatting")).desk.canvas.cards.find(n => n.id === note.id);
-		if (stored?.marks?.[0]?.style !== "bi" || stored.colour !== "sage" || stored.text !== text) {
-			throw Error("Saved note lost its text, colour or formatting");
-		}
-		editor().dispatchEvent(new page.win.MouseEvent("dblclick", { bubbles: true }));
-		const key = (name, options) => editor().dispatchEvent(new page.win.KeyboardEvent("keydown", {
-			key: name, bubbles: true, cancelable: true, ...options
-		}));
-		const style = () => note.marks?.[0]?.style;
-		key("u", { ctrlKey: true });
-		await dev.until(() => style()?.includes("u"), 2000, "underline shortcut");
-		key("X", { ctrlKey: true, shiftKey: true });
-		await dev.until(() => style()?.includes("s"), 2000, "strikethrough shortcut");
-		page.doc.querySelector('[data-format="removeFormat"]').click();
-		await dev.until(() => !note.marks, 2000, "clear formatting");
-		key("Escape");
-		if (note.text !== text || style() !== "bi") throw Error("Escape lost the original note or formatting");
-		pageApp.view.canvas.undo();
-		const previous = pageApp.view.canvas.cards.at(-1);
-		if (previous.colour === "sage" || previous.marks?.[0]?.style !== "bi") throw Error("Undo changed note text styles");
+		app.removeLink(first.id, second.id);
 		return widths;
-	};
-	await dev.step("resize while editing", async () => {
-		// The canvas opens in a tab of its own, in the narrow window of the step before.
-		const opened = await dev.openCanvas(items, "Interaction");
-		Object.assign(canvas, { board: opened.board, saved: plugin.boards.boardFile(opened.board) });
-		showCanvas(opened);
-		if (plugin._tabs.size !== 2 || !plugin._tabs.has(id)) throw Error("The canvas did not open beside the graph tab");
-		try {
-			await checkPaperCard();
-			await checkPaperNotes();
-			return await editWhileResizing();
-		}
-		finally {
-			// The remaining steps belong to the graph tab alone, as before.
-			win.Zotero_Tabs.close(canvas.tab.id);
-			win.Zotero_Tabs.select(id);
-			await dev.wait(400);
-		}
 	});
 	await dev.step("open PDF and return", async () => {
 		await command("view", "timeline");

@@ -34,16 +34,11 @@ const stills = [
 	{ name: "library-graph-below", dark: "citation-graph.png" },
 	{ name: "timeline" },
 	{ name: "timeline-below" },
-	{ name: "canvas" },
-	{ name: "canvas-below" },
-	{ name: "canvases" },
 	{ name: "library" },
 	{ name: "library-narrow", only: "light" },
 	{ name: "pdf-notice" },
 	{ name: "paper-preview" },
 	{ name: "collection-preview" },
-	{ name: "canvas-tab" },
-	{ name: "tabs" },
 	{ name: "graph" },
 	{ name: "neighborhoods" },
 	{ name: "wheel" },
@@ -60,7 +55,6 @@ const stills = [
 const loops = [
 	{ name: "follow", file: "demo-follow", preview: 2 },
 	{ name: "layouts", file: "demo-layouts", preview: 5 },
-	{ name: "canvas", file: "demo-canvas", preview: 7 },
 	{ name: "zoom", file: "constellation", lossy: true }
 ];
 const LOOP_THEME = "dark";

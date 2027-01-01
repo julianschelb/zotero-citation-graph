@@ -20,9 +20,6 @@ function sequencePlan(seed) {
 	};
 	const step = (kind, options) => ({ kind, ...options });
 	const row = paper => step("selectList", { paper });
-	const move = reset => shuffle(["drag", "resize"]).map(kind => step(kind, {
-		dx: reset ? 0 : 20 + draw(36), dy: reset ? 0 : 16 + draw(24)
-	}));
 	// Fixture indices are stable across profiles, unlike Zotero keys. Use a
 	// different target for each selection, including papers without a PDF.
 	const papers = shuffle([13, 16, 17, 18]);
@@ -33,8 +30,8 @@ function sequencePlan(seed) {
 		[row(papers[0]), step("clear"), step("startLookup"), step("cancelLookup"), step("dismissLookup")],
 		[step("child"), row(1 + draw(4)), step("parent")],
 		[step("closePanel", { toolbar: !!draw(2) }), step("openPanel")],
-		[step("canvas"), step("selectCanvas", { paper: 0 }), ...move(false),
-			step("openTab"), ...move(true), step("closeTab"), step("returnToGraph")],
+		[step("timeline"), step("selectTimeline", { paper: 0 }), step("graph"),
+			step("openTab"), step("edit", { layer }), step("closeTab"), step("openTab"), step("edit", { layer }), step("closeTab")],
 		[step("openTab"), step("edit", { layer }), step("closeTab")],
 		[step("newWindow"), step("otherTab"), step("edit", { layer }), step("focusFirst"),
 			step("focusSecond"), step("closeTab"), step("closeWindow")]
@@ -47,7 +44,7 @@ function sequencePlan(seed) {
 		let atPanel = true;
 		return actions.flatMap(({ kind }, index) => {
 			if (["openTab", "newWindow", "closePanel"].includes(kind)) atPanel = false;
-			if (["returnToGraph", "closeWindow", "openPanel"].includes(kind)) atPanel = true;
+			if (["closeWindow", "openPanel"].includes(kind) || kind === "closeTab" && actions[index + 1]?.kind !== "closeWindow") atPanel = true;
 			return atPanel ? [index + 1] : [];
 		});
 	};
@@ -131,7 +128,6 @@ class Sequence {
 			const app = this.page(entry);
 			if (!entry.iframe._cgReady || !app?.view || app.state?.view !== view || app.nodes.length !== count) return false;
 			if (entry.libraryPane && entry.activeView !== view) return false;
-			if (view === "desk" && !app.view.canvas?.cards.length) return false;
 			return entry;
 		});
 	}
@@ -147,18 +143,6 @@ class Sequence {
 		for (const [layer, expected] of Object.entries(this.expectedLayers)) {
 			if (state.layers[layer] !== expected) throw Error("Lost edit of " + layer + ", expected " + expected);
 		}
-	}
-
-	// One throwaway board for the whole run. Both card edits make the round
-	// trip from panel to tab and back to the original geometry in the panel.
-	async prepareBoard() {
-		const board = await this.plugin.boards.create(this.collection.libraryID, "Reading queue");
-		await this.dev.paneCanvas(this.panel, board);
-		await this.plugin.addToBoard(board, [this.items[0]], this.win);
-		const entry = await this.ready(() => this.panel.canvas, "desk", 1);
-		this.initial = this.geometry(entry);
-		this.expected = this.initial;
-		await this.returnToGraph();
 	}
 
 	async run(seed) {
@@ -207,22 +191,6 @@ class Sequence {
 			&& this.page(this.panel.entry)?.selected.size === 0);
 	}
 
-	pointer(element, dx = 0, dy = 0) {
-		const rect = element.getBoundingClientRect();
-		const frame = element.ownerDocument.defaultView;
-		const point = { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 };
-		const dispatch = type => element.dispatchEvent(new frame.PointerEvent(type, {
-			bubbles: true, cancelable: true, button: 0, pointerId: 7, ...point
-		}));
-		dispatch("pointerdown");
-		if (dx || dy) {
-			point.clientX += dx;
-			point.clientY += dy;
-			dispatch("pointermove");
-		}
-		dispatch("pointerup");
-	}
-
 	// Match the actual pixel Gecko receives, both in the outer window and
 	// inside the drawing. A label or an overlay can cover a visible dot.
 	nodePoint(iframe, id) {
@@ -241,7 +209,7 @@ class Sequence {
 	async targetPaper(id) {
 		let previous;
 		return this.wait("visible dot for item " + id, () => {
-			// Returning from Canvas can restore a different camera or replace
+			// Returning from a tab can restore a different camera or replace
 			// the view after the first frame. Follow the live drawing each time.
 			const entry = this.panel.entry;
 			const view = this.page(entry)?.view;
@@ -307,7 +275,7 @@ class Sequence {
 	async closePanel({ toolbar }) {
 		if (toolbar) this.toggle(".citation-graph-tb");
 		else this.panel.layout.root.querySelector(".cg-library-close").click();
-		await this.wait("panel closed", () => !this.panel.entry && !this.panel.canvas && !this.panel.layout.root);
+		await this.wait("panel closed", () => !this.panel.entry && !this.panel.layout.root);
 	}
 
 	async openPanel() {
@@ -368,79 +336,12 @@ class Sequence {
 			&& doc.getElementById("status-lookup")?.getBoundingClientRect().width);
 	}
 
-	// Check the card on screen and the file the next editor will read.
-	card(entry) {
-		const cards = this.page(entry).view.canvas.cards;
-		if (cards.length !== 1 || cards[0].key !== this.items[0].key) throw Error("Canvas lost its paper");
-		return cards[0];
-	}
-
-	geometry(entry) {
-		const { x, y, w, h } = this.card(entry);
-		return { x, y, w, h };
-	}
-
-	async checkCanvas(entry) {
-		const stored = await IOUtils.readJSON(this.plugin.editors.file(entry));
-		const cards = stored.desk.canvas.cards;
-		const live = this.geometry(entry);
-		if (cards.length !== 1 || cards[0].key !== this.items[0].key) throw Error("Wrong paper on disk");
-		for (const [field, expected] of Object.entries(this.expected)) {
-			if (live[field] !== expected || cards[0][field] !== expected) {
-				throw Error("Lost card " + field + ": expected " + expected + ", got " + live[field] + " on screen and " + cards[0][field] + " on disk");
-			}
-		}
-	}
-
-	async canvas() {
-		this.panel.layout.tabs.buttons.canvas.click();
-		await this.checkCanvas(await this.ready(() => this.panel.canvas, "desk", 1));
-	}
-
-	async returnToGraph() {
-		this.panel.layout.tabs.buttons.graph.click();
-		await this.graphEditor();
-	}
-
-	async selectCanvas({ paper }) {
-		const doc = this.panel.canvas.iframe.contentDocument;
-		const card = await this.wait("paper card", () => doc.querySelector(".scratch-paper header"));
-		this.pointer(card);
-		await this.selection(paper);
-	}
-
-	changeCard(action, horizontal, vertical, handle) {
-		const entry = this.tab ? this.plugin._tabs.get(this.tab) : this.panel.canvas;
-		const doc = entry.iframe.contentDocument;
-		const before = this.geometry(entry);
-		for (const [field, expected] of Object.entries(this.expected)) {
-			if (before[field] !== expected) throw Error("The card lost its previous " + field);
-		}
-		const x = this.initial[horizontal] + action.dx;
-		const y = this.initial[vertical] + action.dy;
-		const scale = this.page(entry).view.canvas.viewport.t.k;
-		this.pointer(doc.querySelector(".scratch-paper " + handle), (x - before[horizontal]) * scale, (y - before[vertical]) * scale);
-		// Mouse coordinates are rounded by Gecko before the board converts them to world units.
-		const after = this.geometry(entry);
-		const tolerance = Math.ceil(1 / scale);
-		if (Math.abs(after[horizontal] - x) > tolerance || Math.abs(after[vertical] - y) > tolerance) {
-			throw Error("Card did not reach " + [x, y] + ": " + JSON.stringify(after));
-		}
-		this.expected = { ...this.expected, [horizontal]: after[horizontal], [vertical]: after[vertical] };
-		action.geometry = after;
-	}
-
-	drag(action) { this.changeCard(action, "x", "y", "header"); }
-	resize(action) { this.changeCard(action, "w", "h", ".scratch-resize"); }
-
 	async openTab() {
-		const canvas = this.panel.tab === "canvas";
 		this.panel.layout.openButton.click();
 		const tabs = this.win.Zotero_Tabs;
 		this.tab = await this.wait("new tab", () => this.plugin._tabs.has(tabs.selectedID) && tabs.selectedID);
 		const source = () => this.plugin._tabs.get(this.tab);
-		if (canvas) await this.checkCanvas(await this.ready(source, "desk", 1));
-		else await this.ready(source, "graph", this.items.length);
+		await this.ready(source, "graph", this.items.length);
 	}
 
 	async edit(action) {
@@ -458,14 +359,12 @@ class Sequence {
 	async closeTab() {
 		const target = this.other || this.win;
 		const entry = this.plugin._tabs.get(this.tab);
-		const canvas = !!entry.board;
 		target.Zotero_Tabs.close(this.tab);
 		await this.wait("tab closed", () => !this.plugin._tabs.has(this.tab) && !entry.iframe.isConnected);
 		this.tab = null;
 		if (this.other) return;
 		await this.wait("library in front", () => target.Zotero_Tabs.selectedID === this.home);
-		if (canvas) await this.checkCanvas(await this.ready(() => this.panel.canvas, "desk", 1));
-		else await this.checkGraphFile(await this.graphEditor());
+		await this.checkGraphFile(await this.graphEditor());
 	}
 
 	async checkGraphFile(entry) {
@@ -558,7 +457,6 @@ async function scenario(dev) {
 		await resolver.save();
 		const panes = await dev.openLibraryPane(sample.collection, sample.items[7]);
 		sequence = new Sequence(dev, sample, panes, requests);
-		await sequence.prepareBoard();
 		for (let offset = 0; offset < dev.randomCount; offset++) {
 			await sequence.run(dev.randomStart + offset);
 		}

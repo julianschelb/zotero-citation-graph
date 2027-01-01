@@ -212,7 +212,6 @@ async function scenario(dev) {
 		const view = win.ZoteroPane.libraryView || win.ZoteroPane;
 		const panel = plugin._libraryPanes.get(view);
 		const oldControls = [...plugin._toolbarButtons];
-		const oldList = plugin._canvasLists.get(view).root;
 		let page;
 		await act("Open the library panel", async () => {
 			panel.open();
@@ -222,11 +221,11 @@ async function scenario(dev) {
 		await act("Disable the plugin and turn it back on", async () => {
 			const restarted = await dev.restartPlugin();
 			dev.report.restarted = true;
-			const registrations = ["_windows", "_tabs", "_sections", "_toolbarButtons", "_libraryPanes", "_libraryReaders", "_canvasLists"];
+			const registrations = ["_windows", "_tabs", "_sections", "_toolbarButtons", "_libraryPanes", "_libraryReaders"];
 			for (const name of registrations) check(!plugin[name].size, "Leaked registration " + name);
 			check(!plugin._sourceObservers.length && !plugin._notifierID && !plugin._lookupPreference
 				&& !plugin._prefPaneID && !plugin._menuIDs.length, "Leaked callbacks or Settings");
-			check(!oldList.isConnected && !page.isConnected && !oldControls.some(button => button.isConnected), "Stale UI");
+			check(!page.isConnected && !oldControls.some(button => button.isConnected), "Stale UI");
 			check(!panel.removeListeners.length && !panel.layout.observer && !panel.table, "Panel still listening after disable");
 			check(restarted._toolbarButtons.size === oldControls.length && restarted._libraryPanes.has(view), "Duplicate or missing toolbar");
 			await restarted.resolver().load();
@@ -253,10 +252,10 @@ async function scenario(dev) {
 		await act("Close the restored pane", close);
 		await act("Uninstall the test copy and return to the ordinary library", async () => {
 			const active = Zotero.CitationGraph;
-			const nodes = [...active._toolbarButtons, ...Array.from(active._canvasLists.values(), list => list.root)];
-			check(active._sourceObservers.length === 2 && active._lookupPreference && nodes.length >= 3, "Missing subscriptions before uninstall");
+			const nodes = [...active._toolbarButtons];
+			check(active._sourceObservers.length === 2 && active._lookupPreference && nodes.length >= 2, "Missing subscriptions before uninstall");
 			await dev.uninstallTestPlugin();
-			const features = ["_windows", "_tabs", "_sections", "_toolbarButtons", "_libraryPanes", "_libraryReaders", "_canvasLists"];
+			const features = ["_windows", "_tabs", "_sections", "_toolbarButtons", "_libraryPanes", "_libraryReaders"];
 			for (const name of features) check(!active[name].size, "Leaked registration " + name);
 			check(!active._sourceObservers.length && !active._lookupPreference && !active._notifierID
 				&& !active._prefPaneID && !active._menuIDs.length, "Registrations left after uninstall");

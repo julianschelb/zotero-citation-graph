@@ -352,39 +352,6 @@ var CitationGraphDev = {
 	},
 
 	// Set up an isolated library with Zotero's own column picker and tree.
-	/** A canvas in a tab of its own that shows these papers, as after adding them from
-	 * Zotero. A graph tab has no canvas, so scenarios that need cards start here.
-	 * Returns what tab() returns, with the page's app. */
-	async openCanvas(items, name = "Test canvas") {
-		const { plugin, win } = this;
-		const papers = plugin.topLevel(items);
-		const board = await plugin.boards.create(papers[0].libraryID, name);
-		const tabID = await plugin.openCanvas(board, { win });
-		const entry = plugin._tabs.get(tabID);
-		const frame = this.frame(entry.iframe, tabID);
-		const app = await this.until(() => {
-			const page = frame.page?.CitationGraphPage?.app;
-			return page?.view?.canvas && page;
-		}, 15000, "canvas tab");
-		plugin.allowPapers(entry, papers);
-		await app.refresh("detail");
-		await this.until(() => app.nodes.length === papers.length, 15000, "papers of the canvas");
-		return { ...frame, app, board, entry };
-	},
-
-	/** The page of the Canvas tab in the library pane, once a board is shown there. */
-	async paneCanvas(panel, board = null) {
-		if (board) await panel.showBoard(board);
-		else panel.layout.tabs.buttons.canvas.click();
-		const entry = await this.until(() => panel.canvas?.activeView && panel.canvas, 15000, "canvas in the library pane");
-		const frame = this.frame(entry.iframe);
-		const app = await this.until(() => {
-			const page = frame.page?.CitationGraphPage?.app;
-			return page?.view?.canvas && page;
-		}, 15000, "canvas page in the library pane");
-		return { frame, app, entry };
-	},
-
 	// Zotero 10 removed the getter for one selected collection.
 	selectedCollectionID() {
 		const pane = this.win.ZoteroPane;

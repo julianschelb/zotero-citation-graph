@@ -17,13 +17,13 @@ const interactive = mode === "--interactive";
 const extractionDemo = name === "extraction-demo";
 const archive = mode === "--xpi" || extractionDemo;
 const scenario = join(root, "dev", "scenarios", name + ".js");
-if (!binary || !/^[a-z0-9-]+$/.test(name) || !existsSync(scenario) || name === "lookup") {
+if (!binary || !/^[a-z0-9-]+$/.test(name) || !existsSync(scenario)) {
 	throw Error("Usage: node scripts/zotero-test.mjs <Zotero executable> <offline scenario> [--xpi] or demo --interactive");
 }
 if (process.argv.length > 5 || (mode && !archive && !interactive)) throw Error("Expected --xpi or --interactive");
-if (extractionDemo && !interactive) throw Error("Use extraction-demo --interactive to open the demo.");
+if (extractionDemo && !interactive && mode !== "--xpi") throw Error("Use extraction-demo --interactive or --xpi.");
 if (interactive && name !== "demo" && !extractionDemo) throw Error("Only demos support --interactive");
-if (archive && ["selftest", "demo"].includes(name)) throw Error("Use navigation or edgecases for an XPI smoke test");
+if (name === "lookup" && !archive) throw Error("Use lookup --xpi for the offline catalogue replay.");
 const publicSet = name === "pdf-public" ? publicPapers(archive) : null;
 const previous = process.env.CG_UPGRADE_FROM;
 if (name === "upgrade" && (!archive || !/^\d+\.\d+\.\d+$/.test(previous) || previous === manifest.version)) {
@@ -56,14 +56,14 @@ const prefs = {
 	"extensions.zotero.citationgraph.devPDFs": pdfs
 };
 // These scenarios assert the first lookup prompt, pending count and catalogue rows.
-if (["edgecases", "lookup-notice", "citations"].includes(name)) {
+if (["edgecases", "lookup", "lookup-notice", "citations"].includes(name)) {
 	prefs["extensions.zotero.citationgraph.sources"] = "catalogue";
 }
 // Measurements start before the first read. Keep deliberately unknown sidebar
 // records and pending title requests stable until their test acts on them.
 // Seeded sequences must also reach the catalogue button without a timed
 // PDF result covering it. The pdf-citations scenario tests the real defaults.
-if (["pdf-scale", "pdf-public", "benchmark", "sidebar-details", "graph-actions", "sequences"].includes(name)) {
+if (["pdf-scale", "pdf-public", "benchmark", "selftest", "sidebar-details", "graph-actions", "sequences"].includes(name)) {
 	prefs["extensions.zotero.citationgraph.readOnOpen"] = false;
 }
 // Keep Zotero’s retraction checks and sync websocket out of the request counter.
@@ -96,7 +96,7 @@ if (name === "pdf-scale") {
 		writeFileSync(join(pdfs, index + ".pdf"), scalePDF(library, index));
 	}
 }
-else if (["demo", "desk-canvas", "graph-reader", "library-reader", "library-pane", "docs-media", "editor-journeys", "workspace-checks", "reading-journeys"].includes(name)) {
+else if (["demo", "graph-reader", "library-reader", "library-pane", "docs-media", "editor-journeys", "workspace-checks", "reading-journeys"].includes(name)) {
 	const size = name === "demo" ? Number(process.env.CG_DEMO_SIZE || 0) : 0;
 	if (!Number.isInteger(size) || (size && (size < 2 || size > 10000))) throw Error("CG_DEMO_SIZE must be 2 to 10000");
 	prefs["extensions.zotero.citationgraph.demoSize"] = size;
@@ -106,8 +106,12 @@ else if (["demo", "desk-canvas", "graph-reader", "library-reader", "library-pane
 		for (const i of [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 19, 21]) {
 			writeFileSync(join(pdfs, i + ".pdf"), makeReadingSheet(items[i]));
 		}
-		if (name === "desk-canvas") writeFileSync(join(pdfs, "6.pdf"), makeScan());
 	}
+}
+else if (name === "lookup") {
+	const sample = JSON.parse(readFileSync(join(root, "dev/sample-library.json"), "utf8"));
+	sample.semantic = JSON.parse(readFileSync(join(root, "dev/sample-semantic.json"), "utf8"));
+	writeFileSync(join(pdfs, "lookup.json"), JSON.stringify(sample));
 }
 else if (name === "pdf-citations" || name === "extraction" || extractionDemo) {
 	const sample = JSON.parse(readFileSync(join(root, "dev/sample-library.json"), "utf8"));

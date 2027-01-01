@@ -9,50 +9,36 @@ const journeys = {
 	"workspace-checks": goals("W", 11),
 	"settings-journeys": goals("S", 6),
 	"first-steps": goals("N", 15),
-	"editor-journeys": goals("E", 16),
+	"editor-journeys": goals("E", 3),
 	"library-faults": goals("L", 10),
 	"reading-journeys": goals("R", 18)
 };
 
 const expected = {
-	"canvas-sources": ["drop from another library", "compact PDF and pinned page", "compact image card", "open a linked note in a narrow panel"],
 	"graph-limits": ["long title in a counted year", "show the selected hidden group", "narrow topic and relation rows", "narrow export menu", "empty graph zoom", "offline limits"],
 	"lookup-actions": ["minimum width lookup", "cancel at minimum width", "details and retry at minimum width", "native success closes automatically"],
 	"library-actions": ["native graph colours", "recycled colour cells", "keyboard divider bounds", "stacked reader bounds", "restore pane sizes", "closed return target"],
-	"canvas-actions": ["compact paper and tools", "narrow handles and cancelled connection", "format notes at the edges", "dismiss and copy a failed save", "retry from a narrow canvas", "recover a draft after closing the panel"],
 	"graph-actions": ["loading outside titles and retry", "missing DOI and citing items", "paper and display commands", "overview chips and retry", "page selection and limit", "open selection across pages", "offline actions"],
-	"canvas-details": ["focus after deleting a canvas", "long board names in both layouts", "blank canvas tools", "keyboard connection without a caption", "note formatting and clearing", "deleted Zotero note"],
 	"graph-details": ["sort and item fields", "group actions and relation samples", "dot size and display", "hover at four corners", "narrow hover and missing metadata", "offline graph"],
 	"sidebar-details": ["unknown and incomplete citations", "empty citation lists", "sort incomplete records", "outside titles and unavailable works", "links without a DOI", "keyboard navigation"],
 	"menu-access": ["Tools before selection", "collection commands", "one paper and Tools", "multiple papers", "child note", "standalone note"],
 	...journeys, sequences: [],
 	"pdf-public": ["import public PDFs", "index public PDFs", "look up public DOIs", "no requests while reading", "measure local links"],
-	"desk-scopes": ["edit the same paper on two canvases", "restore each canvas independently"],
-	"desk-canvas": [
-		"independent page pins", "turn, jump and pin pages independently", "format, recolour and cancel a note",
-		"paper, note and local image", "move and connect", "resize and redo at canvas zoom",
-		"remove and undo", "autosave and reopen the complete canvas", "scanned page"
-	],
 	"landmark-tour": ["overview", "paper", "return"],
 	"landmark-motion": ["zoom in", "pan", "zoom out"],
 	"landmark-comparison": ["constellation"],
 	"small-motion": ["small graph", "label fade", "link fade", "same layout"],
 	"density-baseline": [1, 4, 50, 100, 150, 250, 350, 500, 700, 999, 1250].map(count => "density " + count),
 	demo: ["sample library", "open collection"],
-	"canvas-boards": [
-		"canvases below the collection tree", "open from the list and from the chooser",
-		"papers from two collections on one canvas", "a canvas tab beside a graph tab",
-		"one board in the panel and in its tab", "rename and delete", "restore both kinds of tab"
-	],
 	"docs-media": [
 		"sample library", "panel below the list with a PDF", "panel beside the list, layouts and Timeline",
-		"a named canvas in the panel and in its tab", "PDF beside the list",
+		"PDF beside the list",
 		"graph layouts, Timeline and the PDF in a tab", "list of pictures"
 	],
 	"library-load": ["large library", "virtual selection", "views and search"],
 	"library-pane": [
 		"library graph", "independent paper preview", "views and layouts", "linked selection",
-		"Canvas transfer", "collection change", "close and reopen"
+		"collection change", "close and reopen"
 	],
 	"native-colours": [
 		"embedded page has Zotero's colours", "embedded views beside and below the list",
@@ -82,7 +68,7 @@ const expected = {
 	],
 	overview: [
 		"overview totals without a graph", "decade, year, collection and type",
-		"open matches across pages in both views and on a canvas", "show all and retain Timeline and canvas edits",
+		"open matches across pages in both views", "show all and retain Timeline edits",
 		"jump from Zotero into existing overview", "close immediately after switching to overview", "offline"
 	],
 	structure: ["deep and broad tree", "rename and move a branch while selected", "follow citations during imports"],
@@ -106,10 +92,6 @@ const expected = {
 		"read only a replacement file", "missing PDF, scan and long book", "short titles and different editions",
 		"inspect evidence by keyboard in both themes", "no requests while reading"
 	],
-	"pdf-edges": [
-		"metadata for missing, damaged and unattached PDFs", "render and turn pages after PDF failures",
-		"replace a linked PDF while panning", "reopen with the replacement thumbnail"
-	],
 	interaction: [
 		"keyboard filter and selection", "resize while editing", "open PDF and return",
 		"cache clear synchronizes pane and graph", "save final wheel camera immediately"
@@ -121,14 +103,12 @@ const expected = {
 		"note, PDF and mixed selection resolve to B once",
 		"three items, nested branch and dual membership",
 		"B in the Citations pane and navigation menu",
-		"two-page Canvas attachment and manual link",
 		"non-citation layers leave citation totals unchanged",
 		"force keeps C selected despite matching labels",
 		"neighborhoods keeps C selected despite matching labels",
 		"wheel keeps C selected despite matching labels",
 		"pathways keeps C selected despite matching labels",
 		"timeline keeps C selected despite matching labels",
-		"canvas keeps C selected despite matching labels",
 		"reject a subcollection containing an out-of-scope item",
 		"reject subcollection creation in a read-only library",
 		"combine a Zotero tag and author in search",
@@ -141,37 +121,36 @@ const expected = {
 	],
 	selftest: [
 		"seed", "model", "tab", "native menu entries", "selection shows in Zotero's item pane",
-		"filter", "colour by topic", "graph layouts and focal paper", "timeline", "desk", "turning pages",
-		"desk: connect, edit, remove and undo", "kept between sessions", "section in the library",
+		"filter", "colour by topic", "graph layouts and focal paper", "timeline",
+		"kept between sessions", "section in the library",
 		"a Zotero tag becomes searchable without moving papers"
 	],
 	sidenav: [
 		"open a collapsed sidebar from Attachments", "graph section icons", "timeline section icons",
-		"canvas section icons", "citations after returning to a paper", "clear, select several and reselect"
+		"citations after returning to a paper", "clear, select several and reselect"
 	],
 	navigation: [
 		"paper destinations", "graph navigation and history", "timeline navigation and history",
-		"canvas navigation and history", "follow citing papers in all alternative graph layouts",
-		"reveal a hidden paper", "paper to canvas note and back", "open Zotero note and reuse the originating tab",
+		"follow citing papers in all alternative graph layouts",
+		"reveal a hidden paper", "open Zotero note and reuse the originating tab",
 		"open Zotero collection and reuse the originating tab", "reference outside the current graph"
 	],
-	readiness: [...[0, 250, 499, 501, 900].map(ms => `close after ${ms} ms`), "reopen canvas"],
+	readiness: [...[0, 250, 499, 501, 900].map(ms => `close after ${ms} ms`), "reopen graph"],
 	benchmark: Array.from({ length: 5 }, (_, i) => "open " + i),
 	soak: Array.from({ length: 30 }, (_, i) => "cycle " + (i + 1)),
-	retention: ["close five populated graph and canvas tabs", "release closed graph and canvas objects"],
+	retention: ["close five populated graph and Timeline tabs", "release closed graph and Timeline objects"],
 	scale: ["narrow a large scope", "limited scope reopens safely", "navigate a windowed list"],
-	"upgrade-seed": ["seed both tabs", "board, tags and attachments"],
-	upgrade: ["restore both tabs", "board, tags and attachments"],
+	"upgrade-seed": ["seed both tabs", "graph, tags and attachments"],
+	upgrade: ["restore both tabs", "graph, tags and attachments"],
 	"upgrade-back": ["tabs of the earlier version", "work of the earlier version"],
 	"upgrade-reopen": ["restore tabs after rollback", "recover the newer edit"],
 	"current-paper": [
 		"a paper chosen in the list", "a cleared selection keeps the PDF and the item pane", "a paper without a PDF",
-		"several papers, and a PDF kept on purpose", "another collection", "a card of a paper that the list does not hold",
+		"several papers, and a PDF kept on purpose", "another collection", "a paper outside the list",
 		"closing the PDF", "the button in the toolbar", "the same in a graph tab"
 	],
 	"shared-editing": [
-		"a tab that opened behind the library", "Graph in the pane and in its tab, in turn", "Timeline in both",
-		"a canvas, and papers that Zotero hands to it"
+		"a tab that opened behind the library", "Graph in the pane and in its tab, in turn", "Timeline in both"
 	],
 	"zotero10-toolbar": ["library toolbar opens the selected collection"],
 	"zotero11-tabs": ["toolbar in each library tab", "graph and item selection in another window", "one graph edited in two library tabs and two windows"],
@@ -229,9 +208,11 @@ export function verify(status, report, scenario, version = manifest.version, maj
 		const name = step.name === "scenario" ? expected[scenario][index] || step.name : step.name;
 		assert.equal(step.ok, true, name + " failed: " + step.error);
 	}
-	const names = scenario === "sequences"
+	const names = scenario === "zotero11-tabs" && Number.parseInt(status.zotero, 10) < 11
+		? ["toolbar in each library window", "graph and item selection in another window"]
+		: scenario === "sequences"
 		? Array.from({ length: seeds.count }, (_, i) => "seed " + (i + seeds.start))
-		: expected[scenario].filter(name => name !== "turning pages" || report.steps[0]?.detail?.pdfs);
+		: expected[scenario];
 	assert.deepEqual(report.steps.map(step => step.name), names, "missing or unexpected step");
 	if (Object.hasOwn(journeys, scenario) || scenario === "sequences") verifyActions(report, scenario, names);
 	return `${scenario} passed all ${names.length} steps on Zotero ${status.zotero} with Citation Graph ${status.version}`;

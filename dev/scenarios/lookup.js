@@ -1,11 +1,16 @@
-/* Lookup test, needs the network: three real papers are created and looked up in OpenAlex and
+/* Lookup test. The installer uses a recorded catalogue replay. With a development checkout, three real papers are created and looked up in OpenAlex and
  * Semantic Scholar; two of them are cited by the third. Run with
  * extensions.zotero.citationgraph.devScenario = <checkout>/dev/scenarios/lookup.js */
 
-/* global Zotero, CitationGraph, CitationGraphResolver, CitationGraphModel */
+/* global Zotero, CitationGraph, CitationGraphResolver, IOUtils, PathUtils, Services */
 /* exported scenario */
 
 async function scenario(dev) {
+	const replay = PathUtils.join(CitationGraph.pref("devPDFs", "") || dev.out, "lookup.json");
+	if (await IOUtils.exists(replay)) {
+		Services.io.offline = true;
+		dev.replayCatalogues(await IOUtils.readJSON(replay));
+	}
 	let libraryID = Zotero.Libraries.userLibraryID;
 	let coll = new Zotero.Collection();
 	coll.libraryID = libraryID;
@@ -30,7 +35,8 @@ async function scenario(dev) {
 	}
 	await dev.step("lookup", () => CitationGraphResolver.resolveItems(items, { progress: () => {} }));
 	await dev.step("graph", async () => {
-		let graph = await CitationGraphModel.build({ type: "collection", id: coll.id });
+		await CitationGraph.openGraph({ type: "collection", id: coll.id });
+		const graph = await dev.until(() => dev.tab()?.page?.CitationGraphPage?.app?.data, 15000, "graph after lookup");
 		let name = id => graph.nodes.find(n => n.id === id).first_author;
 		let edges = graph.relations.citation.map(e => `${name(e.s)}->${name(e.t)}:${e.via.join("+")}`);
 		if (edges.length < 2) throw new Error(`only ${edges.length} citation links were found`);

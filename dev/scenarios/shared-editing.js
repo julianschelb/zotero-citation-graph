@@ -1,6 +1,5 @@
 /* One saved view open in several places at once: the graph of a collection in the
- * library pane and in a tab, with Graph and with Timeline, and one canvas in the
- * pane and in its tab. Whichever page is used edits. No page may lose an edit,
+ * library pane and a tab, with Graph and Timeline. No page may lose an edit,
  * show a stale view or report that another window saved. */
 /* global IOUtils, PathUtils, Zotero */
 /* exported scenario */
@@ -21,7 +20,7 @@ async function scenario(dev) {
 	};
 	// Every page of the plugin that is open in this window.
 	const frames = () => [
-		...[...plugin._libraryPanes.values()].flatMap(pane => [pane.entry, pane.canvas]),
+		...[...plugin._libraryPanes.values()].map(pane => pane.entry),
 		...plugin._tabs.values()
 	].filter(Boolean).map(entry => entry.iframe);
 	const quiet = async (where, kind = "desks") => {
@@ -128,45 +127,6 @@ async function scenario(dev) {
 		await wait(() => ready(paneApp), "pane again");
 		dev.ok("Timeline in both");
 
-		// ------------------------------------------------------------ a canvas, and papers that Zotero hands to it
-		tabs.close(tabID);
-		const board = await plugin.boards.create(paper.libraryID, "Shared canvas");
-		await dev.paneCanvas(panel, board);
-		const cardsOf = iframe => appOf(iframe)?.view?.canvas?.cards || [];
-		const paneCards = () => panel.canvas ? cardsOf(panel.canvas.iframe) : [];
-		const [first, second, third] = items.filter(item => item !== paper);
-		await plugin.addToBoard(board, [first], win);
-		await wait(() => paneCards().length === 1, "a paper from the item menu on the canvas of the pane");
-		const canvasTab = await plugin.openCanvas(board, { win });
-		const tabCards = () => cardsOf(plugin._tabs.get(canvasTab).iframe);
-		await wait(() => tabs.selectedID === canvasTab && tabCards().length === 1, "the card in the canvas tab");
-		const note = text => {
-			const frame = dev.frame(plugin._tabs.get(canvasTab).iframe, canvasTab);
-			appOf(frame.iframe).view.canvas.add("note", dev.into(frame, { text, w: 200 }), dev.into(frame, { x: 60, y: 520 }));
-		};
-		note("Written in the tab");
-		// The pane has to read the file again. A paper that arrives at that moment waits for the new page.
-		tabs.select(libraryTab);
-		await plugin.addToBoard(board, [second], win);
-		await wait(() => paneCards().length === 3 && paneCards().some(card => card.text === "Written in the tab"),
-			"the note of the tab and the paper from Zotero in the pane").catch(error => {
-			const state = entry => ({ rests: !!entry.suspended, edits: plugin.editors.edits(entry), waiting: entry.pendingDrops?.length || 0 });
-			throw Error(error.message + " " + JSON.stringify({ selected: tabs.selectedID, pane: paneCards().length, tab: tabCards().length,
-				paneEntry: state(panel.canvas), tabEntry: state(plugin._tabs.get(canvasTab)) }));
-		});
-		// The pane shows its graph. The command shows the canvas again, with the paper on it.
-		panel.layout.tabs.buttons.graph.click();
-		await wait(() => panel.layout.tab === "graph", "Graph tab of the pane");
-		await plugin.addToBoard(board, [third], win);
-		await wait(() => panel.layout.tab === "canvas" && paneCards().length === 4, "a third paper on the canvas, which the pane shows again");
-		tabs.select(canvasTab);
-		await wait(() => tabCards().length === 4, "all four cards in the tab");
-		tabs.select(libraryTab);
-		await wait(() => paneCards().length === 4, "all four cards in the pane");
-		await dev.wait(700);
-		await quiet("after a canvas in the pane and in its tab", "boards");
-		await quiet("after a canvas in the pane and in its tab");
-		dev.ok("a canvas, and papers that Zotero hands to it", { cards: paneCards().length });
 	}
 	finally {
 		Zotero.Prefs.clear("recursiveCollections");

@@ -161,23 +161,6 @@ async function openCollection(dev, collection) {
 	}, 12000, collection.name);
 }
 
-// A canvas has a tab of its own. This one starts without papers, which
-// dev.openCanvas cannot make: it takes the library from the papers it is given.
-async function openEmptyCanvas(dev, name) {
-	const board = await dev.plugin.boards.create(Zotero.Libraries.userLibraryID, name);
-	const id = await dev.plugin.openCanvas(board, { win: dev.win });
-	return dev.until(() => {
-		const tab = dev.tab();
-		return tab.id === id && tab.page?.CitationGraphPage?.app?.view?.canvas && tab;
-	}, 12000, name);
-}
-
-// Only the selected Zotero tab is laid out and painted.
-async function showTab(dev, tab) {
-	dev.win.Zotero_Tabs.select(tab.id);
-	await dev.wait(300);
-}
-
 function shown(tab, selector) {
 	return [...tab.doc.querySelectorAll(selector)].map(row => row.dataset.item);
 }
@@ -190,18 +173,10 @@ async function checkSmallScopes(dev, { empty, books, papers, pdf, note }) {
 		for (const view of ["graph", "timeline"]) {
 			await dev.call(tab, "command", "view", view);
 			equal(app.state.view, view, "view of the graph tab");
-			equal(shown(tab, ".node, .scratch-card, #papers .paper"), [], view);
+			equal(shown(tab, ".node, #papers .paper"), [], view);
 			equal(/NaN|Infinity/.test(tab.doc.querySelector("#stage").innerHTML), false, "finite coordinates");
 		}
 		dev.win.Zotero_Tabs.close(tab.id);
-		// An empty collection has no paper to give to a canvas. A canvas without cards is as empty.
-		const canvas = await openEmptyCanvas(dev, "Empty canvas");
-		const page = canvas.page.CitationGraphPage.app;
-		equal([page.state.view, page.nodes.length, page.view.canvas.cards.length], ["desk", 0, 0], "empty canvas");
-		equal(shown(canvas, ".node, .scratch-card, #papers .paper"), [], "canvas");
-		equal(canvas.doc.querySelector(".scratch-hint").hidden, false, "hint on an empty canvas");
-		equal(/NaN|Infinity/.test(canvas.doc.querySelector("#stage").innerHTML), false, "finite coordinates");
-		dev.win.Zotero_Tabs.close(canvas.id);
 	});
 	await dev.step("undated chapter without DOI or citation evidence", async () => {
 		const tab = await openCollection(dev, books);
@@ -224,17 +199,10 @@ async function checkSmallScopes(dev, { empty, books, papers, pdf, note }) {
 		for (const view of ["graph", "timeline"]) {
 			await dev.call(tab, "command", "view", view);
 			equal(app.state.view, view, "view of the graph tab");
-			equal(shown(tab, ".node.selected, .scratch-card.selected"), [id], view);
+			equal(shown(tab, ".node.selected"), [id], view);
 			equal(app.view.notice.hidden, true, "notice stays dismissed");
 		}
 		dev.win.Zotero_Tabs.close(tab.id);
-		// The same paper on a canvas: select it in the list of the canvas tab and add its card.
-		const canvas = await dev.openCanvas([papers.F], "Books");
-		equal(shown(canvas, "#papers .paper"), [id], "paper list of the canvas");
-		await dev.click(canvas, "#papers .paper");
-		canvas.doc.querySelector('[data-tool="paper"]').click();
-		equal(shown(canvas, ".node.selected, .scratch-card.selected"), [id], "canvas");
-		dev.win.Zotero_Tabs.close(canvas.id);
 	});
 	await dev.step("note, PDF and mixed selection resolve to B once", () => {
 		for (const list of [[note], [pdf], [pdf, papers.B, note], [note, pdf]]) {
@@ -289,8 +257,6 @@ async function checkCollection(dev, fixture) {
 	const citations = () => [...app.links.citation].map(l => `${code(l.s)}>${code(l.t)}:${[...l.via].sort().join("+")}`);
 	const counts = () => [...app.nodes].map(n => `${code(n.id)}:${n.local}/${n.builds}`);
 	const originalCounts = ["A:2/0", "B:1/1", "C:0/2"];
-	// The canvas of these papers, in a tab of its own beside the graph tab.
-	let canvas = null;
 	await dev.step("three items, nested branch and dual membership", () => {
 		members(shown(tab, "#papers .paper"), ids("ABC"), "sidebar IDs");
 		members(app.data.groups, [root.name, early.name, late.name], "groups");
@@ -330,22 +296,6 @@ async function checkCollection(dev, fixture) {
 		return expected;
 	});
 
-	await dev.step("two-page Canvas attachment and manual link", async () => {
-		canvas = await dev.openCanvas([papers.A, papers.B, papers.C], "Review notes");
-		const board = canvas.app.view.canvas;
-		members(shown(canvas, "#papers .paper"), ids("ABC"), "paper list of the canvas");
-		for (const id of ids("ABC")) board.addPaper(canvas.app.byID.get(id));
-		const card = canvas.doc.querySelector(`.scratch-paper[data-item="${B}"]`);
-		const page = () => card.querySelector("canvas")?.getAttribute("aria-label");
-		await dev.until(() => page()?.includes("page 1 of 2"), 12000, "PDF page count");
-		card.querySelector('[aria-label="Next page"]').click();
-		await dev.until(() => page()?.includes("page 2 of 2"), 6000, "page two");
-		board.connect(board.cards[0].id, board.cards[1].id);
-		equal(canvas.doc.querySelectorAll(".scratch .links g path").length, 1, "manual line");
-		// The graph tab knows nothing of the canvas and keeps its own view.
-		equal([app.state.view, app.links.manual.length], ["graph", 0], "graph tab beside the canvas");
-	});
-	await showTab(dev, tab);
 	await dev.step("non-citation layers leave citation totals unchanged", async () => {
 		app.addLink(A, B, "Compare");
 		await command("layer", "coauthor");
@@ -366,7 +316,7 @@ async function checkCollection(dev, fixture) {
 	// A and C have the same label. Each page must tell them apart by their IDs.
 	const keepsC = (page, selector) => {
 		members(shown(page, selector), ids("ABC"), "displayed IDs");
-		equal(shown(page, `${selector}.selected`), [C], "canvas selection");
+		equal(shown(page, `${selector}.selected`), [C], "graph selection");
 		equal(shown(page, '#papers .paper[aria-selected="true"]'), [C], "sidebar selection");
 		equal([...page.page.CitationGraphPage.app.state.selected], [papers.C.key], "selected key");
 		equal(/NaN|Infinity/.test(page.doc.querySelector("#stage").innerHTML), false, "finite coordinates");
@@ -378,12 +328,6 @@ async function checkCollection(dev, fixture) {
 			keepsC(tab, graph ? `svg.graph[data-layout="${layout}"] .node` : "svg.timeline .node");
 		});
 	}
-	await dev.step("canvas keeps C selected despite matching labels", async () => {
-		await showTab(dev, canvas);
-		dev.call(canvas, "select", [C]);
-		keepsC(canvas, ".scratch-paper");
-	});
-	await showTab(dev, tab);
 
 	await command("view", "graph");
 	await dev.step("reject a subcollection containing an out-of-scope item", async () => {
@@ -416,20 +360,6 @@ async function checkCollection(dev, fixture) {
 			members(app.selected, ids("ABC"), "selection in " + view);
 			members(shown(tab, '.paper[aria-selected="true"]'), ids("ABC"), "sidebar in " + view);
 		}
-		// The canvas is another tab with a selection of its own. Each keeps
-		// its three papers while the other tab is shown.
-		const held = (page, where) => {
-			members(page.page.CitationGraphPage.app.selected, ids("ABC"), "selection " + where);
-			members(shown(page, '.paper[aria-selected="true"]'), ids("ABC"), "sidebar " + where);
-		};
-		await showTab(dev, canvas);
-		dev.call(canvas, "select", ids("CAB"));
-		held(canvas, "on the canvas");
-		await showTab(dev, tab);
-		held(tab, "in the graph tab after the canvas");
-		await showTab(dev, canvas);
-		held(canvas, "on the canvas after the graph tab");
-		await showTab(dev, tab);
 	});
 	await dev.step("preserve Zotero tags in memory and on disk", async () => {
 		for (const [letter, item] of Object.entries(papers)) {
@@ -445,7 +375,7 @@ async function checkCollection(dev, fixture) {
 		await command("group", b.g);
 		try {
 			members(shown(tab, "#papers .paper"), ids("AC"), "sidebar");
-			members(shown(tab, "svg.graph .node"), ids("AC"), "canvas");
+			members(shown(tab, "svg.graph .node"), ids("AC"), "graph");
 			return await checkExports(host, command, papers);
 		}
 		finally {
@@ -473,7 +403,6 @@ async function checkCollection(dev, fixture) {
 		members((await host.navigation(B)).cites.map(n => n.id), ids("ADE"), "B after import");
 		return { imported: identities().E, citations: citations() };
 	});
-	if (canvas) dev.win.Zotero_Tabs.close(canvas.id);
 	dev.win.Zotero_Tabs.close(tab.id);
 }
 

@@ -159,8 +159,8 @@ class Audit {
 			const library = plugin._libraryReaders.get(view);
 			if (!panel.tree.isConnected || panel.win.closed) state.issues.push("Detached library view");
 			const visible = panel.win.Zotero_Tabs.selectedID === (view.tabID || "zotero-pane");
-			for (const entry of [panel.entry, panel.canvas]) {
-				if (!entry || entry.closed || !entry.iframe?.isConnected || (visible && entry === panel.activeEntry)) continue;
+			const entry = panel.entry;
+			if (!visible && entry && !entry.closed && entry.iframe?.isConnected) {
 				this.checkPage(state, entry, this.dev.frame(entry.iframe), "hidden pane", open);
 			}
 			if (!visible) continue;
@@ -175,7 +175,7 @@ class Audit {
 			if (library?.reader) this.checkHeader(state, library.reader.root);
 			if (panel.table) this.controls(state, panel.layout.root, ".cg-reader-bar button");
 			if (library?.reader) this.controls(state, library.reader.root, ".cg-reader-bar button");
-			if (!panel.table && (panel.entry || panel.canvas || panel.layout.root?.isConnected || panel.removeListeners?.length)) {
+			if (!panel.table && (panel.entry || panel.layout.root?.isConnected || panel.removeListeners?.length)) {
 				state.issues.push("Panel left resources after closing");
 			}
 		}
@@ -260,18 +260,10 @@ class Audit {
 		if (!frame?.doc) return;
 		if (page?.byID && page?.selected && !entry.suspended && selected.length === 1 && page.byID.has(String(selected[0]))) {
 			snapshot.pageSelection = [...page.selected];
-			const canvas = page.view?.canvas;
-			// A newly added card and a pinned page are selected by card ID.
-			// A note or connection can be selected independently of the paper.
-			if (canvas?.active) {
-				const card = canvas.cards.find(item => item.id === canvas.selection);
-				snapshot.cardPaper = card?.key && page.byKey.get(card.key)?.id;
-				if (snapshot.cardPaper && Number(snapshot.cardPaper) !== selected[0]) state.issues.push("Canvas card and library disagree");
-			}
-			else if (snapshot.pageSelection.join() !== String(selected[0])) state.issues.push("The page did not follow " + selected[0]);
+			if (snapshot.pageSelection.join() !== String(selected[0])) state.issues.push("The page did not follow " + selected[0]);
 		}
 		this.checkPage(state, entry, frame, kind, open);
-		this.controls(state, frame.doc, "#toolbar button, #statusbar button, .scratch-tools button, #save-alert button, .note-details button");
+		this.controls(state, frame.doc, "#toolbar button, #statusbar button, #save-alert button, .note-details button");
 	}
 
 	checkPage(state, entry, frame, kind, open) {
