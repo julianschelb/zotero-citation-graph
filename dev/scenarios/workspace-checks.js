@@ -32,6 +32,10 @@ async function scenario(dev) {
 		});
 	};
 	const keyboardFocus = async element => {
+		// Zotero 11 can remember an activeElement in a background window.
+		// Bring the test library forward before checking its keyboard ring.
+		if (Services.focus.activeWindow !== win) win.focus();
+		await wait(() => Services.focus.activeWindow === win && win.document.hasFocus(), "active library window");
 		Services.focus.setFocus(element, Services.focus.FLAG_BYKEY);
 		check(win.document.activeElement === element, "Lost focus on " + element.className);
 		await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
@@ -45,7 +49,7 @@ async function scenario(dev) {
 			name: element.className, visible: element.matches(":focus-visible"), outline: style.outline,
 			background: style.backgroundColor, ring: style.getPropertyValue("--color-focus-border"), shadow: style.boxShadow
 		});
-		check(style.outlineStyle !== "none" || style.boxShadow !== "none" || style.backgroundColor !== "rgba(0, 0, 0, 0)",
+		check(element.matches(":focus-visible") && (style.outlineStyle !== "none" || style.boxShadow !== "none"),
 			"No keyboard focus indicator on " + element.className);
 	};
 	const stroke = (button, key) => button.dispatchEvent(new win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
