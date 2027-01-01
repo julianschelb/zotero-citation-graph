@@ -129,10 +129,6 @@ var CitationGraphPreview = class extends CitationGraphSection {
 			const labels = this.element("div", "cg-mini-head");
 			labels.append(this.element("span", "references", this.text("cites", { count: cites.length })),
 				this.element("span", "citing", this.text("cited-by", { count: citedBy.length })));
-			if (info.links) {
-				const source = this.text("links-" + this.linkSources(info.links));
-				graph.append(this.element("div", "cg-mini-caption", source));
-			}
 			graph.append(labels, this.diagram(cites, citedBy));
 			if (Math.max(cites.length, citedBy.length) > CitationGraphPreview.limit) {
 				graph.append(this.overflow(cites, citedBy));

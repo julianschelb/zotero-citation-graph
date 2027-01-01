@@ -98,7 +98,10 @@ function setup() {
 	const source = paper("S", "Source"), target = paper("T", "Cited");
 	const first = attach(source, "first");
 	const hits = async (item = source) => (await reader.findings(item.libraryID)).get(item.id)?.findings;
-	return { source, target, first, reader, attach, paper, files, records, hits, errors, writes, calls, controls, io, items: Zotero.Items, attachments };
+	return {
+		source, target, first, reader, attach, paper, files, records, hits, errors, writes, calls, controls, io,
+		items: Zotero.Items, attachments, resolver: scope.CitationGraphResolver
+	};
 }
 
 test("A hot read neither rescans nor rewrites. A new or edited target is searched alone", async () => {
@@ -303,5 +306,81 @@ test("Stop during lazy metadata loading does not commit an incomplete list of ta
 	items.loadDataTypes = async () => { stop = true; };
 	const result = await reader.read([source], { stopped: () => stop });
 	assert.deepEqual([result.stopped, result.scanned, writes.length], [true, 0, 1]);
+	assert.equal((await hits())[0].snippet, "first");
+});
+
+test("Per-paper progress distinguishes missing, empty, unreadable and unmatched PDFs", async () => {
+	const { reader, source, target, paper, attach, controls } = setup();
+	const empty = paper("E", "Empty"), broken = paper("B", "Broken");
+	attach(empty, "  ");
+	const brokenFile = attach(broken, "broken");
+	controls.extract = id => { if (id === brokenFile.id) throw Error("cannot open"); };
+	const events = [];
+	const onSource = (item, kind, status) => {
+		assert.equal(kind, "pdf");
+		events.push([item.key, status]);
+	};
+	await reader.read([source, target, empty, broken], { onSource });
+	assert.deepEqual(events.splice(0), [
+		["S", "running"], ["S", "done"], ["T", "running"], ["T", "missing"],
+		["E", "running"], ["E", "empty"], ["B", "running"], ["B", "failed"]
+	]);
+	await reader.read([source], { onSource });
+	target.title = "An unrelated paper";
+	await reader.read([source], { onSource });
+	await reader.read([source, target], { onSource, stopped: () => true });
+	assert.deepEqual(events, [
+		["S", "running"], ["S", "cached"], ["S", "running"], ["S", "unmatched"],
+		["S", "cancelled"], ["T", "cancelled"]
+	]);
+});
+
+test("Replacing verified references affects only their source and exact PDF versions", async () => {
+	const { source, first, attach, reader, hits, paper, resolver, files, calls, records } = setup();
+	const other = paper("X", "Unverified");
+	attach(other, "unverified");
+	await reader.read([source, other]);
+	const before = [...files.keys()];
+	const entry = { openalex: { id: "S", referenced_works: ["T"] } };
+	resolver.entry = () => entry;
+	const job = { verified: new Map([[source.id, entry]]), replaced: new Set() };
+	assert.equal(await reader.replaceWithCatalogue([source, other], job), 1);
+	assert.deepEqual([...job.replaced], [source.id]);
+	assert.deepEqual([...files.keys()], before, "no files removed");
+	assert.equal(files.get(records(1)).text.includes('"snippet":"first"'), false);
+	assert.equal(await hits(), undefined);
+	assert.equal((await hits(other))[0].snippet, "unverified");
+	reader.snapshots.clear();
+	assert.equal(await hits(), undefined, "the preference survives a restart");
+
+	const statuses = [];
+	paper("N", "Cited");
+	const skipped = await reader.read([source], { onSource: (item, kind, status) => statuses.push(status) });
+	assert.deepEqual(statuses, ["running", "skipped"]);
+	assert.equal(skipped.scanned, 0);
+	assert.equal(calls.length, 2, "a new potential target cannot restore removed matches");
+	assert.equal((await reader.read([source], { force: true })).links, 2);
+	assert.equal((await hits()).length, 2);
+
+	job.replaced.clear();
+	await reader.replaceWithCatalogue([source], job);
+	first.modified++;
+	assert.equal((await reader.read([source])).links, 2, "a changed attachment resets the preference");
+});
+
+test("Stale, cancelled and failed overwrites cannot publish or erase local results", async () => {
+	const { source, reader, hits, resolver, io } = setup();
+	await reader.read([source]);
+	const entry = { s2: { id: "S", references: [{ paperId: "T" }] } };
+	const job = { verified: new Map([[source.id, entry]]), replaced: new Set() };
+	resolver.entry = () => ({ ...entry });
+	assert.equal(await reader.replaceWithCatalogue([source], job), 0);
+	resolver.entry = () => entry;
+	assert.equal(await reader.replaceWithCatalogue([source], { ...job, cancelled: true }), 0);
+	io.writeJSON = async () => { throw Error("disk full"); };
+	await assert.rejects(reader.replaceWithCatalogue([source], job), /disk full/);
+	assert.equal(job.replaced.size, 0);
+	assert.equal((await hits())[0].snippet, "first");
+	reader.snapshots.clear();
 	assert.equal((await hits())[0].snippet, "first");
 });

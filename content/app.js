@@ -579,7 +579,7 @@
 				${this.settings.embedded ? this.libraryControls() : ""}
 				<button class="tb text only-graph" id="tb-layout" aria-haspopup="menu" aria-label="${strings.layout}">${icon("layout")}<span>${strings.layout}</span>${icon("caret", "caret")}</button>
 				<button class="tb" id="tb-display" title="${strings.display}" aria-label="${strings.display}" aria-haspopup="menu">${icon("sliders")}${icon("caret", "caret")}</button>
-				<button class="tb text" id="tb-read" aria-label="${strings.read}" title="Find citations in local PDFs without sending anything" hidden>${icon("read")}<span>${strings.read}</span></button>
+				<button class="tb text" id="tb-read" aria-label="${strings.read}" title="${strings.readHint}" hidden>${icon("read")}<span>${strings.read}</span></button>
 				<button class="tb text" id="tb-lookup" aria-label="${strings.lookup}" hidden>${icon("lookup")}<span class="lookup-text">${strings.lookup}</span><span class="badge"></span></button>
 				<button class="tb" id="tb-export" title="Save the visible view or export the items and links in this graph, including hidden groups" aria-label="${strings.export}" aria-haspopup="menu">${icon("share")}${icon("caret", "caret")}</button>`;
 		},
@@ -971,7 +971,7 @@
 
 		citationStatusActions(pending) {
 			const read = this.settings.sources?.pdf && this.nodes.length
-				? ' · <button class="link" id="status-read">Read PDFs</button>' : "";
+				? ` · <button class="link" id="status-read" title="${strings.readHint}">${strings.read}</button>` : "";
 			if (!pending) return read;
 			const detail = read ? "" : this.lookupCount(pending) + " ";
 			return read + ` · ${detail}<button class="link" id="status-lookup" title="${this.onlineLookupTitle(pending)}">Look Up Online</button>`;

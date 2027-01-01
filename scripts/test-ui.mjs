@@ -718,6 +718,7 @@ console.log("ok - a paper chosen in Zotero leaves the overview for the graph");
 	// When local matching is enabled, online enrichment is optional.
 	sources.catalogue = true;
 	const actions = app.citationStatusActions(app.pendingLookups());
+	assert.match(actions, /id="status-read" title="Find citations in local PDFs/);
 	assert.doesNotMatch(actions, /need.*lookup/);
 	assert.match(actions, /Look Up Online/);
 	assert.match(actions, /sends paper titles and DOIs/);

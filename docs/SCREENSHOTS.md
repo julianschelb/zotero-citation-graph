@@ -218,6 +218,14 @@ The two entries under that heading, Boyd 2005 and Park 2023, are [sample records
 
 To find works cited by several papers in this collection, open Often Cited, Not Here in the graph’s left sidebar. Choose Show Them, then click a work to see which papers cite it. If the work has a DOI, right-click it and choose Add to This Collection.
 
+## Reference extraction
+
+Click the progress bar or start a read from a paper’s context menu. Close the window to continue working. This example uses a test catalogue that returns a usable reference list for just one paper. The other papers keep their local results.
+
+| Light | Dark |
+| --- | --- |
+| [![Reference Extraction in light mode](screenshot-extraction-light.png)](screenshot-extraction-light.png) | [![Reference Extraction in dark mode](screenshot-extraction-dark.png)](screenshot-extraction-dark.png) |
+
 ## Keyboard shortcuts
 
 Press 1 or 2 for Graph or Timeline. Use the arrow keys to select a paper and M to open its menu. Alt+Left and Alt+Right go back and forward. For the full list, choose Display → Keyboard Shortcuts.

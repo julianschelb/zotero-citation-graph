@@ -22,6 +22,8 @@
 3. Choose a collection with papers and click Citation Graph beside New Note in Zotero’s toolbar.
 4. Citation Graph checks your local PDFs automatically. Choose Look Up Online for additional links and citation counts.
 
+Click the progress bar to see results for each paper. In the [extraction window](docs/SCREENSHOTS.md#reference-extraction) you can reread PDFs or replace local matches with API results.
+
 PDFs and excerpts stay on your computer. An online lookup sends titles or DOIs to OpenAlex and, if enabled, Semantic Scholar. [Citation sources and privacy](docs/USER-GUIDE.md#citation-sources)
 
 To try the view above, choose Below list in the panel, select a paper with a local PDF and click the PDF button beside the Citation Graph button.

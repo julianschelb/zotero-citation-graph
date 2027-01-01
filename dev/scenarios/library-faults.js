@@ -40,7 +40,12 @@ async function scenario(dev) {
 				panel.open();
 				const frame = dev.frame(panel.entry.iframe);
 				app = await wait(() => frame.page?.CitationGraphPage?.app?.view && frame.page.CitationGraphPage.app, "large graph");
-				await wait(settled, "settled landmarks");
+				// The initial PDF inventory writes even the missing-file records.
+				// Let its metadata refresh reach the page before measuring row clicks.
+				await wait(() => panel.entry.readOnOpenHandled && !plugin._pdfReads.size && !panel.refreshMetadata,
+					"initial PDF inventory");
+				await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
+				await wait(() => app.lastSequence === panel.entry.session.sequence && settled(), "settled landmarks");
 				const ids = new Set(app.nodes.map(node => node.id));
 				check(ids.size === items.length && items.every(item => ids.has(String(item.id))), "The graph dropped papers");
 				check(app.links.citation.length && !app.picker, "No citations or unexpected preselection");

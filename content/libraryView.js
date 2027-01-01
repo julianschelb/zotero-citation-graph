@@ -142,7 +142,7 @@
 			this.lookupPreference = enabled;
 			if (!this.settings) return;
 			this.settings.useSemanticScholar = enabled;
-			for (const id of ["#tb-lookup", "#status-lookup"]) {
+			for (const id of ["#tb-lookup", "#status-lookup", "#note-lookup"]) {
 				const button = findElement(id);
 				if (!button) continue;
 				this.describeLookup(button, this.pendingLookups());
@@ -194,7 +194,7 @@
 				return button;
 			};
 			if (this.settings.sources?.pdf) {
-				message.append(" · ", action("read", strings.read, "Find citations in local PDFs without sending anything"));
+				message.append(" · ", action("read", strings.read, strings.readHint));
 			}
 			const pending = this.pendingLookups();
 			if (pending) {

@@ -101,19 +101,28 @@ To read on demand, turn off Read PDFs automatically when I open a collection in 
 
 The plugin looks for references to papers anywhere in the same library. Only links between papers in the current view appear in the graph. The count inside your library combines the enabled sources and counts each link once. Reading PDFs leaves the catalogues’ published counts alone.
 
-Open a paper’s Citations section in the right pane to check a match. Focus the PDF disclosure and press Enter or Space to see the passage. Certain and likely matches appear as links. Possible matches stay in the details for review. A missing attachment, a scan without text or an incomplete read each have their own message. A scan needs searchable text before the plugin can read it.
+Open a paper’s Citations section and click the info button beside a citation to see which sources confirmed it. For PDFs you can also see whether the DOI or title matched. Press Escape to close the details. Possible matches are listed separately. A missing attachment, a scan without text or an incomplete read each have their own message. A scan needs searchable text before the plugin can read it.
 
 Use Stop in the graph or Tools → Citation Graph → Stop Reading PDFs. The current attachment can finish. Choose Read PDFs again to resume. When you add a paper, repeat the read to check earlier PDFs for the new paper. Use Rebuild Links from PDFs to discard the saved matches for the current scope and read again.
 
 ### Look Up Online
 
-If a paper is missing a PDF or a scan has no searchable text, choose Look Up Online to check for additional links. You can do this from the graph or from Details after automatic reading finishes. A match from both sources counts once. The Citations section keeps the PDF passage alongside the catalogue evidence.
+If a paper is missing a PDF or a scan has no searchable text, choose Look Up Online to check for additional links. You can do this from the graph or from Details after automatic reading finishes. A match from both sources counts once. The info button lists both sources when they agree.
 
 Citation Graph matches reference lists from [OpenAlex](https://openalex.org) and [Semantic Scholar](https://www.semanticscholar.org) to items in your library. Coverage varies, especially for books and older papers. If a service limits requests, retry later. The plugin keeps the results it already has.
 
 In a narrow panel, Look Up Online and its results have their own row above the zoom controls. Click Details to read a shortened message.
 
-Lookups started from Zotero’s menus report in the open graph or canvas. If neither is in front, a small Zotero progress window shows the result. It counts papers to retry separately from papers with no match. A ✕ marks a failed lookup. For long errors, the window suggests what to check or points to Zotero’s error log. Disabling the plugin stops the lookup and closes the progress window.
+### Reference Extraction
+
+Right-click papers or a collection and choose a PDF or online citation command. Zotero opens a progress window with a row for each paper. The columns show the result for each enabled source. A checkmark means the source completed its work. Closing the window lets the task continue. Click the progress bar at the bottom of Zotero or choose Tools → Citation Graph → Reference Extraction to reopen it.
+
+The window has two actions. Both use the same papers even if you have changed your selection.
+
+- Run Local Reference Extraction reads the PDFs again, including papers whose local matches you previously replaced.
+- Run Reference Extraction with APIs sends titles or DOIs to the enabled catalogues. It replaces a paper’s local matches when the lookup saves a usable reference list. Failed, incomplete or empty results leave that paper’s local matches intact. There is no confirmation prompt.
+
+The graph’s Look Up Online action adds catalogue results alongside local matches. It does not replace them.
 
 If a catalogue limits your requests, choose Details → Open Settings from the status line. You can also go to Settings → Citation Graph at any time. There you can turn off Semantic Scholar or enter optional API keys for [OpenAlex](https://openalex.org/settings/api) and [Semantic Scholar](https://www.semanticscholar.org/product/api).
 

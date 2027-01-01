@@ -203,8 +203,7 @@ var CitationGraphResolver = {
 	 *  not answer the last time (as opposed to answering "unknown paper"). A paper that every service
 	 *  called unknown is asked for again when its title, DOI or year was corrected, once the
 	 *  catalogues had time to add it, or by a forced lookup. */
-	needsFetch(item) {
-		const entry = this.entry(item);
+	needsFetch(item, entry = this.entry(item)) {
 		if (!entry) return true;
 		const failed = entry.failed || {};
 		if (failed.openalex || (failed.s2 && this.pref("useSemanticScholar", true))) return true;
@@ -275,11 +274,16 @@ var CitationGraphResolver = {
 	 * @param {boolean} [options.force] - also look up items that are resolved or were recently found nowhere
 	 * @param {Object} [options.job] - a cancellation handle from newLookup()
 	 * @param {Function} [options.progress] - progress(fraction 0..1, text)
+	 * @param {Function} [options.onSource] - onSource(item, source, status) for each catalogue
 	 * @returns {Promise<{ attempted: number, resolved: number, incomplete: number, throttled: string[] }>}
 	 *     incomplete: items for which a service did not answer (they are looked up again by the next
 	 *     fetch); throttled: the services that limited the requests
 	 */
-	async resolveItems(items, { force = false, progress = null, job = this.newLookup() } = {}) {
+	async resolveItems(items, { force = false, progress = null, onSource, job = this.newLookup() } = {}) {
+		// Only a forced lookup can authorize replacing stored PDF matches.
+		// These references belong to this invocation and never enter the cache.
+		job.verified = new Map();
+		job.replaced = new Set();
 		const epoch = job;
 		// A running lookup may drop a catalogue, but never add one the user
 		// did not agree to when they started it.
@@ -288,7 +292,7 @@ var CitationGraphResolver = {
 		this.checkLookup(epoch);
 		this.checkCache(cache);
 
-		const pending = items.filter(item => item.isRegularItem() && !item.deleted && (force || this.needsFetch(item)));
+		const pending = this.pendingLookups(items, { force, onSource, openAlexOnly: job.openAlexOnly });
 		const result = { attempted: pending.length, resolved: 0, incomplete: 0, throttled: [] };
 		if (!pending.length) return result;
 
@@ -301,7 +305,14 @@ var CitationGraphResolver = {
 			const slice = pending.slice(done, done + this.LOOKUP_SLICE);
 			const range = total > slice.length ? ` · items ${done + 1}–${done + slice.length} of ${total}` : "";
 			const report = (share, message) => progress?.((done + share * slice.length) / total, message + range);
-			const stored = await this.resolveSlice(slice, { cache, epoch, services, report });
+			let stored;
+			try {
+				stored = await this.resolveSlice(slice, { cache, epoch, services, report, force, onSource });
+			}
+			catch (error) {
+				if (onSource) this.reportUnfinishedLookups(pending, done, job, onSource);
+				throw error;
+			}
 			result.resolved += stored.resolved;
 			result.incomplete += stored.incomplete;
 			result.throttled = stored.throttled;        // the shared breakers remember earlier slices
@@ -310,11 +321,38 @@ var CitationGraphResolver = {
 		return result;
 	},
 
-	async resolveSlice(items, { cache, epoch, services, report }) {
+	// Validate the cache identity once per paper, whether it contributes a
+	// progress row or goes to a provider. Forced checks bypass this shortcut.
+	pendingLookups(items, { force, onSource, openAlexOnly }) {
+		const pending = [];
+		for (const item of items) {
+			if (!item.isRegularItem() || item.deleted) continue;
+			const entry = force ? null : this.entry(item);
+			if (force || this.needsFetch(item, entry)) pending.push(item);
+			else if (onSource) {
+				onSource(item, "openalex", this.sourceStatus("openalex", entry.openalex, false, true));
+				onSource(item, "s2", openAlexOnly ? "skipped" : this.sourceStatus("s2", entry.s2, false, true));
+			}
+		}
+		return pending;
+	},
+
+	// Earlier slices are already durable. Retract progress only for unfinished
+	// work, including a failed write of the current slice.
+	reportUnfinishedLookups(pending, done, job, onSource) {
+		const cancelled = job.cancelled || job.generation !== this._lookupEpoch;
+		const status = cancelled ? "cancelled" : "failed";
+		for (let index = done; index < pending.length; index++) {
+			onSource(pending[index], "openalex", status);
+			onSource(pending[index], "s2", job.openAlexOnly ? "skipped" : status);
+		}
+	},
+
+	async resolveSlice(items, { cache, epoch, services, report, force, onSource }) {
 		// Capture exactly what each catalogue will see. Recheck it at commit time.
 		const sequence = ++this._lookupSequence;
 		const identities = new Map(items.map(item => [item.id, this.meta(item)]));
-		const answers = await this.fetchProviderAnswers(items, identities, { epoch, services, report });
+		const answers = await this.fetchProviderAnswers(items, identities, { epoch, services, report, onSource });
 		this.checkLookup(epoch);
 
 		// Only the read, merge and write need to wait for other tabs.
@@ -324,21 +362,77 @@ var CitationGraphResolver = {
 			const updates = new Map();
 			const summary = this.reconcileAnswers(items, { sequence, identities, ...answers }, updates);
 			await this.commitAnswers(cache, updates);
+			if (force) this.recordVerified(items, answers, updates, epoch);
 			return summary;
 		});
 		this.checkLookup(epoch);
 		return result;
 	},
 
-	async fetchProviderAnswers(items, identities, { epoch, services, report }) {
+	// A stored answer may combine this run with older data after a failure.
+	// Only trust fresh, successful replies that actually supplied references.
+	recordVerified(items, { openAlex, semantic }, updates, job) {
+		for (const item of items) {
+			const stored = updates.get(this.idOf(item));
+			if (!stored || openAlex.failed.has(item.id) || semantic?.failed.has(item.id)) continue;
+			const hasReferences = this.usableReferences("openalex", openAlex.works.get(item.id))
+				|| this.usableReferences("s2", semantic?.papers.get(item.id));
+			if (hasReferences) job.verified.set(item.id, stored);
+		}
+	},
+
+	usableReferences(source, answer) {
+		const references = source === "openalex" ? answer?.referenced_works : answer?.references;
+		if (!Array.isArray(references)) return false;
+		return references.some(reference => {
+			const id = source === "openalex" ? reference : reference?.paperId;
+			return typeof id === "string" && id.trim() !== "" && id !== answer.id;
+		});
+	},
+
+	sourceStatus(source, answer, failed, cached = false) {
+		if (failed) return answer ? "partial" : "failed";
+		if (!answer) return "missing";
+		if (!this.usableReferences(source, answer)) return "empty";
+		return cached ? "cached" : "done";
+	},
+
+	// DOI batches and individual title searches can touch the same paper.
+	// Report each state once and release this slice when the next one starts.
+	providerUpdates(source, onSource) {
+		if (!onSource) return null;
+		const last = new Map();
+		const emit = (item, status) => {
+			if (last.get(item.id) === status) return;
+			last.set(item.id, status);
+			onSource(item, source, status);
+		};
+		return {
+			start: item => emit(item, "running"),
+			finish: (item, answers, failed) => emit(item, this.sourceStatus(source, answers.get(item.id), failed.has(item.id)))
+		};
+	},
+
+	async fetchProviderAnswers(items, identities, { epoch, services, report, onSource }) {
+		services.openAlex.updates = this.providerUpdates("openalex", onSource);
+		services.semantic.updates = this.providerUpdates("s2", onSource);
 		epoch.openAlexOnly ||= !this.pref("useSemanticScholar", true);
 		const during = share => message => report(share, message);
 		const openAlex = await this.resolveOpenAlex(items, identities, during(epoch.openAlexOnly ? 0.5 : 0.25), services.openAlex);
 		this.checkLookup(epoch);
+		if (onSource) {
+			for (const item of items) services.openAlex.updates.finish(item, openAlex.works, openAlex.failed);
+		}
 		epoch.openAlexOnly ||= !this.pref("useSemanticScholar", true);
 		const semantic = !epoch.openAlexOnly
 			? await this.resolveSemanticScholar(items, identities, during(0.75), services.semantic)
 			: null;
+		if (onSource) {
+			for (const item of items) {
+				if (semantic) services.semantic.updates.finish(item, semantic.papers, semantic.failed);
+				else onSource(item, "s2", "skipped");
+			}
+		}
 		return { openAlex, semantic };
 	},
 

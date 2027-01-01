@@ -4,7 +4,8 @@
 
 - Opening a collection in Graph or Timeline now finds citations in local PDFs automatically. You can stop the read, resume it or turn off automatic reading in Settings.
 - Choose Look Up Online for additional links and citation counts. A reference found by both sources counts once.
-- Dashed arrows mark links found only in PDFs. The Citations section shows each source, the passage behind a match and possible matches that need review.
+- Dashed arrows mark links found only in PDFs. Use the info button beside a citation to see which sources and matching methods confirmed it.
+- A new progress window shows each paper and source. Close it to keep working and click the footer to reopen it. You can reread PDFs or replace local matches with usable API results.
 - Reading a long PDF checks the pages beyond Zotero’s indexing limit. Findings stay on this computer and can be rebuilt or deleted.
 
 ## 0.11.1 - 2026-12-31

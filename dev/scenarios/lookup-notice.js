@@ -107,7 +107,10 @@ async function scenario(dev) {
 		quiet("after a lookup without results");
 		await dev.shot("lookup-unknown", { scale: 2, element: panel.entry.iframe });
 		doc().getElementById("note-close").click();
-		check(note().hidden && sheet().hidden && bar().getBoundingClientRect().height === idle, "Dismissing left something of the note");
+		check(note().hidden && sheet().hidden && doc().querySelector(".note-meter").hidden,
+			"Dismissing left something of the note");
+		const after = bar().getBoundingClientRect();
+		check(after.height === idle, "Dismissing changed the " + after.width + "px status bar from " + idle + " to " + after.height);
 		dev.ok("a lookup asked for in the panel", { bar: idle });
 
 		// ------------------------------------------------------------ a command of Zotero while the panel is in front

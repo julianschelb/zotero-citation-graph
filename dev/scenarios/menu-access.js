@@ -11,6 +11,7 @@ const tools = {
 	"menu-fetch-selection": "Look Up Selected Collection or Library Online…",
 	"menu-read-items": "Read PDFs of Selected Items",
 	"menu-fetch-items": "Look Up Selected Items Online…",
+	"menu-extraction": "Reference Extraction…",
 	"menu-stop-reading": "Stop Reading PDFs",
 	"menu-clear-cache": "Delete Stored Citation Data…",
 	"menu-preferences": "Citation Graph Settings…"
@@ -175,7 +176,7 @@ async function scenario(dev) {
 		};
 		await dev.step("Tools before selection", async () => {
 			await select();
-			await menu(dev, "empty-tools", tools, ["menu-open-items", "menu-read-items", "menu-fetch-items", "menu-stop-reading"]);
+			await menu(dev, "empty-tools", tools, ["menu-open-items", "menu-read-items", "menu-fetch-items", "menu-extraction", "menu-stop-reading"]);
 		});
 		await dev.step("collection commands", async () => {
 			const plugin = Zotero.CitationGraph;
@@ -199,7 +200,7 @@ async function scenario(dev) {
 		});
 		await dev.step("one paper and Tools", async () => {
 			await select(papers[0]);
-			await menu(dev, "paper-tools", tools, ["menu-stop-reading"]);
+			await menu(dev, "paper-tools", tools, ["menu-extraction", "menu-stop-reading"]);
 			await menu(dev, "paper", items, []);
 		});
 		await dev.step("multiple papers", async () => {

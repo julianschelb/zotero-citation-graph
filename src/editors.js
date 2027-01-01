@@ -67,6 +67,7 @@ var CitationGraphEditors = {
 		this.shown.set(win, next);
 		// Restored tabs and the graph behind Canvas first become eligible here.
 		if (previous !== next) {
+			if (plugin.extraction?.active.size) plugin.extraction.schedule();
 			if (previous) plugin.pausePDFRead(previous);
 			if (next) plugin.schedulePDFRead(next);
 		}

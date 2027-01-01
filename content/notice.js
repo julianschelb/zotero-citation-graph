@@ -87,6 +87,17 @@
 			this.action = this.root.querySelector("#note-action");
 			this.meter = document.createElement("span");
 			this.meter.className = "note-meter";
+			this.meter.title = "Show reference extraction";
+			this.meter.onclick = () => this.app.host.openExtraction();
+			this.text.onclick = () => {
+				if (!this.meter.hidden) this.app.host.openExtraction();
+			};
+			this.text.addEventListener("keydown", event => {
+				if (!this.meter.hidden && (event.key === "Enter" || event.key === " ")) {
+					event.preventDefault();
+					this.app.host.openExtraction();
+				}
+			});
 			this.meter.hidden = true;
 			this.sheet = document.createElement("div");
 			this.sheet.className = "note-details";
@@ -170,6 +181,9 @@
 			this.fill(details, settings);
 			this.unfold(false);
 			this.meter.hidden = tone !== "busy";
+			this.text.tabIndex = this.meter.hidden ? -1 : 0;
+			this.text.setAttribute("role", this.meter.hidden ? "status" : "button");
+			if (!this.meter.hidden) this.text.title = text + " · Show reference extraction";
 			this.meter.style.width = tone === "busy" ? Math.round(Math.max(.04, Math.min(1, fraction ?? 0)) * 100) + "%" : "";
 			this.root.hidden = false;
 			this.bar.classList.add("noting");
@@ -220,7 +234,9 @@
 			if (!offer) return;
 			const lookup = document.createElement("button");
 			lookup.className = "link";
+			lookup.id = "note-lookup";
 			lookup.textContent = "Look Up Online";
+			this.app.describeLookup(lookup, offer);
 			lookup.onclick = () => {
 				this.hide();
 				if (this.app.pendingLookups()) this.app.command("lookup");

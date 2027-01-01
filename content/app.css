@@ -212,6 +212,9 @@ img.ti { flex: none; width: 15px; height: 15px; }
 .statusbar .note .link, .statusbar .note .tb { flex: none; }
 .statusbar .note #note-close.tb { width: 20px; height: 20px; padding: 0; }
 .statusbar .note #note-close .i { width: 14px; height: 14px; }
+.statusbar .note[data-tone="busy"] .note-text { cursor: pointer; }
+.statusbar .note[data-tone="busy"] .note-text:focus-visible { outline: 2px solid var(--accent-blue); }
+.note-meter::after { content: ""; position: absolute; inset: -5px 0; cursor: pointer; pointer-events: auto; }
 .note-meter { position: absolute; left: 0; top: -1px; height: 2px; background: var(--accent-blue); transition: width .25s ease-out; pointer-events: none; }
 .note-details { position: fixed; z-index: 90; left: 8px; width: max-content; max-width: min(420px, calc(100% - 16px)); max-height: min(160px, 50vh); overflow: auto; padding: 8px 12px; border: var(--material-panedivider); border-radius: 6px; background: var(--material-toolbar); box-shadow: 0 2px 10px rgb(0 0 0 / .2); color: var(--fill-primary); font-size: calc(var(--font-size) - 1px); line-height: 1.45; overflow-wrap: anywhere; }
 .note-details p { margin: 0 0 6px; }
@@ -464,19 +467,23 @@ body > :is(.app, .scope-picker) { min-height: 0; }
   /* Keep the same height when Timeline selection changes. Redrawing
      the rows would discard the focused year and its open list. */
   .library-mode[data-view="timeline"] .statusbar .pending-count { display: none; }
-  /* Keep the actions and progress visible above the zoom controls. */
+}
+@media (max-width: 460px) {
+  /* Keep the graph's first row even after the last lookup finishes.
+     Removing its button must not move the zoom controls or resize the graph. */
   :root:not(.library-mode[data-view="timeline"]) .statusbar.noting,
-  .library-mode:not([data-view="timeline"]) .statusbar:has(#status-read, #status-lookup) {
+  :root.library-mode[data-view="graph"] .statusbar {
     flex-wrap: wrap;
     row-gap: 0;
     padding-block: 2px;
   }
   :root:not(.library-mode[data-view="timeline"]) .statusbar.noting .note,
-  .library-mode:not([data-view="timeline"]) .statusbar .msg:has(#status-read, #status-lookup) {
+  .library-mode[data-view="graph"] .statusbar .msg {
     order: -1;
     flex-basis: 100%;
+    min-height: max(20px, 1.65em);
   }
-  .library-mode:not([data-view="timeline"]) .statusbar .msg:has(#status-read, #status-lookup) { white-space: normal; }
+  .library-mode[data-view="graph"] .statusbar .msg:has(#status-read, #status-lookup) { white-space: normal; }
 }
 .library-mode .tip { max-width: min(340px, calc(100vw - 20px)); max-height: 75vh; overflow: hidden; }
 

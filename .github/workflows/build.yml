@@ -68,7 +68,7 @@ jobs:
     env:
       CG_ZOTERO_MAJOR: ${{ matrix.version }}
       VERSION: ${{ matrix.version }}.0
-      SCENARIOS: pdf-citations library-reader library-pane current-paper shared-editing lookup-notice canvas-boards timeline-panel native-colours graph-reader overview edgecases citations interaction desk-canvas readiness retention
+      SCENARIOS: pdf-citations extraction library-reader library-pane current-paper shared-editing lookup-notice canvas-boards timeline-panel native-colours graph-reader overview edgecases citations interaction desk-canvas readiness retention
       # Scenarios share a disposable installation. Keep its version fixed
       # across restarts even if Zotero offers an automatic upgrade.
       TEST_POLICIES: '{"policies":{"DisableAppUpdate":true}}'

@@ -96,6 +96,10 @@ const expected = {
 		]), "progress and cancellation", "offline"
 	],
 	lifecycle: ["disable clears live resources", "re-enable restores final edit"],
+	extraction: [
+		"open from a menu and continue after closing", "reopen from the footer", "run with APIs and reread PDFs",
+		"no requests while reading"
+	],
 	"pdf-citations": [
 		"find the sample bibliography", "open the collection offline", "stop and resume on reopening",
 		"read only a replacement file", "missing PDF, scan and long book", "short titles and different editions",

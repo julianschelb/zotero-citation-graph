@@ -160,8 +160,8 @@
 .citation-graph-section .row { display: flex; gap: 4px; align-items: flex-start; padding-inline-start: 12px; }
 [zoteroUIDensity="comfortable"] .citation-graph-section .row { padding-block: 2px; }
 .citation-graph-section .box { display: flex; align-items: flex-start; gap: 4px; padding-inline: 4px; border-radius: 5px; flex: 1; overflow: hidden; }
-.citation-graph-section .box:hover { background-color: var(--fill-quinary); }
-.citation-graph-section .box:active { background-color: var(--fill-quarternary); }
+.citation-graph-section .box[role]:hover { background-color: var(--fill-quinary); }
+.citation-graph-section .box[role]:active { background-color: var(--fill-quarternary); }
 .citation-graph-section .box:focus-visible { outline: none; box-shadow: 0 0 0 var(--width-focus-border) var(--accent-blue) inset; }
 .citation-graph-section .icon { flex: none; margin-block-start: .25em; }
 .citation-graph-section .label { display: flex; flex-direction: column; min-width: 0; padding-block: 2px; }
@@ -184,33 +184,44 @@
 }
 .citation-graph-section .cg-button:hover { background-color: var(--fill-quinary); }
 .citation-graph-section .cg-button:focus-visible { outline: 2px solid var(--accent-blue); }
-/* Keep long titles and unbroken DOIs within Zotero's resizable item pane. */
+/* Anchor the source popup inside its row, so it follows scrolling and
+   never widens the item pane or pushes the following papers down. */
 .citation-graph-section .row[data-sources] {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	gap: 0;
+	position: relative;
+	padding-inline-end: 10px;
 	overflow-wrap: anywhere;
 }
-.citation-graph-section .cg-evidence {
-	margin-inline: 24px 12px;
-	min-width: 0;
-}
-.citation-graph-section .row[data-kind="possible"] .cg-evidence { margin-inline-start: 4px; }
 .citation-graph-section .cg-source {
-	color: var(--accent-blue);
-	cursor: pointer;
-	padding-block: 2px;
-	border-radius: 3px;
+	width: 22px;
+	height: 22px;
+	padding: 3px;
+	color: var(--fill-secondary);
 }
-.citation-graph-section .cg-source:focus-visible { outline: 2px solid var(--accent-blue); }
-.citation-graph-section .cg-snippet {
-	margin: 2px 0 6px;
-	padding: 4px 8px;
-	border-inline-start: 2px solid var(--fill-tertiary);
+.citation-graph-section .cg-source::before {
+	content: "";
+	display: block;
+	height: 16px;
+	background-color: currentColor;
+	mask: url("chrome://zotero/skin/16/universal/info.svg") center / contain no-repeat;
+}
+.citation-graph-section .cg-source[aria-expanded="true"] {
 	background: var(--fill-quinary);
 	color: var(--fill-primary);
+}
+.citation-graph-section .cg-evidence {
+	position: absolute;
+	z-index: 1;
+	inset-inline-end: 36px;
+	inset-block-start: 0;
+	box-sizing: border-box;
+	max-width: calc(100% - 48px);
+	border: var(--material-border, 1px solid var(--color-border));
+	border-radius: 6px;
+	padding: 4px 8px;
+	background: var(--material-background);
+	box-shadow: 0 2px 6px rgb(0 0 0 / 16%);
+	color: var(--fill-primary);
 	white-space: normal;
-	user-select: text;
 }
 .citation-graph-section .cg-sort::after {
 	content: "";
@@ -689,3 +700,24 @@
 .cg-library-arrange .cg-below::before {
 	background: linear-gradient(transparent 44%, currentColor 44% 56%, transparent 56%);
 }
+
+/* A graph uses its own footer. Library and reader tabs share this one. */
+#cg-extraction-progress {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 10px;
+	padding: 2px 12px;
+	min-height: 23px;
+	margin: 0;
+	border: 0;
+	border-top: var(--material-panedivider);
+	border-radius: 0;
+	background: var(--material-toolbar);
+	font: menu;
+	color: var(--fill-secondary);
+	cursor: pointer;
+}
+#cg-extraction-progress:hover { color: var(--fill-primary); }
+#cg-extraction-progress:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: -2px; }
+#cg-extraction-progress progress { width: 120px; height: 6px; accent-color: var(--accent-blue); }

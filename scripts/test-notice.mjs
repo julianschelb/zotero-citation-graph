@@ -218,7 +218,12 @@ const plain = value => JSON.parse(JSON.stringify(value));
 // A background read can offer an online check, but cannot start one.
 {
 	const commands = [];
-	const app = { pendingLookups: () => 3, command: id => commands.push(id), host: { stopReading: () => {} } };
+	const app = {
+		pendingLookups: () => 3,
+		describeLookup(button, count) { button.title = "Look up " + count + " items in OpenAlex"; },
+		command: id => commands.push(id),
+		host: { stopReading: () => {} }
+	};
 	const note = new CGNotice(app, new Element("footer"));
 	const summary = { links: 2, read: 3, cached: 0 };
 	const tell = phase => note.lookup({ phase, summary, pdf: true, automatic: true });
@@ -235,6 +240,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 	const lookup = note.sheet.lastElementChild.children.at(-1);
 	assert.notEqual(lookup, note.action);
 	assert.equal(lookup.textContent, "Look Up Online");
+	assert.equal(lookup.title, "Look up 3 items in OpenAlex");
 	assert.match(note.sheet.children.at(-1).textContent, /titles or DOIs/);
 	lookup.onclick();
 	assert.deepEqual(commands, ["lookup"]);

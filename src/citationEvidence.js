@@ -1,5 +1,5 @@
 /* Combine the two kinds of evidence without adding local findings to a
- * catalogue record. Only native item details ever see the surrounding text. */
+ * catalogue record. The sidebar needs only the matching method, never PDF text. */
 /* global CitationGraphPDFs, CitationGraphResolver, Zotero */
 
 "use strict";
@@ -47,7 +47,7 @@ var CitationGraphEvidence = {
 	},
 
 	/** Keep direction explicit. Two papers can cite one another in different
-	 * editions, and each direction has its own quotation and sources. */
+	 * editions, and each direction has its own matching method and sources. */
 	catalogueLinks(item, catalogue) {
 		const cites = new Map(), citedBy = new Map();
 		for (const paper of catalogue?.cites.get(item.id) || []) {
@@ -75,7 +75,7 @@ var CitationGraphEvidence = {
 		const include = (group, id, finding) => {
 			if (!papers.has(id) || id === item.id) return;
 			const via = group.get(id)?.via || [];
-			group.set(id, { paper: papers.get(id), via: [...via, "pdf"], finding });
+			group.set(id, { paper: papers.get(id), via: [...via, "pdf"], pdfMethod: finding.how });
 		};
 		for (const finding of outgoing) {
 			if (finding.grade === "possible") include(links.possible, finding.id, finding);

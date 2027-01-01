@@ -59,12 +59,13 @@ if (["edgecases", "lookup-notice", "citations"].includes(name)) {
 }
 // Measurements start before the first read. Keep deliberately unknown sidebar
 // records and pending title requests stable until their test acts on them.
-// The pdf-citations scenario checks automatic reading with the real defaults.
-if (["pdf-scale", "pdf-public", "benchmark", "sidebar-details", "graph-actions"].includes(name)) {
+// Seeded sequences must also reach the catalogue button without a timed
+// PDF result covering it. The pdf-citations scenario tests the real defaults.
+if (["pdf-scale", "pdf-public", "benchmark", "sidebar-details", "graph-actions", "sequences"].includes(name)) {
 	prefs["extensions.zotero.citationgraph.readOnOpen"] = false;
 }
 // Keep Zotero’s retraction checks and sync websocket out of the request counter.
-if (["pdf-scale", "pdf-citations", "pdf-public"].includes(name)) {
+if (["pdf-scale", "pdf-citations", "extraction", "pdf-public"].includes(name)) {
 	prefs["extensions.zotero.retractions.enabled"] = false;
 	prefs["extensions.zotero.streaming.enabled"] = false;
 	// Gecko clamps the first timer to two minutes. Public imports can take
@@ -106,7 +107,7 @@ else if (["demo", "desk-canvas", "graph-reader", "library-reader", "library-pane
 		if (name === "desk-canvas") writeFileSync(join(pdfs, "6.pdf"), makeScan());
 	}
 }
-else if (name === "pdf-citations") {
+else if (name === "pdf-citations" || name === "extraction") {
 	const sample = JSON.parse(readFileSync(join(root, "dev/sample-library.json"), "utf8"));
 	// A short, DOI-less title can only be likely. Give that one fixture a
 	// test DOI so every bibliography has unambiguous evidence in this test.

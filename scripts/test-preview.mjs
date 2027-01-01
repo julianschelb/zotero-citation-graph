@@ -127,7 +127,7 @@ console.log("ok - preview clicks respect the active paper and target");
 	};
 	section.render({ cites: [papers[0]], citedBy: [papers[1]], links });
 	const child = name => body.graph.children.find(node => node.className === name);
-	assert.equal(child("cg-mini-caption").textContent, "links-both");
+	assert.equal(child("cg-mini-caption"), undefined, "sources belong to each paper");
 	const [svg, pdf, joint] = child("cg-mini-plot").children;
 	assert.equal(svg.children[0]["data-pdf-only"], "");
 	assert.equal(svg.children[1]["data-pdf-only"], undefined);

@@ -89,6 +89,16 @@ var CitationGraphPDFRecords = class {
 		return candidates.sort((a, b) => a.revision - b.revision);
 	}
 
+	// Keep version keys so a normal collection opening respects the choice
+	// and a replacement PDF can be matched again. Leave all files in place.
+	preferCatalogue(key) {
+		const record = this.data.papers[key];
+		if (!record || !record.files.some(file => file.findings.length)) return false;
+		for (const file of record.files) file.findings = [];
+		record.preferCatalogue = true;
+		return true;
+	}
+
 	async commit() {
 		await IOUtils.writeJSON(this.path, this.data, { tmpPath: this.path + ".tmp" });
 	}
@@ -130,7 +140,7 @@ var CitationGraphPDFRecords = class {
 		const yieldIfBusy = CitationGraphResolver.yieldClock();
 		for (const [key, record] of Object.entries(this.data.papers)) {
 			const id = itemID(key);
-			if (!id) continue;
+			if (!id || record.preferCatalogue) continue;
 			const findings = [];
 			for (const { key: target, grade, snippet, how } of this.links(record.files)) {
 				const cited = itemID(target);

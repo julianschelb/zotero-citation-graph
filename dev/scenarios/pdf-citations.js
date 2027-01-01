@@ -176,6 +176,15 @@ async function resume(dev, sample, expected) {
 		plugin.setPref("readOnOpen", true);
 		const tab = await openCollection(dev, sample.collection);
 		checkLocalGraph(tab.app, first);
+		// In the graph the existing meter opens the same native dialog.
+		const meter = tab.frame.doc.querySelector(".note-meter");
+		await dev.until(() => !meter.hidden, 5000, "automatic read progress");
+		meter.click();
+		const window = () => plugin.extraction.views.get(dev.win);
+		await dev.until(() => window()?.root, 6000, "open extraction from graph footer");
+		check(window().online.disabled && window().local.disabled, "Offered a second run while reading");
+		window().dialog.close();
+		check(plugin.extraction.current.running, "Closing progress cancelled the automatic read");
 		release();
 		await dev.until(() => result && tab.app.links.citation.length === expected.length, 30000, "automatic resume");
 		check(partial.scanned + result.scanned === sample.items.length && result.cached === partial.scanned,
@@ -275,7 +284,8 @@ async function falseMatches(dev, others) {
 	checkLocalGraph(tab.app, []);
 	const section = await citationsFor(dev, tab, series);
 	const row = section.querySelector(".row[data-kind='possible']");
-	check(row && row.dataset.item === String(possible.id) && !row.querySelector(".box"), "Possible match treated as a link");
+	check(row?.dataset.item === String(possible.id) && row.querySelector(".cg-source") &&
+		!row.querySelector(".box[role], .box[tabindex]"), "Possible match treated as a link");
 	for (const [paper, status] of [[others.missing, "missing"], [others.scan, "empty"]]) {
 		const pane = await citationsFor(dev, tab, paper);
 		check(pane.querySelector(".cg-pdf-status")?.dataset.status === status, "Missing status for " + status);
@@ -294,7 +304,7 @@ async function citationsFor(dev, tab, paper) {
 	await entry.details.scrollToPane(paneID, "instant");
 	return dev.until(() => {
 		const pane = entry.details.querySelector(".citation-graph-section");
-		return pane?._cgSection?.item?.id === paper.id && pane.querySelector(".cg-pdf-status") && pane;
+		return pane?._cgSection?.item?.id === paper.id && pane.querySelector(".cg-heading") && pane;
 	}, 8000, "paper's own citation section");
 }
 
@@ -358,35 +368,60 @@ async function inspectTheme(dev, tab, items, dark) {
 	for (const pref of ["browser.theme.toolbar-theme", "layout.css.prefers-color-scheme.content-override"]) {
 		Services.prefs.setIntPref(pref, dark ? 0 : 1);
 	}
-	await dev.until(() => win.matchMedia("(prefers-color-scheme: dark)").matches === dark, 8000, theme + " theme");
-	await dev.wait(600);
+	// The media query can change before Zotero repaints its native fields.
+	// Wait for the text and surface to settle, even when starting in dark mode.
+	const colours = await dev.until(() => {
+		const native = dev.plugin.nativeColours.read(win);
+		if (native?.scheme !== theme) return false;
+		const channel = name => Number(native.colours[name]?.match(/^rgba?\((\d+)/)?.[1]);
+		const text = channel("--fill-primary"), background = channel("--color-background");
+		return (dark ? text > background : text < background) && native.colours;
+	}, 8000, theme + " Zotero colours");
 	const body = await citationsFor(dev, tab, items[0]);
 	const row = target => body.querySelector(".row[data-kind='cites'][data-item='" + target.id + "']");
 	const pdf = row(items[1]), shared = row(items[2]), catalogue = row(items[3]);
 	check(pdf?.dataset.sources === "pdf" && shared?.dataset.sources === "openalex pdf" &&
 		catalogue?.dataset.sources === "openalex", "Source labels do not match the three kinds of citation");
-	check(shared.textContent.includes("OpenAlex") && shared.textContent.includes("PDF"), "Missing joint evidence");
-	check(catalogue.textContent.includes("OpenAlex") && !catalogue.querySelector("details"), "False PDF evidence");
-	const details = pdf.querySelector(".cg-evidence");
-	const summary = details.querySelector("summary");
-	const key = value => summary.dispatchEvent(new win.KeyboardEvent("keydown", {
-		key: value, bubbles: true, cancelable: true
-	}));
-	summary.scrollIntoView({ block: "nearest" });
-	summary.focus();
-	check(win.document.activeElement === summary, "Cannot focus PDF evidence");
-	check(summary.getAttribute("aria-label")?.includes("PDF"), "Missing source on the focused disclosure");
-	key("Enter");
-	const quote = details.querySelector(".cg-snippet");
-	check(details.open && quote.getBoundingClientRect().height > 0 && quote.textContent.includes("Paraphrase"),
-		"The reference did not open with Enter");
-	check(body.clientWidth > 0 && body.clientWidth <= 322 && body.scrollWidth <= body.clientWidth + 1 &&
-		quote.scrollWidth <= quote.clientWidth + 1, "Narrow pane overflow " + body.clientWidth + "/" + body.scrollWidth);
-	await dev.wait(200);
-	const text = win.getComputedStyle(quote).color;
+	check(!body.querySelector(".cg-pdf-status, .cg-snippet, .cg-evidence, .cg-note:not(.cg-outside *)"),
+		"Unexpected status, text excerpt or expanded source");
+	for (const item of [pdf, shared, catalogue]) {
+		check(item.querySelector(".cg-title") && item.querySelector(".icon") &&
+			item.querySelectorAll(".cg-meta").length === 1 && item.querySelector(".cg-source[aria-expanded='false']"),
+			"Expected a compact citation with one metadata line");
+	}
+	const inspect = (item, expected) => {
+		const button = item.querySelector(".cg-source");
+		const key = value => button.dispatchEvent(new win.KeyboardEvent("keydown", {
+			key: value, bubbles: true, cancelable: true
+		}));
+		button.scrollIntoView({ block: "nearest" });
+		button.focus();
+		check(win.document.activeElement === button && button.getAttribute("aria-label")?.includes("Citation sources"),
+			"Missing focus or label on the source control");
+		key("Enter");
+		const popup = item.querySelector(".cg-evidence");
+		check(popup?.id && popup.id === button.getAttribute("aria-describedby") && expected.test(popup.textContent),
+			"Wrong or missing source popup: " + popup?.textContent);
+		const bounds = popup.getBoundingClientRect(), pane = body.getBoundingClientRect();
+		check(bounds.height > 0 && bounds.left >= pane.left - 1 && bounds.right <= pane.right + 1 &&
+			popup.scrollWidth <= popup.clientWidth + 1, "Source popup outside the narrow pane");
+		return { key, popup };
+	};
+	inspect(catalogue, /^OpenAlex$/).key("Escape");
+	inspect(pdf, /^PDF \((DOI|title)\)$/).key(" ");
+	check(!body.querySelector(".cg-evidence"), "Keyboard dismissal left the source popup open");
+	const { key, popup } = inspect(shared, /^OpenAlex, PDF \((DOI|title)\)$/);
+	check(body.clientWidth > 0 && body.clientWidth <= 322 && body.scrollWidth <= body.clientWidth + 1,
+		"Narrow pane overflow " + body.clientWidth + "/" + body.scrollWidth);
+	const text = await dev.until(() => {
+		const style = win.getComputedStyle(popup);
+		return popup.isConnected && style.color === colours["--fill-primary"] &&
+			style.backgroundColor === colours["--color-background"] && style.color;
+	}, 6000, theme + " source popup matches Zotero");
 	await dev.shot("pdf-evidence-" + theme);
 	key(" ");
-	check(!details.open && tab.entry.details.item.id === items[0].id, "Space navigated away from the cited passage");
+	check(!body.querySelector(".cg-evidence") && tab.entry.details.item.id === items[0].id,
+		"Closing citation sources changed the selected paper");
 	return { theme, width: body.clientWidth, text };
 }
 

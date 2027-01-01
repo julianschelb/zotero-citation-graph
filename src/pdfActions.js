@@ -15,6 +15,7 @@ var CitationGraphPDFActions = {
 		if (!Zotero.Prefs.registerObserver) return;
 		const changed = () => {
 			const sources = this.citationSources();
+			this.extraction?.settingsChanged();
 			if (!sources.pdf) this.stopReading();
 			else if (!sources.readOnOpen) this.stopOpeningReads();
 			if (!sources.catalogue) {
@@ -91,11 +92,12 @@ var CitationGraphPDFActions = {
 				this.post(frame, { cg: "lookup", pdf: true, automatic: true, ...message });
 			}
 		};
-		let summary, showProgress;
+		let summary, showProgress, operation, failure;
 		try {
 			if (stopped()) return;
 			const { items } = await this.collectForLookup(entry.scope, entry, { local: true });
 			if (!items.length || stopped()) return;
+			operation = this.extraction?.begin(items, "pdf", { frame, automatic: true });
 			// A quick check of saved results should leave the status line alone.
 			// A single long book can take seconds before the first page update.
 			showProgress = setTimeout(() => {
@@ -103,21 +105,24 @@ var CitationGraphPDFActions = {
 			}, 250);
 			let nextUpdate = Date.now() + 250;
 			const progress = (fraction, text) => {
+				operation?.progress(fraction);
 				if (Date.now() < nextUpdate || stopped()) return;
 				clearTimeout(showProgress);
 				nextUpdate = Date.now() + 100;
 				post({ phase: "progress", fraction, text });
 			};
-			summary = await this.pdfs().read(items, { stopped, progress });
+			summary = await this.pdfs().read(items, { stopped, progress, onSource: operation?.onSource });
 			if (!stopped() && (summary.scanned || summary.error)) post({ phase: "done", summary });
 			else post({ phase: "idle" });
 		}
 		catch (error) {
+			failure = this.shortError(error);
 			if (stopped()) post({ phase: "idle" });
 			else post({ phase: "failed", message: this.shortError(error) });
 		}
 		finally {
 			clearTimeout(showProgress);
+			operation?.finish({ cancelled: task.stopped || summary?.stopped, error: failure });
 			this._pdfReads.delete(task);
 			if (summary?.changed) this.refreshViews(null, new Set([entry.libraryID]));
 		}
@@ -129,28 +134,34 @@ var CitationGraphPDFActions = {
 		for (const task of this._pdfReads) this.cancelPDFRead(task);
 	},
 
-	async readPDFs(items, { force = false, except = null, win = null } = {}) {
+	async readPDFs(items, { force = false, except = null, win = null, show = false, previous } = {}) {
 		items = CitationGraphModel.topLevel(items);
 		if (!items.length || this._shuttingDown) return;
 		if (!this.citationSources().pdf) throw new Error("Enable PDFs in Citation Graph Settings first.");
 		if (except) this.stopOpeningReads(except);
-		const report = this.lookupReport(items.length, { except, win, pdf: true });
+		const report = this.lookupReport(items.length, { except, win, pdf: true, detailed: show || !!previous });
+		const operation = this.extraction?.begin(items, "pdf", { win, frame: report.frame, show, previous });
 		const task = { stopped: false };
 		this._pdfReads.add(task);
 		// Thousands of cache hits can finish in a second. Avoid queuing a DOM
 		// update for each one while still delivering the first and last steps.
 		let nextUpdate = 0;
 		const progress = (fraction, text) => {
+			operation?.progress(fraction);
 			if (task.stopped || (fraction < 1 && Date.now() < nextUpdate)) return;
 			nextUpdate = Date.now() + 100;
 			report.progress(fraction, text);
 		};
 		try {
-			const summary = await this.pdfs().read(items, { force, stopped: () => task.stopped, progress });
+			const summary = await this.pdfs().read(items, {
+				force, stopped: () => task.stopped, progress, onSource: operation?.onSource
+			});
+			operation?.finish({ cancelled: summary.stopped });
 			if (!this._shuttingDown) report.done(summary);
 			return summary;
 		}
 		catch (error) {
+			operation?.finish({ error: this.shortError(error) });
 			// A rejected command returns no graph to the asking page.
 			except = null;
 			if (!this._shuttingDown) report.failed(error);
@@ -163,17 +174,25 @@ var CitationGraphPDFActions = {
 		}
 	},
 
-	async readPDFScope(scope, { win, entry, force } = {}) {
+	async readPDFScope(scope, { win, entry, force, show } = {}) {
 		if (!scope) return;
 		const task = { stopped: false };
 		this._pdfReads.add(task);
 		try {
 			const { items } = await this.collectForLookup(scope, entry, { local: true });
-			if (!task.stopped) return this.readPDFs(items, { win, force, except: entry?.iframe });
+			if (!task.stopped) return this.readPDFs(items, { win, force, show, except: entry?.iframe });
 		}
 		finally {
 			this._pdfReads.delete(task);
 		}
+	},
+
+	extractionMenu() {
+		return {
+			menuType: "menuitem", l10nID: "citation-graph-menu-extraction",
+			onShowing: (event, context) => context.setEnabled(!!this.extraction?.current),
+			onCommand: event => this.extraction.open(event.target.ownerDocument.defaultView)
+		};
 	},
 
 	// Keep the same pair of source choices in Tools and both shortcut menus.
@@ -191,10 +210,11 @@ var CitationGraphPDFActions = {
 			},
 			onCommand: (event, context) => this.runFetchCommand(() => {
 				const win = event?.target?.ownerDocument?.defaultView || null;
+				const options = { win, show: true };
 				if (selection) return source === "pdf"
-					? this.readPDFs(context.items, { win }) : this.fetchItems(context.items, { win });
+					? this.readPDFs(context.items, options) : this.fetchItems(context.items, options);
 				const scope = target === "collection" ? this.collectionMenuScope(context) : this.scopeForSelection(win);
-				return source === "pdf" ? this.readPDFScope(scope, { win }) : this.fetchScope(scope, win);
+				return source === "pdf" ? this.readPDFScope(scope, options) : this.fetchScope(scope, win, options);
 			})
 		});
 		return [entry("pdf", "read"), entry("catalogue", "fetch")];

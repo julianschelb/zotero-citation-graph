@@ -7,7 +7,7 @@
  */
 
 /* global Zotero, Services, IOUtils, PathUtils, Localization, CitationGraphResolver, CitationGraphModel, CitationGraphDesk */
-/* global CitationGraphPDFs, CitationGraphSection, CitationGraphPreview, CitationGraphReader, CitationGraphLibraryReader */
+/* global CitationGraphExtraction, CitationGraphPDFs, CitationGraphSection, CitationGraphPreview, CitationGraphReader, CitationGraphLibraryReader */
 /* global CitationGraphLibraryLayout, CitationGraphLibraryPane, CitationGraphLibraryColours, CitationGraphEditors */
 /* global CitationGraphBridge, CitationGraphPane, CitationGraphNavigation, CitationGraphReferenceImport, CitationGraphLibraryChanges */
 /* global CitationGraphNativeColours, CitationGraphBoards, CitationGraphCanvases, CitationGraphCanvasList, CitationGraphLookupReport, CitationGraphPDFActions */
@@ -94,6 +94,7 @@ var CitationGraph = {
 		this.version = version;
 		this.rootURI = rootURI;
 		this._shuttingDown = false;
+		this.extraction = new CitationGraphExtraction(this);
 		Zotero.CitationGraph = this;                       // reachable from the settings pane
 		// Zotero has no restore hook for a plugin's tab type and would stop restoring the remaining
 		// tabs when it meets one, so our tabs are taken out of the saved session; restoreTabs() below
@@ -192,6 +193,7 @@ var CitationGraph = {
 
 		// Prevent new lookups and refreshes before closing any tabs.
 		release(() => CitationGraphResolver.cancelLookups?.());
+		release(() => this.extraction?.shutdown());
 		release(() => this.closeLookupWindows?.());
 		release(() => this.closeMenus());
 		release(() => this.stopReading());
@@ -256,6 +258,7 @@ var CitationGraph = {
 			link.rel = "stylesheet";
 			link.href = this.rootURI + "content/zotero.css";
 			doc.documentElement.appendChild(link);
+			if (this.extraction?.active.size) this.extraction.refresh();
 			if (win.ZoteroPane && Array.isArray(win.ZoteroPane.libraryViews)) {
 				for (const view of win.ZoteroPane.libraryViews) this.onLibraryViewLoad(win, view);
 			}
@@ -299,6 +302,7 @@ var CitationGraph = {
 				this._tabs.delete(tabID);
 			}
 		}
+		this.extraction?.detach(win);
 		this._windows.delete(win);
 		// Also runs when the plugin is disabled while the window stays open: take back what was added to it
 		try {
@@ -459,6 +463,7 @@ var CitationGraph = {
 					{ menuType: "separator" },
 					...this.citationMenu("menu-selection"),
 					...this.citationMenu("menu-items"),
+					this.extractionMenu(),
 					{
 						menuType: "menuitem", l10nID: "citation-graph-menu-stop-reading",
 						onShowing: (ev, ctx) => ctx.setEnabled(this._pdfReads.size > 0),
@@ -574,6 +579,7 @@ var CitationGraph = {
 		// A user can change Settings without closing any of their graph tabs.
 		this._lookupPreference = Zotero.Prefs?.registerObserver?.("citationgraph.useSemanticScholar", () => {
 			const enabled = this.pref("useSemanticScholar", true);
+			this.extraction?.settingsChanged();
 			const panels = [...this._libraryPanes.values()].flatMap(pane => [pane.entry, pane.canvas]);
 			for (const entry of [...this._tabs.values(), ...panels]) {
 				if (entry?.iframe?._cgReady && !entry.closed) this.post(entry.iframe, { cg: "lookupServices", enabled });
@@ -682,10 +688,10 @@ var CitationGraph = {
 		return data;
 	},
 
-	async fetchScope(scope, win = null) {
+	async fetchScope(scope, win = null, options = {}) {
 		if (!scope) return undefined;
 		const { items } = await this.collectForLookup(scope);
-		return this.fetchItems(items, { win });
+		return this.fetchItems(items, { win, ...options });
 	},
 
 	async clearCache() {

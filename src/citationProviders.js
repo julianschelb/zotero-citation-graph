@@ -269,6 +269,7 @@ var CitationGraphProviders = {
 				for (const item of chunk) failed.add(item.id);
 				continue;
 			}
+			for (const item of chunk) service.updates?.start(item);
 			const filter = "doi:" + chunk.map(item => identities.get(item.id).doi).join("|");
 			const byDOI = new Map();
 			try {
@@ -291,6 +292,7 @@ var CitationGraphProviders = {
 				const work = byDOI.get(identities.get(item.id).doi);
 				if (work) works.set(item.id, work);
 				else if (work === null) failed.add(item.id);
+				if (!identities.get(item.id).title) service.updates?.finish(item, works, failed);
 			}
 			report(`OpenAlex: ${offset + chunk.length} of ${this.lookupQuantity(withDOI.length, "DOI")} looked up`);
 			await this.pace("openalex", this.OA_PAUSE, epoch);
@@ -332,6 +334,7 @@ var CitationGraphProviders = {
 			const identity = identities.get(item.id);
 			const search = this.searchTitle(identity.title, 200);
 			if (!search) continue;
+			service.updates?.start(item);
 			try {
 				const url = this.oaURL("/works", { search, "per-page": 12, select: this.OA_SELECT });
 				const response = await this.getJSON(url, {}, epoch);
@@ -343,6 +346,7 @@ var CitationGraphProviders = {
 				service.fail(error);
 				failed.add(item.id);
 			}
+			service.updates?.finish(item, works, failed);
 			report(`OpenAlex: ${index + 1} of ${this.lookupQuantity(queue.length, "title")} searched`);
 			await this.pace("openalex", this.OA_PAUSE, epoch);
 		}
@@ -437,7 +441,7 @@ var CitationGraphProviders = {
 		return candidates.length === 1 ? candidates[0].paperId : null;
 	},
 
-	async searchSemanticTitles(items, { epoch, identities, report, failed, service }) {
+	async searchSemanticTitles(items, { epoch, identities, report, failed, papers, service }) {
 		const matches = [];
 		for (const [index, item] of items.entries()) {
 			this.checkLookup(epoch);
@@ -448,8 +452,10 @@ var CitationGraphProviders = {
 			const identity = identities.get(item.id);
 			const query = this.searchTitle(identity.title, 150);
 			if (!query) continue;
+			service.updates?.start(item);
+			let paperID;
 			try {
-				const paperID = await this.searchSemanticTitle(identity, query, epoch);
+				paperID = await this.searchSemanticTitle(identity, query, epoch);
 				if (paperID) matches.push([item, paperID]);
 				service.ok();
 			}
@@ -458,6 +464,7 @@ var CitationGraphProviders = {
 				service.fail(error);
 				failed.add(item.id);
 			}
+			if (!paperID) service.updates?.finish(item, papers, failed);
 			report(`Semantic Scholar: ${index + 1} of ${this.lookupQuantity(items.length, "title")} searched`);
 			await this.pace("s2", this.s2Pause, epoch);
 		}
@@ -475,18 +482,20 @@ var CitationGraphProviders = {
 		if (withDOI.length) {
 			report(`Semantic Scholar: looking up ${this.lookupQuantity(withDOI.length, "DOI")}`);
 			const keyFor = item => "DOI:" + identities.get(item.id).doi;
+			for (const item of withDOI) service.updates?.start(item);
 			const batch = await this.s2Batch(withDOI.map(keyFor), service);
 			for (const item of withDOI) {
 				const key = keyFor(item);
 				const paper = batch.found.get(key);
 				if (paper) papers.set(item.id, paper);
 				else if (batch.failed.has(key)) failed.add(item.id);
+				if (paper || !identities.get(item.id).title) service.updates?.finish(item, papers, failed);
 			}
 		}
 
 		// Validate title matches against the DOI in the full record.
 		const missing = items.filter(item => !papers.has(item.id) && identities.get(item.id).title);
-		const matches = await this.searchSemanticTitles(missing, { epoch, identities, report, failed, service });
+		const matches = await this.searchSemanticTitles(missing, { epoch, identities, report, failed, papers, service });
 		if (matches.length) {
 			this.checkLookup(epoch);
 			const batch = await this.s2Batch(matches.map(([, id]) => id), service);

@@ -5,6 +5,7 @@
 var CitationGraphSection = class {
 	static orders = ["oldest", "newest", "author", "title"];
 	static batchSize = 150;
+	static sourceID = 0;
 	static collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 	constructor(plugin, body, item) {
@@ -85,7 +86,7 @@ var CitationGraphSection = class {
 		const order = this.plugin.pref("sectionSort", "oldest");
 		this.order = CitationGraphSection.orders.includes(order) ? order : "oldest";
 		this.body.replaceChildren();
-		this.explainSources(info);
+		this.showWarnings(info);
 		if (info.resolved || info.pdfStatus || info.cites.length || info.citedBy.length) {
 			this.list("cites", info.cites, true);
 			this.list("cited-by", info.citedBy);
@@ -101,18 +102,14 @@ var CitationGraphSection = class {
 		if (info.resolved) this.body.append(this.metadata(info));
 	}
 
-	// The lists count library links, while the footer always gives catalogue
-	// totals. Missing text and a failed lookup describe different problems.
-	explainSources(info) {
-		if (info.pdfStatus) {
+	// Only explain a missing result. A successful read speaks through its links.
+	showWarnings(info) {
+		if (info.pdfStatus && info.pdfStatus !== "read") {
 			const note = this.element("div", "cg-note cg-pdf-status", this.text("pdf-" + info.pdfStatus));
 			note.dataset.status = info.pdfStatus;
 			this.body.append(note);
 		}
-		if (info.cites.length || info.citedBy.length) {
-			this.body.append(this.element("div", "cg-note", this.text("links-" + this.linkSources(info.links))));
-		}
-		else if (!info.resolved && !info.pdfStatus) {
+		else if (!info.cites.length && !info.citedBy.length && !info.resolved && !info.pdfStatus) {
 			this.body.append(this.element("div", "cg-note", this.text(info.incomplete ? "incomplete" : "unknown")));
 		}
 	}
@@ -199,49 +196,59 @@ var CitationGraphSection = class {
 			this.visibleRows.set(key, shown);
 			if (shown === rows.length) button.remove();
 			else button.title = button.textContent = label();
-			first.querySelector(".box, summary").focus({ preventScroll: true });
+			first.querySelector(".box[role], .cg-source").focus({ preventScroll: true });
 		});
 		this.body.append(next);
 	}
 
-	// Describe what supplied these links. A source may be enabled but have
-	// no records, and a link supported by both sources counts only once.
-	linkSources({ cites, citedBy }) {
-		let catalogue = false, pdf = false;
-		for (const links of [cites, citedBy]) {
-			for (const { via } of links.values()) {
-				if (via.includes("pdf")) pdf = true;
-				if (via.some(source => source !== "pdf")) catalogue = true;
-				if (catalogue && pdf) return "both";
-			}
-		}
-		return pdf ? "pdf" : "catalogue";
+	// Only known methods and providers become labels, including for old PDF caches.
+	sourceNames(via, pdfMethod) {
+		const methods = { doi: "doi", title: "title", "shortened title": "short", "near title": "near" };
+		const pdf = Object.hasOwn(methods, pdfMethod) ? this.text("match-" + methods[pdfMethod]) : "PDF";
+		const labels = { openalex: "OpenAlex", semanticscholar: "Semantic Scholar", pdf };
+		return via.filter(key => Object.hasOwn(labels, key)).map(key => labels[key]).join(", ");
 	}
 
-	sourceNames(via) {
-		const labels = { openalex: "OpenAlex", semanticscholar: "Semantic Scholar", pdf: "PDF" };
-		return via.map(key => labels[key]).join(", ");
-	}
-
-	// A disclosure next to the navigation control keeps the two actions
-	// separate. Keep Zotero's own shortcuts out of the focused disclosure.
-	evidence(paper) {
-		const { via, finding } = paper.link;
+	// Keep the disclosure beside the navigation target. Build its contents only
+	// when requested, so a long bibliography needs no hidden popup per item.
+	sourceButton(paper) {
 		const title = paper.title || this.text("untitled");
-		const label = this.sourceNames(via) + " · " + this.text("grade-" + finding.grade);
-		const details = this.element("details", "cg-evidence");
-		const summary = this.element("summary", "cg-source", paper.kind === "possible" ? title : label);
-		summary.setAttribute("aria-label", this.text("evidence", { title, label }));
-		summary.tabIndex = 0;
-		summary.addEventListener("keydown", event => {
-			if (event.key !== "Enter" && event.key !== " ") return;
+		const { via, pdfMethod } = paper.link;
+		const button = this.element("button", "cg-button cg-source");
+		button.type = "button";
+		button.title = this.text("evidence");
+		button.setAttribute("aria-label", this.text("evidence-for", { title }));
+		button.setAttribute("aria-expanded", "false");
+		let popup;
+		const close = () => {
+			if (!popup) return;
+			popup.remove();
+			popup = null;
+			button.removeAttribute("aria-controls");
+			button.removeAttribute("aria-describedby");
+			button.setAttribute("aria-expanded", "false");
+		};
+		button.addEventListener("click", () => {
+			if (popup) return close();
+			button.focus({ preventScroll: true });
+			popup = this.element("span", "cg-evidence", this.sourceNames(via, pdfMethod));
+			popup.id = "cg-evidence-" + ++CitationGraphSection.sourceID;
+			popup.setAttribute("role", "note");
+			button.after(popup);
+			button.setAttribute("aria-controls", popup.id);
+			button.setAttribute("aria-describedby", popup.id);
+			button.setAttribute("aria-expanded", "true");
+		});
+		button.addEventListener("blur", close);
+		button.addEventListener("keydown", event => {
+			const dismiss = event.key === "Escape" && popup;
+			if (!dismiss && event.key !== "Enter" && event.key !== " ") return;
 			event.preventDefault();
 			event.stopPropagation();
-			if (!event.repeat) details.open = !details.open;
+			if (dismiss) close();
+			else if (!event.repeat) button.click();
 		});
-		// PDF text is untrusted. Do not interpret links, tags or formatting.
-		details.append(summary, this.element("blockquote", "cg-snippet", finding.snippet));
-		return details;
+		return button;
 	}
 
 	localRow(paper) {
@@ -251,13 +258,12 @@ var CitationGraphSection = class {
 			const action = await this.plugin.showMenu(button, [{ id: "new", label: this.text("new-tab") }], x, y);
 			if (action === "new") await this.go(paper.item, true);
 		};
-		const row = paper.kind === "possible" ? this.element("div", "row") : this.paperRow(paper, () => this.go(paper.item), menu);
+		const row = paper.kind === "possible" ? this.paperRow(paper) : this.paperRow(paper, () => this.go(paper.item), menu);
 		row.dataset.item = String(paper.item.id);
 		row.dataset.kind = paper.kind;
 		if (paper.link) {
 			row.dataset.sources = paper.link.via.join(" ");
-			if (paper.link.finding) row.append(this.evidence(paper));
-			else row.querySelector(".label").append(this.element("span", "cg-meta", this.sourceNames(paper.link.via)));
+			row.append(this.sourceButton(paper));
 		}
 		return row;
 	}
@@ -272,14 +278,17 @@ var CitationGraphSection = class {
 	paperRow(paper, open, menu) {
 		const row = this.element("div", "row");
 		const box = this.element("div", "box");
-		box.tabIndex = 0;
-		box.setAttribute("role", paper.item ? "button" : "link");
 		const label = this.element("span", "label");
 		box.title = paper.title || this.text("untitled");
 		label.append(this.element("span", "cg-title", box.title));
 		const meta = [paper.creator || paper.author, paper.year].filter(Boolean).join(" ");
 		if (meta) label.append(this.element("span", "cg-meta", meta));
 		box.append(this.itemIcon(paper), label);
+		row.append(box);
+		if (!open) return row;
+
+		box.tabIndex = 0;
+		box.setAttribute("role", paper.item ? "button" : "link");
 		box.addEventListener("click", event => {
 			if (event.button === 0) this.run(open);
 		});
@@ -303,7 +312,6 @@ var CitationGraphSection = class {
 			const y = event.clientY ? event.clientY - rect.top : rect.height;
 			this.run(() => menu(box, x, y));
 		});
-		row.append(box);
 		return row;
 	}
 

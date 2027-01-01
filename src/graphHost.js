@@ -44,6 +44,7 @@ var CitationGraphHost = {
 				return JSON.stringify({ summary, graph: await session.buildGraph() });
 			},
 			cancelLookup: () => plugin.cancelLookup(except),
+			openExtraction: () => plugin.extraction.open(entry.win, except),
 			async readPDFs(ids = null, force = false) {
 				const summary = ids === null ? await plugin.readPDFScope(entry.scope, { entry, force: !!force })
 					: await plugin.readPDFs(Zotero.Items.get(session.paperIDs(ids)), { force: !!force, except });

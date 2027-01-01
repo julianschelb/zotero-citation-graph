@@ -1,7 +1,6 @@
-/* How a citation lookup tells what it does. A lookup that a graph asked for, or
- * that was started from Zotero's menus while a graph or a canvas is in front,
- * reports in the status bar of that page. Without such a page it uses Zotero's
- * own small progress window, with one short line for each thing there is to say. */
+/* Menu jobs and reruns open the native extraction dialog. A graph reuses its
+ * own status bar. Item-pane lookups without a graph can still use Zotero's
+ * small progress window. All three observe the same resolver. */
 /* global CitationGraphEditors, CitationGraphModel, CitationGraphResolver, Zotero */
 "use strict";
 
@@ -14,28 +13,35 @@ var CitationGraphLookupReport = {
 	 * @param {XULElement} [options.except] - the page that asked. The new data, and a failure, are the answer to its own call
 	 * @param {Window} [options.win] - the window in which a command of Zotero was given
 	 */
-	async fetchItems(items, { force = false, except = null, win = null } = {}) {
+	async fetchItems(items, options = {}) {
+		const { except = null, win = null, show = false, previous } = options;
 		items = CitationGraphModel.topLevel(items);
 		let summary = { attempted: 0, resolved: 0, incomplete: 0, throttled: [] };
 		if (!items.length || this._shuttingDown) return summary;
 		this.requireCatalogue();
-		const report = this.lookupReport(items.length, { except, win });
+		const report = this.lookupReport(items.length, { except, win, detailed: show || !!previous });
 		const { frame } = report;
+		const operation = this.extraction?.begin(items, "verify", { win, frame, show, previous });
+		const progress = (fraction, text) => {
+			operation?.progress(fraction);
+			report.progress(fraction, text);
+		};
 		const job = CitationGraphResolver.newLookup();
 		if (frame) {
 			this._pageLookups ||= new WeakMap();
 			this._pageLookups.set(frame, job);
 		}
 		try {
-			summary = await CitationGraphResolver.resolveItems(items, { force, progress: report.progress, job });
-			if (job.openAlexOnly) summary.openAlexOnly = true;
+			summary = await this.lookupReferences(items, job, progress, operation, options);
 			if (!this._shuttingDown) report.done(summary);
 		}
 		catch (error) {
 			// A deliberate stop must not raise an alert, open a fallback
 			// progress window or refresh a page that is being torn down.
 			if (this._shuttingDown) return summary;
-			if (job.cancelled || job.generation === this._offlineLookupGeneration) report.cancelled();
+			const cancelled = job.cancelled || job.generation === this._offlineLookupGeneration;
+			operation?.finish({ cancelled, error: this.shortError(error) });
+			if (cancelled) report.cancelled();
 			else {
 				Zotero.logError(error);
 				report.failed(error);
@@ -49,6 +55,18 @@ var CitationGraphLookupReport = {
 		return summary;
 	},
 
+	// Only a deliberate API rerun supersedes local evidence. The resolver
+	// supplies the set of references saved successfully by this job.
+	async lookupReferences(items, job, progress, operation, { force = false, replaceLocal = false }) {
+		const summary = await CitationGraphResolver.resolveItems(items, {
+			force, progress, job, onSource: operation?.onSource
+		});
+		if (replaceLocal) await this.pdfs().replaceWithCatalogue(items, job);
+		operation?.finish({ replaced: replaceLocal ? job.replaced : null });
+		if (job.openAlexOnly) summary.openAlexOnly = true;
+		return summary;
+	},
+
 	cancelLookup(frame) {
 		const job = this._pageLookups?.get(frame);
 		if (job) CitationGraphResolver.cancelLookup(job);
@@ -58,7 +76,10 @@ var CitationGraphLookupReport = {
 		for (const popup of this._lookupWindows || []) popup.close();
 	},
 
-	lookupReport(count, { except, win, pdf = false }) {
+	lookupReport(count, { except, win, pdf = false, detailed = false }) {
+		// Native extraction owns the result and footer for menu and rerun jobs.
+		// Avoid opening a second popup or covering an unrelated graph.
+		if (detailed && this.extraction) return { progress() {}, done() {}, failed() {}, cancelled() {} };
 		const page = except || this.pageInFront(win);
 		const popup = () => pdf ? this.windowPDFReport(count) : this.windowLookupReport(count);
 		if (!page) return popup();

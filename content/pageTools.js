@@ -99,6 +99,7 @@
 		},
 		sidebar: "Show or Hide the Sidebar",
 		display: "Display", read: "Read PDFs", lookup: "Look Up Online", export: "Export",
+		readHint: "Find citations in local PDFs without sending anything",
 		filter: "Filter Items", papers: "Items", relations: "Relations",
 		colourBy: { group: "Collections", topic: "Topics" },
 		layers: { citation: "Citations", coauthor: "Shared Authors", coupling: "Shared References", related: "Related in Zotero", manual: "My Links" },

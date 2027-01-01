@@ -20,7 +20,7 @@ function setup() {
 
 const via = group => Array.from(group, ([id, link]) => [id, ...link.via]);
 const edges = graph => Array.from(graph.relations.citation, row => [row.s, row.t, ...row.via]);
-const finding = (id, grade) => ({ id, grade, snippet: "<b>From a reference to paper " + id + "</b>" });
+const finding = (id, grade) => ({ id, grade, how: grade === "certain" ? "doi" : "title", snippet: "<b>From a reference to paper " + id + "</b>" });
 
 {
 	const { model, Paper, cache, collection, findings, mode, requests, resolver } = setup();
@@ -60,8 +60,9 @@ const finding = (id, grade) => ({ id, grade, snippet: "<b>From a reference to pa
 		assert.deepEqual(via(info.links.cites), [[1, "openalex", "semanticscholar", "pdf"], [3, "openalex"], [4, "pdf"]]);
 		assert.deepEqual(via(info.links.citedBy), [[4, "pdf"]]);
 		assert.deepEqual(via(info.links.possible), [[3, "pdf"]]);
-		assert.equal(info.links.citedBy.get(4).finding.snippet, finding(2).snippet);
-		assert.equal(info.links.cites.get(4).finding.snippet, finding(4).snippet);
+		assert.equal(info.links.citedBy.get(4).pdfMethod, "doi");
+		assert.equal(info.links.cites.get(4).pdfMethod, "title");
+		assert.equal(info.links.cites.get(4).finding, undefined, "no PDF excerpts in item details");
 		assert.equal(info.references, 4);
 		assert.equal(info.citations, 19);
 		assert.deepEqual([...info.outside], ["outside"]);
@@ -115,45 +116,76 @@ function element(name) {
 		append(...nodes) { this.children.push(...nodes); },
 		appendChild(node) { this.append(node); },
 		addEventListener(type, action) { this[type] = action; },
-		setAttribute(name, value) { this.attributes[name] = value; }
+		setAttribute(name, value) { this.attributes[name] = value; },
+		removeAttribute(name) { delete this.attributes[name]; },
+		focus() { this.focused = true; },
+		after(node) { this.popup = node; node.remove = () => { this.popup = null; }; }
 	};
 }
 
-// A source disclosure has its own focus target and cannot redirect the row.
-// Even a snippet that looks like markup must be shown as literal text.
+// The source button has its own focus target. It only reveals how the link
+// was found, with no passage, confidence label or navigation to the paper.
 {
 	const { model, Paper, findings, context } = setup();
 	const source = new Paper(1), target = new Paper(2);
 	findings.set(source.id, { status: "read", findings: [finding(target.id, "likely")] });
 	const info = await model.neighbours(source);
 	loadScript(context, "src/citations.js");
-	const body = { ownerDocument: { createElement: element } };
-	const plugin = { tabOf: () => null, string: (name, args) => args ? args.label + " " + args.title : name };
+	const body = element("div");
+	body.ownerDocument = { createElement: element };
+	body.replaceChildren = () => { body.children = []; };
+	const plugin = {
+		tabOf: () => null, string: (name, args) => args?.title || name.replace("citation-graph-section-", ""),
+		pref: () => "oldest", citationSources: () => ({ pdf: true, catalogue: true })
+	};
 	const section = new context.CitationGraphSection(plugin, body, source);
-	const row = section.localRow({ item: target, title: target.title, link: info.links.cites.get(target.id), kind: "cites" });
+	section.render(info);
+	assert.equal(body.children[0].className, "cg-heading", "no source or successful-read heading");
+	const row = section.localRow({
+		item: target, title: target.title, author: "Lee", year: 2019, link: info.links.cites.get(target.id), kind: "cites"
+	});
 	assert.equal(row.dataset.sources, "pdf");
-	const [box, details] = row.children;
-	const [summary, quote] = details.children;
+	const [box, button] = row.children;
 	assert.equal(box.attributes.role, "button");
-	assert.equal(details.name, "details");
-	assert.equal(summary.tabIndex, 0);
-	assert.ok(summary.attributes["aria-label"].includes(target.title));
-	assert.match(summary.textContent, /PDF.*likely/);
-	assert.equal(quote.textContent, finding(2).snippet);
-	assert.equal(quote.children.length, 0);
-	for (const [key, expected] of [["Enter", true], [" ", false]]) {
+	assert.deepEqual(box.children[1].children.map(node => node.textContent), [target.title, "Lee 2019"]);
+	assert.equal(button.name, "button");
+	assert.equal(button.attributes["aria-label"], target.title);
+	assert.equal(button.attributes["aria-expanded"], "false");
+	assert.equal(button.textContent, undefined, "only an icon on the row");
+	for (const [key, expanded] of [["Enter", true], [" ", false], [" ", true], ["Escape", false]]) {
 		let prevented = false, consumed = false;
-		summary.keydown({ key, preventDefault() { prevented = true; }, stopPropagation() { consumed = true; } });
-		assert.equal(details.open, expected);
+		button.keydown({ key, preventDefault() { prevented = true; }, stopPropagation() { consumed = true; } });
+		assert.equal(button.attributes["aria-expanded"], String(expanded));
 		assert.ok(prevented && consumed);
+		if (expanded) {
+			assert.ok(button.focused);
+			assert.equal(button.popup.textContent, "match-title");
+			assert.equal(button.attributes["aria-describedby"], button.popup.id);
+			assert.equal(button.attributes["aria-controls"], button.popup.id);
+		}
+		else assert.equal(button.popup, null);
+	}
+	for (const [via, pdfMethod, expected] of [
+		[["openalex"], null, "OpenAlex"],
+		[["semanticscholar", "pdf"], "doi", "Semantic Scholar, match-doi"],
+		[["openalex", "semanticscholar", "pdf"], "shortened title", "OpenAlex, Semantic Scholar, match-short"],
+		[["pdf"], "near title", "match-near"],
+		[["pdf"], "<unrecognized>", "PDF"]
+	]) {
+		const other = section.sourceButton({ title: "Test", link: { via, pdfMethod } });
+		other.click();
+		assert.equal(other.popup.textContent, expected);
+		other.blur();
+		assert.equal(other.popup, null);
 	}
 	const possible = section.localRow({ title: "Short name", item: target, link: {
-		via: ["pdf"], finding: finding(2, "possible")
+		via: ["pdf"], pdfMethod: "title"
 	}, kind: "possible" });
-	assert.equal(possible.children.length, 1);
-	assert.equal(possible.children[0].name, "details");
+	assert.equal(possible.children[0].attributes.role, undefined);
+	assert.equal(possible.children[0].click, undefined);
+	assert.equal(possible.children[1].name, "button");
 }
-console.log("ok - keyboard access and literal PDF text in separate disclosure controls");
+console.log("ok - each citation has a keyboard-accessible source button without excerpts or extra lines");
 
 // A long dash is reserved for references supported by PDF text alone.
 // Highlighting a paper or switching to the landmark renderer must retain it.

@@ -62,6 +62,7 @@ The page posts to its own window. The plugin listens on the page's `<browser>` e
 | `getSettings()` | font, density, platform, pane and Reader settings, Zotero’s colours and any initial paper to focus |
 | `getState()`, `recoveryWarning()`, `saveState(json, edit)` | load the view, report recovery options or queue a save. The final snapshot of a closing tab goes to the host directly, not through this call |
 | `fetch(force)` / `fetchItems(ids)` | looks up citations and returns the summary and the new graph. The host reports the progress to the page as `{cg:"lookup"}` messages |
+| `openExtraction()` | Show the native progress window for this page’s reference extraction. Closing the window leaves the worker running. |
 | `readPDFs(ids, force)` / `stopReading()` | Read local PDFs for the selected IDs or current graph. A forced read rebuilds the findings. Stop cancels active and queued reads and keeps completed papers. |
 | `libraryReady(view)` | report the active view to the native library header |
 | `libraryColours(json)` | update group markers in the owning library tree for the current graph |
@@ -169,13 +170,17 @@ The Constellation layout reads and writes `graph.positions` by Zotero item key. 
 
 `src/pdfActions.js` starts the same operation from Zotero’s menus, the item pane or the graph. A graph command resolves selected IDs through its tab session. Both sources are available by default. Only an explicit lookup can contact a provider. The PDF reader has no provider callback.
 
+`src/extraction.js` observes the existing reader and resolver. Each `extractionTask.js` instance owns the item and source states. The footer and the native progress queue dialog in `extractionWindow.js` render the same object. Only this session’s active runs and the most recent result are available. Closing a dialog drops the table and listeners. It never stops a task.
+
+An explicit API rerun uses the resolver’s new, committed answers. The PDF queue checks each result again before clearing its matches. A record keeps its file versions so opening the same collection respects the replacement until a file changes or the user reruns local extraction.
+
 The host owns automatic reading because it knows which graph the user sees. A completed graph build or a switch to an already loaded graph schedules one local read after 600 ms. Only a visible collection is eligible. Leaving it cancels the timer or pauses the read. Stop, clearing the cache and disabling automatic reading prevent a refresh from starting it again. A read that commits changes refreshes views of that library. An unchanged cache leaves the graph alone. Background reports stay in their own page and yield to explicit lookup messages.
 
 `src/pdfReading.js` serializes changes across reads and deletion. It sends a library index to one worker in batches of 250 and waits for each attachment before sending the next. Stop finishes the current file, saves completed work and leaves the rest for the next run. Periodic saves limit lost work if Zotero exits unexpectedly.
 
 `src/pdfText.js` checks the local attachment version and the number of indexed pages. When Zotero’s index is absent, stale or short, its PDF worker reads the whole attachment. A known replacement or explicit rebuild always goes back to the file, since a replacement can have an older timestamp than the index. This leaves Zotero’s index and page limit alone.
 
-`content/pdfMatcher.js` runs as a worker. The [evaluation](PDF-CITATIONS.md) loads that same script in Node. Each finding holds the target key, method, grade and surrounding text. The graph receives only the source names on each directed link. The native Citations section displays excerpts and possible matches. `src/citationEvidence.js` indexes incoming matches once per saved snapshot. A PDF never populates the catalogue’s work IDs or counts.
+`content/pdfMatcher.js` runs as a worker. The [evaluation](PDF-CITATIONS.md) loads that same script in Node. Each finding holds the target key, method, grade and surrounding text. The graph receives only the source names on each directed link. The native Citations section displays methods and providers on demand. Possible matches stay separate. `src/citationEvidence.js` indexes incoming matches once per saved snapshot. A PDF never populates the catalogue’s work IDs or counts.
 
 ## Scopes, groups and topics
 

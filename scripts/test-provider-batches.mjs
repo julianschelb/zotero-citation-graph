@@ -389,3 +389,81 @@ console.log("ok - stale identities cannot supply old citations, including failed
 	assert.ok(!resolver.needsFetch(b));
 }
 console.log("ok - title enrichment throttled after DOI success preserves preprint evidence for retry");
+
+{
+	const { resolver, papers, respond, calls } = setup(4);
+	const [open, semantic, empty, unknown] = papers;
+	const job = resolver.newLookup();
+	const states = new Map(), events = [];
+	const onSource = (item, provider, status) => {
+		states.set(item.id + provider, status);
+		events.push([item.id, provider, status]);
+	};
+	respond(({ method }) => method === "GET" ? success({ results: [
+		{ id: "W1", doi: open.DOI, referenced_works: ["W2"] },
+		{ id: "W3", doi: empty.DOI, referenced_works: [] }
+	] }) : success([null, { paperId: "S2", references: [{ paperId: "S1" }] }, null, null]));
+	await resolver.resolveItems(papers, { job, force: true, onSource });
+	assert.equal(states.get(open.id + "openalex"), "done");
+	assert.equal(states.get(semantic.id + "s2"), "done");
+	assert.equal(states.get(empty.id + "openalex"), "empty");
+	assert.equal(states.get(unknown.id + "s2"), "missing");
+	assert.deepEqual([...job.verified.keys()], [open.id, semantic.id]);
+	assert.equal(job.verified.get(open.id), resolver.entry(open));
+	assert.equal(job.verified.get(semantic.id), resolver.entry(semantic));
+	assert.equal(events.filter(([, , status]) => status === "running").length, 8);
+	await resolver.resolveItems(papers, { job, onSource });
+	assert.equal(calls.length, 2, "progress reporting must not fetch cached papers again");
+	assert.equal(states.get(open.id + "openalex"), "cached");
+	assert.equal(job.verified.size, 0, "a cached answer never authorizes replacement");
+
+	respond(({ method }) => method === "GET" ? success({ results: [
+		{ id: "W1", doi: open.DOI, referenced_works: ["W2"] }
+	] }) : { status: 503 });
+	await resolver.resolveItems(papers, { job, force: true, onSource });
+	assert.equal(states.get(open.id + "s2"), "failed");
+	assert.equal(job.verified.size, 0, "a partial result cannot replace PDF matches");
+}
+{
+	const { resolver, papers, respond, zotero } = setup(1);
+	const job = resolver.newLookup();
+	zotero.Prefs.get = key => key.endsWith("useSemanticScholar") ? false : undefined;
+	const states = {};
+	const onSource = (item, provider, status) => { states[provider] = status; };
+	respond(() => success({ results: [{ id: "W1", doi: papers[0].DOI, referenced_works: ["W2"] }] }));
+	await resolver.resolveItems(papers, { job, force: true, onSource });
+	assert.deepEqual(states, { openalex: "done", s2: "skipped" });
+	assert.equal(job.verified.size, 1, "an intentionally disabled catalogue is not a failure");
+	respond(() => { resolver.cancelLookup(job); return success({ results: [] }); });
+	await assert.rejects(resolver.resolveItems(papers, { job, force: true, onSource }), /cancelled/);
+	assert.deepEqual(states, { openalex: "cancelled", s2: "skipped" });
+	assert.equal(job.verified.size, 0);
+}
+console.log("ok - per-provider verification distinguishes cached, missing, empty, failed and cancelled replies");
+
+{
+	const { resolver, papers, respond, zotero } = setup(2);
+	const job = resolver.newLookup();
+	respond(({ method }) => method === "GET" ? success({ results: [] }) : success([
+		{ paperId: "S1", references: [{ paperId: "S3" }] }, null
+	]));
+	await resolver.resolveItems(papers, { job, force: true });
+	assert.deepEqual([...job.verified.keys()], [1]);
+
+	// The stored Semantic Scholar bibliography remains visible, but it no
+	// longer qualifies this paper for a fresh OpenAlex-only overwrite.
+	zotero.Prefs.get = key => key.endsWith("useSemanticScholar") ? false : undefined;
+	respond(() => success({ results: papers.map(item => ({
+		doi: item.DOI, id: "W" + item.id, referenced_works: item.id === 1 ? [] : ["W1"]
+	})) }));
+	await resolver.resolveItems(papers, { job, force: true });
+	assert.equal(resolver.entry(papers[0]).s2.references[0].paperId, "S3");
+	assert.deepEqual([...job.verified.keys()], [2]);
+
+	// The previous verification must not authorize any replacement after
+	// this attempt failed to commit the newly retrieved lists.
+	resolver.storage.write = async () => { throw Error("disk full"); };
+	await assert.rejects(resolver.resolveItems(papers, { job, force: true }), /disk full/);
+	assert.equal(job.verified.size, 0);
+}
+console.log("ok - retained answers from a disabled source and failed writes cannot authorize replacement");

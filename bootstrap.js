@@ -23,7 +23,7 @@ var hostScripts = [
 	"scopeMembership", "scopeSearch", "graphRelations", "citationEvidence", "model",
 	"deskState", "deskFiles", "desk", "boards", "citations", "preview",
 	"nativeReader", "graphReader", "libraryLayout", "libraryReader", "libraryColours", "editors", "libraryPane",
-	"graphPane", "graphBridge", "nativeColours", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "canvasTabs", "canvasList", "libraryChanges", "lookupReport", "pdfText", "pdfRecords", "pdfReading", "pdfActions", "plugin"
+	"graphPane", "graphBridge", "nativeColours", "graphTabSession", "graphHost", "referenceImport", "graphNavigation", "canvasTabs", "canvasList", "libraryChanges", "lookupReport", "pdfText", "pdfRecords", "pdfReading", "pdfActions", "extractionTask", "extractionWindow", "extraction", "plugin"
 ];
 
 function log(msg) {
